@@ -545,22 +545,60 @@ export function waterNormalCanvas() {
   return cv;
 }
 
-// 구름 한 장
+// 구름 한 장: 뭉게구름(둥근 덩어리를 겹쳐 윗면은 밝고 아래는 푸른 회색, 밑면은 평평하게)
 export function cloudCanvas(seed) {
   const cv = document.createElement('canvas');
   cv.width = 512;
   cv.height = 256;
   const g = cv.getContext('2d');
   const r = mulberry(seed);
-  for (let i = 0; i < 30; i++) {
-    const x = 512 * (0.16 + r() * 0.68);
-    const y = 256 * (0.42 + r() * 0.26);
-    const rr = 36 + r() * 70;
-    const gr = g.createRadialGradient(x, y, 0, x, y, rr);
-    gr.addColorStop(0, 'rgba(255,255,255,.5)');
+  const base = 256 * 0.7;
+  const n = 16 + Math.floor(r() * 8);
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const x = 512 * (0.14 + t * 0.72) + (r() - 0.5) * 30;
+    const hump = Math.sin(t * Math.PI);
+    const rr = 26 + hump * 46 + r() * 22;
+    const y = base - rr * (0.35 + hump * 0.55) - r() * 10;
+    const gr = g.createRadialGradient(x, y, rr * 0.2, x, y, rr);
+    gr.addColorStop(0, 'rgba(255,255,255,.98)');
+    gr.addColorStop(0.62, 'rgba(255,255,255,.9)');
     gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr;
-    g.fillRect(0, 0, 512, 256);
+    g.beginPath();
+    g.arc(x, y, rr, 0, Math.PI * 2);
+    g.fill();
+    // 윗가장자리의 작은 몽우리(꽃양배추 결)
+    for (let k = 0; k < 4; k++) {
+      const a = -Math.PI * (0.15 + r() * 0.7);
+      const pr = rr * (0.18 + r() * 0.16);
+      const px = x + Math.cos(a) * rr * 0.72;
+      const py = y + Math.sin(a) * rr * 0.72;
+      const pg = g.createRadialGradient(px, py, pr * 0.2, px, py, pr);
+      pg.addColorStop(0, 'rgba(255,255,255,.95)');
+      pg.addColorStop(0.7, 'rgba(255,255,255,.8)');
+      pg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = pg;
+      g.beginPath();
+      g.arc(px, py, pr, 0, Math.PI * 2);
+      g.fill();
+    }
   }
+  // 그늘: 위는 햇빛 흰색, 아래로 갈수록 푸른 회색
+  g.globalCompositeOperation = 'source-atop';
+  const sh = g.createLinearGradient(0, base - 120, 0, base + 10);
+  sh.addColorStop(0, 'rgba(255,255,255,0)');
+  sh.addColorStop(0.6, 'rgba(234,238,244,.16)');
+  sh.addColorStop(1, 'rgba(200,210,226,.36)');
+  g.fillStyle = sh;
+  g.fillRect(0, 0, 512, 256);
+  // 밑면을 평평하게 깎습니다
+  g.globalCompositeOperation = 'destination-out';
+  const cut = g.createLinearGradient(0, base - 12, 0, base + 22);
+  cut.addColorStop(0, 'rgba(0,0,0,0)');
+  cut.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = cut;
+  g.fillRect(0, base - 12, 512, 256 - base + 12);
+  g.globalCompositeOperation = 'source-over';
   return cv;
 }

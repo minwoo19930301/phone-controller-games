@@ -92,10 +92,17 @@ kbd { font-family: var(--sans); font-size: 0.78em; font-weight: 800; padding: 2p
 .settings-box .pcgs-row[data-key="mode"], .settings-box .pcgs-row[data-key="theme"] { display: none !important; }
 
 .players { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; max-width: 760px; }
-.pol { position: relative; padding: 8px 8px 0; border-radius: 6px; background: #fbf8f1; color: #241a20; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+.pol { position: relative; padding: 8px 8px 0; border-radius: 6px; color: #241a20;
+  background: radial-gradient(140% 90% at 20% 0%, #fffefa 0%, #f8f3e8 55%, #efe8da 100%);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.45), 0 3px 5px rgba(0, 0, 0, 0.35), inset 0 1px 0 #ffffff, inset 0 -2px 4px rgba(120, 96, 60, 0.14);
   transform: rotate(var(--r, 0deg)); transition: transform 0.35s cubic-bezier(.2, 1.3, .4, 1), opacity 0.3s; }
 .pol:nth-child(1) { --r: -2.2deg; } .pol:nth-child(2) { --r: 1.6deg; } .pol:nth-child(3) { --r: -1.2deg; } .pol:nth-child(4) { --r: 2.4deg; }
 .pol .ph { position: relative; height: clamp(84px, 14vh, 176px); border-radius: 2px; overflow: hidden; background: #e9e4da; }
+/* 폴라로이드 사진면: 안쪽 그늘 + 광택(사진 위) */
+.pol .ph::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 34%, transparent 35%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), inset 0 2px 6px rgba(0, 0, 0, 0.28); }
+.pol.empty .ph::after { display: none; }
 .pol .ph img, .pol .ph canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .pol .ph .ico { position: absolute; inset: 0; display: grid; place-items: center; color: #b9b0a2; }
 .pol .ph .ico svg { width: 46%; height: 46%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -112,7 +119,7 @@ kbd { font-family: var(--sans); font-size: 0.78em; font-weight: 800; padding: 2p
 .pol.away { opacity: 0.55; }
 .pol.pop-in { animation: polin 0.55s cubic-bezier(.2, 1.4, .4, 1); }
 @keyframes polin { from { transform: translateY(26px) rotate(calc(var(--r) * 3)) scale(0.9); opacity: 0; } }
-.pol .live { position: absolute; left: 6px; top: 6px; display: flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
+.pol .live { z-index: 2; position: absolute; left: 6px; top: 6px; display: flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
   background: rgba(0, 0, 0, 0.5); color: #fff; font-family: var(--display); font-size: 11px; letter-spacing: 0.08em; }
 .pol .live i { width: 6px; height: 6px; border-radius: 50%; background: #ff3b4d; animation: blink 1s infinite alternate; }
 @keyframes blink { to { opacity: 0.35; } }
@@ -136,7 +143,11 @@ kbd { font-family: var(--sans); font-size: 0.78em; font-weight: 800; padding: 2p
 .sheet { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; will-change: transform;
   transition: transform 0.9s cubic-bezier(.2, 1, .3, 1), opacity 0.5s; }
 .sheet canvas { display: block; width: 100%; height: 100%; border-radius: 4px;
-  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55), 0 6px 18px rgba(0, 0, 0, 0.4); }
+  box-shadow: 0 34px 70px rgba(0, 0, 0, 0.5), 0 10px 22px rgba(0, 0, 0, 0.38), 0 2px 4px rgba(0, 0, 0, 0.5); }
+/* 인화지 광택: 비스듬한 넓은 반사 + 가장자리 얇은 빛(화면에만) */
+.sheet::before { content: ""; position: absolute; inset: 0; border-radius: 4px; pointer-events: none; z-index: 1;
+  background: linear-gradient(122deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.035) 30%, transparent 31%, transparent 70%, rgba(255, 255, 255, 0.04) 71%, transparent 86%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 -1px 0 rgba(0, 0, 0, 0.25); }
 .sheet .tagline { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -12px); white-space: nowrap;
   font-family: var(--display); font-size: 22px; letter-spacing: 0.06em; padding: 3px 14px; border-radius: 999px; background: var(--c); color: #140e16;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); }
@@ -183,14 +194,37 @@ kbd { font-family: var(--sans); font-size: 0.78em; font-weight: 800; padding: 2p
 .mirror-wrap { position: absolute; display: none; z-index: 2; }
 .studio.single .mirror-wrap { display: block; }
 .mirror { position: absolute; inset: 0; border-radius: 30px; padding: 24px;
-  background: linear-gradient(145deg, #3a2a31, #22171d); box-shadow: 0 40px 90px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+  /* 분장실 거울 틀: 짙은 자두색 옻칠 + 가는 나뭇결 + 위 모서리 빛, 아래 그늘 */
+  background:
+    linear-gradient(180deg, rgba(255, 236, 220, 0.13) 0%, rgba(255, 236, 220, 0.03) 9%, transparent 22%, transparent 80%, rgba(0, 0, 0, 0.28) 100%),
+    radial-gradient(120% 70% at 18% 0%, rgba(255, 220, 200, 0.12), transparent 60%),
+    repeating-linear-gradient(91deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 4px, rgba(0, 0, 0, 0.05) 4px 5px, transparent 5px 9px, rgba(255, 255, 255, 0.012) 9px 10px, transparent 10px 17px),
+    linear-gradient(145deg, #4b2f3a 0%, #33202a 48%, #1f1319 100%);
+  box-shadow: 0 46px 96px rgba(0, 0, 0, 0.62), 0 12px 28px rgba(0, 0, 0, 0.45),
+    inset 0 1.5px 0 rgba(255, 236, 222, 0.22), inset 0 -2px 0 rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.05), inset 0 0 24px rgba(0, 0, 0, 0.35); }
+/* 화면 둘레 놋쇠 테 */
+.mirror::before { content: ""; position: absolute; left: 17px; top: 17px; right: 17px; bottom: 17px; border-radius: 17px; pointer-events: none;
+  background: linear-gradient(160deg, #f3d9a4 0%, #a9824a 22%, #e9c98a 46%, #7d5a2c 70%, #d8b678 100%);
+  box-shadow: 0 1px 0 rgba(255, 240, 210, 0.25), 0 -1px 0 rgba(0, 0, 0, 0.5), 0 3px 8px rgba(0, 0, 0, 0.5); }
 .mirror canvas { position: absolute; left: 24px; top: 24px; width: calc(100% - 48px); height: calc(100% - 48px); border-radius: 12px; background: #0d090f; }
-.bulbs { position: absolute; inset: 0; pointer-events: none; }
-.bulbs i { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
-  background: radial-gradient(circle at 40% 35%, #fff9e8, #ffd27a 60%, #c98a2a);
-  box-shadow: 0 0 10px 3px rgba(255, 210, 122, 0.55); transition: opacity 0.15s, box-shadow 0.15s; }
-.bulbs i.off { opacity: 0.35; box-shadow: none; }
-.mirror.flashing .bulbs i { box-shadow: 0 0 22px 8px rgba(255, 245, 220, 0.95); }
+/* 유리: 안쪽 가장자리 그늘 + 비스듬한 옅은 반사(화면에만, 사진에는 안 들어감) */
+.mirror::after { content: ""; position: absolute; left: 24px; top: 24px; right: 24px; bottom: 24px; border-radius: 12px; pointer-events: none;
+  background: linear-gradient(118deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.02) 26%, transparent 27%, transparent 62%, rgba(255, 255, 255, 0.035) 63%, transparent 78%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 2px 10px rgba(0, 0, 0, 0.45), inset 0 0 40px rgba(0, 0, 0, 0.18); }
+.bulbs { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+/* 전구: 놋쇠 소켓 고리 + 우윳빛 유리알 + 반짝점 + 따뜻한 번짐 */
+.bulbs i { position: absolute; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%;
+  background:
+    radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.95) 0 1.6px, transparent 2.4px),
+    radial-gradient(circle at 50% 55%, #fffdf3 0%, #ffe7a8 38%, #ffc35e 72%, #d98d2c 100%);
+  box-shadow: 0 0 0 2px #c9a463, 0 0 0 3px #5a3d1c, 0 1px 3px 3px rgba(0, 0, 0, 0.35), 0 0 12px 4px rgba(255, 206, 120, 0.55), 0 0 26px 8px rgba(255, 180, 90, 0.18);
+  transition: opacity 0.15s, box-shadow 0.15s, background 0.15s; }
+.bulbs i.off { opacity: 1;
+  background:
+    radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.55) 0 1.4px, transparent 2.2px),
+    radial-gradient(circle at 50% 55%, #8d7a66 0%, #5d4c3e 60%, #3a2d24 100%);
+  box-shadow: 0 0 0 2px #9a7c4a, 0 0 0 3px #3d2914, 0 1px 3px 3px rgba(0, 0, 0, 0.35); }
+.mirror.flashing .bulbs i { box-shadow: 0 0 0 2px #e8cf96, 0 0 0 3px #5a3d1c, 0 0 22px 8px rgba(255, 245, 220, 0.95); }
 .m-tag { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); padding: 6px 18px; border-radius: 999px; white-space: nowrap;
   background: rgba(20, 14, 22, 0.72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); font-weight: 900; font-size: 20px; letter-spacing: -0.02em; }
 .m-tag:empty { display: none; }

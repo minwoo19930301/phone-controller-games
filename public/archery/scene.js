@@ -1,9 +1,10 @@
 // 양궁 장면: 사격장(잔디·과녁·관중석·깃발·풍향계·나무·언덕·하늘), 1인칭 활 시점, 조준경(확대 렌즈), 비행 카메라, 과녁 클로즈업.
 import * as THREE from 'three';
 import {
-  makeMats, makeBow, makeArrow, makeFaceTexture, makeTarget, makeStuckArrow, makeWindsock, makeFlag, makeStands, makeTrees,
-  makeGrassTexture, makeSky, ARROW_LEN
+  makeMats, makeBow, makeArrow, makeFaceTexture, makeTarget, makeTargetRow, makeStuckArrow, makeWindsock, makeFlag,
+  makeGrassTexture, makeLaneTexture, makeLineTexture, makeSky, ARROW_LEN
 } from './models.js';
+import { makeStandsPair, makeHedge, makeTrees, CROWD_LAYER, TREE_LAYER } from './field.js';
 import { FACE_R } from './scoring.mjs';
 import { pathAt, SIGHT_GAIN } from './ballistics.mjs';
 
@@ -62,8 +63,11 @@ export function createScene(canvas) {
 
   // 카메라
   const cam = new THREE.PerspectiveCamera(52, 16 / 9, 0.05, 2500);
+  cam.layers.enable(CROWD_LAYER); // 관중은 주 카메라만(조준경·클로즈업 패스는 건너뜀)
+  cam.layers.enable(TREE_LAYER);
   const viewCam = new THREE.PerspectiveCamera(52, 16 / 9, 0.02, 20);
   const lensCam = new THREE.PerspectiveCamera(3, 1, 0.5, 2500);
+  lensCam.layers.enable(TREE_LAYER); // 조준경 패스가 그림자 지도를 먼저 그리므로 나무 그림자가 빠지지 않게
   const insetCam = new THREE.PerspectiveCamera(34, 1, 0.05, 80);
   const lensRT = new THREE.WebGLRenderTarget(1024, 1024, { samples: 4, colorSpace: THREE.SRGBColorSpace });
   lensRT.texture.generateMipmaps = false;
@@ -111,6 +115,9 @@ export function createScene(canvas) {
   // ---------- 세계 ----------
   const world = new THREE.Group();
   scene.add(world);
+  // 관람석·관중은 한 번만 짓고 거리가 바뀌면 옮기기만 합니다(키트 관중 캐시를 다시 굽지 않게)
+  const stands = makeStandsPair({ rows: 6, len: 22, gap: 19 });
+  scene.add(stands.group);
   const grassTex = makeGrassTexture();
   const faceTex = makeFaceTexture(2048);
   const flags = [];
@@ -141,12 +148,14 @@ export function createScene(canvas) {
     ground.receiveShadow = true;
     world.add(ground);
     // 사로(레인) 흙길 + 선들
-    const lane = new THREE.Mesh(new THREE.PlaneGeometry(1.6, D + 30), new THREE.MeshStandardMaterial({ color: '#7aa860', roughness: 1 }));
+    const laneTex = makeLaneTexture();
+    laneTex.repeat.set(1, (D + 30) / 6);
+    const lane = new THREE.Mesh(new THREE.PlaneGeometry(2.0, D + 30), new THREE.MeshStandardMaterial({ map: laneTex, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 }));
     lane.rotation.x = -Math.PI / 2;
     lane.position.set(0, 0.004, -D / 2 + 5);
     lane.receiveShadow = true;
     world.add(lane);
-    const lineMat = new THREE.MeshStandardMaterial({ color: '#f4f4ee', roughness: 0.9 });
+    const lineMat = new THREE.MeshStandardMaterial({ map: makeLineTexture(), roughness: 0.85, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
     const shootLine = new THREE.Mesh(new THREE.PlaneGeometry(26, 0.1), lineMat);
     shootLine.rotation.x = -Math.PI / 2;
     shootLine.position.set(0, 0.008, 0.2);
@@ -163,37 +172,22 @@ export function createScene(canvas) {
     mainTarget = makeTarget(mats, faceTex, label);
     mainTarget.group.position.set(0, 0, -D);
     world.add(mainTarget.group);
-    for (const x of [-2.7, 2.7, -5.4, 5.4, -8.1, 8.1]) {
-      const t = makeTarget(mats, faceTex, label);
-      t.group.position.set(x, 0, -D);
-      world.add(t.group);
-    }
+    const row = makeTargetRow([-2.7, 2.7, -5.4, 5.4, -8.1, 8.1], faceTex, label);
+    row.position.set(0, 0, -D);
+    world.add(row);
     // 옆 레인 사선 표시(사수 자리 표지)
     for (const x of [-2.7, 2.7, -5.4, 5.4]) {
-      const mk = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshStandardMaterial({ color: '#e8e8e0', roughness: 1 }));
+      const mk = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshStandardMaterial({ map: makeLineTexture(), roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
       mk.rotation.x = -Math.PI / 2;
       mk.position.set(x, 0.006, 1.5);
       world.add(mk);
     }
-    // 관중석(양옆, 과녁 쪽)
-    for (const s of [-1, 1]) {
-      const st = makeStands(6, 22, 5 + s);
-      st.position.set(s * 19, 0, -D * 0.55);
-      st.rotation.y = -s * Math.PI / 2;
-      world.add(st);
-    }
-    // 과녁 뒤 방호 울타리(짙은 초록 그물 + 덤불)
-    const hedge = new THREE.Mesh(new THREE.BoxGeometry(70, 7, 1.2), new THREE.MeshStandardMaterial({ color: '#2d5a33', roughness: 1 }));
-    hedge.position.set(0, 3.5, -D - 14);
-    hedge.castShadow = true; hedge.receiveShadow = true;
+    // 관중석(양옆, 과녁 쪽): 미리 지은 한 쌍을 옮김
+    stands.group.position.set(0, 0, -D * 0.55);
+    // 과녁 뒤 생울타리(뒤 관람석은 울타리에 가려 어느 카메라에서도 안 보여서 두지 않습니다)
+    const hedge = makeHedge(70, 7, 1.6);
+    hedge.position.set(0, 0, -D - 14);
     world.add(hedge);
-    const hedgeTop = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 70, 12), new THREE.MeshStandardMaterial({ color: '#35683b', roughness: 1 }));
-    hedgeTop.rotation.z = Math.PI / 2;
-    hedgeTop.position.set(0, 7, -D - 14);
-    world.add(hedgeTop);
-    const back = makeStands(5, 30, 11);
-    back.position.set(0, 0, -D - 42);
-    world.add(back);
     // 깃발: 레인 옆으로 줄지어
     const palette = [['#d83a2f', '#f5f5f5'], ['#2f6fcb', '#f5f5f5'], ['#f2b632', '#222'], ['#3a9d63', '#f5f5f5']];
     let k = 0;
@@ -218,7 +212,7 @@ export function createScene(canvas) {
     world.add(makeTrees(90, (r) => {
       const side = r() < 0.5 ? -1 : 1;
       return r() < 0.5 ? [side * (34 + r() * 70), 20 - r() * (D + 130)] : [(r() - 0.5) * 260, -D - 40 - r() * 100];
-    }, 13));
+    }, 13, { detail: 2, shadow: false }));
     // 가까운 나무 몇 그루(구도용)
     world.add(makeTrees(10, (r) => [(r() < 0.5 ? -1 : 1) * (26 + r() * 10), -D * (0.1 + r() * 0.9)], 5));
     // 언덕 두 겹
@@ -261,7 +255,19 @@ export function createScene(canvas) {
       }
       sh.lineTo(L.w / 2, -2);
       sh.closePath();
-      const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshStandardMaterial({ color: L.col, roughness: 1, fog: true }));
+      // 언덕: 능선 쪽은 진하고 아래(멀리 깔린 안개 쪽)로 갈수록 하늘색에 섞임(대기 원근)
+      const geo = new THREE.ShapeGeometry(sh);
+      const pp = geo.attributes.position;
+      const cc = new Float32Array(pp.count * 3);
+      const top = new THREE.Color(L.col), haze = new THREE.Color('#b9cfe0');
+      const tmpc = new THREE.Color();
+      for (let i = 0; i < pp.count; i++) {
+        const k = THREE.MathUtils.clamp(pp.getY(i) / (8 + L.h), 0, 1);
+        tmpc.copy(haze).lerp(top, 0.35 + 0.65 * k);
+        cc[i * 3] = tmpc.r; cc[i * 3 + 1] = tmpc.g; cc[i * 3 + 2] = tmpc.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, fog: true }));
       m.position.set(0, 0, L.z);
       g.add(m);
     }
@@ -325,6 +331,7 @@ export function createScene(canvas) {
     const t = state.t;
     // 바람 → 깃발·풍향계
     for (const f of flags) f.update(state.wind, t);
+    stands.update(dt);
     for (const s of socks) s.update(state.wind, t);
 
     const pull = clamp(state.pull, 0, 1);
@@ -336,6 +343,8 @@ export function createScene(canvas) {
       bowHolder.position.set(0, 0, 0);
       rig.rotation.set(0, 0, 0);
       bow.layout(pull, { showHand: true });
+      bow.archer.setFirstPerson(false);
+      bow.animate(dt);
       bow.setArrowVisible(true);
       bow.ringHolder.scale.setScalar(1);
       lensDisc.visible = false;
@@ -361,6 +370,8 @@ export function createScene(canvas) {
       // 뷰모델을 카메라 좌표계에 그대로 두되(원점=눈) pitch0 만큼은 카메라에 맞춰 돌려 둠
       rig.rotation.x += 0;
       bow.layout(pull, { showHand: state.handVisible, wobble: state.wobble ? Math.sin(t * 90) * 0.01 * state.wobble : 0 });
+      bow.archer.setFirstPerson(true);
+      bow.animate(dt);
       bow.setArrowVisible(state.arrowOnBow);
       // 조준경
       const sc = lerp(1, 10.5, open);

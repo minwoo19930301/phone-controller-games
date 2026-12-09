@@ -96,7 +96,7 @@ export function createCamera(opts = {}) {
     stopFake();
     setState('file');
   }
-  /** 시험 카메라: 그림 얼굴이 움직이는 캔버스 */
+  /** 시험 카메라: 3D 사람(사람 키트)이 움직이는 캔버스 */
   function useFake(slot = 1, color = '#ff5a5f') {
     stop();
     if (!fake) {

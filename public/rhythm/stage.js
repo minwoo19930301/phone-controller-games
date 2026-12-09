@@ -1,12 +1,15 @@
 // 리듬 스텝 큰 화면 배경: 클럽 무대(Three.js).
 // 뒤 LED 벽(실제 소리의 주파수로 움직이는 이퀄라이저), 박자마다 물결이 퍼지는 LED 바닥, 트러스에 달린 무빙 라이트 8대(빛기둥),
-// 양옆 LED 기둥, 앞쪽 관객 실루엣, 떠다니는 연기 입자. 박자 위치(beatPos)와 소리 크기(energy, bands)를 받아 움직입니다.
+// 양옆 LED 기둥, 앞쪽 관객(공통 사람 키트, crowd.js), 무대 소품(venue.js), 떠다니는 연기 입자. 박자 위치(beatPos)와 소리 크기(energy, bands)를 받아 움직입니다.
 // 노트 길(하이웨이)은 이 위에 2D 캔버스로 따로 그립니다.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createCrowd } from './crowd.js';
+import { createVenue } from './venue.js';
 
 const BANDS = 32;
 const HEADS = 8;
@@ -28,11 +31,48 @@ export function createStage(canvas) {
   const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 200);
   camera.position.set(0, 3.1, 17.5);
   const look = new THREE.Vector3(0, 4.4, -2);
+  // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정해 같은 자리에서 모형을 비교합니다. 없으면 아무것도 바뀌지 않습니다.
+  const DBG_CAM = (new URLSearchParams(location.search).get('cam') || '').split(',').map(Number);
+  const camPinned = (DBG_CAM.length === 6 || DBG_CAM.length === 7) && DBG_CAM.every(Number.isFinite);
+  if (camPinned && DBG_CAM[6] > 0) { camera.fov = DBG_CAM[6]; camera.updateProjectionMatrix(); }
 
   scene.add(new THREE.HemisphereLight(0x6a78a8, 0x0a0a14, 0.55));
   const rim = new THREE.DirectionalLight(0xa8c4ff, 0.9);
   rim.position.set(-6, 14, -10);
   scene.add(rim);
+  // 무대 쪽에서 관객 등 뒤 가장자리를 비추는 색 조명(무대 색을 따라감)과, 카메라 쪽에서 아주 약하게 채우는 빛
+  // 무대 앞 끝 위에 두고 관객 쪽만 비추는 스포트(무대 바닥·계단은 빛 뒤라 번들거리지 않음)
+  const backLight = new THREE.SpotLight(0xffffff, 1.2, 0, 0.62, 0.7, 0);
+  backLight.position.set(0, 5.5, -0.8);
+  backLight.target.position.set(0, 1.2, 11.5);
+  scene.add(backLight, backLight.target);
+  // 무대 앞 바닥에 놓인 색 조명 두 대: 스피커 안쪽 옆면·바닥 모니터 뒤·계단을 무대 색으로 물들입니다(박자에 밝아짐)
+  const wash = [-1, 1].map((sx) => { const l = new THREE.PointLight(0xffffff, 3, 16, 1); l.position.set(sx * 5.5, 1.1, -1.0); scene.add(l); return l; });
+  // 관객석 천장(FOH)에서 무대 앞을 비추는 좁은 스포트: 서브우퍼·바닥 모니터·계단 앞면이 검은 덩어리로 묻히지 않게.
+  // 45도로 내려 비추고 빛 원뿔(0.57rad)이 관객 든 손(2.3m)에 닿지 않습니다(가장 가까운 관객이 축에서 0.60rad).
+  const foh = new THREE.SpotLight(0xffe2c4, 30, 0, 0.57, 0.2, 1.2);
+  foh.position.set(0, 16, 13);
+  foh.target.position.set(0, 0.6, -2.6);
+  scene.add(foh, foh.target);
+  const fill = new THREE.DirectionalLight(0x8f9cc4, 0.26);
+  fill.position.set(3, 7, 26);
+  fill.target.position.set(0, 1, 6);
+  scene.add(fill, fill.target);
+  // 금속·옷이 비칠 어두운 환경(클럽 천장 띠 조명과 뒤 LED 벽 느낌). 한 번만 굽습니다.
+  {
+    const env = new THREE.Scene();
+    const room = new THREE.Mesh(new THREE.BoxGeometry(60, 24, 60), new THREE.MeshBasicMaterial({ color: 0x050508, side: THREE.BackSide }));
+    room.position.y = 8;
+    env.add(room);
+    const panel = (w, h, x, y, z, ry, col) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })); m.position.set(x, y, z); m.rotation.y = ry; env.add(m); return m; };
+    panel(34, 10, 0, 6, -24, 0, new THREE.Color(0.55, 0.42, 0.75));
+    for (const x of [-12, -4, 4, 12]) { const s = panel(1.2, 30, x, 19, 0, 0, new THREE.Color(2.2, 2.2, 2.4)); s.rotation.x = Math.PI / 2; }
+    panel(30, 6, 0, 3, 28, Math.PI, new THREE.Color(0.12, 0.13, 0.18));
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(env, 0.04).texture;
+    scene.environmentIntensity = 0.7;
+    pm.dispose();
+  }
 
   // 공통 색(곡 표지 색에서 만듭니다)
   const colA = hsl(200, 0.9, 0.55);
@@ -101,13 +141,7 @@ export function createStage(canvas) {
   );
   wall.position.set(0, 6.6, -9.5);
   scene.add(wall);
-  // 벽 테두리(검은 틀)
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x0b0c12, roughness: 0.6, metalness: 0.5 });
-  for (const [w, h, x, y] of [[37, 0.5, 0, 12.95], [37, 0.5, 0, 0.25], [0.5, 13, -18.5, 6.6], [0.5, 13, 18.5, 6.6]]) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.6), frameMat);
-    m.position.set(x, y, -9.45);
-    scene.add(m);
-  }
+  // 벽 테두리(둥근 틀·볼트)는 venue.js
 
   // ---------------- LED 바닥 ----------------
   const MAXSPOT = HEADS;
@@ -138,6 +172,9 @@ export function createStage(canvas) {
           float line = smoothstep(.035, 0., edge);
           float tile = smoothstep(.0, .08, edge);
           vec3 col = vec3(.008, .009, .016);
+          // 유리 타일마다 조금씩 다른 바탕, 타일 안쪽 서리 낀 듯한 결
+          col *= .75 + .5 * hash(id + 11.3);
+          col += vec3(.006, .007, .012) * smoothstep(.5, .0, length(f - .5)) * tile;
           // 박자마다 몇 칸씩 켜짐
           float h = hash(id + vec2(uBeatN * 1.7, uBeatN * .3));
           float lit = step(.9, h) * uPulse;
@@ -168,75 +205,30 @@ export function createStage(canvas) {
   floor.position.set(0, 0, -2);
   scene.add(floor);
   // 무대 단(바닥보다 조금 높은 검은 단과 앞 모서리 LED 줄)
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(34, 0.6, 7), new THREE.MeshStandardMaterial({ color: 0x0a0b12, roughness: 0.35, metalness: 0.6 }));
-  deck.position.set(0, 0.3, -6.2);
-  scene.add(deck);
   const edgeMat = new THREE.MeshBasicMaterial({ color: colA.clone().multiplyScalar(2.2) });
-  const edge = new THREE.Mesh(new THREE.BoxGeometry(34, 0.06, 0.06), edgeMat);
-  edge.position.set(0, 0.62, -2.7);
+  const edge = new THREE.Mesh(new THREE.BoxGeometry(33.9, 0.035, 0.05), edgeMat);
+  edge.position.set(0, 0.632, -2.69);
   scene.add(edge);
 
-  // ---------------- 트러스 ----------------
-  const trussMat = new THREE.MeshStandardMaterial({ color: 0x8b93a6, roughness: 0.35, metalness: 0.9 });
-  const rods = [];
-  const span = 34, seg = 0.85, half = 0.32;
-  const corners = [[-half, -half], [half, -half], [-half, half], [half, half]];
-  for (const [cy, cz] of corners) rods.push({ a: new THREE.Vector3(-span / 2, cy, cz), b: new THREE.Vector3(span / 2, cy, cz), r: 0.045 });
-  for (let x = -span / 2; x < span / 2 - 0.01; x += seg) {
-    const x2 = x + seg;
-    for (const [c1, c2] of [[0, 1], [2, 3], [0, 2], [1, 3]]) {
-      const [y1, z1] = corners[c1], [y2, z2] = corners[c2];
-      rods.push({ a: new THREE.Vector3(x, y1, z1), b: new THREE.Vector3(x2, y2, z2), r: 0.022 });
-    }
-  }
-  const rodGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
-  const truss = new THREE.InstancedMesh(rodGeo, trussMat, rods.length);
-  const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3();
-  const yAxis = new THREE.Vector3(0, 1, 0);
-  const zAxis = new THREE.Vector3(0, 0, 1);
-  rods.forEach((r, i) => {
-    const d = r.b.clone().sub(r.a);
-    tmpP.copy(r.a).add(r.b).multiplyScalar(0.5);
-    tmpQ.setFromUnitVectors(yAxis, d.clone().normalize());
-    tmpS.set(r.r, d.length(), r.r);
-    tmpM.compose(tmpP, tmpQ, tmpS);
-    truss.setMatrixAt(i, tmpM);
-  });
-  truss.position.set(0, TRUSS_Y, TRUSS_Z);
-  scene.add(truss);
+  // ---------------- 트러스: venue.js(가로 트러스 + 양끝 타워) ----------------
+  const tmpP = new THREE.Vector3();
 
   // ---------------- 무빙 라이트 ----------------
   const BEAM_LEN = 24;
   const beamGeo = new THREE.CylinderGeometry(0.16, 3.1, BEAM_LEN, 40, 1, true);
   beamGeo.translate(0, -BEAM_LEN / 2, 0);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0x1a1c24, roughness: 0.45, metalness: 0.7 });
   const heads = [];
   for (let i = 0; i < HEADS; i++) {
     const x = -14 + (28 / (HEADS - 1)) * i;
+    // 몸체·요크·헤드 모형은 venue.js 가 InstancedMesh 로 그립니다. 여기 그룹은 자리·회전(pan/tilt)만 가집니다.
     const base = new THREE.Group();
     base.position.set(x, TRUSS_Y - 0.45, TRUSS_Z);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.3, 0.5), headMat);
-    box.position.y = 0.05;
-    base.add(box);
     const pan = new THREE.Group();
     pan.position.y = -0.12;
     base.add(pan);
-    for (const sx of [-0.3, 0.3]) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.5, 0.18), headMat);
-      arm.position.set(sx, -0.22, 0);
-      pan.add(arm);
-    }
     const tilt = new THREE.Group();
     tilt.position.y = -0.42;
     pan.add(tilt);
-    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.62, 18), headMat);
-    can.position.y = -0.05;
-    tilt.add(can);
-    const lensMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), lensMat);
-    lens.rotation.x = Math.PI / 2;
-    lens.position.y = -0.37;
-    tilt.add(lens);
     const beamU = { uColor: { value: new THREE.Color(1, 1, 1) }, uIntensity: { value: 0.6 } };
     const beam = new THREE.Mesh(beamGeo, new THREE.ShaderMaterial({
       uniforms: beamU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -249,8 +241,10 @@ export function createStage(canvas) {
     beam.position.y = -0.36;
     tilt.add(beam);
     scene.add(base);
-    heads.push({ base, pan, tilt, lens, lensMat, beam, beamU, x, color: new THREE.Color(1, 1, 1), hit: new THREE.Vector3() });
+    heads.push({ base, pan, tilt, beam, beamU, x, color: new THREE.Color(1, 1, 1), lensColor: new THREE.Color(1, 1, 1), hit: new THREE.Vector3() });
   }
+
+  const venue = createVenue(scene, { trussY: TRUSS_Y, trussZ: TRUSS_Z, heads });
 
   // ---------------- 양옆 LED 기둥 ----------------
   const pillarU = { uTime: { value: 0 }, uPulse: { value: 0 }, uColA: wallU.uColA, uColB: wallU.uColB };
@@ -263,13 +257,10 @@ export function createStage(canvas) {
         float seg = step(.12, fract(vUv.y * 40.));
         gl_FragColor = vec4(c * seg, 1.); }`
   });
-  for (const x of [-21, -19.6, 19.6, 21]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.42, 11, 0.42), pillarMat);
-    p.position.set(x, 5.5, -7.5);
-    scene.add(p);
-  }
+  // 기둥 4개는 한 기하로(한 번에 그림). 받침·덮개·모서리 레일은 venue.js
+  scene.add(new THREE.Mesh(mergeGeometries([-21, -19.6, 19.6, 21].map((x) => new THREE.BoxGeometry(0.4, 10.9, 0.4).translate(x, 5.55, -7.5))), pillarMat));
 
-  // ---------------- 관객 실루엣 ----------------
+  // ---------------- 관객(키트 사람 두 줄, crowd.js) ----------------
   const crowd = [];
   const R = (() => { let a = 7; return () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; })();
   // 카메라 바로 앞 두 줄: 화면 아래 끝에 머리·어깨·든 손만 보입니다
@@ -281,12 +272,7 @@ export function createStage(canvas) {
       crowd.push({ x, z: z + (R() - 0.5) * 0.5, s: 0.82 + R() * 0.22, ph: R() * Math.PI * 2, hands: R() < 0.45, amp: 0.6 + R() * 0.6 });
     }
   }
-  const silMat = new THREE.MeshBasicMaterial({ color: 0x030308 });
-  const bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.26, 0.62, 4, 12), silMat, crowd.length);
-  const headsM = new THREE.InstancedMesh(new THREE.SphereGeometry(0.15, 14, 12), silMat, crowd.length);
-  const nArms = crowd.filter((c) => c.hands).length * 2;
-  const arms = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.055, 0.55, 3, 8), silMat, Math.max(1, nArms));
-  for (const m of [bodies, headsM, arms]) { m.frustumCulled = false; scene.add(m); }
+  const crowdK = createCrowd(scene, crowd, { tier: 'mid' });
 
   // ---------------- 연기 입자 ----------------
   const HZ = 520;
@@ -294,7 +280,12 @@ export function createStage(canvas) {
   for (let i = 0; i < HZ; i++) { hzPos[i * 3] = (R() - 0.5) * 36; hzPos[i * 3 + 1] = R() * 11; hzPos[i * 3 + 2] = -9 + R() * 16; }
   const hzGeo = new THREE.BufferGeometry();
   hzGeo.setAttribute('position', new THREE.BufferAttribute(hzPos, 3));
-  const haze = new THREE.Points(hzGeo, new THREE.PointsMaterial({ color: 0x9fb0d8, size: 0.07, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
+  // 입자는 둥글고 가장자리가 흐린 점(네모로 보이지 않게)
+  const hzCv = document.createElement('canvas');
+  hzCv.width = hzCv.height = 32;
+  { const g = hzCv.getContext('2d'); const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }
+  const hzTex = new THREE.CanvasTexture(hzCv);
+  const haze = new THREE.Points(hzGeo, new THREE.PointsMaterial({ color: 0x9fb0d8, map: hzTex, size: 0.11, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
   scene.add(haze);
 
   // ---------------- 후처리(빛 번짐) ----------------
@@ -326,8 +317,25 @@ export function createStage(canvas) {
     h.tilt.rotation.x = -tiltA;
   }
 
+  // 화질: ?q=low 이면 처음부터, 아니면 경기 중 프레임이 2초 넘게 느리면(40fps 아래가 대부분) 한 번 낮춥니다.
+  // 낮추면 화면 배율 1, 관객 자세는 프레임마다 절반씩 번갈아 풉니다.
+  let lowQ = false, slowN = 0, sampN = 0;
+  function lowerQuality() {
+    if (lowQ) return;
+    lowQ = true;
+    crowdK.halfRate = true;
+    renderer.setPixelRatio(1);
+    composer.setPixelRatio(1); // 후처리 버퍼는 만들 때의 배율을 따로 기억합니다
+    resize();
+  }
+  if (new URLSearchParams(location.search).get('q') === 'low') lowerQuality();
   function update(dt, o = {}) {
     time += dt;
+    if (!lowQ && mood === 'play' && dt < 0.25) {
+      sampN++;
+      if (dt > 1 / 40) slowN++;
+      if (sampN >= 120) { if (slowN > 80) lowerQuality(); sampN = 0; slowN = 0; }
+    }
     const beatPos = o.beatPos ?? time * 1.6;
     const energy = Math.max(0, Math.min(1, o.energy ?? 0.3));
     const beatN = Math.floor(beatPos);
@@ -390,7 +398,7 @@ export function createStage(canvas) {
       const inten = (0.45 + 0.55 * pulse * (i % 2 === beatN % 2 ? 1 : 0.55)) * (0.55 + moodK * 0.45) * (0.7 + energy * 0.5);
       h.beamU.uColor.value.copy(h.color);
       h.beamU.uIntensity.value = inten;
-      h.lensMat.color.copy(h.color).multiplyScalar(1.5 + inten * 2.2);
+      h.lensColor.copy(h.color).multiplyScalar(1.5 + inten * 2.2);
       // 바닥에 닿는 자리
       h.tilt.updateWorldMatrix(true, false);
       dir.set(0, -1, 0).transformDirection(h.tilt.matrixWorld);
@@ -405,35 +413,14 @@ export function createStage(canvas) {
       } else s.set(0, 0, 0, 0);
     }
 
-    // 관객
-    let ai = 0;
-    const bp = beatPos % 1;
-    crowd.forEach((c, i) => {
-      const bounce = Math.pow(Math.abs(Math.sin((bp + c.ph * 0.05) * Math.PI)), 2) * 0.16 * c.amp * (0.4 + energy * 0.9) * (0.35 + moodK * 0.65);
-      const y = 0.78 * c.s + bounce;
-      tmpQ.identity();
-      tmpS.set(c.s, c.s, c.s);
-      tmpP.set(c.x, y, c.z);
-      tmpM.compose(tmpP, tmpQ, tmpS);
-      bodies.setMatrixAt(i, tmpM);
-      tmpP.set(c.x, y + 0.66 * c.s, c.z);
-      tmpM.compose(tmpP, tmpQ, tmpS);
-      headsM.setMatrixAt(i, tmpM);
-      if (c.hands) {
-        // 손 든 사람: 두 팔을 위로 뻗고 박자에 맞춰 살짝 흔듭니다
-        for (const sd of [-1, 1]) {
-          const wave = Math.sin(beatPos * Math.PI + c.ph) * 0.12 * (0.4 + moodK * 0.6);
-          const ang = -sd * 0.22 + wave;
-          const q = tmpQ.setFromAxisAngle(zAxis, ang);
-          tmpP.set(c.x + sd * 0.2 * c.s - Math.sin(ang) * 0.3 * c.s, y + 0.62 * c.s + Math.cos(ang) * 0.3 * c.s, c.z);
-          tmpM.compose(tmpP, q, tmpS);
-          arms.setMatrixAt(ai++, tmpM);
-        }
-      }
-    });
-    bodies.instanceMatrix.needsUpdate = true;
-    headsM.instanceMatrix.needsUpdate = true;
-    arms.instanceMatrix.needsUpdate = true;
+    venue.update();
+
+    // 관객(키트 사람): 박자에 맞춰 춤·환호
+    crowdK.update(dt, { beatPos, energy, moodK, play: mood === 'play', palette });
+    backLight.color.copy(colA).lerp(colB, 0.5 + 0.5 * Math.sin(beatPos * Math.PI / 8));
+    backLight.intensity = (1.6 + pulse * 2.0) * (0.55 + moodK * 0.45);
+    wash[0].color.copy(colA); wash[1].color.copy(colB);
+    wash[0].intensity = wash[1].intensity = (2.2 + pulse * 3.5) * (0.6 + moodK * 0.4);
 
     // 연기
     const pa = hzGeo.attributes.position.array;
@@ -449,6 +436,7 @@ export function createStage(canvas) {
     camera.position.x = Math.sin(time * 0.07) * 1.4;
     camera.position.y = 3.1 + Math.sin(time * 0.11) * 0.25 + pulse * 0.05 * moodK;
     camera.position.z = 17.5 - moodK * 0.8;
+    if (camPinned) { camera.position.set(DBG_CAM[0], DBG_CAM[1], DBG_CAM[2]); look.set(DBG_CAM[3], DBG_CAM[4], DBG_CAM[5]); }
     camera.lookAt(look);
     bloom.strength = 0.55 + pulse * 0.18 + flashAmt * 0.35;
   }

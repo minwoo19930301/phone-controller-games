@@ -428,7 +428,7 @@ export function createHighways(canvas) {
         const b = fx.burst[i];
         const age = now - b.t;
         if (age > 0.4) { fx.burst.splice(i, 1); continue; }
-        const k = age / 0.4;
+        const k = Math.max(0, age) / 0.4; // 되감기·건너뛰기 직후 age 가 음수면 반지름이 음수가 되어 예외가 납니다
         const cx = laneX(p, b.lane);
         const col = b.j === 'perfect' ? '#ffe27a' : b.j === 'great' ? p.color : '#9fd0ff';
         g.globalCompositeOperation = 'lighter';

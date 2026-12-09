@@ -2,10 +2,13 @@
 // 라켓은 모든 화면에서 가까이 보이는 주인공 소품이라 겹판 나무 옆면, 러버 돌기 결, 스펀지 단면까지 만듭니다.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { TABLE, BALL_R } from './physics.js';
 import { t as tr } from '/common/i18n.js'; // 경기장 글자판은 만들 때 지금 언어로 그립니다(언어를 바꾸면 페이지가 새로 열립니다)
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+// 색인 있는 기하·없는 기하를 섞어 한 덩어리로(같은 재질끼리 묶어 그리기 호출을 줄일 때)
+export const mergeAll = (geos) => mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)));
 const FONT_D = 'Anton, Impact, "Pretendard Variable", sans-serif';
 const FONT_S = '"Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", sans-serif';
 
@@ -729,77 +732,107 @@ function tableTopMaterial() {
   return tableTopMat;
 }
 
+// 기하 조각 도우미: 둥근 상자·원기둥을 만들어 돌리고 옮긴 뒤 같은 재질끼리 mergeAll 로 합칩니다.
+const _e = new THREE.Euler();
+const _mq = new THREE.Matrix4();
+function place(geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  if (rx || ry || rz) geo.applyMatrix4(_mq.makeRotationFromEuler(_e.set(rx, ry, rz)));
+  return geo.translate(x, y, z);
+}
+// 작은 조각은 모서리 한 단(빛을 받는 모따기), 크게 보이는 조각만 rbox2 로 두 단.
+export const rbox = (w, h, d, r, x, y, z, rx, ry, rz) => place(new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)), x, y, z, rx, ry, rz);
+export const rbox2 = (w, h, d, r, x, y, z, rx, ry, rz) => place(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)), x, y, z, rx, ry, rz);
+export const cyl = (r0, r1, h, seg, x, y, z, rx, ry, rz) => place(new THREE.CylinderGeometry(r0, r1, h, seg), x, y, z, rx, ry, rz);
+function solid(list, mat, shadow = true) {
+  const m = new THREE.Mesh(mergeAll(list), mat);
+  m.castShadow = shadow;
+  m.receiveShadow = true;
+  return m;
+}
+
+// 다리 바퀴 하나(타이어·휠·포크·회전판). 같은 재질끼리 넣을 배열에 조각을 더합니다.
+function caster(x, z, out) {
+  const y = 0.05;
+  out.rubber.push(cyl(0.05, 0.05, 0.03, 28, x, y, z, 0, 0, Math.PI / 2));
+  out.rubber.push(place(new THREE.TorusGeometry(0.046, 0.008, 8, 28), x - 0.015, y, z, 0, Math.PI / 2, 0));
+  out.rubber.push(place(new THREE.TorusGeometry(0.046, 0.008, 8, 28), x + 0.015, y, z, 0, Math.PI / 2, 0));
+  out.hub.push(cyl(0.024, 0.024, 0.036, 18, x, y, z, 0, 0, Math.PI / 2));
+  out.hub.push(cyl(0.006, 0.006, 0.07, 8, x, y, z, 0, 0, Math.PI / 2));
+  // 포크(양옆 판) + 윗판 + 회전축
+  for (const s of [-1, 1]) out.dark.push(rbox(0.006, 0.07, 0.05, 0.002, x + s * 0.026, y + 0.03, z));
+  out.dark.push(rbox(0.06, 0.008, 0.06, 0.003, x, y + 0.066, z));
+  out.hub.push(cyl(0.018, 0.018, 0.012, 16, x, y + 0.076, z));
+}
+
 export function makeTable() {
   const g = new THREE.Group();
   const L = TABLE.halfL * 2;
   const W = TABLE.halfW * 2;
   const T = TABLE.thick;
   const topMat = tableTopMaterial();
-  const edgeMat = new THREE.MeshStandardMaterial({ color: '#173c80', roughness: 0.5 });
+  const edgeMat = new THREE.MeshStandardMaterial({ color: '#173c80', roughness: 0.42 });
   const underMat = new THREE.MeshStandardMaterial({ color: '#2a2e36', roughness: 0.85 });
-  const top = new THREE.Mesh(new THREE.BoxGeometry(W, T, L), [edgeMat, edgeMat, topMat, underMat, edgeMat, edgeMat]);
+  // 윗판: 모서리를 5mm 둥글린 판(옆면은 짙은 파랑, 윗면은 무늬, 아랫면은 회색)
+  const topGeo = new RoundedBoxGeometry(W, T, L, 3, 0.005);
+  const top = new THREE.Mesh(topGeo, [edgeMat, edgeMat, topMat, underMat, edgeMat, edgeMat]);
   top.position.y = TABLE.y - T / 2;
   top.castShadow = true;
   top.receiveShadow = true;
   g.add(top);
 
-  // 다리와 틀: 짙은 회색 철제. 반쪽마다 다리틀 하나, 가운데 긴 들보, 바퀴.
-  const steel = metal('#262a31', 0.38, 0.65);
-  const darkSteel = metal('#17191d', 0.5, 0.5);
-  const rubber = new THREE.MeshStandardMaterial({ color: '#0d0e10', roughness: 0.9 });
-  const hub = metal('#8b929c', 0.3, 0.9);
-  const parts = [];
-  const box = (w, h, d, x, y, z, mat = steel) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    g.add(m);
-    parts.push(m);
-    return m;
-  };
+  // 다리와 틀: 철제 각관(모서리 둥근 관), 반쪽마다 다리틀 하나, 가운데 긴 들보, 바퀴.
+  const steel = metal('#2a2f37', 0.36, 0.7);
+  const darkSteel = metal('#17191d', 0.48, 0.55);
+  const rubber = new THREE.MeshStandardMaterial({ color: '#0d0e10', roughness: 0.92 });
+  const hub = metal('#9aa2ac', 0.28, 0.9);
+  const out = { steel: [], dark: [], rubber: [], hub: [] };
   const yUnder = TABLE.y - T;
-  // 윗판 아래 테두리 틀
-  box(W - 0.16, 0.05, 0.03, 0, yUnder - 0.025, TABLE.halfL - 0.1, darkSteel);
-  box(W - 0.16, 0.05, 0.03, 0, yUnder - 0.025, -TABLE.halfL + 0.1, darkSteel);
-  box(0.03, 0.05, L - 0.2, TABLE.halfW - 0.08, yUnder - 0.025, 0, darkSteel);
-  box(0.03, 0.05, L - 0.2, -TABLE.halfW + 0.08, yUnder - 0.025, 0, darkSteel);
+  // 윗판 아래 테두리 틀(앞치마): 둥근 각관 + 모서리 이음판
+  out.dark.push(rbox(W - 0.16, 0.05, 0.03, 0.008, 0, yUnder - 0.025, TABLE.halfL - 0.1));
+  out.dark.push(rbox(W - 0.16, 0.05, 0.03, 0.008, 0, yUnder - 0.025, -TABLE.halfL + 0.1));
+  out.dark.push(rbox(0.03, 0.05, L - 0.2, 0.008, TABLE.halfW - 0.08, yUnder - 0.025, 0));
+  out.dark.push(rbox(0.03, 0.05, L - 0.2, 0.008, -TABLE.halfW + 0.08, yUnder - 0.025, 0));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    out.hub.push(rbox(0.07, 0.004, 0.07, 0.0015, sx * (TABLE.halfW - 0.1), yUnder - 0.002, sz * (TABLE.halfL - 0.12)));
+    // 모서리 보호대(검은 플라스틱, 윗판 모서리를 감쌈)
+    out.rubber.push(rbox(0.05, T + 0.008, 0.05, 0.006, sx * (TABLE.halfW - 0.019), TABLE.y - T / 2 - 0.004, sz * (TABLE.halfL - 0.019)).scale(1, 1, 1));
+  }
   for (const sz of [-1, 1]) {
     const z = sz * 0.92;
-    // 기울어진 다리 두 개 + 가로대
     for (const sx of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, yUnder - 0.08, 0.055), steel);
-      leg.position.set(sx * 0.58, (yUnder - 0.08) / 2 + 0.08, z);
-      leg.rotation.z = sx * 0.06;
-      leg.castShadow = true;
-      g.add(leg);
-      // 바퀴
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.032, 24), rubber);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(sx * 0.62, 0.048, z + sz * 0.05);
-      wheel.castShadow = true;
-      g.add(wheel);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.036, 16), hub);
-      cap.rotation.z = Math.PI / 2;
-      cap.position.copy(wheel.position);
-      g.add(cap);
-      box(0.06, 0.03, 0.12, sx * 0.62, 0.1, z + sz * 0.03, darkSteel);
-      // 수평 맞추는 발
-      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.02, 16), rubber);
-      foot.position.set(sx * 0.58, 0.01, z - sz * 0.05);
-      g.add(foot);
+      // 기울어진 다리(각관) + 위아래 이음쇠 + 볼트
+      const legH = yUnder - 0.12;
+      out.steel.push(rbox2(0.055, legH, 0.055, 0.01, sx * 0.58, legH / 2 + 0.11, z, 0, 0, sx * 0.06));
+      out.dark.push(rbox(0.075, 0.05, 0.075, 0.01, sx * 0.585 + sx * 0.03, yUnder - 0.05, z));
+      for (const by of [0.16, yUnder - 0.07]) {
+        out.hub.push(cyl(0.007, 0.007, 0.012, 10, sx * (0.58 - (by - 0.4) * 0.06 * sx * sx) + sx * 0.0, by, z + sz * 0.031, Math.PI / 2, 0, 0));
+      }
+      // 바퀴 받침(다리 아래 발판) + 바퀴 + 수평 맞추는 발
+      out.dark.push(rbox(0.09, 0.025, 0.16, 0.008, sx * 0.6, 0.135, z + sz * 0.03));
+      caster(sx * 0.62, z + sz * 0.07, out);
+      out.rubber.push(cyl(0.028, 0.034, 0.02, 18, sx * 0.58, 0.01, z - sz * 0.05));
+      out.hub.push(cyl(0.008, 0.008, 0.11, 10, sx * 0.58, 0.07, z - sz * 0.05));
     }
-    box(1.2, 0.05, 0.05, 0, 0.16, z);
-    box(1.12, 0.04, 0.04, 0, yUnder - 0.07, z);
-    // 상표 판
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.09), new THREE.MeshStandardMaterial({ map: brandPlate(), roughness: 0.4, metalness: 0.3 }));
-    plate.position.set(0, 0.16, z + sz * 0.026);
-    if (sz < 0) plate.rotation.y = Math.PI;
-    g.add(plate);
+    // 가로대(아래·위)와 브레이크 발판
+    out.steel.push(rbox2(1.2, 0.05, 0.05, 0.01, 0, 0.16, z));
+    out.steel.push(rbox2(1.12, 0.04, 0.04, 0.009, 0, yUnder - 0.07, z));
+    out.dark.push(rbox(0.12, 0.012, 0.06, 0.005, 0.5, 0.2, z + sz * 0.06, -sz * 0.2, 0, 0));
+    out.hub.push(rbox(0.12, 0.004, 0.05, 0.002, 0.5, 0.208, z + sz * 0.06, -sz * 0.2, 0, 0));
   }
   // 가운데 긴 들보
-  box(0.07, 0.07, 1.9, 0, 0.36, 0);
-  box(0.05, 0.05, 1.84, 0, yUnder - 0.07, 0, darkSteel);
+  out.steel.push(rbox2(0.07, 0.07, 1.9, 0.012, 0, 0.36, 0));
+  out.steel.push(rbox2(0.05, 0.05, 1.84, 0.01, 0, yUnder - 0.07, 0));
+  // 들보와 가로대를 잇는 접이 경첩
+  for (const sz of [-1, 1]) {
+    out.dark.push(rbox(0.1, 0.1, 0.06, 0.012, 0, 0.36, sz * 0.92));
+    out.hub.push(cyl(0.012, 0.012, 0.11, 14, 0, 0.36, sz * 0.92, 0, 0, Math.PI / 2));
+  }
+  g.add(solid(out.steel, steel), solid(out.dark, darkSteel), solid(out.rubber, rubber), solid(out.hub, hub));
+  // 상표 판(양쪽 가로대)
+  const plates = [];
+  for (const sz of [-1, 1]) plates.push(place(new THREE.PlaneGeometry(0.36, 0.09), 0, 0.16, sz * 0.92 + sz * 0.026, 0, sz < 0 ? Math.PI : 0, 0));
+  const plate = new THREE.Mesh(mergeAll(plates), new THREE.MeshStandardMaterial({ map: brandPlate(), roughness: 0.35, metalness: 0.4 }));
+  g.add(plate);
 
   g.add(makeNet());
   return g;
@@ -840,51 +873,44 @@ function makeNet() {
   mesh.position.y = TABLE.y + meshH / 2;
   mesh.castShadow = true;
   g.add(mesh);
-  // 흰 윗줄 테이프
+  // 흰 윗줄 테이프(둥근 단면), 아래 줄, 양끝 세로 줄: 한 덩어리
   const tapeMat = new THREE.MeshStandardMaterial({ color: '#f3f3ef', roughness: 0.55 });
-  const tape = new THREE.Mesh(new THREE.BoxGeometry(span, tapeH, 0.004), tapeMat);
-  tape.position.y = TABLE.y + TABLE.netH - tapeH / 2;
-  tape.castShadow = true;
+  const tapes = [rbox(span, tapeH, 0.005, 0.002, 0, TABLE.y + TABLE.netH - tapeH / 2, 0)];
+  for (const s of [-1, 1]) tapes.push(cyl(0.0016, 0.0016, TABLE.netH, 6, s * (span / 2 - 0.002), TABLE.y + TABLE.netH / 2, 0));
+  const tape = solid(tapes, tapeMat);
   g.add(tape);
-  // 아래 줄과 양끝 세로 줄
   const cordMat = new THREE.MeshStandardMaterial({ color: '#0e1630', roughness: 0.8 });
-  const bottom = new THREE.Mesh(new THREE.BoxGeometry(span, 0.004, 0.003), cordMat);
-  bottom.position.y = TABLE.y + 0.003;
+  const bottom = new THREE.Mesh(cyl(0.0018, 0.0018, span, 6, 0, TABLE.y + 0.003, 0, 0, 0, Math.PI / 2), cordMat);
   g.add(bottom);
-  // 지주와 죔쇠
-  const postMat = metal('#1a1d22', 0.35, 0.7);
-  const accent = new THREE.MeshStandardMaterial({ color: '#2d5fc4', roughness: 0.35, metalness: 0.3 });
+  // 지주와 죔쇠: 쇠 몸통(지주·팔·턱·등판), 파란 손잡이와 머리, 밝은 나사. 재질별로 합칩니다.
+  const postMat = metal('#1a1d22', 0.32, 0.75);
+  const accent = new THREE.MeshPhysicalMaterial({ color: '#2d5fc4', roughness: 0.3, metalness: 0.1, clearcoat: 0.6, clearcoatRoughness: 0.25 });
+  const bright = metal('#a9b1bb', 0.25, 0.95);
+  const P = [];
+  const A = [];
+  const B = [];
   for (const s of [-1, 1]) {
-    const x = s * span / 2;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0065, TABLE.netH + 0.012, 14), postMat);
-    post.position.set(x + s * 0.004, TABLE.y + (TABLE.netH + 0.012) / 2, 0);
-    post.castShadow = true;
-    g.add(post);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.009, 14, 10), accent);
-    cap.position.set(x + s * 0.004, TABLE.y + TABLE.netH + 0.014, 0);
-    g.add(cap);
-    const side = new THREE.Mesh(new THREE.BoxGeometry(0.003, TABLE.netH, 0.003), tapeMat);
-    side.position.set(x - s * 0.002, TABLE.y + TABLE.netH / 2, 0);
-    g.add(side);
+    const x = (s * span) / 2;
+    P.push(cyl(0.0055, 0.0065, TABLE.netH + 0.012, 16, x + s * 0.004, TABLE.y + (TABLE.netH + 0.012) / 2, 0));
+    // 그물 끈을 거는 지주 위 고리와 머리
+    A.push(place(new THREE.SphereGeometry(0.0095, 16, 12), x + s * 0.004, TABLE.y + TABLE.netH + 0.014, 0));
+    B.push(place(new THREE.TorusGeometry(0.007, 0.0016, 6, 14), x + s * 0.004, TABLE.y + TABLE.netH - 0.006, 0, Math.PI / 2, 0, 0));
     // 테이블 가장자리를 위아래로 무는 죔쇠
     const armLen = span / 2 - TABLE.halfW + 0.035;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.012, 0.03), postMat);
-    arm.position.set(s * (TABLE.halfW - 0.035 + armLen / 2), TABLE.y + 0.006, 0);
-    arm.castShadow = true;
-    g.add(arm);
-    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.012, 0.034), postMat);
-    jaw.position.set(s * (TABLE.halfW - 0.02), TABLE.y - TABLE.thick - 0.006, 0);
-    g.add(jaw);
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.012, TABLE.thick + 0.024, 0.032), postMat);
-    spine.position.set(s * (TABLE.halfW + 0.012), TABLE.y - TABLE.thick / 2, 0);
-    g.add(spine);
-    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.02, 18), accent);
-    knob.position.set(s * (TABLE.halfW - 0.03), TABLE.y - TABLE.thick - 0.024, 0);
-    g.add(knob);
-    const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.03, 8), metal('#9aa3ad', 0.3, 0.9));
-    screw.position.set(s * (TABLE.halfW - 0.03), TABLE.y - TABLE.thick - 0.012, 0);
-    g.add(screw);
+    P.push(rbox(armLen, 0.012, 0.03, 0.004, s * (TABLE.halfW - 0.035 + armLen / 2), TABLE.y + 0.006, 0));
+    P.push(rbox(0.075, 0.012, 0.034, 0.004, s * (TABLE.halfW - 0.02), TABLE.y - TABLE.thick - 0.006, 0));
+    P.push(rbox(0.012, TABLE.thick + 0.024, 0.032, 0.004, s * (TABLE.halfW + 0.012), TABLE.y - TABLE.thick / 2, 0));
+    // 아래 죔 손잡이(골 파인 원기둥 + 나사)
+    A.push(cyl(0.015, 0.015, 0.016, 20, s * (TABLE.halfW - 0.03), TABLE.y - TABLE.thick - 0.024, 0));
+    for (let i = 0; i < 8; i++) {
+      const an = (i / 8) * Math.PI * 2;
+      A.push(rbox(0.004, 0.016, 0.004, 0.0015, s * (TABLE.halfW - 0.03) + Math.cos(an) * 0.0152, TABLE.y - TABLE.thick - 0.024, Math.sin(an) * 0.0152));
+    }
+    B.push(cyl(0.003, 0.003, 0.03, 8, s * (TABLE.halfW - 0.03), TABLE.y - TABLE.thick - 0.012, 0));
+    // 윗팔 볼트 두 개
+    for (const dz of [-0.008, 0.008]) B.push(cyl(0.003, 0.003, 0.002, 10, s * (TABLE.halfW + 0.01), TABLE.y + 0.0125, dz));
   }
+  g.add(solid(P, postMat), solid(A, accent), solid(B, bright, false));
   return g;
 }
 
@@ -1002,46 +1028,49 @@ function flipCard(w, h) {
 }
 export function makeScoreboard() {
   const g = new THREE.Group();
-  // 심판석 탁자
-  const wood = new THREE.MeshStandardMaterial({ color: '#1d2433', roughness: 0.6 });
-  const legM = metal('#3a404a', 0.4, 0.7);
-  const deskTop = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.035, 0.46), wood);
-  deskTop.position.y = 0.72;
-  deskTop.castShadow = true;
-  deskTop.receiveShadow = true;
+  // 심판석 탁자: 둥근 모서리 상판, 앞뒤 인쇄 가림판(둥근 틀), 쇠 다리와 발
+  const wood = new THREE.MeshStandardMaterial({ color: '#1d2433', roughness: 0.5 });
+  const legM = metal('#3a404a', 0.35, 0.75);
+  const deskTop = solid([rbox2(0.64, 0.035, 0.48, 0.012, 0, 0.72, 0)], wood);
   g.add(deskTop);
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.32, 0.02), new THREE.MeshStandardMaterial({ map: skirtTex(), roughness: 0.6 }));
+  const skirtMat = new THREE.MeshStandardMaterial({ map: skirtTex(), roughness: 0.5 });
+  const skirtFaces = [];
+  const frame = [];
+  const legs = [];
   for (const s of [-1, 1]) {
-    const k = skirt.clone();
-    k.position.set(0, 0.54, s * 0.22);
-    if (s < 0) k.rotation.y = Math.PI;
-    g.add(k);
+    skirtFaces.push(place(new THREE.PlaneGeometry(0.58, 0.3), 0, 0.54, s * 0.232, 0, s < 0 ? Math.PI : 0, 0));
+    frame.push(rbox(0.62, 0.34, 0.016, 0.006, 0, 0.54, s * 0.222));
     for (const t of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.7, 10), legM);
-      leg.position.set(t * 0.27, 0.35, s * 0.19);
-      g.add(leg);
+      legs.push(cyl(0.015, 0.015, 0.7, 12, t * 0.28, 0.35, s * 0.2));
+      legs.push(cyl(0.02, 0.022, 0.014, 12, t * 0.28, 0.007, s * 0.2));
     }
   }
-  // 점수판 몸통
-  const bodyMat = new THREE.MeshStandardMaterial({ color: '#0d1426', roughness: 0.5, metalness: 0.2 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.38, 0.06), bodyMat);
-  body.position.y = 0.96;
-  body.castShadow = true;
-  g.add(body);
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.03, 0.2), bodyMat);
-  base.position.y = 0.752;
-  g.add(base);
-  const stand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), bodyMat);
-  stand.position.y = 0.78;
-  g.add(stand);
-  // 위쪽 고리(넘김 축)
-  const ringM = metal('#c9ced6', 0.25, 0.95);
-  for (let i = 0; i < 6; i++) {
-    const r = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.0025, 8, 16), ringM);
-    r.position.set(-0.2 + i * 0.08, 1.15, 0);
-    r.rotation.y = Math.PI / 2;
-    g.add(r);
-  }
+  legs.push(cyl(0.01, 0.01, 0.56, 8, 0, 0.12, 0.2, 0, 0, Math.PI / 2), cyl(0.01, 0.01, 0.56, 8, 0, 0.12, -0.2, 0, 0, Math.PI / 2));
+  g.add(new THREE.Mesh(mergeAll(skirtFaces), skirtMat), solid(frame, wood), solid(legs, legM));
+  // 심판 의자(탁자 바깥 −x 쪽, 테이블을 봄). 좌판 윗면 0.5m 는 심판 키트 자세의 앉은 높이와 맞춥니다.
+  const chairShell = new THREE.MeshStandardMaterial({ color: '#273a6e', roughness: 0.55 });
+  const cx = -0.58;
+  g.add(solid([
+    rbox2(0.44, 0.05, 0.44, 0.02, cx, 0.475, 0),
+    rbox2(0.045, 0.42, 0.42, 0.02, cx - 0.24, 0.76, 0, 0, 0, 0.12),
+    rbox(0.03, 0.03, 0.4, 0.01, cx - 0.27, 0.99, 0, 0, 0, 0.12)
+  ], chairShell));
+  const chairLegs = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) chairLegs.push(cyl(0.013, 0.013, 0.46, 10, cx + sx * 0.18, 0.225, sz * 0.18, sz * 0.05, 0, -sx * 0.05));
+  chairLegs.push(place(new THREE.TorusGeometry(0.19, 0.008, 6, 24), cx, 0.18, 0, Math.PI / 2, 0, 0));
+  g.add(solid(chairLegs, legM));
+  // 탁자 위 기록지(집게판)와 펜
+  const sheet = new THREE.Mesh(place(new THREE.PlaneGeometry(0.16, 0.22), -0.2, 0.7385, 0.12, -Math.PI / 2, 0, 0.1), new THREE.MeshStandardMaterial({ map: sheetTex(), roughness: 0.8 }));
+  g.add(sheet);
+  g.add(solid([rbox(0.17, 0.004, 0.235, 0.002, -0.2, 0.737, 0.12, 0, 0.1, 0), rbox(0.05, 0.008, 0.02, 0.003, -0.2, 0.741, 0.015, 0, 0.1, 0)], metal('#59606a', 0.3, 0.8), false));
+  g.add(solid([cyl(0.004, 0.004, 0.14, 8, -0.08, 0.742, 0.13, Math.PI / 2, 0.4, 0)], new THREE.MeshStandardMaterial({ color: '#c33', roughness: 0.4 }), false));
+  // 점수판 몸통(둥근 틀), 받침과 목, 위쪽 넘김 고리. 재질별로 합칩니다.
+  const bodyMat = new THREE.MeshStandardMaterial({ color: '#0d1426', roughness: 0.42, metalness: 0.25 });
+  g.add(solid([rbox2(0.52, 0.38, 0.06, 0.012, 0, 0.96, 0), rbox2(0.56, 0.03, 0.2, 0.01, 0, 0.752, 0), rbox(0.06, 0.06, 0.06, 0.01, 0, 0.78, 0)], bodyMat));
+  const rings = [];
+  for (let i = 0; i < 6; i++) rings.push(place(new THREE.TorusGeometry(0.012, 0.0025, 8, 16), -0.2 + i * 0.08, 1.15, 0, 0, Math.PI / 2, 0));
+  rings.push(cyl(0.003, 0.003, 0.46, 8, 0, 1.15, 0, 0, 0, Math.PI / 2));
+  g.add(solid(rings, metal('#c9ced6', 0.25, 0.95), false));
   const faces = [];
   for (const s of [-1, 1]) {
     const face = new THREE.Group();
@@ -1093,6 +1122,30 @@ export function makeScoreboard() {
       for (const f of faces) for (const c of f.cards) c.update(dt);
     }
   };
+}
+function sheetTex() {
+  return tex(canvas(160, 220, (g, w, h) => {
+    g.fillStyle = '#f4f3ee';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#1a2a5a';
+    g.fillRect(0, 0, w, 22);
+    g.strokeStyle = 'rgba(30,40,70,.45)';
+    g.lineWidth = 1;
+    for (let y = 34; y < h - 8; y += 12) {
+      g.beginPath();
+      g.moveTo(8, y);
+      g.lineTo(w - 8, y);
+      g.stroke();
+    }
+    for (const x of [44, 84, 122]) {
+      g.beginPath();
+      g.moveTo(x, 28);
+      g.lineTo(x, h - 8);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(20,20,60,.7)';
+    for (let i = 0; i < 6; i++) g.fillRect(52 + (i % 2) * 40, 38 + i * 12, 14, 5);
+  }));
 }
 function skirtTex() {
   return tex(canvas(512, 256, (g, w, h) => {
@@ -1171,29 +1224,36 @@ export function makeArena(tableXs) {
   // 펜스: 남색 낮은 칸막이에 글자 인쇄
   const fenceTexA = fenceTex('PHONE CONTROLLER GAMES');
   const fenceTexB = fenceTex(tr('TABLE TENNIS · 탁구'));
-  const fenceMats = [fenceTexA, fenceTexB].map((t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.55 }));
-  const edgeM = new THREE.MeshStandardMaterial({ color: '#0e1838', roughness: 0.6 });
-  const footM = metal('#20242b', 0.5, 0.5);
-  const panelGeo = new THREE.BoxGeometry(1.98, 0.7, 0.025);
+  const fenceMats = [fenceTexA, fenceTexB].map((t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.5 }));
+  const edgeM = new THREE.MeshStandardMaterial({ color: '#0e1838', roughness: 0.45, metalness: 0.2 });
+  const footM = metal('#2a2e35', 0.42, 0.65);
+  // 칸막이 하나 = 둥근 틀(재질 하나) + 앞뒤 인쇄면(글자 두 종류) + 받침발·윗테. 재질별로 모아 합칩니다.
+  const frameGeo = new RoundedBoxGeometry(1.98, 0.7, 0.025, 2, 0.009);
+  const faceGeo = new THREE.PlaneGeometry(1.92, 0.64);
+  const fence = { frame: [], face: [[], []], foot: [] };
+  const fm = new THREE.Matrix4();
+  const fq = new THREE.Quaternion();
+  const put = (list, geo, x, z, rotY, lx = 0, ly = 0, lz = 0, flip = false) => {
+    const c = geo.clone();
+    if (flip) c.rotateY(Math.PI);
+    c.translate(lx, ly, lz);
+    fq.setFromAxisAngle(V(0, 1, 0), rotY);
+    list.push(c.applyMatrix4(fm.compose(V(x, 0, z), fq, V(1, 1, 1))));
+  };
+  const footGeo = mergeAll([rbox(0.05, 0.03, 0.36, 0.01, 0, 0.015, 0), rbox(0.04, 0.12, 0.03, 0.008, 0, 0.07, 0.02), cyl(0.012, 0.012, 0.004, 10, 0, 0.032, 0.15), cyl(0.012, 0.012, 0.004, 10, 0, 0.032, -0.15)]);
+  const capGeo = rbox(1.98, 0.012, 0.034, 0.005, 0, 0, 0);
   let k = 0;
   const placed = new Set();
   const panel = (x, z, rotY) => {
     const key = `${x.toFixed(2)},${z.toFixed(2)}`;
     if (placed.has(key)) return;
     placed.add(key);
-    const m = fenceMats[k++ % 2];
-    const p = new THREE.Mesh(panelGeo, [edgeM, edgeM, edgeM, edgeM, m, m]);
-    p.position.set(x, 0.37, z);
-    p.rotation.y = rotY;
-    p.castShadow = true;
-    p.receiveShadow = true;
-    g.add(p);
-    for (const s of [-0.75, 0.75]) {
-      const f = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.34), footM);
-      f.position.set(x + Math.cos(rotY) * s, 0.015, z - Math.sin(rotY) * s);
-      f.rotation.y = rotY;
-      g.add(f);
-    }
+    const fi = k++ % 2;
+    put(fence.frame, frameGeo, x, z, rotY, 0, 0.37, 0);
+    put(fence.face[fi], faceGeo, x, z, rotY, 0, 0.37, 0.0131);
+    put(fence.face[fi], faceGeo, x, z, rotY, 0, 0.37, -0.0131, true);
+    put(fence.foot, capGeo, x, z, rotY, 0, 0.726, 0);
+    for (const sx of [-0.75, 0.75]) put(fence.foot, footGeo, x, z, rotY, sx, 0, 0);
   };
   for (const tx of tableXs) {
     for (let i = 0; i < 3; i++) {
@@ -1207,21 +1267,27 @@ export function makeArena(tableXs) {
       panel(tx + courtW / 2 + 0.05, z, Math.PI / 2);
     }
   }
+  g.add(solid(fence.frame, edgeM), solid(fence.face[0], fenceMats[0], false), solid(fence.face[1], fenceMats[1], false), solid(fence.foot, footM));
   // 관중석: 계단식 단 + 의자 + 사람 실루엣(인스턴스)
   const standMat = new THREE.MeshStandardMaterial({ color: '#141a26', roughness: 0.9 });
   const seats = [];
   const xMin = tableXs[0] - 9;
   const xMax = tableXs[tableXs.length - 1] + 9;
   const tiers = 8;
+  const standGeo = [];
+  const nosing = [];
+  // 통로(의자 없는 세로 길): 관중석을 몇 덩어리로 나눕니다
+  const aisles = [xMin + 5.2, (xMin + xMax) / 2, xMax - 5.2];
+  const inAisle = (x) => aisles.some((ax) => Math.abs(x - ax) < 0.5);
   for (const sz of [-1, 1]) {
     for (let i = 0; i < tiers; i++) {
       const z = sz * (8.9 + i * 0.85);
       const h = 0.45 + i * 0.42;
-      const step = new THREE.Mesh(new THREE.BoxGeometry(xMax - xMin, h, 0.86), standMat);
-      step.position.set((xMin + xMax) / 2, h / 2, z);
-      step.receiveShadow = true;
-      g.add(step);
-      for (let x = xMin + 0.4; x < xMax - 0.3; x += 0.56) seats.push({ x: x + (hash2(i, Math.round(x * 10), 5) - 0.5) * 0.04, y: h, z: z + sz * 0.1, rot: sz > 0 ? 0 : Math.PI });
+      standGeo.push(new THREE.BoxGeometry(xMax - xMin, h, 0.86).translate((xMin + xMax) / 2, h / 2, z));
+      // 단 앞 모서리 논슬립 띠(밝은 알루미늄) + 통로 계단 표시
+      nosing.push(rbox(xMax - xMin, 0.022, 0.05, 0.008, (xMin + xMax) / 2, h + 0.001, z - sz * 0.41));
+      for (const ax of aisles) nosing.push(rbox(0.9, 0.006, 0.8, 0.003, ax, h + 0.004, z));
+      for (let x = xMin + 0.4; x < xMax - 0.3; x += 0.56) if (!inAisle(x)) seats.push({ x: x + (hash2(i, Math.round(x * 10), 5) - 0.5) * 0.04, y: h, z: z + sz * 0.1, rot: sz > 0 ? 0 : Math.PI, row: i, stand: sz > 0 ? 'N' : 'S', front: i === 0 && tableXs.some((tx) => Math.abs(x - tx) < 2.5) });
     }
   }
   for (const sx of [-1, 1]) {
@@ -1229,57 +1295,67 @@ export function makeArena(tableXs) {
     for (let i = 0; i < tiers - 2; i++) {
       const x = x0 + sx * i * 0.85;
       const h = 0.45 + i * 0.42;
-      const step = new THREE.Mesh(new THREE.BoxGeometry(0.86, h, 16.6), standMat);
-      step.position.set(x, h / 2, 0);
-      g.add(step);
-      for (let z = -7.6; z < 7.7; z += 0.56) seats.push({ x: x + sx * 0.1, y: h, z, rot: sx > 0 ? Math.PI / 2 : -Math.PI / 2 });
+      standGeo.push(new THREE.BoxGeometry(0.86, h, 16.6).translate(x, h / 2, 0));
+      nosing.push(rbox(0.05, 0.022, 16.6, 0.008, x - sx * 0.41, h + 0.001, 0));
+      for (let z = -7.6; z < 7.7; z += 0.56) seats.push({ x: x + sx * 0.1, y: h, z, rot: sx > 0 ? Math.PI / 2 : -Math.PI / 2, row: i, stand: sx > 0 ? 'E' : 'W' });
     }
   }
-  // 의자
-  const seatGeo = mergeGeometries([
-    new THREE.BoxGeometry(0.44, 0.06, 0.4).translate(0, 0.28, 0),
-    new THREE.BoxGeometry(0.44, 0.42, 0.05).translate(0, 0.48, 0.2)
+  // 수건 상자: 테이블마다 두 끝 쪽 펜스 앞(선수가 점수 사이에 땀을 닦는 상자). 몸통 + 위에 걸친 수건.
+  const boxGeo = [];
+  const towelGeo = [];
+  for (const tx of tableXs) {
+    for (const sz of [-1, 1]) {
+      const bx = tx + 2.35;
+      const bz = sz * 4.6;
+      boxGeo.push(rbox2(0.42, 0.62, 0.32, 0.02, bx, 0.31, bz, 0, sz < 0 ? Math.PI : 0, 0));
+      towelGeo.push(rbox2(0.36, 0.035, 0.28, 0.012, bx + 0.01, 0.633, bz, 0, 0.08, 0));
+      towelGeo.push(rbox(0.34, 0.2, 0.025, 0.01, bx + 0.01, 0.54, bz - sz * 0.165, -sz * 0.08, 0, 0));
+    }
+  }
+  g.add(solid(boxGeo, new THREE.MeshStandardMaterial({ map: towelBoxTex(), roughness: 0.45 })), solid(towelGeo, new THREE.MeshStandardMaterial({ map: towelTex(), roughness: 0.95 })));
+  const stands = new THREE.Mesh(mergeAll(standGeo), standMat);
+  stands.receiveShadow = true;
+  g.add(stands, solid(nosing, metal('#8a929c', 0.35, 0.8), false));
+  // 의자: 경기장 좌석(둥근 좌판 + 살짝 누운 등판 + 받침 쇠). 좌판 윗면 0.445m 는 사람 키트의 앉은 높이에 맞춥니다.
+  // 가까이 보이는 앞 두 줄만 모서리를 둥글리고, 뒷줄은 같은 꼴의 낮은 다각형으로 그립니다.
+  const shellHi = mergeAll([
+    rbox(0.44, 0.05, 0.42, 0.02, 0, 0.42, -0.05),
+    rbox(0.44, 0.4, 0.045, 0.02, 0, 0.68, 0.19, -0.16, 0, 0),
+    cyl(0.014, 0.014, 0.4, 8, 0, 0.885, 0.23, 0, 0, Math.PI / 2)
   ]);
-  const seatMesh = new THREE.InstancedMesh(seatGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }), seats.length);
+  const shellLo = mergeAll([new THREE.BoxGeometry(0.44, 0.05, 0.42).translate(0, 0.42, -0.05), place(new THREE.BoxGeometry(0.44, 0.4, 0.045), 0, 0.68, 0.19, -0.16, 0, 0)]);
+  const bracketHi = mergeAll([
+    cyl(0.022, 0.026, 0.4, 8, 0, 0.2, 0.08),
+    rbox(0.2, 0.012, 0.16, 0.005, 0, 0.006, 0.08),
+    rbox(0.06, 0.03, 0.36, 0.01, 0, 0.385, 0.0)
+  ]);
+  const bracketLo = cyl(0.024, 0.024, 0.4, 5, 0, 0.2, 0.08);
+  const near = seats.filter((s) => s.row < 1);
+  const far = seats.filter((s) => s.row >= 1);
+  const shellMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45, metalness: 0.05 });
+  const bracketMat = metal('#30343b', 0.45, 0.7);
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const one = new THREE.Vector3(1, 1, 1);
-  const seatCols = ['#1d2f6a', '#22367a', '#5a1d26'].map((c) => new THREE.Color(c));
-  seats.forEach((s, i) => {
-    q.setFromAxisAngle(V(0, 1, 0), s.rot);
-    m4.compose(V(s.x, s.y, s.z), q, one);
-    seatMesh.setMatrixAt(i, m4);
-    seatMesh.setColorAt(i, seatCols[Math.abs(Math.round(s.x * 3 + s.z)) % 7 === 0 ? 2 : i % 2]);
-  });
-  g.add(seatMesh);
-  // 사람: 몸통(캡슐) + 머리
-  const personGeo = mergeGeometries([
-    new THREE.CapsuleGeometry(0.17, 0.36, 4, 10).scale(1, 1, 0.7).translate(0, 0.62, 0.02),
-    new THREE.SphereGeometry(0.105, 12, 10).translate(0, 1.04, 0)
-  ]);
-  const people = seats.filter((s, i) => hash2(i, 3, 9) < 0.68);
-  const crowd = new THREE.InstancedMesh(personGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 }), people.length);
-  const shirt = ['#2b3346', '#3a2c33', '#23303a', '#444a56', '#5b2930', '#1f3a5c', '#6b5a3a', '#9aa0a8', '#2e4a2e', '#a8443f', '#3a6fb0', '#b8954a'];
-  const base = [];
-  people.forEach((s, i) => {
-    const h = hash2(i, 11, 13);
-    const ci = h < 0.82 ? Math.floor(h * 8.5) % 7 : 7 + Math.floor((h - 0.82) * 27);
-    const col = new THREE.Color(shirt[Math.min(shirt.length - 1, ci)]).multiplyScalar(0.32 + hash2(i, 2, 3) * 0.3);
-    crowd.setColorAt(i, col);
-    const sc = 0.9 + hash2(i, 5, 7) * 0.2;
-    base.push({ x: s.x - Math.sin(s.rot) * 0.05, y: s.y + 0.02, z: s.z - Math.cos(s.rot) * 0.05, rot: s.rot + (hash2(i, 8, 1) - 0.5) * 0.5, sc, ph: hash2(i, 4, 4) * 6.28 });
-  });
-  const crowdUpdate = (t) => {
-    base.forEach((b, i) => {
-      const bob = Math.max(0, Math.sin(t * 1.3 + b.ph)) * 0.012;
-      q.setFromAxisAngle(V(0, 1, 0), b.rot + Math.sin(t * 0.4 + b.ph) * 0.12);
-      m4.compose(V(b.x, b.y + bob, b.z), q, V(b.sc, b.sc, b.sc));
-      crowd.setMatrixAt(i, m4);
+  const seatCols = ['#1f3274', '#243a86', '#7a1f2c'].map((c) => new THREE.Color(c));
+  for (const [list, sg, bg] of [[near, shellHi, bracketHi], [far, shellLo, bracketLo]]) {
+    const shellMesh = new THREE.InstancedMesh(sg, shellMat, list.length);
+    const bracketMesh = new THREE.InstancedMesh(bg, bracketMat, list.length);
+    list.forEach((s, i) => {
+      q.setFromAxisAngle(V(0, 1, 0), s.rot);
+      m4.compose(V(s.x, s.y, s.z), q, one);
+      shellMesh.setMatrixAt(i, m4);
+      bracketMesh.setMatrixAt(i, m4);
+      shellMesh.setColorAt(i, seatCols[Math.abs(Math.round(s.x * 3 + s.z)) % 7 === 0 ? 2 : Math.abs(s.row + Math.round(s.x * 1.8)) % 2]);
     });
-    crowd.instanceMatrix.needsUpdate = true;
-  };
-  crowdUpdate(0);
-  g.add(crowd);
+    shellMesh.receiveShadow = true;
+    g.add(shellMesh, bracketMesh);
+  }
+  // 사람: 의자마다 68% 가 앉습니다. 모양은 scene.js 가 사람 키트(관중·앞줄)로 만듭니다.
+  // 사람 앞(+Z)은 의자 앞(의자 rot 0 이면 −z)을 봅니다.
+  // 옆 관중석(화면 옆쪽, 거의 안 보임)은 덜 채웁니다.
+  const people = seats.filter((s, i) => hash2(i, 3, 9) < (s.stand === 'E' || s.stand === 'W' ? 0.5 : 0.68) || (s.front && hash2(i, 4, 2) < 0.85)).map((s) => ({ x: s.x, y: s.y, z: s.z, yaw: s.rot + Math.PI, front: !!s.front, stand: s.stand, seatH: 0.445 }));
+  const crowdUpdate = () => {};
   // 관중석 앞 LED 띠(빛나는 광고판)
   const ledTex = tex(canvas(2048, 128, (c, w, h) => {
     c.fillStyle = '#05070c';
@@ -1329,22 +1405,40 @@ export function makeArena(tableXs) {
     ban.rotation.y = sz > 0 ? Math.PI : 0;
     g.add(ban);
   }
-  // 천장 조명틀(트러스)과 등기구
-  const trussM = metal('#15181e', 0.6, 0.5);
+  // 천장 조명틀: 삼각 트러스(세 가닥 관 + 지그재그 살) 와 등기구(갓·요크·렌즈). 재질별로 합칩니다.
+  const trussM = metal('#1b1f26', 0.5, 0.6);
   const lensM = new THREE.MeshStandardMaterial({ color: '#000', emissive: '#fff6e8', emissiveIntensity: 3 });
+  const truss = [];
+  const lenses = [];
+  const TL = 4.4;
+  const tri = [[0, 0.17, 0], [0, 0, -0.15], [0, 0, 0.15]];
   for (const tx of tableXs) {
     for (const sz of [-1, 1]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.12, 0.12), trussM);
-      bar.position.set(tx, 7.6, sz * 1.1);
-      g.add(bar);
+      const y0 = 7.5;
+      const z0 = sz * 1.1;
+      for (const [, dy, dz] of tri) truss.push(cyl(0.022, 0.022, TL, 8, tx, y0 + dy, z0 + dz, 0, 0, Math.PI / 2));
+      const n = 14;
+      for (let i = 0; i < n; i++) {
+        const xa = tx - TL / 2 + (i * TL) / n;
+        const xb = xa + TL / n;
+        for (let e = 0; e < 3; e++) {
+          const p0 = tri[e];
+          const p1 = tri[(e + 1) % 3];
+          const A = V(i % 2 ? xb : xa, y0 + p0[1], z0 + p0[2]);
+          const B = V(i % 2 ? xa : xb, y0 + p1[1], z0 + p1[2]);
+          const d = B.clone().sub(A);
+          const c = new THREE.CylinderGeometry(0.009, 0.009, d.length(), 5);
+          c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize()));
+          c.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
+          truss.push(c);
+        }
+      }
       for (const sx of [-1, 1]) {
-        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.42, 20, 1, true), trussM);
-        can.position.set(tx + sx * 0.9, 7.36, sz * 1.1);
-        g.add(can);
-        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.22, 24), lensM);
-        lens.rotation.x = Math.PI / 2;
-        lens.position.set(tx + sx * 0.9, 7.15, sz * 1.1);
-        g.add(lens);
+        const lx = tx + sx * 0.9;
+        truss.push(cyl(0.2, 0.26, 0.42, 20, lx, 7.2, z0), cyl(0.205, 0.205, 0.05, 20, lx, 7.42, z0));
+        truss.push(rbox(0.5, 0.02, 0.03, 0.008, lx, 7.48, z0), rbox(0.02, 0.32, 0.03, 0.008, lx - 0.25, 7.32, z0), rbox(0.02, 0.32, 0.03, 0.008, lx + 0.25, 7.32, z0));
+        truss.push(place(new THREE.TorusGeometry(0.26, 0.012, 6, 24), lx, 6.99, z0, Math.PI / 2, 0, 0));
+        lenses.push(place(new THREE.CircleGeometry(0.22, 24), lx, 6.985, z0, Math.PI / 2, 0, 0));
       }
     }
     // 빛기둥(아주 옅은 가산 원뿔)
@@ -1354,6 +1448,7 @@ export function makeArena(tableXs) {
     shaft.position.set(tx, 3.95, 0);
     g.add(shaft);
   }
+  g.add(solid(truss, trussM, false), new THREE.Mesh(mergeAll(lenses), lensM));
   // 천장의 작은 조명 점들
   const dotGeo = new THREE.CircleGeometry(0.16, 12);
   const dotMat = new THREE.MeshStandardMaterial({ color: '#000', emissive: '#cfe0ff', emissiveIntensity: 1.6 });
@@ -1367,7 +1462,32 @@ export function makeArena(tableXs) {
     }
   }
   g.add(dots);
-  return { group: g, update: crowdUpdate, courtW, courtL };
+  return { group: g, update: crowdUpdate, courtW, courtL, people };
+}
+function towelBoxTex() {
+  return tex(canvas(256, 256, (g, w, h) => {
+    g.fillStyle = '#13204a';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffffff';
+    g.font = `400 64px ${FONT_D}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('PCG', w / 2, h / 2 - 8);
+    g.font = `400 22px ${FONT_D}`;
+    g.fillText('TOWEL', w / 2, h / 2 + 40);
+    stripes(g, w, h - 26, 10);
+  }));
+}
+function towelTex() {
+  const t = tex(pixels(128, 128, (x, y, c) => {
+    const v = 236 + (hash2(x >> 1, y, 91) - 0.5) * 22 - ((x + y) % 4 === 0 ? 8 : 0);
+    c[0] = v;
+    c[1] = v;
+    c[2] = v - 4;
+    c[3] = 255;
+  }), true, true);
+  t.repeat.set(3, 3);
+  return t;
 }
 function fenceTex(text) {
   return tex(canvas(1024, 362, (g, w, h) => {

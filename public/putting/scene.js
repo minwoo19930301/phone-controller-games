@@ -1,7 +1,7 @@
 // 퍼팅 챌린지 3D 장면: 맑은 하늘, 조각한 그린(잔디 줄무늬·프린지·벙커), 컵과 깃대, 퍼팅하는 골퍼, 공, 경사 보기.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -166,21 +166,65 @@ function ballTex(color) {
   return t;
 }
 function flagTex(n) {
-  return tex(canvas(256, 180, (g, w, h) => {
+  return tex(canvas(512, 368, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, w, h);
     gr.addColorStop(0, '#f2453c');
     gr.addColorStop(1, '#c92b2b');
     g.fillStyle = gr;
     g.fillRect(0, 0, w, h);
+    // 천 결(가로·세로 실)
+    for (let y = 0; y < h; y += 3) {
+      g.fillStyle = `rgba(0,0,0,${0.035 + (y % 6 ? 0 : 0.03)})`;
+      g.fillRect(0, y, w, 1);
+    }
+    for (let x = 0; x < w; x += 3) {
+      g.fillStyle = 'rgba(255,255,255,0.025)';
+      g.fillRect(x, 0, 1, h);
+    }
+    // 깃대 쪽 소매(두 겹 박음질)와 구멍쇠
+    g.fillStyle = 'rgba(0,0,0,0.16)';
+    g.fillRect(0, 0, 34, h);
+    g.strokeStyle = 'rgba(255,240,235,0.55)';
+    g.setLineDash([7, 5]);
+    g.lineWidth = 2;
+    for (const x of [36, 6]) {
+      g.beginPath();
+      g.moveTo(x, 4);
+      g.lineTo(x, h - 4);
+      g.stroke();
+    }
+    // 가장자리 감침질
+    g.beginPath();
+    g.moveTo(40, 6);
+    g.lineTo(w - 6, 6);
+    g.lineTo(w - 6, h - 6);
+    g.lineTo(40, h - 6);
+    g.stroke();
+    g.setLineDash([]);
+    for (const y of [22, h - 22]) {
+      g.fillStyle = '#d9dce0';
+      g.beginPath();
+      g.arc(17, y, 9, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#7b1f1c';
+      g.beginPath();
+      g.arc(17, y, 4.5, 0, Math.PI * 2);
+      g.fill();
+    }
     g.fillStyle = '#ffffff';
     g.beginPath();
-    g.arc(w * 0.52, h * 0.5, 56, 0, Math.PI * 2);
+    g.arc(w * 0.54, h * 0.5, 112, 0, Math.PI * 2);
     g.fill();
+    g.strokeStyle = 'rgba(201,43,43,0.5)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(w * 0.54, h * 0.5, 100, 0, Math.PI * 2);
+    g.stroke();
     g.fillStyle = '#c92b2b';
-    g.font = '400 92px Anton, Impact, sans-serif';
+    g.font = '400 184px Anton, Impact, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(String(n), w * 0.52, h * 0.53);
+    g.fillText(String(n), w * 0.54, h * 0.53);
   }));
 }
 const cupWallTex = tex(canvas(16, 256, (g, w, h) => {
@@ -390,6 +434,174 @@ function tuftGeometry() {
   return g;
 }
 
+// ---------- 나무 ----------
+// 소나무: 가지 층마다 끝이 들쭉날쭉하게 처진 치마(위·가지 끝은 밝고 안쪽·아랫면은 어둡게, 꼭짓점 색).
+// 인스턴스 색(나무마다 다른 초록)이 꼭짓점 색에 곱해집니다.
+function pineGeometry(tiers = 6, seg = 18, seed = 7, simple = false) {
+  const r = rng(seed);
+  const pos = [];
+  const col = [];
+  const idx = [];
+  for (let k = 0; k < tiers; k++) {
+    const t = k / (tiers - 1);
+    const R = 2.75 - t * 2.05;
+    const y0 = 2.0 + t * 6.1;
+    const hh = 2.5 - t * 0.85;
+    const base = pos.length / 3;
+    // 고리: 0 꼭대기, 1 가운데, 2 가지 끝(처짐), 3 아랫면 안쪽
+    const rings = [
+      { r: 0.0, y: hh, c: 0.95 },
+      { r: 0.5, y: hh * 0.5, c: 0.85 },
+      { r: 1.0, y: 0.0, c: 1.15 },
+      { r: 0.42, y: 0.32, c: 0.32 }
+    ];
+    if (simple) rings.splice(1, 1); // 먼 숲: 가운데 고리 없이
+    const phase = r() * 6.28;
+    for (const ring of rings) {
+      for (let i = 0; i <= seg; i++) {
+        const a = (i / seg) * Math.PI * 2 + phase;
+        const tip = ring.r === 1.0 ? (i % 2 ? 1 : 0.78) * (0.92 + 0.16 * r()) : 1;
+        const rr = ring.r * R * tip;
+        const droop = ring.r === 1.0 ? (i % 2 ? -0.22 : 0.06) * R * 0.35 : 0;
+        pos.push(Math.cos(a) * rr, y0 + ring.y + droop + (ring.r ? (r() - 0.5) * 0.12 : 0), Math.sin(a) * rr);
+        const c = ring.c * (ring.r === 1.0 && i % 2 ? 1.08 : 1) * (0.94 + r() * 0.12);
+        col.push(c * 0.96, c, c * 0.9);
+      }
+    }
+    const row = seg + 1;
+    for (let j = 0; j < rings.length - 1; j++) {
+      for (let i = 0; i < seg; i++) {
+        const a = base + j * row + i;
+        const b = a + row;
+        idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // 층 꼭대기 쪽 법선을 위로 조금 모아 빛을 부드럽게(가지 덩어리처럼)
+  const n = g.attributes.normal;
+  for (let i = 0; i < n.count; i++) {
+    const ny = n.getY(i);
+    n.setY(i, ny * 0.7 + 0.3);
+  }
+  for (let i = 0; i < n.count; i++) {
+    const l = Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) || 1;
+    n.setXYZ(i, n.getX(i) / l, n.getY(i) / l, n.getZ(i) / l);
+  }
+  return g;
+}
+// 활엽수 수관: 겹친 공 셋을 잎 덩어리처럼 울퉁불퉁하게(여러 겹 노이즈) 부풀리고, 아래·안쪽은 어둡게
+function canopyGeometry(detail = 3, seed = 5) {
+  const blobs = [[0, 5.9, 0, 2.95], [1.4, 5.25, 0.55, 2.05], [-1.15, 5.5, -0.75, 2.15]];
+  const geos = blobs.map(([x, y, z, rad], bi) => {
+    const g = new THREE.IcosahedronGeometry(rad, detail);
+    const p = g.attributes.position;
+    const c = [];
+    for (let i = 0; i < p.count; i++) {
+      const v = V(p.getX(i), p.getY(i), p.getZ(i));
+      const d = v.clone().normalize();
+      const nz = Math.sin(d.x * 7.1 + bi) * Math.cos(d.y * 6.3) * Math.sin(d.z * 7.7 + bi * 2) * 0.09 +
+        Math.sin(d.x * 17 + d.z * 13) * Math.cos(d.y * 15 + d.x * 5) * 0.045 +
+        (vnoise(d.x * 3 + 10 + bi, d.z * 3 + d.y * 2, seed) - 0.5) * 0.22;
+      v.multiplyScalar(1 + nz);
+      v.y *= 0.86;
+      p.setXYZ(i, v.x + x, v.y + y, v.z + z);
+      // 밝기: 위·바깥 밝게, 아래 어둡게, 파인 곳 어둡게(잎 덩어리 사이 그늘)
+      const up = d.y * 0.5 + 0.5;
+      const k = (0.42 + up * 0.62) * (0.8 + nz * 2.2);
+      c.push(k * 0.95, k, k * 0.88);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    g.deleteAttribute('uv');
+    g.deleteAttribute('normal');
+    return mergeVertices(g, 1e-4);
+  });
+  const g = mergeGeometries(geos);
+  g.computeVertexNormals();
+  return g;
+}
+// 줄기: 뿌리 쪽이 넓게 퍼지고 살짝 휜 원기둥(껍질 결 텍스처)
+function trunkGeometry(seg = 12, rows = 6) {
+  const g = new THREE.CylinderGeometry(0.15, 0.3, 3.6, seg, rows, true).translate(0, 1.8, 0);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    const flare = 1 + Math.max(0, 0.5 - y) * 0.9;
+    const a = Math.atan2(p.getZ(i), p.getX(i));
+    const lump = 1 + Math.sin(a * 5) * 0.06 * Math.max(0, 0.6 - y);
+    p.setX(i, p.getX(i) * flare * lump + Math.sin(y * 0.9) * 0.05);
+    p.setZ(i, p.getZ(i) * flare * lump);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+let barkTexC = null;
+function barkTexture() {
+  if (barkTexC) return barkTexC;
+  const c = canvas(128, 256, (g, w, h) => {
+    g.fillStyle = '#5b4231';
+    g.fillRect(0, 0, w, h);
+    const r = rng(77);
+    for (let i = 0; i < 260; i++) {
+      const x = r() * w;
+      const y = r() * h;
+      const l = 20 + r() * 60;
+      g.strokeStyle = r() < 0.5 ? `rgba(30,20,14,${0.25 + r() * 0.35})` : `rgba(150,120,95,${0.12 + r() * 0.18})`;
+      g.lineWidth = 1 + r() * 3;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.bezierCurveTo(x + (r() - 0.5) * 6, y + l * 0.3, x + (r() - 0.5) * 6, y + l * 0.6, x + (r() - 0.5) * 4, y + l);
+      g.stroke();
+    }
+  });
+  barkTexC = tex(c);
+  barkTexC.wrapS = barkTexC.wrapT = THREE.RepeatWrapping;
+  barkTexC.repeat.set(2, 2);
+  return barkTexC;
+}
+// 잎 결(수관·소나무 겉에 작은 얼룩과 범프)
+let leafTexC = null;
+function leafTexture() {
+  if (leafTexC) return leafTexC;
+  const c = canvas(256, 256, (g, w, h) => {
+    g.fillStyle = '#c8c8c8';
+    g.fillRect(0, 0, w, h);
+    const r = rng(31);
+    for (let i = 0; i < 1400; i++) {
+      const x = r() * w;
+      const y = r() * h;
+      const s = 2 + r() * 6;
+      const v = Math.floor(120 + r() * 135);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.beginPath();
+      g.ellipse(x, y, s, s * 0.55, r() * 3.14, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+  leafTexC = tex(c, false);
+  leafTexC.wrapS = leafTexC.wrapT = THREE.RepeatWrapping;
+  return leafTexC;
+}
+// 세계 좌표로 잎 결을 입히는 셰이더 조각(수관은 uv 가 없어서 삼면 투영)
+function leafy(mat, scale = 1.3) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.leafMap = { value: leafTexture() };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeafP;\nvarying vec3 vLeafN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n{ vec4 lp = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nlp = instanceMatrix * lp;\n#endif\nvec3 ln = objectNormal;\n#ifdef USE_INSTANCING\nln = mat3(instanceMatrix) * ln;\n#endif\nvLeafP = (modelMatrix * lp).xyz; vLeafN = normalize(mat3(modelMatrix) * ln); }');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D leafMap;\nvarying vec3 vLeafP;\nvarying vec3 vLeafN;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{ vec3 bw = pow(abs(vLeafN), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
+  float lf = texture2D(leafMap, vLeafP.zy * ${scale.toFixed(2)}).r * bw.x + texture2D(leafMap, vLeafP.xz * ${scale.toFixed(2)}).r * bw.y + texture2D(leafMap, vLeafP.xy * ${scale.toFixed(2)}).r * bw.z;
+  diffuseColor.rgb *= 0.55 + lf * 0.7; }`);
+  };
+  mat.customProgramCacheKey = () => 'leafy' + scale;
+  return mat;
+}
+
 // 경사 보기 화살표(꺾쇠)
 function chevronGeometry() {
   const s = new THREE.Shape();
@@ -427,88 +639,224 @@ function heatColor(pct, out) {
 }
 
 // ---------- 소품 ----------
-function makeRake() {
+// 같은 재질끼리 기하를 합쳐 그리기 호출을 줄입니다. parts: [[geo, matKey], ...]
+function mergedGroup(parts, mats, cast = true) {
   const g = new THREE.Group();
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1.5, 10), std('#e8c35a', 0.45));
-  handle.rotation.z = Math.PI / 2;
-  handle.position.set(0.75, 0.016, 0);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.035, 0.52), std('#1d1f22', 0.6));
-  head.position.set(0, 0.02, 0);
-  g.add(handle, head);
-  const tine = new THREE.CylinderGeometry(0.004, 0.003, 0.05, 6);
-  const tines = [];
-  for (let i = 0; i < 16; i++) {
-    const t = tine.clone();
-    t.rotateZ(Math.PI / 2 + 0.3);
-    t.translate(-0.03, 0.012, -0.24 + i * 0.032);
-    tines.push(t);
+  const by = new Map();
+  for (const [geo, key] of parts) {
+    if (!by.has(key)) by.set(key, []);
+    const gg = geo.index ? geo.toNonIndexed() : geo;
+    if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(gg.attributes.position.count * 2), 2));
+    by.get(key).push(gg);
   }
-  const tm = new THREE.Mesh(mergeGeometries(tines), std('#1d1f22', 0.6));
-  g.add(tm);
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  for (const [key, list] of by) {
+    const m = new THREE.Mesh(mergeGeometries(list.map((x) => {
+      for (const n of Object.keys(x.attributes)) if (!['position', 'normal', 'uv'].includes(n)) x.deleteAttribute(n);
+      return x;
+    })), mats[key]);
+    m.castShadow = cast;
+    m.receiveShadow = true;
+    g.add(m);
+  }
   return g;
 }
+// 위에서 본 둥근 사각형을 세운 판(모서리 둥글림)
+function roundSlab(w, d, h, r, bevel = 0.003) {
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2 + r, -d / 2);
+  s.lineTo(w / 2 - r, -d / 2);
+  s.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + r);
+  s.lineTo(w / 2, d / 2 - r);
+  s.quadraticCurveTo(w / 2, d / 2, w / 2 - r, d / 2);
+  s.lineTo(-w / 2 + r, d / 2);
+  s.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - r);
+  s.lineTo(-w / 2, -d / 2 + r);
+  s.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2);
+  const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.0005, h - bevel * 2), bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 6 });
+  g.translate(0, 0, -h / 2 + bevel);
+  g.rotateX(-Math.PI / 2);
+  return g;
+}
+// 갈퀴: 둥근 손잡이(끝 마개·손잡이 고무), 모서리 둥근 머리, 휜 갈퀴살
+function makeRake() {
+  const mats = {
+    handle: new THREE.MeshPhysicalMaterial({ color: '#e8c35a', roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.35 }),
+    dark: std('#1d1f22', 0.55),
+    grip: std('#2a2d31', 0.85)
+  };
+  const parts = [];
+  const handle = new THREE.CylinderGeometry(0.014, 0.014, 1.46, 16).rotateZ(Math.PI / 2).translate(0.77, 0.016, 0);
+  parts.push([handle, 'handle']);
+  const cap = new THREE.SphereGeometry(0.0155, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2).translate(1.5, 0.016, 0);
+  parts.push([cap, 'grip']);
+  parts.push([new THREE.CylinderGeometry(0.0165, 0.0165, 0.22, 16).rotateZ(Math.PI / 2).translate(1.38, 0.016, 0), 'grip']);
+  parts.push([new THREE.CylinderGeometry(0.019, 0.016, 0.06, 16).rotateZ(Math.PI / 2).translate(0.05, 0.018, 0), 'dark']);
+  parts.push([roundSlab(0.04, 0.54, 0.034, 0.012, 0.004).translate(0, 0.022, 0), 'dark']);
+  const tineGeo = () => {
+    const c = new THREE.QuadraticBezierCurve3(V(0, 0.012, 0), V(-0.03, 0.01, 0), V(-0.045, -0.006, 0));
+    return new THREE.TubeGeometry(c, 6, 0.0032, 6, false);
+  };
+  for (let i = 0; i < 17; i++) parts.push([tineGeo().translate(-0.012, 0.004, -0.25 + i * 0.03125), 'dark']);
+  return mergedGroup(parts, mats);
+}
 
-function makeBag(color) {
-  const g = new THREE.Group();
-  const body = new THREE.Group();
-  g.add(body);
-  const bagTex = tex(canvas(256, 256, (c, w, h) => {
-    c.fillStyle = '#f3f1ea';
+// 골프 가방(스탠드백): 박음질·로고를 그린 몸통, 둥근 테, 칸막이, 지퍼 주머니, 어깨끈, 받침 다리, 뜨개 헤드커버와 아이언
+function bagTextures(color) {
+  const shell = canvas(512, 512, (c, w, h) => {
+    c.fillStyle = '#efece4';
     c.fillRect(0, 0, w, h);
+    // 원단 결
+    const r = rng(5);
+    for (let i = 0; i < 2600; i++) {
+      const v = Math.floor(205 + r() * 50);
+      c.fillStyle = `rgba(${v},${v},${v - 8},0.25)`;
+      c.fillRect(r() * w, r() * h, 1 + r() * 2, 1);
+    }
     c.fillStyle = color;
-    c.fillRect(0, h * 0.18, w, h * 0.16);
-    c.fillRect(0, h * 0.72, w, h * 0.06);
+    c.fillRect(0, h * 0.16, w, h * 0.15);
+    c.fillRect(0, h * 0.74, w, h * 0.05);
     c.fillStyle = '#1f232b';
-    c.fillRect(0, h * 0.34, w, h * 0.03);
-    c.font = '400 40px Anton, Impact, sans-serif';
+    c.fillRect(0, h * 0.31, w, h * 0.028);
+    c.fillRect(0, h * 0.9, w, h * 0.1);
+    // 박음질(점선)
+    c.strokeStyle = 'rgba(40,40,40,0.55)';
+    c.lineWidth = 1.5;
+    c.setLineDash([5, 4]);
+    for (const y of [0.155, 0.315, 0.345, 0.735, 0.795, 0.895]) {
+      c.beginPath();
+      c.moveTo(0, h * y);
+      c.lineTo(w, h * y);
+      c.stroke();
+    }
+    for (const x of [0.02, 0.5, 0.98]) {
+      c.beginPath();
+      c.moveTo(w * x, h * 0.35);
+      c.lineTo(w * x, h * 0.73);
+      c.stroke();
+    }
+    c.setLineDash([]);
+    // 로고: 앞(그림 x 0.25 자리)
+    c.save();
+    c.translate(w * 0.25, h * 0.52);
+    c.fillStyle = '#1f232b';
+    c.font = '400 64px Anton, Impact, sans-serif';
     c.textAlign = 'center';
-    c.fillText('PCG', w * 0.25, h * 0.58);
-  }));
-  const prof = [[0, 0], [0.11, 0], [0.125, 0.03], [0.12, 0.6], [0.13, 0.78], [0.14, 0.84], [0.12, 0.86]].map(([r, y]) => new THREE.Vector2(r, y));
-  const shell = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), new THREE.MeshStandardMaterial({ map: bagTex, roughness: 0.6 }));
-  shell.castShadow = true;
-  body.add(shell);
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.018, 10, 28).rotateX(Math.PI / 2), std('#1f232b', 0.5));
-  collar.position.y = 0.85;
-  body.add(collar);
-  const pocket = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12).scale(0.09, 0.2, 0.05), std(color, 0.55));
-  pocket.position.set(0, 0.42, 0.12);
-  body.add(pocket);
-  // 헤드커버 씌운 우드 셋과 아이언 몇 자루
-  const coverMat = std(color, 0.7);
+    c.textBaseline = 'middle';
+    c.fillText('PCG', 0, 0);
+    c.fillStyle = color;
+    c.fillRect(-58, 38, 116, 6);
+    c.font = '700 15px "Pretendard Variable", sans-serif';
+    c.fillStyle = '#4a4d55';
+    c.fillText('PUTTING CLUB', 0, 60);
+    c.restore();
+  });
+  const knit = canvas(128, 128, (c, w, h) => {
+    c.fillStyle = color;
+    c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 6) {
+      for (let x = 0; x < w; x += 6) {
+        c.fillStyle = `rgba(0,0,0,${0.12 + ((x + y) % 12 ? 0 : 0.08)})`;
+        c.beginPath();
+        c.ellipse(x + 3, y + 3, 2.4, 3, 0.5, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.fillStyle = '#f4f4f0';
+    c.fillRect(0, h * 0.62, w, h * 0.1);
+    c.fillRect(0, h * 0.8, w, h * 0.05);
+  });
+  const st = tex(shell);
+  const kt = tex(knit);
+  kt.wrapS = kt.wrapT = THREE.RepeatWrapping;
+  return { st, kt };
+}
+function makeBag(color) {
+  const { st, kt } = bagTextures(color);
+  const mats = {
+    shell: new THREE.MeshStandardMaterial({ map: st, roughness: 0.62, bumpMap: st, bumpScale: 0.4 }),
+    dark: std('#1f232b', 0.5),
+    color: std(color, 0.55),
+    chrome: new THREE.MeshStandardMaterial({ color: '#d8dbe0', metalness: 1, roughness: 0.22 }),
+    knit: new THREE.MeshStandardMaterial({ map: kt, roughness: 0.95, bumpMap: kt, bumpScale: 1.2 }),
+    white: std('#f4f4f0', 0.9),
+    grip: std('#22252a', 0.8)
+  };
+  const parts = [];
+  const prof = [[0, 0], [0.1, 0], [0.118, 0.008], [0.126, 0.035], [0.122, 0.2], [0.12, 0.6], [0.126, 0.74], [0.134, 0.8], [0.138, 0.835]].map(([r, y]) => new THREE.Vector2(r, y));
+  parts.push([new THREE.LatheGeometry(prof, 40, -Math.PI / 2), 'shell']);
+  // 위 테와 칸막이
+  parts.push([new THREE.TorusGeometry(0.135, 0.017, 12, 40).rotateX(Math.PI / 2).translate(0, 0.845, 0), 'dark']);
+  parts.push([new THREE.CylinderGeometry(0.13, 0.13, 0.008, 40).translate(0, 0.84, 0), 'dark']);
+  for (const r of [0, Math.PI / 2]) parts.push([roundSlab(0.24, 0.012, 0.05, 0.004, 0.002).rotateY(r).translate(0, 0.855, 0), 'color']);
+  // 밑 받침 고무
+  parts.push([new THREE.TorusGeometry(0.112, 0.014, 10, 36).rotateX(Math.PI / 2).translate(0, 0.012, 0), 'dark']);
+  // 앞 주머니: 둥근 판을 몸통 곡면에 맞춰 굽힘 + 지퍼 + 손잡이
+  {
+    const pk = roundSlab(0.15, 0.36, 0.05, 0.03, 0.012);
+    pk.rotateX(Math.PI / 2);
+    const pp = pk.attributes.position;
+    for (let i = 0; i < pp.count; i++) {
+      const x = pp.getX(i);
+      const z = pp.getZ(i);
+      const a = x / 0.13;
+      const rr = 0.124 + z + 0.025;
+      pp.setXYZ(i, Math.sin(a) * rr, pp.getY(i) + 0.43, Math.cos(a) * rr);
+    }
+    pk.computeVertexNormals();
+    parts.push([pk, 'color']);
+    const zc = [];
+    for (let k = 0; k <= 12; k++) {
+      const a = (-0.065 + (k / 12) * 0.13) / 0.13;
+      zc.push(V(Math.sin(a) * 0.176, 0.6, Math.cos(a) * 0.176));
+    }
+    parts.push([new THREE.TubeGeometry(new THREE.CatmullRomCurve3(zc), 16, 0.0035, 6, false), 'dark']);
+    parts.push([roundSlab(0.012, 0.004, 0.03, 0.002, 0.001).translate(0.05, 0.585, 0.172), 'chrome']);
+  }
+  // 어깨끈(뒤쪽 위에서 아래로 고리)
+  {
+    const c = new THREE.CatmullRomCurve3([V(-0.11, 0.78, -0.06), V(-0.2, 0.62, -0.14), V(-0.2, 0.42, -0.16), V(-0.12, 0.3, -0.1)]);
+    parts.push([new THREE.TubeGeometry(c, 24, 0.012, 8, false).scale(1, 1, 1), 'dark']);
+    const c2 = new THREE.CatmullRomCurve3([V(0.11, 0.78, -0.06), V(0.2, 0.62, -0.14), V(0.2, 0.42, -0.16), V(0.12, 0.3, -0.1)]);
+    parts.push([new THREE.TubeGeometry(c2, 24, 0.012, 8, false), 'dark']);
+    parts.push([roundSlab(0.11, 0.05, 0.022, 0.012, 0.006).rotateX(1.2).translate(0, 0.66, -0.15), 'color']);
+  }
+  // 헤드커버 세 개(뜨개, 목 소매, 방울)
   for (let i = 0; i < 3; i++) {
-    const a = i * 2.1;
-    const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.25, 8), std('#2a2d33', 0.4));
-    sh.position.set(Math.cos(a) * 0.06, 0.95, Math.sin(a) * 0.06);
-    const cover = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12).scale(1, 0.8, 1.2), coverMat);
-    cover.position.set(Math.cos(a) * 0.06, 1.1, Math.sin(a) * 0.06);
-    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), std('#ffffff', 0.9));
-    pom.position.set(Math.cos(a) * 0.06, 1.15, Math.sin(a) * 0.06);
-    body.add(sh, cover, pom);
+    const a = i * 2.1 + 0.3;
+    const x = Math.cos(a) * 0.055;
+    const z = Math.sin(a) * 0.055;
+    parts.push([new THREE.CylinderGeometry(0.028, 0.032, 0.16, 16, 1, true).translate(x, 0.93, z), 'knit']);
+    const hc = new THREE.SphereGeometry(0.055, 20, 14);
+    hc.scale(1, 0.82, 1.22).rotateY(a).translate(x, 1.06, z);
+    parts.push([hc, 'knit']);
+    parts.push([new THREE.IcosahedronGeometry(0.019, 2).translate(x, 1.115, z), 'white']);
   }
-  const chrome = new THREE.MeshStandardMaterial({ color: '#d8dbe0', metalness: 1, roughness: 0.2 });
+  // 아이언 네 자루(그립·샤프트·헤드)
   for (let i = 0; i < 4; i++) {
-    const a = 0.6 + i * 0.5;
-    const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.3, 8), chrome);
-    sh.position.set(-Math.cos(a) * 0.07, 0.97, -Math.sin(a) * 0.05);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.03, 0.012), chrome);
-    head.position.set(-Math.cos(a) * 0.07 + 0.02, 1.12, -Math.sin(a) * 0.05);
-    head.rotation.z = 0.3;
-    body.add(sh, head);
+    const a = 3.6 + i * 0.42;
+    const x = Math.cos(a) * 0.075;
+    const z = Math.sin(a) * 0.07;
+    parts.push([new THREE.CylinderGeometry(0.0115, 0.0095, 0.2, 12).translate(x, 0.95 + i * 0.012, z), 'grip']);
+    parts.push([new THREE.CylinderGeometry(0.0125, 0.0125, 0.006, 12).translate(x, 1.053 + i * 0.012, z), 'grip']);
   }
-  body.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  // 받침 다리 두 개
-  const legMat = std('#1f232b', 0.5);
-  for (const s of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.82, 8), legMat);
-    leg.position.set(s * 0.09, 0.4, -0.2);
-    leg.rotation.x = 0.42;
-    leg.rotation.z = s * 0.1;
-    leg.castShadow = true;
-    g.add(leg);
+  const g = new THREE.Group();
+  const body = mergedGroup(parts, mats);
+  body.rotation.x = -0.3; // 다리에 기대어 뒤로 기울어진 모습
+  g.add(body);
+  // 받침 다리 두 개(끝 고무·위 경첩)
+  const legs = [];
+  for (const sgn of [-1, 1]) {
+    const top = V(sgn * 0.085, 0.72, -0.14).applyAxisAngle(V(1, 0, 0), -0.3);
+    const foot = V(sgn * 0.17, 0.0, -0.5);
+    const dir = foot.clone().sub(top);
+    const len = dir.length();
+    const q = new THREE.Quaternion().setFromUnitVectors(Y, dir.clone().normalize());
+    const leg = new THREE.CylinderGeometry(0.0075, 0.0075, len, 10).applyQuaternion(q).translate(...top.clone().addScaledVector(dir, 0.5).toArray());
+    legs.push([leg, 'dark']);
+    legs.push([new THREE.SphereGeometry(0.012, 10, 8).translate(foot.x, foot.y + 0.006, foot.z), 'grip']);
+    legs.push([new THREE.CylinderGeometry(0.014, 0.014, 0.03, 12).rotateZ(Math.PI / 2).translate(top.x, top.y, top.z), 'chrome']);
   }
-  body.rotation.x = 0.32; // 다리에 기대어 뒤로 기울어진 모습
+  g.add(mergedGroup(legs, mats));
   return g;
 }
 
@@ -617,16 +965,29 @@ export function createScene(cv) {
   // 깃대
   const flag = new THREE.Group();
   scene.add(flag);
-  const flagCloth = new THREE.PlaneGeometry(0.5, 0.36, 16, 8).translate(0.25, 0, 0);
+  // 깃발 천: 앞면과 뒷면을 따로 둬(뒷면은 uv 를 좌우로 뒤집음) 어느 쪽에서 봐도 숫자가 바로 읽힙니다.
+  const flagCloth = (() => {
+    const front = new THREE.PlaneGeometry(0.5, 0.36, 20, 10).translate(0.25, 0, 0);
+    const back = front.clone();
+    const uv = back.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+    const ix = back.index.array;
+    for (let i = 0; i < ix.length; i += 3) {
+      const t = ix[i + 1];
+      ix[i + 1] = ix[i + 2];
+      ix[i + 2] = t;
+    }
+    return mergeGeometries([front, back]);
+  })();
   const flagBase = flagCloth.attributes.position.array.slice();
-  const flagMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, side: THREE.DoubleSide });
+  const flagMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, side: THREE.FrontSide, shadowSide: THREE.DoubleSide });
   {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 2.13, 12), new THREE.MeshPhysicalMaterial({ color: '#f7f4ea', roughness: 0.25, clearcoat: 0.6 }));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 2.13, 16), new THREE.MeshPhysicalMaterial({ color: '#f7f4ea', roughness: 0.25, clearcoat: 0.6 }));
     pole.position.y = 2.13 / 2;
     pole.castShadow = true;
     const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.0065, 0.07, 12), new THREE.MeshStandardMaterial({ color: '#c9ccd1', metalness: 1, roughness: 0.3 }));
     ferrule.position.y = 0.035;
-    const top = new THREE.Mesh(new THREE.SphereGeometry(0.009, 10, 8), new THREE.MeshStandardMaterial({ color: '#f7f4ea', roughness: 0.3 }));
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 16, 12), new THREE.MeshPhysicalMaterial({ color: '#f7f4ea', roughness: 0.25, clearcoat: 0.6 }));
     top.position.y = 2.13;
     const cloth = new THREE.Mesh(flagCloth, flagMat);
     cloth.position.y = 1.92;
@@ -808,6 +1169,7 @@ export function createScene(cv) {
   }
 
   // 퍼팅하는 골퍼(플레이어 색마다 하나씩 만들어 둡니다)
+  const debugProps = { rake: null };
   const stance = new THREE.Group();
   scene.add(stance);
   const rigs = new Map();
@@ -822,6 +1184,28 @@ export function createScene(cv) {
     rig = rigs.get(color);
     ballMat.map = ballTex(color);
     ballMat.needsUpdate = true;
+  }
+  // 다른 색 골퍼를 쉬는 틈에 하나씩 미리 만들어 둡니다(처음 차례가 올 때 100ms 남짓 멈추지 않게). 보이게 하지는 않습니다.
+  // 이미 만든 색은 건너뜁니다.
+  // canRun: 지금 만들어도 되는지(경기 중이면 한 사람에 100ms 남짓 멈춤이 보이므로 대기실에서만). 안 되면 멈추고,
+  // 남은 색은 차례가 바뀔 때 화면이 어두워진 사이에 만듭니다(setGolfer).
+  function prewarm(colors, canRun = () => true) {
+    const todo = colors.filter((c) => !rigs.has(c));
+    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
+    const step = () => {
+      if (!canRun()) return;
+      const c = todo.shift();
+      if (!c) return;
+      if (!rigs.has(c)) {
+        const r = createPuttingGolfer(c);
+        r.root.visible = false;
+        rigs.set(c, r);
+        stance.add(r.root);
+      }
+      idle(step);
+    };
+    // 페이지가 막 떴을 때(소켓 연결·첫 홀 만들기)는 피해서 몇 초 뒤 대기실에서 시작합니다
+    setTimeout(() => idle(step), 6000);
   }
   function placeGolfer(x, z, heading) {
     stance.position.set(x, hole ? hole.heightAt(x, z) : 0, z);
@@ -925,20 +1309,17 @@ export function createScene(cv) {
     }
     // 나무
     {
-      const pineGeo = mergeGeometries([
-        new THREE.ConeGeometry(2.6, 4.2, 9, 1).translate(0, 3.6, 0),
-        new THREE.ConeGeometry(2.1, 3.6, 9, 1).translate(0, 5.6, 0),
-        new THREE.ConeGeometry(1.5, 3.0, 9, 1).translate(0, 7.4, 0)
-      ]);
-      const leafGeo = new THREE.IcosahedronGeometry(3.2, 1);
-      const lp = leafGeo.attributes.position;
-      for (let i = 0; i < lp.count; i++) {
-        const v = V(lp.getX(i), lp.getY(i), lp.getZ(i));
-        const n = 1 + Math.sin(v.x * 2.1) * Math.cos(v.y * 1.7) * Math.sin(v.z * 2.3) * 0.18;
-        lp.setXYZ(i, v.x * n, v.y * n * 0.85 + 5.6, v.z * n);
-      }
-      leafGeo.computeVertexNormals();
-      const trunkGeo = new THREE.CylinderGeometry(0.18, 0.32, 3.4, 7).translate(0, 1.7, 0);
+      // 거리 단계: 그린 가운데에서 가까운 나무(약 4분의 1)는 촘촘하게, 먼 나무는 면을 줄인 모양으로(실루엣은 같음)
+      const nearR = 44;
+      const isNear = (t) => Math.hypot(t.x - gcx, t.z - gcz) < nearR;
+      const near = trees.filter(isNear);
+      const farT = trees.filter((t) => !isNear(t));
+      const pineGeo = pineGeometry(6, 14, 7);
+      const pineGeoFar = pineGeometry(4, 10, 7);
+      const leafGeo = canopyGeometry(2, 5);
+      const leafGeoFar = canopyGeometry(1, 5);
+      const trunkGeo = trunkGeometry(12, 6);
+      const trunkGeoFar = trunkGeometry(8, 3);
       const mk = (geo, mat, list, colorFn) => {
         const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
         m.count = list.length;
@@ -952,18 +1333,28 @@ export function createScene(cv) {
           m.setMatrixAt(i, o.matrix);
           if (colorFn) m.setColorAt(i, colorFn(t, c));
         });
-        m.castShadow = true;
+        // 나무 그림자는 바닥 텍스처에 그려 두었고 그림자 상자도 골퍼 둘레라 그림자 패스에서 뺍니다(삼각형 절약)
+        m.castShadow = false;
         m.receiveShadow = true;
         holeGroup.add(m);
         disposeList.push(geo);
+        return m;
       };
-      const leafMat = std('#ffffff', 0.9, { flatShading: true });
-      mk(pineGeo, leafMat, trees.filter((t) => t.pine), (t, c) => c.setHSL(0.33 + t.tint * 0.04, 0.5, 0.11 + t.tint * 0.06));
-      mk(leafGeo, leafMat.clone(), trees.filter((t) => !t.pine), (t, c) => c.setHSL(0.24 + t.tint * 0.07, 0.55, 0.15 + t.tint * 0.08));
-      mk(trunkGeo, std('#5a4030', 0.9), trees, null);
+      const leafMat = leafy(std('#ffffff', 0.85, { vertexColors: true }), 1.6);
+      const canopyMat = leafy(std('#ffffff', 0.82, { vertexColors: true }), 1.1);
+      const barkMat = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 0.95, bumpMap: barkTexture(), bumpScale: 2.5 });
+      const pineCol = (t, c) => c.setHSL(0.33 + t.tint * 0.04, 0.48, 0.13 + t.tint * 0.06);
+      const leafCol = (t, c) => c.setHSL(0.22 + t.tint * 0.07, 0.5, 0.19 + t.tint * 0.08);
+      for (const [list, pg, lg, tg] of [[near, pineGeo, leafGeo, trunkGeo], [farT, pineGeoFar, leafGeoFar, trunkGeoFar]]) {
+        mk(pg, leafMat, list.filter((t) => t.pine), pineCol);
+        mk(lg, canopyMat, list.filter((t) => !t.pine), leafCol);
+        mk(tg, barkMat, list, null);
+      }
       // 지평선까지 이어지는 숲 띠
       const n = 1100;
-      const far = new THREE.InstancedMesh(new THREE.ConeGeometry(4, 13, 7).translate(0, 6.5, 0), std('#ffffff', 0.95, { flatShading: true }), n);
+      const farGeo = pineGeometry(2, 7, 13, true);
+      farGeo.scale(1.45, 1.4, 1.45).translate(0, -2.2, 0);
+      const far = new THREE.InstancedMesh(farGeo, std('#ffffff', 0.95, { vertexColors: true }), n);
       const o = new THREE.Object3D();
       const c = new THREE.Color();
       const r = rng(h.seed + 101);
@@ -1016,9 +1407,19 @@ export function createScene(cv) {
       const rake = makeRake();
       const x = b.x + b.rx * 0.35;
       const z = b.z - b.rz * 0.2;
-      rake.position.set(x, h.heightAt(x, z), z);
-      rake.rotation.y = 0.6 + h.seed;
+      const ry = 0.6 + h.seed;
+      const y0 = h.heightAt(x, z);
+      // 손잡이 끝(1.5m)까지 모래 높이를 따라 기울여 손잡이가 모래에 파묻히지 않게(가장 높은 점에 얹음)
+      let pitch = 0;
+      for (let k = 1; k <= 6; k++) {
+        const d = (k / 6) * 1.5;
+        const hy = h.heightAt(x + Math.cos(ry) * d, z - Math.sin(ry) * d) - y0;
+        pitch = Math.max(pitch, Math.atan2(hy, d));
+      }
+      rake.position.set(x, y0, z);
+      rake.rotation.set(0, ry, pitch);
       holeGroup.add(rake);
+      debugProps.rake = rake;
     }
     // 골프 가방: 출발점 왼쪽 그린 밖
     {
@@ -1176,6 +1577,7 @@ export function createScene(cv) {
       fp.setY(i, flagBase[i * 3 + 1] - x * x * 0.07 * amp);
     }
     fp.needsUpdate = true;
+    flagCloth.computeVertexNormals();
   }
 
   // ---------- 화면 효과 ----------
@@ -1349,11 +1751,18 @@ export function createScene(cv) {
   }
 
   const api = {
-    setHole, setGolfer, placeGolfer, setGolferVisible, golferPose, setBagColor,
+    setHole, setGolfer, prewarm, placeGolfer, setGolferVisible, golferPose, setBagColor,
     orientBall, rollBall, setMarkers, setAim, pullFlag, replaceFlag, flagIsIn,
-    frame, project, camera, renderer,
+    frame, project, camera, renderer, scene, stance,
     getHole: () => hole,
+    props: { get bag() { return bag; }, get rake() { return debugProps.rake; } }, // 캡처용(소품 가까이 보기)
     debugCam: null
   };
+  // ?cam=x,y,z,lx,ly,lz[,fov]: 카메라 고정(비교 캡처용). 없으면 아무것도 바꾸지 않습니다.
+  {
+    const cq = new URLSearchParams(location.search).get('cam');
+    const c = cq ? cq.split(',').map(Number) : null;
+    if (c && c.length >= 6 && c.every(Number.isFinite)) api.debugCam = { pos: c.slice(0, 3), look: c.slice(3, 6), fov: c[6] || null };
+  }
   return api;
 }

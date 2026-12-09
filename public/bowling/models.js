@@ -3,7 +3,9 @@
 // 3D 좌표: x = 가로, y = 위, z = -(파울 라인에서 핀 쪽 거리). 물리 좌표 (x, y) → three (x, 0, -y).
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { C, PIN_SPOTS } from './physics.mjs';
+import { holeGeometry, holeMaterial, holeMatrix, HOLES, capGeometry, capMaterial, makeFoulSensor, makeCurtain, canvasTexture } from './props.js';
 
 export const PIN_H = 0.381;
 export const LANE_LEN = C.PIT_Y; // 파울 라인에서 데크 끝까지
@@ -31,14 +33,14 @@ const PIN_PROFILE = [
   [0.0245, 0.37], [0.012, 0.379], [0, 0.381]
 ];
 let pinGeo = null;
-export function pinGeometry() {
-  if (pinGeo) return pinGeo;
+let pinGeoLite = null;
+function buildPinGeometry(steps, segs) {
   const curve = new THREE.SplineCurve(PIN_PROFILE.map(([r, h]) => new THREE.Vector2(r, h)));
-  const pts = curve.getPoints(70).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y));
+  const pts = curve.getPoints(steps).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y));
   pts[0].x = 0; pts[pts.length - 1].x = 0;
-  const g = new THREE.LatheGeometry(pts, 40);
-  // 높이에 따라 빨간 줄(목 부분 두 줄)과 밑동 살짝 어둡게
-  const pos = g.attributes.position;
+  const g = new THREE.LatheGeometry(pts, segs);
+  // 높이에 따라 빨간 줄(목 부분 두 줄)과 밑동 살짝 어둡게. uv 는 (둘레, 높이) 로 다시 펴서 무늬 그림이 높이를 따르게.
+  const pos = g.attributes.position, uv = g.attributes.uv;
   const col = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const h = pos.getY(i);
@@ -47,16 +49,59 @@ export function pinGeometry() {
     if (stripe(0.2575, 0.2645) || stripe(0.2755, 0.2825)) { r = 0.78; gr = 0.06; b = 0.07; }
     if (h < 0.012) { r = gr = b = 0.55; }
     col[i * 3] = r; col[i * 3 + 1] = gr; col[i * 3 + 2] = b;
+    uv.setY(i, h / PIN_H);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.computeVertexNormals();
-  pinGeo = g;
   return g;
+}
+export function pinGeometry() {
+  if (!pinGeo) pinGeo = buildPinGeometry(70, 40);
+  return pinGeo;
+}
+// 옆 레인 핀(인스턴스)용 가벼운 모양
+export function pinGeometryLite() {
+  if (!pinGeoLite) pinGeoLite = buildPinGeometry(34, 20);
+  return pinGeoLite;
+}
+// 핀 무늬: 목 아래 왕관 로고·글자, 몸통의 옅은 긁힘·공 맞은 자국(둘레 u, 높이 v)
+function pinTexture() {
+  return canvasTexture(1024, 512, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    const Y = (hm) => (1 - hm / PIN_H) * h;
+    const r = rnd;
+    // 몸통 긁힘(배 쪽에 많이)
+    for (let i = 0; i < 260; i++) {
+      const y = Y(0.04 + r() * 0.14), x = r() * w;
+      g.strokeStyle = `rgba(${120 + r() * 60},${110 + r() * 50},${100 + r() * 40},${0.08 + r() * 0.16})`;
+      g.lineWidth = 0.6 + r() * 1.2;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 26, y + (r() - 0.5) * 6); g.stroke();
+    }
+    // 공에 맞은 회색 얼룩 몇 개
+    for (let i = 0; i < 6; i++) {
+      const x = r() * w, y = Y(0.07 + r() * 0.08), rad = 8 + r() * 16;
+      const gr = g.createRadialGradient(x, y, 1, x, y, rad);
+      gr.addColorStop(0, 'rgba(110,100,95,.22)'); gr.addColorStop(1, 'rgba(110,100,95,0)');
+      g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    // 앞뒤 두 곳(u 0.0, 0.5)에 왕관 로고 + 글자(목 줄 아래, 높이 0.215~0.25)
+    for (const u of [0.0, 0.5, 1.0]) {
+      const cx = u * w, cy = Y(0.236);
+      g.fillStyle = '#c4161c';
+      g.beginPath();
+      const cw = 34, chh = 20;
+      g.moveTo(cx - cw / 2, cy + chh / 2); g.lineTo(cx - cw / 2, cy - chh / 4); g.lineTo(cx - cw / 4, cy + chh / 8); g.lineTo(cx, cy - chh / 2); g.lineTo(cx + cw / 4, cy + chh / 8); g.lineTo(cx + cw / 2, cy - chh / 4); g.lineTo(cx + cw / 2, cy + chh / 2); g.closePath(); g.fill();
+      g.font = '900 15px Anton, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('STRIKE CLUB', cx, Y(0.205));
+      g.font = '700 9px "Pretendard Variable", sans-serif'; g.fillStyle = '#7a1a1c';
+      g.fillText('TENPIN · USBC', cx, Y(0.192));
+    }
+  });
 }
 let pinMat = null;
 export function pinMaterial() {
   if (!pinMat) {
-    pinMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.28, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.1 });
+    pinMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, map: pinTexture(), roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.1 });
   }
   return pinMat;
 }
@@ -88,7 +133,6 @@ export function ballTexture(color) {
     g.globalAlpha = 1;
   });
 }
-const holeMat = new THREE.MeshStandardMaterial({ color: '#07080b', roughness: 0.9 });
 export function makeBall(color = '#ff5a5f') {
   const g = new THREE.Group();
   const roll = new THREE.Group(); // 굴러가는 회전(구멍도 같이 돎)
@@ -97,16 +141,13 @@ export function makeBall(color = '#ff5a5f') {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(C.BALL_R, 56, 36), mat);
   mesh.castShadow = true; mesh.receiveShadow = true;
   roll.add(mesh);
-  // 구멍 셋(엄지 하나·손가락 둘): 구면 위 한 점을 향해 놓습니다.
+  // 구멍 셋(엄지 하나·손가락 둘): 깊이 있는 지공 구멍(안쪽 어둠 + 둥근 턱)
   const holes = new THREE.Group();
-  const hole = (r, th, ph) => {
-    const d = new THREE.Mesh(new THREE.CircleGeometry(r, 20), holeMat);
-    const dir = new THREE.Vector3(Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph));
-    d.position.copy(dir.clone().multiplyScalar(C.BALL_R * 1.001));
-    d.lookAt(dir.clone().multiplyScalar(2));
+  for (const [r, th, ph] of HOLES) {
+    const d = new THREE.Mesh(holeGeometry(), holeMaterial());
+    holeMatrix(C.BALL_R, r, th, ph).decompose(d.position, d.quaternion, d.scale);
     holes.add(d);
-  };
-  hole(0.0125, 0.5, 0.2); hole(0.0105, 0.34, 1.35); hole(0.0105, 0.34, 1.9);
+  }
   roll.add(holes);
   g.userData = { roll, mat, mesh, color };
   return g;
@@ -219,10 +260,15 @@ export function makeLane(cx, { detailed = true, dim = false } = {}) {
     gut.position.set(side * (C.HALF + 0.117), 0, -LANE_LEN / 2);
     gut.receiveShadow = true;
     g.add(gut);
-    // 거터 바깥 덮개(카핑)
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.03, LANE_LEN + 0.4), S.dark);
-    cap.position.set(side * (C.HALF + 0.235 + 0.0175), -0.002, -LANE_LEN / 2 + 0.2);
+    // 거터 바깥 덮개(카핑): 둥근 윗면 몰딩
+    const cap = new THREE.Mesh(capGeometry(LANE_LEN + 0.4), capMaterial());
+    cap.position.set(side * (C.HALF + 0.235 + 0.03), -0.002, -LANE_LEN / 2 + 0.2);
+    cap.receiveShadow = true;
     g.add(cap);
+    // 파울 라인 센서(양옆)
+    const fs = makeFoulSensor();
+    fs.position.set(side * (C.HALF + 0.235 + 0.03), 0.03, 0.06);
+    g.add(fs);
   }
   if (detailed) {
     // 점(어프로치 앞 7개) · 화살표(파울 라인에서 4.5m 정도, 7개)
@@ -245,6 +291,13 @@ export function makeLane(cx, { detailed = true, dim = false } = {}) {
       void z; void arGeo;
       g.add(a);
     }
+    // 핀 자리 표시(데크 위 작은 원 열 개)
+    const spotGeo = new THREE.CircleGeometry(0.03, 20);
+    for (const sp of PIN_SPOTS) {
+      const d = new THREE.Mesh(spotGeo, S.inlay);
+      d.rotation.x = -Math.PI / 2; d.position.set(sp.x, 0.0012, -sp.y);
+      g.add(d);
+    }
     // 레인 중간 근접 표식 (유도 점 2열)
     for (let k = 0; k < 5; k++) {
       const row = new THREE.Mesh(new THREE.CircleGeometry(0.008, 10), S.inlay);
@@ -255,75 +308,63 @@ export function makeLane(cx, { detailed = true, dim = false } = {}) {
   return g;
 }
 
-// 핀세터 하우징 + 마스킹 유닛 + 피트 + 스윕 바
-export function makePinsetter(cx, { logo = 'STRIKE\nCLUB', detailed = true } = {}) {
-  const S = shared();
+// 핀세터 아래: 피트(데크 뒤 낮은 바닥) + 주름 커튼 + 턱 + 스윕 바. 간판·처마는 scene 이 모든 레인에 한 장(props.makeFascia)으로.
+const PS = {};
+function pinsetterShared() {
+  if (PS.ok) return PS;
+  PS.pitMat = new THREE.MeshStandardMaterial({ color: '#0b0c10', roughness: 0.8 });
+  PS.lipMat = new THREE.MeshStandardMaterial({ color: '#16110f', roughness: 0.6 });
+  PS.curtain = makeCurtain(1.6, 1.5);
+  PS.plate = new THREE.MeshPhysicalMaterial({
+    color: '#ffffff', roughness: 0.35, metalness: 0.6, clearcoat: 0.6, envMapIntensity: 1.1,
+    map: canvasTexture(512, 64, (c, w, h) => {
+      c.fillStyle = '#2b303b'; c.fillRect(0, 0, w, h);
+      // 노랑·검정 사선(경고 띠) 가운데, 양 끝은 금속
+      c.save(); c.beginPath(); c.rect(w * 0.08, h * 0.22, w * 0.84, h * 0.56); c.clip();
+      for (let x = -h; x < w + h; x += 22) { c.fillStyle = (x / 22) % 2 ? '#f2c230' : '#15161a'; c.beginPath(); c.moveTo(x, h); c.lineTo(x + 11, h); c.lineTo(x + 11 + h, 0); c.lineTo(x + h, 0); c.closePath(); c.fill(); }
+      c.restore();
+      c.fillStyle = 'rgba(255,255,255,.25)'; c.fillRect(0, 2, w, 2); c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(0, h - 4, w, 3);
+    })
+  });
+  PS.cap = new THREE.MeshStandardMaterial({ color: '#f4f4f4', roughness: 0.35, metalness: 0.1 });
+  PS.arm = new THREE.MeshStandardMaterial({ color: '#4a4f5a', metalness: 0.7, roughness: 0.35 });
+  PS.ok = true;
+  return PS;
+}
+export function makePinsetter(cx) {
+  const P = pinsetterShared();
   const g = new THREE.Group();
   g.position.x = cx;
   const zb = -LANE_LEN;
-  // 피트(데크 뒤 낮은 바닥)
-  const pit = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.5), new THREE.MeshStandardMaterial({ color: '#0b0c10', roughness: 0.8 }));
+  const pit = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.5), P.pitMat);
   pit.position.set(0, -0.5, zb - 0.75);
   g.add(pit);
-  const cushion = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.9, 0.12), new THREE.MeshStandardMaterial({ color: '#2a1610', roughness: 0.95 }));
-  cushion.position.set(0, -0.1, zb - 1.45);
-  cushion.receiveShadow = true;
-  g.add(cushion);
-  // 데크 끝 벽(피트 쪽 턱)
-  const lip = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 0.04), new THREE.MeshStandardMaterial({ color: '#16110f', roughness: 0.6 }));
+  // 피트 뒤 커튼(주름진 천)
+  const curtain = new THREE.Mesh(P.curtain.geometry, P.curtain.material);
+  curtain.position.set(0, 0.2, zb - 1.42);
+  curtain.receiveShadow = true;
+  g.add(curtain);
+  // 데크 끝 턱(피트 쪽)
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 0.04), P.lipMat);
   lip.position.set(0, -0.25, zb - 0.02);
   g.add(lip);
-  // 마스킹 유닛(핀 위를 덮는 상자) — 앞면에 로고 간판
-  const housing = new THREE.Group();
-  const bodyMat = new THREE.MeshPhysicalMaterial({ color: '#171b27', roughness: 0.42, metalness: 0.3, clearcoat: 0.5, envMapIntensity: 0.9 });
-  const box = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.25, 1.6), bodyMat);
-  box.position.set(0, 1.55, zb - 0.85);
-  box.castShadow = detailed;
-  housing.add(box);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.82), new THREE.MeshBasicMaterial({
-    map: canvasTex(512, 280, (c, w, h) => {
-      const gr = c.createLinearGradient(0, 0, w, h);
-      gr.addColorStop(0, '#15203a'); gr.addColorStop(1, '#1f1536');
-      c.fillStyle = gr; c.fillRect(0, 0, w, h);
-      c.strokeStyle = '#ff9a3c'; c.lineWidth = 5; c.strokeRect(10, 10, w - 20, h - 20);
-      c.strokeStyle = '#3ee6d6'; c.lineWidth = 3; c.strokeRect(20, 20, w - 40, h - 40);
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.font = '900 84px Anton, Impact, sans-serif';
-      const lines = logo.split('\n');
-      lines.forEach((l, i) => {
-        c.fillStyle = i ? '#3ee6d6' : '#ffd23a';
-        c.shadowColor = i ? '#3ee6d6' : '#ff9a3c'; c.shadowBlur = 22;
-        c.fillText(l, w / 2, h / 2 + (i - (lines.length - 1) / 2) * 96);
-      });
-    }), toneMapped: false
-  }));
-  sign.position.set(0, 1.62, zb - 0.045 + 0.0);
-  sign.position.z = zb - 0.05;
-  housing.add(sign);
-  // 앞쪽 처마(핀 위 어두운 영역)와 커튼 느낌의 줄무늬
-  const eave = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.35), new THREE.MeshStandardMaterial({ color: '#0a0c12', roughness: 0.6 }));
-  eave.position.set(0, 0.88, zb - 0.1);
-  housing.add(eave);
-  g.add(housing);
-  // 스윕 바: 가로 막대 + 양쪽 끝 흰 캡 + 팔
+  // 스윕 바: 경고 띠를 칠한 둥근 판 + 양 끝 흰 캡 + 위로 가는 팔
   const sweep = new THREE.Group();
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.62, 16), new THREE.MeshStandardMaterial({ color: '#b9bfcb', metalness: 0.8, roughness: 0.3 }));
-  bar.rotation.z = Math.PI / 2;
+  const bar = new THREE.Mesh(new RoundedBoxGeometry(1.46, 0.15, 0.028, 3, 0.012), P.plate);
   bar.castShadow = true;
   sweep.add(bar);
-  for (const s of [-1, 1]) {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 16), new THREE.MeshStandardMaterial({ color: '#f4f4f4', roughness: 0.4 }));
-    cap.rotation.z = Math.PI / 2; cap.position.x = s * 0.82;
+  for (const s2 of [-1, 1]) {
+    const cap = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.17, 0.05, 3, 0.018), P.cap);
+    cap.position.x = s2 * 0.74;
     sweep.add(cap);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.5, 0.05), new THREE.MeshStandardMaterial({ color: '#4a4f5a', metalness: 0.6, roughness: 0.4 }));
-    arm.position.set(s * 0.8, 0.27, 0);
+    const arm = new THREE.Mesh(new RoundedBoxGeometry(0.035, 0.5, 0.045, 2, 0.012), P.arm);
+    arm.position.set(s2 * 0.74, 0.32, 0);
     sweep.add(arm);
   }
   sweep.position.set(0, 0.9, zb + 0.5);
   g.add(sweep);
   g.userData.sweep = sweep;
   g.userData.zb = zb;
-  void S;
   return g;
 }
 
@@ -340,22 +381,42 @@ export function makePinRack(parent, cx) {
 }
 
 // ---------- 점수 모니터(천장) ----------
+const MON = (() => {
+  const c = {};
+  const once = (k, f) => () => c[k] || (c[k] = f());
+  return {
+    frame: once('frame', () => new THREE.MeshPhysicalMaterial({ color: '#0e1118', roughness: 0.35, metalness: 0.5, clearcoat: 0.6, clearcoatRoughness: 0.2 })),
+    bezel: once('bezel', () => new THREE.MeshStandardMaterial({ color: '#3a404c', roughness: 0.3, metalness: 0.8 })),
+    led: once('led', () => new THREE.MeshBasicMaterial({ color: '#3ee6d6', toneMapped: false })),
+    rod: once('rod', () => new THREE.MeshStandardMaterial({ color: '#2a2f3a', metalness: 0.8, roughness: 0.35 }))
+  };
+})();
 export function makeMonitor(w = 1.9, h = 1.1) {
   const g = new THREE.Group();
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.1), new THREE.MeshStandardMaterial({ color: '#0e1118', roughness: 0.4, metalness: 0.5 }));
+  const frame = new THREE.Mesh(new RoundedBoxGeometry(w + 0.12, h + 0.12, 0.1, 3, 0.03), MON.frame());
   g.add(frame);
+  // 화면 둘레 안쪽 테(살짝 밝은 금속)와 아래 상표 점
+  const bezel = new THREE.Mesh(new RoundedBoxGeometry(w + 0.03, h + 0.03, 0.02, 2, 0.008), MON.bezel());
+  bezel.position.z = 0.043;
+  g.add(bezel);
+  const led = new THREE.Mesh(new THREE.CircleGeometry(0.008, 10), MON.led());
+  led.position.set(w / 2 - 0.04, -h / 2 - 0.035, 0.0505);
+  g.add(led);
   const canvas = document.createElement('canvas');
   canvas.width = 1024; canvas.height = Math.round(1024 * h / w);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
-  screen.position.z = 0.052;
+  screen.position.z = 0.0545;
   g.add(screen);
-  // 매다는 줄
+  // 매다는 봉 + 위아래 고정쇠
   for (const s of [-1, 1]) {
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 3, 6), new THREE.MeshStandardMaterial({ color: '#2a2f3a', metalness: 0.7, roughness: 0.4 }));
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 3, 12), MON.rod());
     rod.position.set(s * (w / 2 - 0.1), h / 2 + 1.5, -0.02);
     g.add(rod);
+    const clamp = new THREE.Mesh(new RoundedBoxGeometry(0.06, 0.05, 0.06, 2, 0.012), MON.rod());
+    clamp.position.set(s * (w / 2 - 0.1), h / 2 + 0.07, -0.02);
+    g.add(clamp);
   }
   g.userData = { canvas, tex, ctx: canvas.getContext('2d') };
   return g;
@@ -389,57 +450,6 @@ export function drawMonitor(mon, rows, o = {}) {
     g.fillStyle = '#c3cce2'; g.fillText(r.marks || '', w - 250, y + (rh - 8) / 2);
   });
   tex.needsUpdate = true;
-}
-
-// ---------- 볼 리턴 · 볼 랙 ----------
-export function makeBallReturn(color = '#d8352f') {
-  const g = new THREE.Group();
-  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.34, 40, 20, 0, TAU, 0, Math.PI / 2), new THREE.MeshPhysicalMaterial({ color, roughness: 0.2, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.2 }));
-  hood.scale.set(1, 0.7, 1.35);
-  hood.position.y = 0.47;
-  hood.castShadow = true;
-  g.add(hood);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.5, 1.05), new THREE.MeshPhysicalMaterial({ color: '#1a1d26', roughness: 0.35, metalness: 0.5, clearcoat: 0.4 }));
-  body.position.y = 0.25; body.castShadow = true; body.receiveShadow = true;
-  g.add(body);
-  // 공이 나오는 입구(어두운 반원)
-  const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24, 0, Math.PI), new THREE.MeshBasicMaterial({ color: '#030304' }));
-  mouth.position.set(0, 0.5, 0.36);
-  mouth.rotation.y = 0;
-  g.add(mouth);
-  // 손 말림용 송풍구 (손바닥 모양 원형 격자)
-  const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 20), new THREE.MeshStandardMaterial({ color: '#8c93a3', metalness: 0.8, roughness: 0.3 }));
-  vent.position.set(0, 0.505, -0.35);
-  g.add(vent);
-  return g;
-}
-export function makeBallRack(colors) {
-  const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: '#2b3038', roughness: 0.4, metalness: 0.5 });
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.5), wood);
-  base.position.y = 0.04; g.add(base);
-  const balls = [];
-  const tiers = [[0.0, 0.0, 6], [0.14, 0.18, 5]];
-  void tiers;
-  // 2단 선반: 아래 4개, 위 3개
-  const rows = [{ y: 0.16, n: 4, off: 0 }, { y: 0.34, n: 3, off: 0.5 }];
-  let k = 0;
-  for (const r of rows) {
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.03, 0.4), wood);
-    shelf.position.set(0, r.y - 0.12, 0);
-    g.add(shelf);
-    for (let i = 0; i < r.n; i++) {
-      const b = makeBall(colors[k % colors.length]);
-      b.position.set((i - (r.n - 1) / 2) * 0.3, r.y + 0.0, 0);
-      b.scale.setScalar(1);
-      b.rotation.y = rnd() * TAU;
-      g.add(b); balls.push(b); k++;
-    }
-  }
-  const back = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 0.03), wood);
-  back.position.set(0, 0.3, -0.2); g.add(back);
-  g.userData.balls = balls;
-  return g;
 }
 
 // ---------- 좌석 · 카펫 ----------

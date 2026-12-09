@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -141,24 +141,46 @@ const bedTex = (() => {
       for (let x = -10; x <= W + 10; x += 8) g.lineTo(x, y0 + Math.sin(x * 0.045 + k) * 6 + Math.sin(x * 0.11) * 2);
       g.stroke();
     }
-    // 자갈(이음매를 넘는 것은 반대편에도)
-    const pebble = (x, y, rx, ry, a, v) => {
+    // 자갈(이음매를 넘는 것은 반대편에도): 돌마다 위가 밝고 아래 한쪽에만 옅은 그림자(테두리 선 없이),
+    // 따뜻한·찬 돌 섞임. 여러 개가 모여 있는 자갈 무더기와 비어 있는 모래 자리를 둡니다.
+    const pebble = (x, y, rx, ry, a, v, warm) => {
       for (const ox of [-W, 0, W]) {
         for (const oy of [-H, 0, H]) {
-          const gr = g.createRadialGradient(x + ox - rx * 0.3, y + oy - ry * 0.3, 0, x + ox, y + oy, Math.max(rx, ry));
-          gr.addColorStop(0, `rgb(${v + 40},${v + 38},${v + 34})`);
-          gr.addColorStop(0.7, `rgb(${v},${v - 2},${v - 6})`);
-          gr.addColorStop(1, `rgba(${v - 50},${v - 52},${v - 56},0.9)`);
+          const px = x + ox;
+          const py = y + oy;
+          if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
+          g.fillStyle = 'rgba(70,70,70,.28)';
+          g.beginPath();
+          g.ellipse(px + rx * 0.25, py + ry * 0.35, rx * 1.08, ry * 1.08, a, 0, TAU);
+          g.fill();
+          const gr = g.createRadialGradient(px - rx * 0.35, py - ry * 0.35, 0, px, py, Math.max(rx, ry) * 1.05);
+          gr.addColorStop(0, `rgb(${v + 34 + warm},${v + 32},${v + 30 - warm})`);
+          gr.addColorStop(0.75, `rgb(${v + warm},${v - 2},${v - 4 - warm})`);
+          gr.addColorStop(1, `rgb(${v - 22 + warm},${v - 24},${v - 26 - warm})`);
           g.fillStyle = gr;
           g.beginPath();
-          g.ellipse(x + ox, y + oy, rx, ry, a, 0, TAU);
+          g.ellipse(px, py, rx, ry, a, 0, TAU);
           g.fill();
         }
       }
     };
-    for (let i = 0; i < 260; i++) {
-      const rr = 2 + Math.pow(r(), 2.2) * 9;
-      pebble(r() * W, r() * H, rr, rr * (0.6 + r() * 0.35), r() * 3, 110 + r() * 90);
+    const heaps = [];
+    for (let i = 0; i < 14; i++) heaps.push([r() * W, r() * H, 20 + r() * 40]);
+    for (let i = 0; i < 420; i++) {
+      let x;
+      let y;
+      if (r() < 0.65) {
+        const [hx, hy, hr] = heaps[Math.floor(r() * heaps.length)];
+        const a = r() * TAU;
+        const d = Math.sqrt(r()) * hr;
+        x = (hx + Math.cos(a) * d + W) % W;
+        y = (hy + Math.sin(a) * d + H) % H;
+      } else {
+        x = r() * W;
+        y = r() * H;
+      }
+      const rr = 1.5 + Math.pow(r(), 2.6) * 9;
+      pebble(x, y, rr, rr * (0.6 + r() * 0.35), r() * 3, 120 + r() * 80, (r() - 0.5) * 24);
     }
   }));
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -541,6 +563,11 @@ export function createScene(cvEl) {
   }
 
   // ---------- 나무 ----------
+  // 활엽수: 혹 여러 개를 합친 둥근 수관(매끈한 면, 바깥으로 편 노멀, 아래·안쪽이 어두운 정점 색, 잎 무늬 텍스처)
+  // 침엽수: 가장자리가 들쭉날쭉 처진 층 여러 겹(층마다 아래가 어둡게). 줄기는 뿌리 쪽이 퍼지고 껍질 무늬.
+  // 가까운 나무(눈에서 55m 안, 경기 시선 안쪽)는 촘촘한 모양으로, 방향별 네 덩어리로 나눠 화면 밖 덩어리는 그리지 않습니다.
+  // 수면 반사에는 가까운 나무도 성긴 모양으로 그립니다(water 의 onBeforeRender 에서 바꿔 끼움).
+  const treeSwap = { hi: [], lo: [] };
   {
     const r = rng(23);
     const spots = [];
@@ -557,35 +584,243 @@ export function createScene(cvEl) {
       const front = z > 45 && Math.abs(x) < 40 ? 0.7 : 1;
       spots.push({ x, z, y: h, s: (0.55 + r() * 0.6) * front, pine: r() < 0.38, rot: r() * TAU, tint: r() });
     }
-    const pineGeo = mergeGeometries([
-      new THREE.ConeGeometry(2.4, 4.4, 9, 1).translate(0, 3.8, 0),
-      new THREE.ConeGeometry(1.95, 3.8, 9, 1).translate(0, 5.9, 0),
-      new THREE.ConeGeometry(1.4, 3.2, 9, 1).translate(0, 7.8, 0),
-      new THREE.ConeGeometry(0.8, 2.2, 8, 1).translate(0, 9.4, 0)
-    ]);
-    const leafGeo = (() => {
-      const parts = [];
-      const v = new THREE.Vector3();
-      for (let k = 0; k < 4; k++) {
-        const g = new THREE.IcosahedronGeometry(2.2 + k * 0.25, 1);
+    // 선착장 뒤 둑(경기 시선 밖): 성긴 모양 나무 띠. x 로 잘게 나눈 덩어리라 앞을 볼 때는 통째로 그리지 않습니다.
+    const back = [];
+    for (let i = 0; i < 6000 && back.length < 150; i++) {
+      const x = (r() - 0.5) * 90;
+      const z = -9 - Math.pow(r(), 0.8) * 26;
+      if (lakeQ(x, z) < 1.09) continue;
+      const h = terrainH(x, z);
+      if (h < 0.5) continue;
+      back.push({ x, z, y: h, s: 0.6 + r() * 0.55, pine: r() < 0.45, rot: r() * TAU, tint: r(), back: true });
+    }
+    const v = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    // 상자 투영 uv(면 방향에 따라 xz / zy / xy). 잎 무늬가 늘어나지 않게
+    const boxUV = (g, k) => {
+      const p = g.attributes.position;
+      const nn = g.attributes.normal;
+      const uv = new Float32Array(p.count * 2);
+      for (let i = 0; i < p.count; i++) {
+        const ax = Math.abs(nn.getX(i));
+        const ay = Math.abs(nn.getY(i));
+        const az = Math.abs(nn.getZ(i));
+        const x = p.getX(i);
+        const y = p.getY(i);
+        const z = p.getZ(i);
+        if (ay > ax && ay > az) uv.set([x * k, z * k], i * 2);
+        else if (ax > az) uv.set([z * k, y * k], i * 2);
+        else uv.set([x * k, y * k], i * 2);
+      }
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    };
+    // 수관 한 그루: lobes = [x, y, z, 반지름, 세분], 혹마다 울퉁불퉁하게. 노멀은 수관 가운데에서 바깥으로 반쯤 폅니다.
+    const canopy = (lobes, seed) => {
+      const rr = rng(seed);
+      const parts = lobes.map(([x, y, z, rad, det]) => {
+        let g = new THREE.IcosahedronGeometry(rad, det);
+        g.deleteAttribute('uv');
+        g = mergeVertices(g);
         const p = g.attributes.position;
+        const ph = rr() * 10;
         for (let i = 0; i < p.count; i++) {
           v.set(p.getX(i), p.getY(i), p.getZ(i));
-          const n = 1 + Math.sin(v.x * 2.1 + k) * Math.cos(v.y * 1.7) * Math.sin(v.z * 2.3) * 0.2;
-          p.setXYZ(i, v.x * n, v.y * n * 0.85, v.z * n);
+          const d = 1 + 0.16 * Math.sin(v.x * 2.3 + ph) * Math.cos(v.y * 1.9 - ph) * Math.sin(v.z * 2.1 + ph * 0.7)
+            + 0.07 * Math.sin(v.x * 5.3 + v.z * 4.1 + ph) + 0.04 * Math.sin(v.y * 9.1 + v.x * 7.7);
+          p.setXYZ(i, x + v.x * d, y + v.y * d * 0.86, z + v.z * d);
         }
-        const off = [[0, 6.2, 0], [1.4, 5.2, 0.6], [-1.3, 5.4, -0.5], [0.2, 7.4, -0.3]][k];
-        g.translate(off[0], off[1], off[2]);
-        parts.push(g);
+        return g;
+      });
+      const g = mergeGeometries(parts);
+      g.computeVertexNormals();
+      let cy = 0;
+      let maxR = 0;
+      for (const L of lobes) cy += L[1] / lobes.length;
+      const p = g.attributes.position;
+      const nn = g.attributes.normal;
+      const col = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) maxR = Math.max(maxR, Math.hypot(p.getX(i), p.getY(i) - cy, p.getZ(i)));
+      for (let i = 0; i < p.count; i++) {
+        v.set(p.getX(i), p.getY(i) - cy, p.getZ(i));
+        const out = v.length() / maxR;
+        n.set(nn.getX(i), nn.getY(i), nn.getZ(i)).multiplyScalar(0.45).addScaledVector(v.normalize(), 0.55).normalize();
+        nn.setXYZ(i, n.x, n.y, n.z);
+        // 위·바깥은 밝게, 아래·안쪽(혹 사이 골)은 어둡게
+        const up = clamp((p.getY(i) - cy + 2.2) / 4.2, 0, 1);
+        const ao = clamp(0.35 + 0.65 * Math.pow(out, 1.6), 0, 1) * (0.55 + 0.45 * up);
+        col.set([ao * 0.98, ao, ao * 0.9 + 0.05 * up], i * 3);
       }
-      const m = mergeGeometries(parts);
-      m.computeVertexNormals();
-      return m;
-    })();
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 4, 7).translate(0, 2, 0);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      boxUV(g, 0.55);
+      return g;
+    };
+    // 큰 혹 여섯 + 가장자리·아래에 작은 잎 뭉치 넷(윤곽이 매끈한 공처럼 보이지 않게)
+    const leafHi = canopy([[0, 7.0, 0, 2.05, 2], [1.35, 5.75, 0.55, 1.75, 2], [-1.25, 5.95, -0.6, 1.8, 2], [0.15, 5.6, -1.35, 1.6, 2], [-0.35, 5.3, 1.3, 1.55, 2], [0.5, 4.75, 0.1, 1.3, 1],
+      [2.45, 6.2, -0.5, 0.75, 1], [-2.35, 5.2, 0.7, 0.8, 1], [0.9, 7.9, 1.0, 0.85, 1], [-1.5, 4.4, -1.4, 0.72, 1]], 5);
+    const leafLo = canopy([[0, 6.6, 0, 2.3, 1], [1.4, 5.3, 0.6, 1.9, 1], [-1.3, 5.45, -0.5, 1.95, 1], [0.2, 5.0, -1.2, 1.6, 0]], 5);
+    // 침엽수 층: 열린 원뿔, 아래 가장자리를 들쭉날쭉 처지게. 층 밑면은 짙은 얕은 원뿔로 막음
+    const pine = (tiers, segs, seed) => {
+      const rr = rng(seed);
+      const parts = [];
+      tiers.forEach(([R, h, y], ti) => {
+        const ph = rr() * 6;
+        let g = new THREE.ConeGeometry(R, h, segs, 3, true);
+        g.deleteAttribute('uv');
+        g = mergeVertices(g);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const yy = p.getY(i);
+          const k = (h / 2 - yy) / h; // 0 꼭대기 → 1 아래 가장자리
+          const a = Math.atan2(p.getZ(i), p.getX(i));
+          // 가지 끝마다 바깥으로 뾰족, 가지 사이는 들어가고 더 처짐(층마다 가지 수가 다름)
+          const nb = 7 + ti;
+          const tip = Math.pow(Math.abs(Math.cos((a * nb) / 2 + ph)), 0.6);
+          const jag = 1 + k * k * (0.2 * (tip - 0.55) + 0.07 * Math.sin(a * 13 + ph * 2));
+          p.setXYZ(i, p.getX(i) * jag, yy - k * k * (0.26 + 0.22 * (1 - tip) + 0.08 * Math.sin(a * 5 + ph)) * R * 0.35, p.getZ(i) * jag);
+        }
+        g.translate(0, y, 0);
+        const c = new Float32Array(p.count * 3);
+        for (let i = 0; i < p.count; i++) {
+          const k = clamp((y + h / 2 - p.getY(i)) / h, 0, 1);
+          const t = 0.5 + 0.5 * (ti / (tiers.length - 1));
+          const ao = (0.45 + 0.55 * (1 - Math.pow(Math.abs(k - 0.62) / 0.62, 2))) * (0.75 + 0.25 * t);
+          c.set([ao * 0.95, ao, ao * 0.95], i * 3);
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+        parts.push(g);
+        // 밑면
+        let u = new THREE.ConeGeometry(R * 0.92, h * 0.28, segs, 1, true);
+        u.deleteAttribute('uv');
+        u = mergeVertices(u);
+        u.rotateX(Math.PI);
+        u.translate(0, y - h / 2 + h * 0.1, 0);
+        u.setAttribute('color', new THREE.BufferAttribute(new Float32Array(u.attributes.position.count * 3).fill(0.4), 3));
+        parts.push(u);
+      });
+      const g = mergeGeometries(parts);
+      g.computeVertexNormals();
+      boxUV(g, 0.9);
+      return g;
+    };
+    const pineHi = pine([[2.5, 3.0, 3.4], [2.15, 2.8, 4.9], [1.8, 2.6, 6.3], [1.45, 2.4, 7.6], [1.05, 2.1, 8.8], [0.62, 1.8, 9.9]], 22, 7);
+    const pineLo = pine([[2.4, 4.4, 3.8], [1.95, 3.8, 5.9], [1.4, 3.2, 7.8], [0.8, 2.2, 9.4]], 9, 7);
+    const trunkGeo = (segs, hs) => {
+      const g = new THREE.CylinderGeometry(0.15, 0.27, 4.6, segs, hs, hs < 3).translate(0, 2.2, 0);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i);
+        const fl = 1 + 0.55 * Math.max(0, 0.7 - y) / 0.7; // 뿌리 쪽으로 퍼짐
+        const a = Math.atan2(p.getZ(i), p.getX(i));
+        const w = 1 + 0.08 * Math.sin(a * 3 + y * 1.3);
+        p.setX(i, p.getX(i) * fl * w);
+        p.setZ(i, p.getZ(i) * fl * w);
+      }
+      g.computeVertexNormals();
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, p.getY(i) * 0.5);
+      // 줄기 윗부분에서 갈라져 수관 속으로 들어가는 굵은 가지 넷(수관 아래로 살짝 보임). 먼 나무(성긴 줄기)에는 달지 않습니다.
+      if (segs < 8) return g;
+      const parts = [g];
+      const up = new THREE.Vector3(0, 1, 0);
+      for (const [a, y0, len, tilt] of [[0.3, 3.1, 2.3, 0.75], [2.2, 3.5, 2.1, 0.7], [4.1, 3.3, 2.2, 0.8], [5.4, 3.9, 1.6, 0.55]]) {
+        const b = new THREE.CylinderGeometry(0.045, 0.1, len, Math.max(4, segs - 4), 1, true).translate(0, len / 2, 0);
+        const dir = new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt));
+        b.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir)).translate(0, y0, 0);
+        const bu = b.attributes.uv;
+        const bp = b.attributes.position;
+        for (let i = 0; i < bu.count; i++) bu.setXY(i, bu.getX(i) * 1.2, bp.getY(i) * 0.5);
+        parts.push(b);
+      }
+      return mergeGeometries(parts.map((x) => (x.index ? x.toNonIndexed() : x)));
+    };
+    // 잎·솔잎 무늬(무채색: 색은 인스턴스 색이 정함). 텍스처로 색 얼룩 + 요철
+    const leafTex = tex(cv(256, 256, (g, W, H) => {
+      const q = rng(3);
+      g.fillStyle = '#a0a0a0';
+      g.fillRect(0, 0, W, H);
+      // 이음매 없이 반복되게 가장자리를 넘는 것은 반대편에도 그립니다.
+      const wrap = (x, y, rad, f) => {
+        for (const ox of [-W, 0, W]) for (const oy of [-H, 0, H]) if (x + ox > -rad && x + ox < W + rad && y + oy > -rad && y + oy < H + rad) f(x + ox, y + oy);
+      };
+      // 큰 그늘 얼룩(잎 뭉치 사이 골)
+      for (let i = 0; i < 26; i++) {
+        const x = q() * W;
+        const y = q() * H;
+        const rad = 18 + q() * 30;
+        wrap(x, y, rad, (px, py) => {
+          const gr = g.createRadialGradient(px, py, 0, px, py, rad);
+          gr.addColorStop(0, 'rgba(40,40,40,.45)');
+          gr.addColorStop(1, 'rgba(40,40,40,0)');
+          g.fillStyle = gr;
+          g.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+        });
+      }
+      // 잎: 위가 밝고 아래가 어두운 작은 타원
+      for (let i = 0; i < 1500; i++) {
+        const x = q() * W;
+        const y = q() * H;
+        const l = 120 + q() * 135;
+        const rot = q() * TAU;
+        const a = 4 + q() * 5;
+        const b = 2.2 + q() * 2.4;
+        wrap(x, y, a + 2, (px, py) => {
+          g.save();
+          g.translate(px, py);
+          g.rotate(rot);
+          g.fillStyle = `rgb(${l * 0.55},${l * 0.55},${l * 0.55})`;
+          g.beginPath();
+          g.ellipse(0.8, 1.2, a, b, 0, 0, TAU);
+          g.fill();
+          g.fillStyle = `rgb(${l},${l},${l})`;
+          g.beginPath();
+          g.ellipse(0, 0, a, b, 0, 0, TAU);
+          g.fill();
+          g.restore();
+        });
+      }
+    }), true);
+    leafTex.wrapS = leafTex.wrapT = THREE.RepeatWrapping;
+    const needleTex = tex(cv(128, 128, (g, W, H) => {
+      const q = rng(4);
+      g.fillStyle = '#8a8a8a';
+      g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 900; i++) {
+        const x = q() * W;
+        const y = q() * H;
+        const l = 90 + q() * 150;
+        g.strokeStyle = `rgb(${l},${l},${l})`;
+        g.lineWidth = 1 + q();
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + (q() - 0.5) * 10, y + 4 + q() * 8);
+        g.stroke();
+      }
+    }), true);
+    needleTex.wrapS = needleTex.wrapT = THREE.RepeatWrapping;
+    const leafMat = std('#ffffff', 0.88, { vertexColors: true, map: leafTex, bumpMap: leafTex, bumpScale: 1.2 });
+    const pineMat = std('#ffffff', 0.9, { vertexColors: true, map: needleTex, bumpMap: needleTex, bumpScale: 1.2 });
+    const trunkMat = std('#ffffff', 0.92, { map: barkTex, color: '#8f7a64' });
+    // 방향별 덩어리(가까운 나무만): 눈에서 본 방위각
+    const angOf = (t) => Math.atan2(-(t.x - EYE.x), t.z - EYE.z) / RD;
+    const NEAR = 55;
+    const groups = new Map();
+    for (const t of back) {
+      const key = `b${Math.floor((t.x + 45) / 15)}`;
+      if (!groups.has(key)) groups.set(key, { near: false, list: [] });
+      groups.get(key).list.push(t);
+    }
+    for (const t of spots) {
+      const a = angOf(t);
+      // 경기 시선(좌우 약 ±43°) 밖 나무는 가까워도 성긴 모양으로
+      const near = Math.hypot(t.x - EYE.x, t.z - EYE.z) < NEAR && Math.abs(a) < 52;
+      const sec = near ? (a < -22 ? 0 : a < 0 ? 1 : a < 22 ? 2 : 3) : 9;
+      const key = `${near ? 'n' : 'f'}${sec}`;
+      if (!groups.has(key)) groups.set(key, { near, list: [] });
+      groups.get(key).list.push(t);
+    }
+    const o = new THREE.Object3D();
     const mk = (geo, mat, list, colorFn) => {
       const m = new THREE.InstancedMesh(geo, mat, list.length);
-      const o = new THREE.Object3D();
       const c = new THREE.Color();
       list.forEach((t, i) => {
         o.position.set(t.x, t.y - 0.3, t.z);
@@ -595,12 +830,35 @@ export function createScene(cvEl) {
         m.setMatrixAt(i, o.matrix);
         if (colorFn) m.setColorAt(i, colorFn(t, c));
       });
+      m.computeBoundingSphere();
       scene.add(m);
+      return m;
     };
-    const leafMat = std('#ffffff', 0.9, { flatShading: true });
-    mk(pineGeo, leafMat, spots.filter((t) => t.pine), (t, c) => c.setHSL(0.33 + t.tint * 0.04, 0.42, 0.13 + t.tint * 0.06));
-    mk(leafGeo, leafMat.clone(), spots.filter((t) => !t.pine), (t, c) => c.setHSL(0.22 + t.tint * 0.07, 0.5, 0.2 + t.tint * 0.1));
-    mk(trunkGeo, std('#5a4532', 0.9), spots, null);
+    const pineCol = (t, c) => c.setHSL(0.34 + t.tint * 0.04, 0.36, 0.25 + t.tint * 0.08);
+    const leafCol = (t, c) => c.setHSL(0.21 + t.tint * 0.07, 0.46, 0.37 + t.tint * 0.13);
+    for (const { near, list } of groups.values()) {
+      const pines = list.filter((t) => t.pine);
+      const leafs = list.filter((t) => !t.pine);
+      if (pines.length) {
+        const m = mk(near ? pineHi : pineLo, pineMat, pines, pineCol);
+        if (near) {
+          treeSwap.hi.push(m);
+          const lo = mk(pineLo, pineMat, pines, pineCol);
+          lo.visible = false;
+          treeSwap.lo.push(lo);
+        }
+      }
+      if (leafs.length) {
+        const m = mk(near ? leafHi : leafLo, leafMat, leafs, leafCol);
+        if (near) {
+          treeSwap.hi.push(m);
+          const lo = mk(leafLo, leafMat, leafs, leafCol);
+          lo.visible = false;
+          treeSwap.lo.push(lo);
+        }
+      }
+      mk(trunkGeo(near ? 10 : 5, near ? 5 : 2), trunkMat, list, null);
+    }
   }
 
   // ---------- 갈대(바람에 흔들림) ----------
@@ -890,9 +1148,17 @@ export function createScene(cvEl) {
   }
 
   // ---------- 선착장 끝과 구석 소품 ----------
-  scene.add(makeDock());
   {
+    const dock = makeDock();
+    // 판자 밑 그늘판은 물 반사에서 뺍니다(밑면이 비칠 일이 없음).
+    const shade = dock.getObjectByName('deckShade');
+    if (shade) shade.layers.set(L_UNDER);
+    scene.add(dock);
+  }
+  {
+    // 선착장 위 소품의 물 반사는 선착장 판자 밑에 가려 보이지 않으므로 반사에서 뺍니다(삼각형 절약).
     const tb = makeTackle();
+    tb.traverse((o) => o.layers.set(L_UNDER));
     tb.position.set(DOCK.x1 - 0.4, DOCK.y, DOCK.z1 - 0.3);
     tb.rotation.y = Math.PI + 0.45;
     scene.add(tb);
@@ -1007,6 +1273,17 @@ export function createScene(cvEl) {
   water.renderOrder = 5;
   scene.add(water);
   const wU = water.material.uniforms;
+  // 반사 그림에는 가까운 나무도 성긴 모양으로(반사는 반 해상도라 차이가 안 보이고 삼각형만 줄어듭니다).
+  {
+    const reflect = water.onBeforeRender;
+    water.onBeforeRender = function (...args) {
+      for (const m of treeSwap.hi) m.visible = false;
+      for (const m of treeSwap.lo) m.visible = true;
+      reflect.apply(this, args);
+      for (const m of treeSwap.hi) m.visible = true;
+      for (const m of treeSwap.lo) m.visible = false;
+    };
+  }
 
   // ---------- 물결 고리 ----------
   const ripples = [];
@@ -1313,6 +1590,8 @@ export function createScene(cvEl) {
   ];
   function makeRig(p) {
     const rod = makeRod(p.color);
+    // 손잡이·릴은 반사 자리가 선착장 밑이라 반사에 그리지 않습니다(블랭크·가이드는 물 위로 뻗어 반사에 남김).
+    rod.rod.traverse((o) => o.layers.set(L_UNDER));
     scene.add(rod.root);
     const line = newLine();
     scene.add(line);
@@ -1730,6 +2009,25 @@ export function createScene(cvEl) {
     }
   }
 
+  // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정해 같은 자리에서 모형을 비교합니다.
+  // 없으면 아무것도 바뀌지 않습니다. 낚싯대 자리·시야 판정은 baseCam 이라 그대로입니다.
+  // 시험 중에는 camera.userData.pin 배열을 바꿔 다른 자리로 옮길 수 있습니다(null 이면 원래 시선).
+  {
+    const c = (new URLSearchParams(location.search).get('cam') || '').split(',').map(Number);
+    camera.userData.pin = (c.length === 6 || c.length === 7) && c.every(Number.isFinite) ? c : null;
+  }
+  function pinCamera() {
+    const c = camera.userData.pin;
+    if (!c) return;
+    camera.position.set(c[0], c[1], c[2]);
+    camera.lookAt(c[3], c[4], c[5]);
+    const fov = c[6] > 0 ? c[6] : EYE.fov;
+    if (camera.fov !== fov) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
   // ---------- 매 프레임 ----------
   function frame(now, dt, v) {
     const t = now / 1000;
@@ -1739,6 +2037,7 @@ export function createScene(cvEl) {
     // 숨 쉬듯 아주 조금 흔들리는 시선
     camera.position.set(EYE.x + Math.sin(t * 0.23) * 0.006, EYE.y + Math.sin(t * 0.85) * 0.005, EYE.z);
     camera.rotation.set(-EYE.pitch * RD + Math.sin(t * 0.85 + 0.6) * 0.0022 + Math.sin(t * 0.31) * 0.0015, Math.PI + Math.sin(t * 0.27) * 0.0024, Math.sin(t * 0.19) * 0.0012);
+    pinCamera();
     camera.updateMatrixWorld();
 
     if (v.fish) updateFish(v.fish, dt);

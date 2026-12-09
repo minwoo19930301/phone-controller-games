@@ -9,7 +9,7 @@ import { createTutorialBoard } from '/common/tutorial-board.js';
 import { sendHaptic } from '/common/haptics.js';
 import { MODES, MODE, THEMES, THEME, makeSheet, drawSheet, drawSwatch, silhouette, aspectOf, fmtDate, rrect, SANS, ANTON, heartPath, starPath, sparkPath } from './frames.js';
 import { drawItems, drawItem, cleanItem, cleanPoints, Q, STICKERS, PEN_COLORS } from './deco.js';
-import { drawAvatar, avatarCanvas, POSES, GROUP_HEART } from './avatar.js';
+import { drawAvatar, avatarCanvas, avatarReady, avatarStats, avatarPrewarm, avatarGate, POSES, GROUP_HEART } from './avatar.js';
 import { sfx, audio } from './sfx.js';
 import { t as T, mountSwitcher } from '/common/i18n.js';
 mountSwitcher(document.getElementById('langBox'), { reload: true, compact: true }); // 대기실 구석 언어 고르기(촬영 중엔 대기실이 숨어 안 보입니다)
@@ -163,7 +163,7 @@ function syncPlayers() {
     x.bot = p.bot;
     if (p.bot) {
       x.cam = 'bot';
-      if (!x.cv) { x.cv = document.createElement('canvas'); x.cv.width = 240; x.cv.height = 300; }
+      if (!x.cv) { x.cv = document.createElement('canvas'); x.cv.width = 504; x.cv.height = 360; }
     }
   }
   for (const [s, x] of info) if (x.bot && !list.some((p) => p.slot === s && p.bot)) info.delete(s);
@@ -599,8 +599,41 @@ function startSession() {
   };
   for (const v of views) v.remove();
   views = S.sheets.map((sh) => new SheetView($('stage'), sh, studioOpts));
+  // 봇 3D 사람: 이 판 포즈에 필요한 표정만 미리 만들기 시작(첫 컷 소개에서 기다림, 아래 holdBots)
+  const botSlots = slots.filter((s) => (info.get(s) || {}).bot);
+  if (botSlots.length) avatarPrewarm(botSlots, S.shots.map((sh) => botPoseOf(S, sh)));
   setPhase('shoot');
   runShoot(S);
+}
+
+// ---------- 봇 3D 사람 만들기 때 맞추기 ----------
+// hero 사람 하나 만드는 데 0.2~0.6초 화면이 멈춥니다. 카운트다운·찰칵 중엔 만들지 않고(꼭 필요한 사람이 없을 때만 예외),
+// 컷 소개에서 필요한 사람이 없으면 소개를 잠깐(최대 3초) 늘려 그동안 만듭니다. 첫 컷은 미리 만들기가 다 끝날 때까지.
+const botPoseOf = (S0, shot) => (S0.mode === 'pose' ? shot.prompt.k : shot.prompt.k || 'smile');
+function botsReady(S0) {
+  const shot = S0.shots[S0.idx];
+  if (!shot) return true;
+  return S0.active.every((s) => !(info.get(s) || {}).bot || avatarReady(s, botPoseOf(S0, shot)));
+}
+avatarGate(() => {
+  if (!S || G.phase !== 'shoot' || S.warming) return true;
+  if (S.step === 'review' || S.step === 'done') return true;
+  return !botsReady(S);
+});
+async function holdBots(S0, first) {
+  const ok = () => S === S0 && G.phase === 'shoot';
+  if (!S0.active.some((s) => (info.get(s) || {}).bot)) return;
+  const done = () => {
+    if (!ok()) return true;
+    if (!botsReady(S0)) return false;
+    if (!first) return true;
+    const st = avatarStats();
+    return Boolean(st && st.queued === 0);
+  };
+  if (done()) return;
+  S0.warming = true;
+  await until(done, 3000);
+  S0.warming = false;
 }
 
 // ---------- 촬영 ----------
@@ -667,6 +700,8 @@ async function takeShot(S0, shot, shooters, retry) {
   layoutStudio(false);
   renderSide(true);
   pushState();
+  await holdBots(S0, S0.idx === 0 && !retry);
+  if (!ok()) return;
   await nap(retry ? 900 : S0.cfg.intro);
   if (!ok()) return;
   // 2) 3-2-1
@@ -798,13 +833,15 @@ function landPhoto(S0, key, img, slot, seq) {
   sendHaptic(socket, slot, 'success', 1);
   renderSide();
 }
-function botPhoto(S0, shot, slot, seq) {
+function botPhoto(S0, shot, slot, seq, tries = 0) {
   if (S !== S0 || S0.seqOf.get(`${S0.shots.indexOf(shot)}:${slot}`) !== seq) return;
+  // 3D 사람이 아직 만들어지는 중이면 잠깐 기다립니다(최대 약 4초).
+  if (!avatarReady(slot, botPoseOf(S0, shot)) && tries < 25) { setTimeout(() => botPhoto(S0, shot, slot, seq, tries + 1), 160); return; }
   const sub = subOf(S0, slot, shot.cut);
   const a = sub ? aspectOf(sub) : 0.75;
   const w = a >= 1 ? 900 : Math.round(900 * a);
   const h = a >= 1 ? Math.round(900 / a) : 900;
-  const pose = S0.mode === 'pose' ? shot.prompt.k : shot.prompt.k || 'smile';
+  const pose = botPoseOf(S0, shot);
   const c = avatarCanvas(w, h, { slot, pose, badge: 'BOT', color: colorOf(slot), t: 1.3 });
   landPhoto(S0, keyOf(S0, slot, shot.cut), c, slot);
 }
@@ -1547,11 +1584,22 @@ function frame() {
     lastBot = t;
     for (const [slot, x] of info) {
       if (!x.bot || !x.cv) continue;
+      // 보이는 봇만 그립니다: 대기실은 모두(폴라로이드·견본 띠), 촬영 중엔 지금 찍는 사람만, 그 밖의 단계엔 안 보임.
+      if (G.phase !== 'lobby' && !(S && G.phase === 'shoot' && S.active.includes(slot))) continue;
       let pose = 'smile';
+      let asp = 1.4; // 대기실 폴라로이드·견본 띠 칸
+      let long = 420;
       if (S && G.phase === 'shoot') {
         const shot = S.shots[S.idx];
-        if (shot && S.active.includes(slot)) pose = shot.prompt.k || 'smile';
+        if (shot && S.active.includes(slot)) {
+          pose = shot.prompt.k || 'smile';
+          const sub = subOf(S, slot, shot.cut);
+          if (sub) { asp = aspectOf(sub); long = 640; } // 지금 찍는 칸 비율 그대로(거울에 크게 보임)
+        }
       }
+      const cw = Math.round(asp >= 1 ? long : long * asp);
+      const ch = Math.round(asp >= 1 ? long / asp : long);
+      if (x.cv.width !== cw || x.cv.height !== ch) { x.cv.width = cw; x.cv.height = ch; }
       drawAvatar(x.cv.getContext('2d'), x.cv.width, x.cv.height, { slot, t: t / 1000, pose, badge: 'BOT', color: colorOf(slot) });
     }
   }
@@ -1631,5 +1679,6 @@ window.__booth = {
   lobby: () => backToLobby(),
   burst: () => botBurst(),
   settings,
-  png: () => (S && S.result ? S.result.all.url : null)
+  png: () => (S && S.result ? S.result.all.url : null),
+  portrait: () => avatarStats()
 };

@@ -3,9 +3,12 @@
 // buildHole(hole, course, scene, quality) → { group, update(dt, camera), dispose(), sun, setShadowFocus, setPin, setTee, setWind, exposure, stats }
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { outline, drawMinimap, vnoise, fbm } from './core.js';
 import { fieldCanvas, paintRect, detailCanvas, waterNormalCanvas, cloudCanvas, groundColor } from './paint.js';
 import * as M from './models.js';
+import { makeFlagstick, makeCup, makeTeeMarker } from '../course-props.js';
+import { makeHoleSign } from '../tee-props.js';
 
 const RD = Math.PI / 180;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -73,7 +76,8 @@ function buildTerrainGeometry(hole, Q) {
   for (const t of hole.teeBoxes) add(t.x - 11, t.x + 11, t.z - 11, t.z + 11, Q.sub);
   for (const b of hole._.bunkers) {
     const r = b.s.R + 3;
-    add(b.s.cx - r, b.s.cx + r, b.s.cz - r, b.s.cz + r, Math.max(2, Q.sub / 2));
+    // 벙커 턱(가파른 모래 벽)이 각져 보이지 않게 그린과 같은 촘촘함으로 나눕니다
+    add(b.s.cx - r, b.s.cx + r, b.s.cz - r, b.s.cz + r, Q.sub);
   }
   // 겹치거나 맞닿은 조각은 합칩니다
   for (let changed = true; changed;) {
@@ -371,7 +375,7 @@ function farMaterial(detailTex) {
 }
 
 // 지형 재질: 칠한 바닥 + 그린·티 고해상도 덧그림 + 가까울수록 잔디 결
-function terrainMaterial(mainTex, insets, detailTex) {
+export function terrainMaterial(mainTex, insets, detailTex) {
   const mat = new THREE.MeshStandardMaterial({ map: mainTex, roughness: 0.94, metalness: 0 });
   const U = {
     uDetail: { value: detailTex },
@@ -483,21 +487,6 @@ function worldUV(g, scale) {
   return g;
 }
 
-// 깃발 천 그림(홀 번호)
-function flagCanvas(color, num) {
-  const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 172;
-  const g = cv.getContext('2d');
-  g.fillStyle = color;
-  g.fillRect(0, 0, 256, 172);
-  g.fillStyle = 'rgba(255,255,255,.95)';
-  g.font = '900 120px Anton, Pretendard, sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(String(num), 128, 92);
-  return cv;
-}
 // 티 안내판(코스·홀 번호·파·거리·작은 지도)
 function signCanvas(hole, course) {
   const cv = document.createElement('canvas');
@@ -679,15 +668,16 @@ export function buildHole(hole, course, scene, quality = 'high') {
   focus(teeN.x, hole.teeHeight(), teeN.z, 30);
 
   // 구름
-  const cloudTex = canvasTex(cloudCanvas(hole.seed));
-  textures.push(cloudTex);
+  // 뭉게구름 그림 세 장을 돌려 씁니다(모양이 되풀이되어 보이지 않게)
+  const cloudTexs = [0, 1, 2].map((k) => canvasTex(cloudCanvas(hole.seed * 7 + k)));
+  textures.push(...cloudTexs);
   const clouds = [];
   {
     const cl = env.clouds;
     const r = mulberry(hole.seed * 3 + 1);
-    const cmat = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false, fog: false, opacity: cl.opacity });
+    const cmats = cloudTexs.map((map) => new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, opacity: cl.opacity }));
     for (let i = 0; i < cl.n; i++) {
-      const s = new THREE.Sprite(cmat);
+      const s = new THREE.Sprite(cmats[i % 3]);
       const a = r() * Math.PI * 2;
       const d = 1300 + r() * 1500;
       s.position.set(teeN.x + Math.sin(a) * d, cl.y[0] + r() * (cl.y[1] - cl.y[0]), teeN.z + 200 + Math.cos(a) * d);
@@ -812,7 +802,8 @@ export function buildHole(hole, course, scene, quality = 'high') {
     const parts = M.treeParts(kind);
     const tint = tintFor(course, base);
     for (const part of parts) {
-      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, side: part.side || THREE.FrontSide, flatShading: Boolean(part.flat) });
+      // 잎·덤불(색을 받는 부분)은 잎 무늬 재질, 줄기·바위는 그대로
+      const mat = part.tint && base !== 'rock' && base !== 'boulder' && base !== 'flower' ? M.foliageMaterial({ roughness: 0.86, side: part.side || THREE.FrontSide, flatShading: Boolean(part.flat) }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, side: part.side || THREE.FrontSide, flatShading: Boolean(part.flat) });
       dressMats.push(mat);
       stats.tris += instanced(group, part.geo, mat, items, (o, it) => {
         o.position.set(it.x, it.y - (base === 'rock' || base === 'boulder' ? 0.25 * it.s : 0.12), it.z);
@@ -823,30 +814,18 @@ export function buildHole(hole, course, scene, quality = 'high') {
     }
   }
 
-  // 깃발과 컵
+  // 깃발과 컵(course-props.js: 유리섬유 깃대·페룰·색 띠, 앞뒤로 읽히는 천, 라이너가 보이는 컵)
   const flagColor = FLAG_COLORS[course.id] || '#e23b3b';
-  const flagTex = canvasTex(flagCanvas(flagColor, hole.number));
-  textures.push(flagTex);
   const pinG = new THREE.Group();
   pinG.name = 'pin';
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 2.3, 10), new THREE.MeshStandardMaterial({ color: '#f4f1e8', roughness: 0.4 }));
-  pole.position.y = 1.15;
-  pole.castShadow = true;
-  pinG.add(pole);
-  const clothGeo = new THREE.PlaneGeometry(0.62, 0.42, 14, 6).translate(0.31, 0, 0);
-  const clothBase = clothGeo.attributes.position.array.slice();
-  const flagPivot = new THREE.Group();
-  flagPivot.position.y = 2.06;
-  const cloth = new THREE.Mesh(clothGeo, new THREE.MeshStandardMaterial({ map: flagTex, roughness: 0.75, side: THREE.DoubleSide }));
-  cloth.castShadow = true;
-  flagPivot.add(cloth);
-  pinG.add(flagPivot);
-  const cup = new THREE.Mesh(new THREE.CircleGeometry(0.054, 28).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#0d0d0d', roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-  cup.position.y = 0.004;
+  const stick = makeFlagstick({ color: flagColor, num: hole.number });
+  extraDispose.push(() => stick.dispose());
+  pinG.add(stick.group);
+  const clothGeo = stick.clothGeo;
+  const clothBase = stick.clothBase;
+  const flagPivot = stick.pivot;
+  const cup = makeCup();
   pinG.add(cup);
-  const liner = new THREE.Mesh(new THREE.RingGeometry(0.054, 0.061, 28).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-  liner.position.y = 0.005;
-  pinG.add(liner);
   group.add(pinG);
   let pinNow = { ...hole.pin };
   function setPin(p) {
@@ -858,39 +837,27 @@ export function buildHole(hole, course, scene, quality = 'high') {
   setPin(hole.pin);
 
   // 티 마커(난이도별 색)와 안내판
-  const markerGeo = course.theme === 'links' || course.theme === 'alpine' ? new THREE.CylinderGeometry(0.09, 0.11, 0.2, 12).translate(0, 0.1, 0) : new THREE.SphereGeometry(0.1, 16, 12).translate(0, 0.08, 0);
+  const markerStyle = course.theme === 'links' || course.theme === 'alpine' ? 'block' : 'ball';
   for (const t of hole.teeBoxes) {
-    const mat = new THREE.MeshStandardMaterial({ color: TEE_COLORS[t.key], roughness: 0.35 });
     for (const s of [-1, 1]) {
-      const m = new THREE.Mesh(markerGeo, mat);
+      const m = makeTeeMarker(TEE_COLORS[t.key], markerStyle);
       const lx = t.uz;
       const lz = -t.ux;
       m.position.set(t.x + t.ux * 1.2 + lx * s * 2.7, t.y, t.z + t.uz * 1.2 + lz * s * 2.7);
-      m.castShadow = true;
+      m.rotation.y = Math.atan2(t.ux, t.uz) + s * 0.2;
       group.add(m);
     }
   }
-  const signTex = canvasTex(signCanvas(hole, course));
-  textures.push(signTex);
   {
+    // 코스 안내판(작은 지도): 깎은 기둥·테 두른 판·박공 지붕(tee-props.js)
     const t = hole.teeBoxes.find((b) => b.key === 'normal');
     const rx = -t.uz;
     const rz = t.ux;
     const sx = t.x + rx * (t.hw + 2.4) - t.ux * 3;
     const sz = t.z + rz * (t.hw + 2.4) - t.uz * 3;
-    const sg = new THREE.Group();
-    const wood = new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 0.8 });
-    for (const s of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 0.08), wood);
-      post.position.set(s * 0.52, 0.75, 0);
-      post.castShadow = true;
-      sg.add(post);
-    }
-    const board = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 0.06), [wood, wood, wood, wood, new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 }), wood]);
-    board.position.y = 1.15;
-    board.castShadow = true;
-    sg.add(board);
-    sg.position.set(sx, hole.heightRaw(sx, sz), sz);
+    const sg = makeHoleSign({ canvas: signCanvas(hole, course) });
+    extraDispose.push(() => sg.userData.dispose());
+    sg.position.set(sx, hole.heightRaw(sx, sz) - 0.03, sz);
     // 판 앞면이 티 뒤(카메라) 쪽을 보도록
     sg.rotation.y = Math.atan2(-t.ux, -t.uz) + 0.5;
     group.add(sg);
@@ -926,12 +893,14 @@ export function buildHole(hole, course, scene, quality = 'high') {
       const px = x - uz * (off + 1.5);
       const pz = z + ux * (off + 1.5);
       if (hole.surface(px, pz) === 'water') continue;
+      // 둥근 머리 말뚝: 흰 몸통(밑동은 흙 묻은 띠), 색 머리(둥근 윗면), 사이 홈
       const post = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 10), new THREE.MeshStandardMaterial({ color: '#f4f1e8', roughness: 0.5 }));
-      body.position.y = 0.45;
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.22, 10), new THREE.MeshStandardMaterial({ color: postMat[Dm], roughness: 0.4 }));
-      top.position.y = 0.92;
-      post.add(body, top);
+      const body = new THREE.Mesh(new THREE.LatheGeometry([[0.0, 0.0], [0.072, 0.0], [0.07, 0.8], [0.064, 0.81]].map(([r, y]) => new THREE.Vector2(r, y)), 20), new THREE.MeshPhysicalMaterial({ color: '#f4f1e8', roughness: 0.45, clearcoat: 0.5 }));
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.076, 0.1, 20), new THREE.MeshStandardMaterial({ color: '#6b5a45', roughness: 0.95 }));
+      foot.position.y = 0.04;
+      const top = new THREE.Mesh(new THREE.LatheGeometry([[0.064, 0.0], [0.076, 0.01], [0.076, 0.2], [0.06, 0.24], [0.0, 0.255]].map(([r, y]) => new THREE.Vector2(r, y)), 20), new THREE.MeshPhysicalMaterial({ color: postMat[Dm], roughness: 0.35, clearcoat: 0.6 }));
+      top.position.y = 0.81;
+      post.add(body, foot, top);
       post.traverse((o) => (o.castShadow = true));
       post.position.set(px, hole.heightRaw(px, pz), pz);
       group.add(post);
@@ -962,8 +931,12 @@ export function buildHole(hole, course, scene, quality = 'high') {
     edge(B.x1, B.z0, B.x1, B.z1);
     edge(B.x0, B.z1, B.x1, B.z1);
     if (spots.length) {
-      const geo = new THREE.BoxGeometry(0.07, 1.0, 0.07).translate(0, 0.5, 0);
-      const mat = new THREE.MeshStandardMaterial({ color: '#f6f6f2', roughness: 0.5 });
+      // 팔각 말뚝 + 뾰족한 머리(모서리가 빛을 받게)
+      const geo = mergeGeometries([
+        new THREE.CylinderGeometry(0.036, 0.038, 0.94, 8).rotateY(Math.PI / 8).translate(0, 0.47, 0),
+        new THREE.ConeGeometry(0.036, 0.07, 8).rotateY(Math.PI / 8).translate(0, 0.975, 0)
+      ]);
+      const mat = new THREE.MeshStandardMaterial({ color: '#f6f6f2', roughness: 0.5, flatShading: true });
       stats.tris += instanced(group, geo, mat, spots, (o, it) => {
         o.position.set(it.x, it.y, it.z);
         o.rotation.set(0, 0, 0);

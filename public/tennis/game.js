@@ -209,6 +209,11 @@ const game = {
   log: [],
   debug: { pressures: [], rallies: [] }
 };
+// 시험용 카메라 고정: ?cam=x,y,z,lx,ly,lz[,fov]. 없으면 아무것도 바꾸지 않습니다.
+{
+  const cv = (params.get('cam') || '').split(',').map(Number);
+  if (cv.length >= 6 && cv.every(Number.isFinite)) game.camOverride = { pos: cv.slice(0, 3), look: cv.slice(3, 6), fov: cv[6] || 34 };
+}
 
 function makePl(info, kind, team, idx) {
   return {
@@ -1616,9 +1621,10 @@ function tick() {
     return;
   }
   const now = nowMs();
-  const dtR = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  const rawDt = Math.max(0, (now - last) / 1000);
+  const dtR = Math.min(0.05, rawDt);
   last = now;
-  frame(now, dtR, true);
+  frame(now, dtR, true, rawDt);
   requestAnimationFrame(tick);
 }
 // 시험용 빨리 감기: 화면을 그리지 않고 경기 시계를 sec 초만큼 진행합니다(백그라운드 탭에서도 동작).
@@ -1631,7 +1637,7 @@ function fastForward(sec, step = 1 / 30, draw = false) {
   last = nowMs();
   return { phase: game.phase, state: game.match && game.match.state, games: game.match && game.match.games, points: game.match && game.match.points };
 }
-function frame(now, dtR, draw) {
+function frame(now, dtR, draw, rawDt = dtR) {
   const m = game.phase === 'lobby' ? game.demo : game.match;
   let ball = null;
   if (m) ball = updateMatch(m, now, dtR);
@@ -1653,7 +1659,7 @@ function frame(now, dtR, draw) {
   if (!draw) return;
   if (game.camOverride) camv = game.camOverride;
   view.setCamera(camv);
-  view.update(dtR, now);
+  view.update(dtR, now, rawDt);
   view.render();
 
   // HUD

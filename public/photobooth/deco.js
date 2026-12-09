@@ -111,6 +111,58 @@ function wordBox(ctx, st, size) {
   return { fs, w: tw + fs * 1.15, h: fs * 1.55 };
 }
 
+// 이모지 스티커는 칼선 따라 흰 테두리가 있는 비닐 스티커처럼(테두리 + 옅은 광택) 한 번 구워 두고 씁니다.
+// 크기는 그릴 때의 실제 화소 크기를 2의 거듭제곱 단계로 맞춰 캐시합니다(매 프레임 다시 굽지 않음).
+const stickerCache = new Map();
+function emojiSprite(st, px) {
+  const n = Math.max(32, Math.min(512, 2 ** Math.ceil(Math.log2(Math.max(1, px)))));
+  const key = st.k + '|' + n;
+  let c = stickerCache.get(key);
+  if (c) return c;
+  if (typeof document === 'undefined') return null;
+  c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d');
+  const fs = n * 0.62;
+  const cx = n / 2;
+  const cy = n / 2 + n * 0.03;
+  g.font = `${fs}px ${EMOJI_FONT}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  // 1) 흰 칼선: 이모지를 둘레로 여러 번 찍은 뒤 흰색으로 채움
+  const b = n * 0.055;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    g.fillText(st.e, cx + Math.cos(a) * b, cy + Math.sin(a) * b);
+  }
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, n, n);
+  // 칼선 가장자리 아주 옅은 회색(종이 두께)
+  g.globalCompositeOperation = 'source-atop';
+  const rim = g.createRadialGradient(cx, cy, n * 0.2, cx, cy, n * 0.5);
+  rim.addColorStop(0, 'rgba(0,0,0,0)');
+  rim.addColorStop(1, 'rgba(90,80,100,.18)');
+  g.fillStyle = rim;
+  g.fillRect(0, 0, n, n);
+  // 2) 이모지
+  g.globalCompositeOperation = 'source-over';
+  g.fillText(st.e, cx, cy);
+  // 3) 비닐 광택: 왼쪽 위 비스듬한 띠(스티커 모양 안에만)
+  g.globalCompositeOperation = 'source-atop';
+  const gl = g.createLinearGradient(0, 0, n, n);
+  gl.addColorStop(0, 'rgba(255,255,255,.34)');
+  gl.addColorStop(0.36, 'rgba(255,255,255,.1)');
+  gl.addColorStop(0.37, 'rgba(255,255,255,0)');
+  gl.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gl;
+  g.fillRect(0, 0, n, n);
+  g.globalCompositeOperation = 'source-over';
+  if (stickerCache.size > 160) stickerCache.delete(stickerCache.keys().next().value);
+  stickerCache.set(key, c);
+  return c;
+}
+
 export function drawSticker(ctx, it, W, H, o = {}) {
   const st = STICKER[it.k];
   if (!st) return;
@@ -119,13 +171,22 @@ export function drawSticker(ctx, it, W, H, o = {}) {
   ctx.translate((it.x / Q) * W, (it.y / Q) * H);
   ctx.rotate(it.r || 0);
   if (st.e) {
-    ctx.font = `${size * 0.82}px ${EMOJI_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,.28)';
-    ctx.shadowBlur = size * 0.06;
-    ctx.shadowOffsetY = size * 0.02;
-    ctx.fillText(st.e, 0, size * 0.04);
+    const m = ctx.getTransform ? ctx.getTransform() : null;
+    const px = size * (m ? Math.hypot(m.a, m.b) : 1) * 1.32;
+    const spr = emojiSprite(st, px);
+    ctx.shadowColor = 'rgba(0,0,0,.3)';
+    ctx.shadowBlur = size * 0.07;
+    ctx.shadowOffsetY = size * 0.025;
+    if (spr) {
+      // 스프라이트 안 이모지(0.62n)가 예전 글자 크기(0.82 size)와 같게
+      const d = (size * 0.82) / 0.62;
+      ctx.drawImage(spr, -d / 2, -d / 2 + size * 0.01, d, d);
+    } else {
+      ctx.font = `${size * 0.82}px ${EMOJI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(st.e, 0, size * 0.04);
+    }
   } else {
     const b = wordBox(ctx, st, size);
     ctx.shadowColor = 'rgba(0,0,0,.3)';
@@ -143,6 +204,18 @@ export function drawSticker(ctx, it, W, H, o = {}) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(T(st.word), 0, b.fs * (st.anton ? 0.06 : 0.04));
+    // 비닐 광택(위쪽 절반 옅은 빛)
+    ctx.save();
+    rrect(ctx, -b.w / 2, -b.h / 2, b.w, b.h, b.h / 2);
+    ctx.clip();
+    const gl = ctx.createLinearGradient(0, -b.h / 2, 0, b.h / 2);
+    gl.addColorStop(0, 'rgba(255,255,255,.32)');
+    gl.addColorStop(0.45, 'rgba(255,255,255,.08)');
+    gl.addColorStop(0.46, 'rgba(255,255,255,0)');
+    gl.addColorStop(1, 'rgba(0,0,0,.06)');
+    ctx.fillStyle = gl;
+    ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
+    ctx.restore();
   }
   if (o.selected) {
     const half = stickerHalf(ctx, it, W);

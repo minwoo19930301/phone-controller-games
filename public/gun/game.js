@@ -223,6 +223,9 @@ const game = {
   nextAdd: 0
 };
 const cam = { x: START_POS.x, z: START_POS.z, fromX: 0, fromZ: 0, toX: 0, toZ: 0, t: 0, dur: 1, bob: 0, shake: 0, yaw: 0 };
+// 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정해 같은 자리에서 모형을 비교합니다(없으면 cam.pin 이 null 이라 아무것도 바뀌지 않습니다).
+const _pin = (params.get('cam') || '').split(',').map(Number);
+cam.pin = params.has('cam') && (_pin.length === 6 || _pin.length === 7) && _pin.every(Number.isFinite) ? _pin : null;
 const roster = new Map(); // slot → P (한 번 만들면 계속 씁니다)
 
 function newP(slot) {
@@ -814,6 +817,7 @@ function spawnZombie(kind, o = {}) {
 }
 function removeZombie(zb) {
   view.remove(zb.model.root);
+  if (zb.model.recycle) zb.model.recycle();
   game.zombies = game.zombies.filter((z) => z !== zb);
 }
 const hostile = (zb) => !zb.practice && (zb.state === 'walk' || zb.state === 'attack');
@@ -1290,6 +1294,7 @@ function startGame() {
   }
   resetCamera();
   game.phase = 'playing';
+  view.zombieIdle(false);
   game.stage = 'intro';
   game.stopIdx = -1;
   game.stageT = 0;
@@ -1309,6 +1314,7 @@ function startGame() {
 
 function showResults() {
   game.phase = 'over';
+  view.zombieIdle(true);
   const rows = players().sort((a, b) => b.score - a.score || b.kills - a.kills);
   game.results = rows.map((P, k) => ({ slot: P.slot, rank: k + 1, score: P.score, kills: P.kills, headshots: P.headshots, hp: P.hp }));
   const box = $('podium');
@@ -1351,6 +1357,7 @@ function showResults() {
 function backToLobby(why) {
   for (const P of roster.values()) P.play = false;
   game.phase = 'lobby';
+  view.zombieIdle(true);
   game.stage = 'intro';
   settings.lock(false);
   for (const b of boards) b.hide(false);
@@ -1474,6 +1481,16 @@ function tick() {
   camera.position.set(cam.x + bobX + (Math.random() - 0.5) * sh * 0.25, CAM_Y + bobY + (Math.random() - 0.5) * sh * 0.25, cam.z);
   _look.set(cam.x * 0.3, 1.45, cam.z - 12);
   camera.lookAt(_look);
+  if (cam.pin) {
+    // 개발용 고정 카메라(?cam=). 안개·조명 분위기는 여전히 레일 위치(cam.z)를 따릅니다.
+    const q = cam.pin;
+    camera.position.set(q[0], q[1], q[2]);
+    camera.lookAt(q[3], q[4], q[5]);
+    if (q[6] > 0 && camera.fov !== q[6]) {
+      camera.fov = q[6];
+      camera.updateProjectionMatrix();
+    }
+  }
   camera.updateMatrixWorld();
 
   // ----- 좀비 -----

@@ -84,6 +84,7 @@ const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
 const AUTOSTART = params.has('autostart');
 const BOT_WRONG = clamp(Number(params.get('botwrong')) || 0, 0, 1); // 시험: 봇이 반대 손으로 치는 비율
 const num = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
+const DBG_CAM = ((c) => ((c.length === 6 || c.length === 7) && c.every(Number.isFinite) ? c : null))((params.get('cam') || '').split(',').map(Number));
 
 // 캔버스에 글자를 그리기 전에 글꼴을 기다립니다(최대 2초).
 await Promise.race([
@@ -1001,7 +1002,9 @@ function startDemo() {
 }
 function syncTables() {
   const list = [];
-  for (const m of game.matches) for (const pl of m.sides) list.push({ key: pl.key, color: pl.color, label: pl.kind === 'cpu' ? 'CPU' : pl.name });
+  // tier: 라켓을 쥔 사람 모형의 단계. 대기실 시연은 멀리서만 보이고, 3~4인 화면 분할은 칸이 작아 mid 로 충분합니다(그리기 부담도 줄임).
+  const tier = game.humans.length > 2 ? 'mid' : 'hero';
+  for (const m of game.matches) for (const pl of m.sides) list.push({ key: pl.key, color: pl.color, label: pl.kind === 'cpu' ? 'CPU' : pl.name, tier: m.demo ? 'mid' : tier });
   view.setPaddles(list);
   for (const id of Object.keys(TABLE_X)) {
     const m = game.matches.find((x) => x.id === id);
@@ -1367,7 +1370,8 @@ function updateMatch(m, now, dtR) {
     ball = { visible: true, pos: [m.toss0[0] + m.tx, m.toss0[1] + Math.sin(now / 260) * 0.006, m.toss0[2]], trail: [] };
   }
   view.setBall(m.id, ball);
-  for (const side of [0, 1]) view.posePaddle(m.sides[side].key, [m.pad[side].pos[0] + m.tx, m.pad[side].pos[1], m.pad[side].pos[2]], m.pad[side].q, true);
+  // 그림용 덧정보(라켓을 쥔 몸이 설 쪽·손): 판정과 무관합니다.
+  for (const side of [0, 1]) view.posePaddle(m.sides[side].key, [m.pad[side].pos[0] + m.tx, m.pad[side].pos[1], m.pad[side].pos[2]], m.pad[side].q, true, { fwd: fwdOf(side), hand: (m.pad[side].stroke || m.pad[side]).hand, lefty: controlFor(m.sides[side]).dominantHand === 'left' });
 }
 
 let last = performance.now();
@@ -1382,8 +1386,10 @@ function tick() {
   const cams = views.map((v) => {
     if (v.kind === 'overview') return { ...v, ...overviewCam(now) };
     const ent = humanBySlot(v.slot);
-    return { ...v, ...playerCam(ent.m, ent.side, ent.pl, dtR, v.w / Math.max(1, v.h)) };
+    return { ...v, self: ent.pl.key, ...playerCam(ent.m, ent.side, ent.pl, dtR, v.w / Math.max(1, v.h)) };
   });
+  // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 첫 번째 칸의 카메라를 고정해 같은 자리에서 모형을 비교합니다(없으면 아무것도 바뀌지 않음)
+  if (DBG_CAM && cams[0]) Object.assign(cams[0], { pos: DBG_CAM.slice(0, 3), look: DBG_CAM.slice(3, 6), fov: DBG_CAM[6] || cams[0].fov, self: null });
   view.update(dtR, now);
   view.render(cams);
 

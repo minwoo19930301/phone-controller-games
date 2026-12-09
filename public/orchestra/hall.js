@@ -8,8 +8,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { INSTRUMENTS, patternOf, T } from './parts.js';
 import { props } from './props.js';
+import { makeHuman } from '/common/human.js';
 
 const STAGE_Y = 1.0;
 const CZ = 1.05; // 지휘자 자리 z
@@ -41,35 +43,16 @@ export function createHall(canvas) {
 
   // ───────── 재질 ─────────
   const M = {
-    suit: new THREE.MeshStandardMaterial({ color: 0x17151b, roughness: 0.72 }),
-    suit2: new THREE.MeshStandardMaterial({ color: 0x1f1a22, roughness: 0.78 }),
-    satin: new THREE.MeshStandardMaterial({ color: 0x141317, roughness: 0.32, envMapIntensity: 1.3 }), // 깃·나비넥타이·구두
-    shirt: new THREE.MeshStandardMaterial({ color: 0xc4beb2, roughness: 0.75 }),
-    dressR: new THREE.MeshStandardMaterial({ color: 0x6d1023, roughness: 0.55 }),
-    dressB: new THREE.MeshStandardMaterial({ color: 0x14243f, roughness: 0.55 }),
-    wood: new THREE.MeshPhysicalMaterial({ color: 0x8e3b12, roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.25 }),
     woodDark: new THREE.MeshStandardMaterial({ color: 0x3a1d0c, roughness: 0.6 }),
     brass: new THREE.MeshStandardMaterial({ color: 0xd9a63c, metalness: 1, roughness: 0.26, envMapIntensity: 1.6 }),
-    silver: new THREE.MeshStandardMaterial({ color: 0xdfe3ea, metalness: 1, roughness: 0.22, envMapIntensity: 1.4 }),
-    copper: new THREE.MeshStandardMaterial({ color: 0xb8673a, metalness: 1, roughness: 0.32, envMapIntensity: 1.4 }),
-    black: new THREE.MeshPhysicalMaterial({ color: 0x08080a, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 }),
-    ivory: new THREE.MeshStandardMaterial({ color: 0xf4f0e6, roughness: 0.4 }),
-    head: new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.5 }),
-    chair: new THREE.MeshStandardMaterial({ color: 0x1b1210, roughness: 0.7 }),
     stand: new THREE.MeshStandardMaterial({ color: 0x0f0f12, metalness: 0.6, roughness: 0.4 }),
-    paper: new THREE.MeshStandardMaterial({ color: 0xa79d88, roughness: 0.95 }),
-    string: new THREE.MeshBasicMaterial({ color: 0xe8e2cf }),
-    baton: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, emissive: 0x333333 }),
     velvet: new THREE.MeshStandardMaterial({ color: 0x7a0f1c, roughness: 0.92, side: THREE.DoubleSide }),
     carpet: new THREE.MeshStandardMaterial({ color: 0x5e0d18, roughness: 0.95 }),
     gold: new THREE.MeshStandardMaterial({ color: 0xc89b45, metalness: 0.9, roughness: 0.35, envMapIntensity: 1.2 }),
     wall: new THREE.MeshStandardMaterial({ color: 0x2a1016, roughness: 0.85 }),
-    audience: new THREE.MeshStandardMaterial({ color: 0x141016, roughness: 0.9 }),
-    seat: new THREE.MeshStandardMaterial({ color: 0x4a0c16, roughness: 0.9 }),
-    mouth: new THREE.MeshBasicMaterial({ color: 0x2a0a0a }),
+    seat: new THREE.MeshPhysicalMaterial({ color: 0x5a0e1a, roughness: 0.88, sheen: 0.6, sheenColor: new THREE.Color(0xc23a4e), sheenRoughness: 0.5 }), // 객석 벨벳
+    seatWood: new THREE.MeshStandardMaterial({ color: 0x3b2112, roughness: 0.45 }),
   };
-  const SKIN = [0xf1c7a5, 0xe3b08a, 0xcf9670, 0xa9724f, 0x7f5338].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.62 }));
-  const HAIR = [0x1d1512, 0x3a2618, 0x5e3a1e, 0x2a2a2e, 0xd2b06a, 0x5a1f12, 0xc9c6c0].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.72, side: THREE.DoubleSide }));
 
   // ───────── 무대 ─────────
   const plank = makePlankTexture();
@@ -77,7 +60,15 @@ export function createHall(canvas) {
   plank.repeat.set(0.09, 0.09);
   plank.colorSpace = THREE.SRGBColorSpace;
   const stageTop = new THREE.MeshStandardMaterial({ map: plank, roughness: 0.42, metalness: 0, envMapIntensity: 0.5 });
-  const stageSide = new THREE.MeshStandardMaterial({ color: 0x2b1408, roughness: 0.7 });
+  // 무대·단 옆면: 세로 이음매가 있는 짙은 나무 판(옆면 UV 는 미터 단위라 반복으로 판 너비를 맞춤)
+  const sideTex = makePanelTexture();
+  sideTex.wrapS = sideTex.wrapT = THREE.RepeatWrapping;
+  sideTex.repeat.set(1 / 1.6, 1 / 1.2);
+  sideTex.colorSpace = THREE.SRGBColorSpace;
+  const sideBump = sideTex.userData.bump;
+  sideBump.wrapS = sideBump.wrapT = THREE.RepeatWrapping;
+  sideBump.repeat.copy(sideTex.repeat);
+  const stageSide = new THREE.MeshStandardMaterial({ color: 0x8a6a58, map: sideTex, bumpMap: sideBump, bumpScale: 1.2, roughness: 0.55, envMapIntensity: 0.6 });
   {
     const sh = new THREE.Shape();
     sh.moveTo(-13.5, -1.6);
@@ -95,6 +86,9 @@ export function createHall(canvas) {
     scene.add(lip);
   }
   // 반원 단(라이저)
+  const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+  const nosing = [];
+  const nosingMat = new THREE.MeshPhysicalMaterial({ color: 0x6a3416, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 });
   for (const [r1, r2, h] of [[4.9, 6.9, 0.28], [6.9, 8.8, 0.56], [8.8, 11.2, 0.84]]) {
     const sh = new THREE.Shape();
     const a0 = -98, a1 = 98;
@@ -108,24 +102,48 @@ export function createHall(canvas) {
     m.receiveShadow = true;
     m.castShadow = true;
     scene.add(m);
+    // 단 앞 모서리 손잡이(둥근 나무 턱): 모서리가 빛을 받아 단이 또렷해집니다
+    const pts = [];
+    for (let a = a0; a <= a1; a += 2) pts.push(V3(r1 * Math.sin(a * R), STAGE_Y + h - 0.012, CZ - r1 * Math.cos(a * R)));
+    nosing.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.022, 8));
   }
+  scene.add(new THREE.Mesh(mergeGeometries(nosing), nosingMat));
   // 지휘대
   const podium = new THREE.Group();
   {
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.66, PODIUM_H, 40), M.woodDark);
-    base.position.y = STAGE_Y + PODIUM_H / 2;
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.02, 40), M.carpet);
-    top.position.y = STAGE_Y + PODIUM_H + 0.01;
-    const rail = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.022, 8, 40, Math.PI), M.gold);
+    // 몸통: 아래 굽(받침)·둥근 윗모서리가 있는 나무 원통(옆면 UV 에 판 무늬)
+    const P = PODIUM_H;
+    const prof = [[0, 0.655], [0.03, 0.665], [0.045, 0.648], [0.06, 0.632], [P - 0.03, 0.622], [P - 0.012, 0.628], [P, 0.615], [P, 0]].map(([y, r]) => new THREE.Vector2(r, y));
+    const base = new THREE.Mesh(new THREE.LatheGeometry(prof, 64), new THREE.MeshPhysicalMaterial({ color: 0x4a2410, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.25 }));
+    base.position.y = STAGE_Y;
+    // 윗면 카펫(가장자리가 둥글게 말림)과 금색 띠 두 줄
+    const cprof = [[0, 0], [0.592, 0], [0.602, 0.006], [0.6, 0.016], [0.585, 0.02], [0, 0.02]].map(([r, y]) => new THREE.Vector2(r, y));
+    const top = new THREE.Mesh(new THREE.LatheGeometry(cprof, 64), new THREE.MeshPhysicalMaterial({ color: 0x6a0f1c, roughness: 0.95, sheen: 0.8, sheenColor: new THREE.Color(0xd8485c), sheenRoughness: 0.6 }));
+    top.position.y = STAGE_Y + P;
+    const band1 = new THREE.Mesh(new THREE.TorusGeometry(0.626, 0.007, 6, 64), M.gold);
+    band1.rotation.x = Math.PI / 2;
+    band1.position.y = STAGE_Y + P - 0.045;
+    const band2 = band1.clone();
+    band2.position.y = STAGE_Y + 0.075;
+    band2.scale.setScalar(1.018);
+    const rail = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.022, 10, 48, Math.PI), M.gold);
     rail.rotation.x = Math.PI / 2;
-    rail.position.y = STAGE_Y + PODIUM_H + 0.92;
+    rail.position.y = STAGE_Y + P + 0.92;
+    // 기둥: 받침 원반·가는 기둥·위 구슬, 난간 끝은 둥근 마개
+    const postG = mergeGeometries([
+      new THREE.CylinderGeometry(0.035, 0.042, 0.02, 16).translate(0, 0.01, 0),
+      new THREE.CylinderGeometry(0.016, 0.018, 0.9, 12).translate(0, 0.46, 0),
+      new THREE.SphereGeometry(0.026, 14, 10).translate(0, 0.905, 0),
+    ]);
     for (const a of [0, 45, 90, 135, 180]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.92, 6), M.gold);
-      post.position.set(Math.cos(a * R) * 0.58, STAGE_Y + PODIUM_H + 0.46, Math.sin(a * R) * 0.58);
+      const post = new THREE.Mesh(postG, M.gold);
+      post.position.set(Math.cos(a * R) * 0.58, STAGE_Y + P, Math.sin(a * R) * 0.58);
+      post.castShadow = true;
       podium.add(post);
     }
-    podium.add(base, top, rail);
+    podium.add(base, top, band1, band2, rail);
     base.castShadow = true;
+    base.receiveShadow = true;
     podium.position.set(0, 0, CZ);
     scene.add(podium);
     // 지휘 보면대
@@ -138,8 +156,11 @@ export function createHall(canvas) {
   // ───────── 뒤 음향판·오르간 ─────────
   {
     const n = 36;
-    const geo = new THREE.BoxGeometry(1.0, 8.2, 0.2);
-    const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, envMapIntensity: 0.4 }), n);
+    // 둥근 모서리 판(판 사이 틈에 그늘), 무늬목 결·가로 홈은 캔버스 텍스처와 범프로
+    const geo = new RoundedBoxGeometry(0.97, 8.2, 0.2, 2, 0.035);
+    const vTex = makeVeneerTexture();
+    vTex.colorSpace = THREE.SRGBColorSpace;
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, map: vTex, bumpMap: vTex.userData.bump, bumpScale: 1.5, roughness: 0.62, envMapIntensity: 0.45 }), n);
     const m4 = new THREE.Matrix4();
     const c = new THREE.Color();
     for (let i = 0; i < n; i++) {
@@ -160,7 +181,7 @@ export function createHall(canvas) {
     }
     // 아래 따뜻한 빛줄
     const strip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 41 }, (_, i) => { const a = lerp(-80, 80, i / 40) * R; return new THREE.Vector3(12.3 * Math.sin(a), STAGE_Y + 0.12, CZ - 12.3 * Math.cos(a)); })), 80, 0.035, 6),
-      new THREE.MeshBasicMaterial({ color: 0xffb066 }));
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb066).multiplyScalar(2.2) })); // 빛 번짐 문턱보다 밝게
     scene.add(strip);
     // 파이프 오르간
     const pipes = 47;
@@ -209,23 +230,19 @@ export function createHall(canvas) {
     pg.rotateZ(Math.PI / 2);
     pg.translate(0, 9, 0); // 아래로 볼록한 얇은 판(원통의 윗조각을 뒤집어 씀)
     const pm = new THREE.MeshStandardMaterial({ color: 0xb9753a, roughness: 0.45, side: THREE.DoubleSide, envMapIntensity: 0.5 });
-    const lamp = new THREE.SphereGeometry(0.09, 10, 8), lm = new THREE.MeshBasicMaterial({ color: 0xffe1b0 });
+    const lamp = new THREE.SphereGeometry(0.09, 10, 8), lm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe1b0).multiplyScalar(2.5) });
     const wire = new THREE.CylinderGeometry(0.012, 0.012, 4, 5);
+    // 판 15장을 재질별로 한 메시씩 합칩니다(판·줄·전구 = 그리기 3번)
+    const parts = { panel: [], wire: [], lamp: [] };
+    const gm = new THREE.Matrix4(), lm4 = new THREE.Matrix4(), e = new THREE.Euler();
     for (let r = 0; r < 3; r++) for (let c = -2; c <= 2; c++) {
-      const g = new THREE.Group();
-      const panel = new THREE.Mesh(pg, pm);
-      panel.rotation.x = Math.PI;
-      panel.position.y = 9.05;
-      g.add(panel);
-      for (const dx of [-1.35, 1.35]) { const w = new THREE.Mesh(wire, M.stand); w.position.set(dx, 2.1, 0); g.add(w); }
-      const l = new THREE.Mesh(lamp, lm);
-      l.position.y = -0.12;
-      g.add(l);
-      g.position.set(c * 4.3, STAGE_Y + 11.6 + r * 0.9 + Math.abs(c) * 0.25, CZ - 8.5 + r * 4.4);
-      g.rotation.x = -0.16 - r * 0.07;
-      g.rotation.z = -c * 0.06;
-      scene.add(g);
+      e.set(-0.16 - r * 0.07, 0, -c * 0.06);
+      gm.compose(new THREE.Vector3(c * 4.3, STAGE_Y + 11.6 + r * 0.9 + Math.abs(c) * 0.25, CZ - 8.5 + r * 4.4), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(1, 1, 1));
+      parts.panel.push(pg.clone().applyMatrix4(lm4.makeRotationX(Math.PI).setPosition(0, 9.05, 0)).applyMatrix4(gm));
+      for (const dx of [-1.35, 1.35]) parts.wire.push(wire.clone().translate(dx, 2.1, 0).applyMatrix4(gm));
+      parts.lamp.push(lamp.clone().translate(0, -0.12, 0).applyMatrix4(gm));
     }
+    scene.add(new THREE.Mesh(mergeGeometries(parts.panel), pm), new THREE.Mesh(mergeGeometries(parts.wire), M.stand), new THREE.Mesh(mergeGeometries(parts.lamp), lm));
   }
   // 옆벽·발코니·막
   for (const sx of [-1, 1]) {
@@ -250,7 +267,7 @@ export function createHall(canvas) {
       trim.scale.set(0.45, 1.4, 1);
       scene.add(trim);
       for (const dz of [4.6, 7.4]) {
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd79a }));
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd79a).multiplyScalar(2.5) }));
         lamp.position.set(sx * 13.9, y + 0.9, dz);
         scene.add(lamp);
       }
@@ -300,7 +317,10 @@ export function createHall(canvas) {
     chandeliers.push(bulbs);
   }
 
-  // ───────── 객석(실루엣) ─────────
+  // ───────── 객석 ─────────
+  const crowdMats = []; // 객석 조명(house)에 맞춰 밝기를 바꿀 관객 재질
+  // 관객: 사람 키트(far 단계)로 앉은 사람 여러 벌을 만들어 뼈 자세를 꼭짓점에 굳힌 뒤(옷·피부·머리 색은 꼭짓점 색), 같은 벌끼리 인스턴스로 그립니다.
+  // 의자: 둥근 모서리 등받이·쿠션·팔걸이를 합친 모양 하나를 인스턴스로(벨벳·나무 두 묶음). 그림자는 드리우지 않습니다.
   {
     const rows = 17;
     const people = [];
@@ -314,27 +334,115 @@ export function createHall(canvas) {
       }
     }
     const n = people.length;
-    const seatBack = new THREE.InstancedMesh(new THREE.BoxGeometry(0.52, 0.62, 0.1), M.seat, n);
-    const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.12, 12, 8), M.audience, n);
-    const bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.19, 0.32, 4, 10), M.audience, n);
-    const m4 = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const one = new THREE.Vector3(1, 1, 1);
-    let k = 0;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    // 의자(좌석 가운데 바닥이 원점, 앞이 -z = 무대 쪽)
+    const velvetGeo = mergeGeometries([
+      new RoundedBoxGeometry(0.5, 0.56, 0.09, 1, 0.03).rotateX(-0.12).translate(0, 0.74, 0.27),
+      new RoundedBoxGeometry(0.47, 0.1, 0.44, 1, 0.035).translate(0, 0.42, 0.02),
+    ]);
+    const armGeo = mergeGeometries([-1, 1].flatMap((s) => [
+      new RoundedBoxGeometry(0.06, 0.045, 0.44, 1, 0.018).translate(s * 0.28, 0.64, 0.06),
+      new THREE.BoxGeometry(0.045, 0.62, 0.05).toNonIndexed().translate(s * 0.28, 0.31, 0.22),
+    ]));
+    const seatVel = new THREE.InstancedMesh(velvetGeo, M.seat, n);
+    const seatArm = new THREE.InstancedMesh(armGeo, M.seatWood, n);
     people.forEach((p, i) => {
-      m4.compose(new THREE.Vector3(p.x, p.y + 0.62, p.z + 0.32), q, one);
-      seatBack.setMatrixAt(i, m4);
-      if (!p.sit) return;
-      const h = 1.12 + (rand() - 0.5) * 0.14;
-      m4.compose(new THREE.Vector3(p.x + (rand() - 0.5) * 0.05, p.y + h, p.z + 0.08), q, new THREE.Vector3(1, 1.08, 1));
-      heads.setMatrixAt(k, m4);
-      m4.compose(new THREE.Vector3(p.x, p.y + h - 0.38, p.z + 0.12), q, new THREE.Vector3(1.15, 1, 0.75));
-      bodies.setMatrixAt(k, m4);
-      k++;
+      m4.compose(new THREE.Vector3(p.x, p.y, p.z + 0.06), q, one);
+      seatVel.setMatrixAt(i, m4);
+      seatArm.setMatrixAt(i, m4);
     });
-    heads.count = k;
-    bodies.count = k;
-    scene.add(seatBack, heads, bodies);
+    scene.add(seatVel, seatArm);
+    // 관객 옷차림 여러 벌(앉아서 무릎에 손)
+    const LOOKS = [
+      { w: 0, top: ['jacket', '#2a2c33'], bottom: ['trousers', '#22232a'], hair: ['short', '#2b1d14'], skin: 1 },
+      { w: 1, top: ['jacket', '#5a1626'], bottom: ['skirt', '#3a1420'], hair: ['long', '#3b2618'], skin: 0 },
+      { w: 0, top: ['dressshirt', '#dcd8cf'], bottom: ['trousers', '#2e3440'], hair: ['short', '#1c1410'], skin: 3 },
+      { w: 1, top: ['shirt', '#c9b79a'], bottom: ['skirt', '#2a2a30'], hair: ['bun', '#5a3a22'], skin: 2 },
+      { w: 0, top: ['jacket', '#3d3428'], bottom: ['trousers', '#2a241e'], hair: ['bald', '#6b6b6b'], skin: 4 },
+      { w: 1, top: ['jacket', '#1f2a44'], bottom: ['trousers', '#1b2133'], hair: ['ponytail', '#1c1410'], skin: 1 },
+      { w: 0, top: ['shirt', '#7d93b3'], bottom: ['jeans', '#2e3b57'], hair: ['curly', '#2b1d14'], skin: 5 },
+      { w: 1, top: ['shirt', '#2a2630'], bottom: ['skirt', '#3a2a40'], hair: ['long', '#b88a52'], skin: 0 },
+    ];
+    // 앞 두 줄은 지휘자 쪽 카메라에서 5~7m 라 얼굴이 있는 mid 단계로, 나머지는 far 단계로 굽습니다
+    const bake = (L, i, tier = 'far') => {
+      const h = makeHuman({
+        tier, seed: 900 + i, shadowBlob: false, skin: ['#f0c8a8', '#e8b996', '#d9a47f', '#c08a64', '#9c6a48', '#6e4630'][L.skin],
+        build: { height: L.w ? 1.65 : 1.76, bodyType: i % 3 === 2 ? 'heavy' : 'average' },
+        hair: { style: L.hair[0], color: L.hair[1] },
+        outfit: { top: { type: L.top[0], color: L.top[1] }, bottom: { type: L.bottom[0], color: L.bottom[1] }, shoes: 'dress', tie: L.w ? false : undefined, tieColor: '#2a2330', tights: L.w ? '#1d1a1f' : null },
+        pose: 'sit', poseOpts: { seatHeight: 0.46, arms: tier === 'far' ? 'lap' : 'knees' }, // 앞 두 줄(mid)은 모은 손가락이 갈퀴처럼 보여 두 손을 무릎에 따로 둡니다
+      });
+      h.root.updateMatrixWorld(true);
+      h.skeleton.update();
+      // 뼈 가중치로 섞은 행렬로 점과 법선을 굳힙니다(법선을 다시 계산하면 머리카락·이음매가 얼룩짐)
+      const src = h.skin.geometry, pos = src.attributes.position, nor = src.attributes.normal, si = src.attributes.skinIndex, sw = src.attributes.skinWeight;
+      const bm = h.skeleton.boneMatrices, cnt = pos.count;
+      const P = new Float32Array(cnt * 3), N = new Float32Array(cnt * 3);
+      const acc = new THREE.Matrix4(), bmk = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), nn = new THREE.Vector3();
+      for (let k = 0; k < cnt; k++) {
+        acc.elements.fill(0);
+        for (let c = 0; c < 4; c++) {
+          const w = sw.getComponent(k, c);
+          if (w <= 0) continue;
+          bmk.fromArray(bm, si.getComponent(k, c) * 16);
+          for (let e = 0; e < 16; e++) acc.elements[e] += bmk.elements[e] * w;
+        }
+        v.fromBufferAttribute(pos, k).applyMatrix4(acc).toArray(P, k * 3);
+        nn.fromBufferAttribute(nor, k).applyMatrix3(nm.getNormalMatrix(acc)).normalize().toArray(N, k * 3);
+      }
+      // far 단계는 머리카락 껍질 사이로 두피(피부색 꼭짓점)가 비쳐 뒤에서 보면 머리에 구멍이 난 것처럼 보입니다.
+      // 정수리·뒤통수 자리의 피부색 꼭짓점을 머리색으로 칠합니다(얼굴·귀·목은 그대로).
+      const col = src.attributes.color.clone();
+      if (L.hair[0] !== 'bald') {
+        const hc = h.socket('head').getWorldPosition(new THREE.Vector3());
+        const sk = new THREE.Color(h.spec?.skin || '#d9a47f'), hr = new THREE.Color(L.hair[1]), c = new THREE.Color();
+        const skl = Math.hypot(sk.r, sk.g, sk.b);
+        for (let k = 0; k < cnt; k++) {
+          const dx = P[k * 3] - hc.x, dy = P[k * 3 + 1] - hc.y, dz = P[k * 3 + 2] - hc.z;
+          if (dx * dx + dy * dy + dz * dz > 0.17 * 0.17) continue;
+          if (!((dz < -0.03 && dy > -0.07) || (dz <= 0.04 && dy > 0.04) || dy > 0.09)) continue;
+          c.fromBufferAttribute(col, k);
+          if (Math.hypot(c.r - sk.r, c.g - sk.g, c.b - sk.b) > 0.3 * skl) continue;
+          col.setXYZ(k, hr.r, hr.g, hr.b);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+      g.setAttribute('color', col);
+      if (src.attributes.uv) g.setAttribute('uv', src.attributes.uv.clone());
+      g.setIndex(src.index.clone());
+      for (const gr of src.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+      // 재질: 몸은 꼭짓점 색 하나(crowdMat), 얼굴 텍스처가 있는 재질은 그 텍스처를 쓰는 관객용 재질로
+      const mats = [].concat(h.skin.material).map((mt) => {
+        if (!mt.map) return crowdMat;
+        const fm = new THREE.MeshStandardMaterial({ vertexColors: true, map: mt.map, roughness: 0.8 });
+        crowdMats.push(fm);
+        return fm;
+      });
+      if (tier === 'far') h.dispose();
+      else h.skin.geometry.dispose(); // mid 는 얼굴 텍스처를 계속 쓰므로 키트 재질 참조를 놓지 않습니다(기하만 버림)
+      return { geo: g, mat: mats.length > 1 ? mats : mats[0] };
+    };
+    const crowdMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, side: THREE.DoubleSide }); // 머리카락 판은 양면(키트 재질과 같게)
+    crowdMats.push(crowdMat);
+    const geos = LOOKS.map((L, i) => bake(L, i));
+    const geosNear = LOOKS.map((L, i) => bake(L, i, 'mid'));
+    const buckets = geos.map(() => []), bucketsNear = geos.map(() => []);
+    // (rand 를 부르는 횟수·순서는 예전과 같게 두어 뒤에 만드는 단원 모습이 바뀌지 않게 합니다)
+    for (const p of people) if (p.sit) (p.z < 6 ? bucketsNear : buckets)[Math.floor(rand() * geos.length) % geos.length].push(p);
+    [...buckets.map((l, vi) => [l, geos[vi]]), ...bucketsNear.map((l, vi) => [l, geosNear[vi]])].forEach(([list, B]) => {
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(B.geo, B.mat, list.length);
+      list.forEach((p, j) => {
+        const s = 0.95 + rand() * 0.08;
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI + (rand() - 0.5) * 0.25);
+        m4.compose(new THREE.Vector3(p.x + (rand() - 0.5) * 0.04, p.y, p.z + 0.06), q, new THREE.Vector3(s, s, s));
+        im.setMatrixAt(j, m4);
+      });
+      im.frustumCulled = false;
+      scene.add(im);
+    });
     // 객석 바닥(계단)
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(34, 24), new THREE.MeshStandardMaterial({ color: 0x120a0c, roughness: 1 }));
     fl.rotation.x = -Math.PI / 2 - Math.atan(0.3); // 무대 쪽으로 내려가는 계단식 객석
@@ -343,708 +451,416 @@ export function createHall(canvas) {
   }
 
   // ───────── 사람 ─────────
-  // 단원 몸은 사람마다 SkinnedMesh 하나(옷·피부·셔츠·광택 네 묶음)에 머리카락·얼굴·입 메시를 더한 것입니다.
-  // 뼈는 예전 관절 Group(hips·torso·head·어깨·팔꿈치·손·다리·무릎)을 그대로 써서 악기 자세·IK·인사가 그대로 붙습니다.
-  // 같은 자세·옷·체형이면 지오메트리를 같이 쓰고, 다른 사람과는 머리 모양·피부·머리색·체형으로 달라집니다.
-  const BN = { hips: 0, torso: 1, head: 2, shR: 3, elR: 4, handR: 5, shL: 6, elL: 7, handL: 8, legR: 9, kneeR: 10, legL: 11, kneeL: 12 };
-  const SL = { cloth: 0, skin: 1, shirt: 2, satin: 3 };
-  const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-  const sstep = (a, b, x) => ease((x - a) / (b - a));
-  const spow = (x, e) => Math.sign(x) * Math.pow(Math.abs(x), e);
-  const gauss = (x, w) => Math.exp(-(x * x) / (w * w));
-  const blend = (a, b, t) => (t <= 0 ? [[a, 1]] : t >= 1 ? [[b, 1]] : [[a, 1 - t], [b, t]]);
+  // 단원·지휘자·독창자는 공통 사람 키트(/common/human.js)로 만듭니다. 사람마다 SkinnedMesh 하나(뼈 56개, 손가락 포함)에 얼굴·머리카락·옷이 붙어 있습니다.
+  // 평소엔 mid 단계, 지휘자와 1~4P 가 맡은 단원은 가까이 찍히므로 hero 단계로 바꿔 끼웁니다(setTier).
+  // 악기는 단원 그룹(g)에 두고, 손은 악기에 붙인 표시(Object3D)를 IK 로 따라갑니다(손이 악기를 따라가야 고리가 생기지 않음).
+  // 채·지휘봉·캐스터네츠처럼 손에 쥐는 것만 손 소켓에 답니다.
   // 사람 모양 고르기는 따로 굴리는 난수(무대 배치 난수 순서를 흐트리지 않게)
   const rand2 = (() => { let s = 77031; return () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
-  // 표 보간(캣멀롬). rows = [[y, 값1, 값2, ...]] (y 오름차순)
-  function tableAt(rows, y) {
-    const n = rows.length;
-    if (y <= rows[0][0]) return rows[0].slice(1);
-    if (y >= rows[n - 1][0]) return rows[n - 1].slice(1);
-    let i = 0;
-    while (i < n - 2 && y > rows[i + 1][0]) i++;
-    const p0 = rows[Math.max(0, i - 1)], p1 = rows[i], p2 = rows[i + 1], p3 = rows[Math.min(n - 1, i + 2)];
-    const t = (y - p1[0]) / (p2[0] - p1[0]), t2 = t * t, t3 = t2 * t;
-    return p1.slice(1).map((_, k) => {
-      const a = p0[k + 1], b = p1[k + 1], c = p2[k + 1], d = p3[k + 1];
-      return 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-    });
+  const CHAIR_SEAT = 0.48; // props.chair 쿠션 윗면
+  const BENCH_SEAT = 0.51; // 피아노 의자 쿠션 윗면
+  // 무대 조명이 세서 아주 밝은 피부는 흰 마네킹처럼 뜹니다. 가장 밝은 톤을 한 단계 낮춥니다
+  const SKIN_TONES = ['#e3b494', '#dcaa86', '#cf9874', '#b9845e', '#9c6a48', '#6e4630'];
+  const HAIR_C = ['#1c1410', '#2b1d14', '#3b2618', '#5a3a22', '#8a5a32', '#b88a52'];
+  const CONCERT = '#0d0c10'; // 연주복 검정(아주 조금 푸른 기)
+  // 연주복: 남자는 검은 재킷·흰 셔츠·검은 넥타이, 여자 연주자는 검은 재킷·검은 블라우스(선 사람은 치마), 여자 독창자는 붉은 드레스
+  function personSpec({ kind, woman, stand, skin, hair, seed }) {
+    const r = rand2;
+    const singer = kind === 'voice', cond = kind === 'conductor';
+    const bodyType = ['slim', 'average', 'average', 'athletic', 'heavy'][Math.floor(r() * 5)];
+    const height = woman ? 1.63 + r() * 0.09 : 1.73 + r() * 0.1;
+    // 밝은 갈색 머리(#8a5a32·#b88a52)는 밝은 피부와 명도가 비슷해 멀리서 대머리처럼 보입니다. 밝은·중간 피부(0~3)에는 짙은 갈색으로 바꿉니다
+    const hi = hair % HAIR_C.length;
+    let style, color = HAIR_C[skin % SKIN_TONES.length <= 3 && hi >= 4 ? hi - 2 : hi];
+    if (cond && !woman) { style = 'short'; color = '#b9b4ab'; } // 은발 지휘자
+    else if (woman) style = ['bun', 'long', 'ponytail', 'bun', 'long'][Math.floor(r() * 5)];
+    else style = ['short', 'short', 'curly', 'short', 'short', 'curly', 'short', 'short', 'short', 'bald'][Math.floor(r() * 10)]; // 대머리는 열에 하나
+    if (singer && woman) style = 'bun';
+    const shoes = { type: 'dress', color: '#0f0d0d' };
+    let outfit;
+    if (singer && woman) outfit = { top: { type: 'tank', color: '#8e1529' }, bottom: { type: 'trousers', color: '#5e0c1a' }, shoes: { type: 'dress', color: '#2a0d12' } }; // 아래는 긴 드레스 치마(addGown)가 덮음
+    else if (woman) outfit = { top: { type: 'jacket', color: CONCERT }, inner: '#1d1c22', tie: false, bottom: { type: stand ? 'skirt' : 'trousers', color: CONCERT }, tights: stand ? '#1b1a1d' : null, shoes };
+    else outfit = { top: { type: 'jacket', color: CONCERT }, inner: '#bdb8ae', tieColor: '#0e0e11', bottom: { type: 'trousers', color: CONCERT }, shoes };
+    // 독창자: 웃는 얼굴에 입만 조금 벌립니다(입 둘레가 어둡던 원인은 표정이 아니라 윗조명이라 아래 soloFills 가 채웁니다)
+    const expression = singer ? 'smile' : cond ? 'smile' : r() < 0.15 ? 'focused' : 'neutral'; // focused 는 가까이 보면 찌푸린 얼굴이라 조금만
+    const face = { expression, stubble: woman ? 0 : r() < 0.4 ? 0.6 : 0 };
+    if (singer) face.ex = { open: 0.3 };
+    return { seed, build: { height, bodyType }, skin: SKIN_TONES[skin % SKIN_TONES.length], hair: { style, color }, face, outfit };
   }
-
-  // 지오메트리 조립기: 재질 칸(slot)마다 점·법선·뼈 가중치·면을 모읍니다.
-  const newB = () => [0, 1, 2, 3].map(() => ({ pos: [], nor: [], sk: [], sw: [], col: [], idx: [] }));
-  function vert(s, p, n, w, c) {
-    s.pos.push(p.x, p.y, p.z);
-    s.nor.push(n.x, n.y, n.z);
-    s.sk.push(w[0][0], w[1] ? w[1][0] : 0, 0, 0);
-    s.sw.push(w[0][1], w[1] ? w[1][1] : 0, 0, 0);
-    if (c) s.col.push(c.r, c.g, c.b);
-    return s.pos.length / 3 - 1;
+  // hero 옷감(knit)은 흰 광택(sheen)이 있어 검은 연주복이 무대 조명 아래 회색으로 뜹니다. 광택을 어둡게 눌러 검정을 지킵니다.
+  // (재질은 키트 안에서 hero 사람끼리 같이 쓰므로 한 번 바꾸면 이 화면의 hero 모두에 적용됩니다)
+  function darkCloth(h) {
+    if (h.tier !== 'hero') return;
+    for (const mt of [].concat(h.skin.material)) {
+      if (mt.userData.orchDark || !mt.sheen) continue;
+      if (!mt.normalMap || mt.roughness < 0.8) continue; // 옷감(knit·twill)만. 피부 광택은 그대로
+      mt.userData.orchDark = true;
+      mt.sheen = 0.22;
+      mt.sheenColor.set('#34343c');
+    }
   }
-  // 격자 면. rows[i][j] 는 점, closed 면 둘레가 이어집니다(이음매 열을 겹치지 않아 법선이 안 꺾임).
-  // slotOf(i, j) → 그 칸의 재질(-1 이면 뺌), wOf(p, i, j) → 뼈 가중치, center(i) → 바깥 방향 판정 기준점.
-  function surface(B, rows, { closed = true, slotOf = () => 0, wOf = () => [[0, 1]], center = null, col = null } = {}) {
-    const R = rows.length, N = rows[0].length, NC = closed ? N : N - 1;
-    const nor = rows.map((r) => r.map(() => V3()));
-    const e1 = V3(), e2 = V3(), fn = V3();
-    for (let i = 0; i < R - 1; i++) for (let j = 0; j < NC; j++) {
-      const j2 = (j + 1) % N;
-      const a = rows[i][j], b = rows[i][j2], c = rows[i + 1][j2], d = rows[i + 1][j];
-      e1.subVectors(c, a); e2.subVectors(d, b); fn.crossVectors(e1, e2);
-      nor[i][j].add(fn); nor[i][j2].add(fn); nor[i + 1][j2].add(fn); nor[i + 1][j].add(fn);
-    }
-    const cen = (i) => (center ? center(i) : rows[i].reduce((s, p) => s.add(p), V3()).multiplyScalar(1 / N));
-    let sum = 0;
-    for (let i = 0; i < R; i++) { const c = cen(i); for (let j = 0; j < N; j++) sum += nor[i][j].dot(fn.subVectors(rows[i][j], c)); }
-    const flip = sum < 0;
-    for (let i = 0; i < R; i++) for (let j = 0; j < N; j++) {
-      const n = nor[i][j];
-      if (n.lengthSq() < 1e-14) n.subVectors(rows[i][j], cen(i));
-      n.normalize();
-      if (flip) n.negate();
-    }
-    const maps = [new Map(), new Map(), new Map(), new Map()];
-    const at = (slot, i, j) => {
-      const k = i * N + j, m = maps[slot];
-      if (!m.has(k)) m.set(k, vert(B[slot], rows[i][j], nor[i][j], wOf(rows[i][j], i, j), col));
-      return m.get(k);
+  // 사람 하나. 키트 사람(h)을 감싸고, 걸어 둔 IK·손 모양·뼈·소켓 물건을 기억해 두었다가 단계를 바꿀 때 다시 겁니다.
+  function makePerson(spec, stand, tier = 'mid') {
+    const p = { spec, stand, tier: null, h: null, wrap: new THREE.Group(), motion: stand ? ['idle', {}] : ['sit', { seatHeight: CHAIR_SEAT }], ik: {}, hands: {}, bones: {}, look: null, held: [] };
+    p.setTier = (t) => {
+      if (p.tier === t) return;
+      const old = p.h;
+      const h = makeHuman({ ...spec, tier: t, pose: p.motion[0], poseOpts: p.motion[1] });
+      if (old) h.pose(p.motion[0], old.time, { ...p.motion[1], instant: true });
+      for (const [limb, v] of Object.entries(p.ik)) h.ik(limb, v.target, v.pole);
+      for (const [sd, s] of Object.entries(p.hands)) h.hand(sd, s);
+      for (const [n, q] of Object.entries(p.bones)) h.setBone(n, q);
+      if (p.look) h.lookAt(p.look);
+      for (const it of p.held) (it.bone ? h.bones[it.bone] : h.socket(it.socket)).add(it.obj);
+      if (old) old.dispose();
+      darkCloth(h);
+      p.wrap.add(h.root);
+      p.h = h;
+      p.tier = t;
     };
-    for (let i = 0; i < R - 1; i++) for (let j = 0; j < NC; j++) {
-      const slot = slotOf(i, j);
-      if (slot < 0) continue;
-      const j2 = (j + 1) % N;
-      const a = at(slot, i, j), b = at(slot, i, j2), c = at(slot, i + 1, j2), d = at(slot, i + 1, j);
-      if (flip) B[slot].idx.push(a, c, b, a, d, c);
-      else B[slot].idx.push(a, b, c, a, c, d);
-    }
-  }
-  // 기본 도형(구·원기둥 등)을 그대로 넣기
-  function addGeo(B, geo, slot, w, m4, col) {
-    if (m4) geo.applyMatrix4(m4);
-    const s = B[slot], base = s.pos.length / 3, P = geo.attributes.position, Nn = geo.attributes.normal;
-    const p = V3(), n = V3();
-    for (let k = 0; k < P.count; k++) { p.fromBufferAttribute(P, k); n.fromBufferAttribute(Nn, k); vert(s, p, n, typeof w === 'function' ? w(p) : w, col); }
-    if (geo.index) for (const k of geo.index.array) s.idx.push(base + k);
-    else for (let k = 0; k < P.count; k++) s.idx.push(base + k);
-    geo.dispose();
-  }
-  function finish(B, { skin = true, color = false } = {}) {
-    const pos = [], nor = [], sk = [], sw = [], col = [], idx = [];
-    const g = new THREE.BufferGeometry();
-    B.forEach((s, slot) => {
-      if (!s.idx.length) return;
-      const base = pos.length / 3;
-      g.addGroup(idx.length, s.idx.length, slot);
-      for (const k of s.idx) idx.push(base + k);
-      for (let k = 0; k < s.pos.length; k++) { pos.push(s.pos[k]); nor.push(s.nor[k]); }
-      for (let k = 0; k < s.sk.length; k++) { sk.push(s.sk[k]); sw.push(s.sw[k]); }
-      for (let k = 0; k < s.col.length; k++) col.push(s.col[k]);
-    });
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    if (skin) {
-      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sk, 4));
-      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-    }
-    if (color) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setIndex(idx);
-    g.computeBoundingSphere();
-    return g;
-  }
-  // 경로를 따라가는 관(팔·다리·연미복 꼬리). side 축(기본 x)을 기준으로 단면을 세웁니다.
-  function tubeRows(centers, radius, N = 14, side = V3(1, 0, 0)) {
-    const rows = [], t = V3(), s = V3(), u = V3();
-    for (let i = 0; i < centers.length; i++) {
-      t.subVectors(centers[Math.min(centers.length - 1, i + 1)], centers[Math.max(0, i - 1)]).normalize();
-      s.copy(side).addScaledVector(t, -side.dot(t)).normalize();
-      u.crossVectors(t, s).normalize();
-      const [rx, rz, shape] = radius(i);
-      const row = [];
-      for (let j = 0; j < N; j++) {
-        const a = (j / N) * Math.PI * 2;
-        const k = shape ? shape(a) : 1;
-        row.push(centers[i].clone().addScaledVector(s, Math.cos(a) * rx * k).addScaledVector(u, Math.sin(a) * rz * k));
-      }
-      rows.push(row);
-    }
-    return rows;
-  }
-
-  // ── 머리 ── 머리 Group 기준(목 위 0.73). 앞이 +z.
-  const HD = { top: 0.124, chin: 0.128, a: 0.086, bf: 0.094, bb: 0.104, z0: 0.012 };
-  function headPoint(th, ph) {
-    const s = Math.sin(ph), c = Math.cos(ph);
-    const lower = Math.max(0, -c), upper = Math.max(0, c);
-    const st = Math.sin(th), ct = Math.cos(th), fr = Math.max(0, ct);
-    const y = c >= 0 ? c * HD.top : c * HD.chin;
-    // 아래로 갈수록 턱이 좁아지고, 뒤통수 아래는 목 쪽으로 들어갑니다
-    const jaw = 1 - 0.36 * sstep(0.15, 1, lower) * (0.5 + 0.5 * fr);
-    const x = HD.a * Math.pow(s, 0.85) * spow(st, 0.8) * jaw * (1 - 0.08 * upper * upper);
-    let z;
-    if (ct >= 0) {
-      z = HD.bf * Math.pow(s, 0.9) * Math.pow(ct, 0.7) * (1 - 0.12 * sstep(0.45, 1, lower));
-      z += 0.016 * gauss(lower - 0.82, 0.14) * fr * fr; // 턱끝
-      z += 0.006 * gauss(c - 0.33, 0.12) * fr * fr; // 눈썹뼈
-    } else {
-      z = HD.bb * Math.pow(s, 0.9) * spow(ct, 0.8) * (1 - 0.4 * sstep(0.05, 0.85, lower)) * (1 + 0.05 * upper);
-    }
-    return V3(x, y, z + HD.z0);
-  }
-  const headAt = (th, y) => headPoint(th, Math.acos(clamp(y >= 0 ? y / HD.top : y / HD.chin, -1, 1)));
-  function headInto(B, m4, w) {
-    const rows = [];
-    const RW = 20, N = 30;
-    for (let i = 0; i <= RW; i++) {
-      const ph = (i / RW) * Math.PI;
-      const row = [];
-      for (let j = 0; j < N; j++) row.push(headPoint((j / N) * Math.PI * 2, ph).applyMatrix4(m4));
-      rows.push(row);
-    }
-    const c0 = V3(0, 0, HD.z0).applyMatrix4(m4);
-    surface(B, rows, { slotOf: () => SL.skin, wOf: () => w, center: () => c0 });
-    // 코: 콧등과 코끝
-    const nose = new THREE.SphereGeometry(1, 10, 8);
-    nose.scale(0.0105, 0.021, 0.013);
-    nose.rotateX(-0.25);
-    const np = headAt(0, -0.016);
-    nose.translate(0, np.y, np.z - 0.002);
-    addGeo(B, nose, SL.skin, w, m4);
-    const tip = new THREE.SphereGeometry(0.0095, 10, 8);
-    tip.scale(1.25, 0.9, 1);
-    const tp = headAt(0, -0.034);
-    tip.translate(0, tp.y, tp.z + 0.008);
-    addGeo(B, tip, SL.skin, w, m4);
-    // 귀
-    for (const sd of [-1, 1]) {
-      const ear = new THREE.SphereGeometry(1, 10, 8);
-      ear.scale(0.009, 0.024, 0.017);
-      ear.rotateY(sd * 0.35);
-      const ep = headAt(sd * Math.PI / 2, -0.004);
-      ear.translate(ep.x + sd * 0.003, ep.y, ep.z - 0.008);
-      addGeo(B, ear, SL.skin, w, m4);
-    }
-  }
-  // 얼굴(눈·눈썹): 정점 색 하나로 묶어 그리기 한 번
-  const FACE_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 });
-  const faceGeos = [0x2a1c14, 0x8f7a62].map((brow) => {
-    const B = newB();
-    const cEye = new THREE.Color(0x15100e), cHi = new THREE.Color(0xffffff), cBrow = new THREE.Color(brow);
-    for (const sd of [-1, 1]) {
-      const p = headAt(sd * 0.37, 0.01);
-      const eye = new THREE.SphereGeometry(1, 12, 10);
-      eye.scale(0.0098, 0.0128, 0.006);
-      eye.rotateY(sd * 0.36);
-      eye.translate(p.x, p.y, p.z - 0.001);
-      addGeo(B, eye, 0, [[0, 1]], null, cEye);
-      const hi = new THREE.SphereGeometry(0.0027, 6, 5);
-      hi.translate(p.x + 0.003, p.y + 0.0045, p.z + 0.0045);
-      addGeo(B, hi, 0, [[0, 1]], null, cHi);
-      // 눈썹: 살짝 휜 띠
-      const pts = [-1, -0.33, 0.33, 1].map((u) => { const q = headAt(sd * (0.37 + u * 0.15), 0.037 + 0.004 * (1 - u * u) - sd * u * 0.002); q.z += 0.002; return q; });
-      const br = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 6, 0.0033, 5, false);
-      br.scale(1, 0.75, 1);
-      br.translate(0, 0.009, 0);
-      addGeo(B, br, 0, [[0, 1]], null, cBrow);
-    }
-    return finish(B, { skin: false, color: true });
-  });
-  const mouthGeo = (() => { const g = new THREE.CircleGeometry(0.0145, 16); const p = headAt(0, -0.064); g.translate(0, 0, 0); g.userData.pos = V3(0, p.y, p.z + 0.0015); return g; })();
-
-  // ── 머리카락 ── 머리 표면에서 두께만큼 띄운 껍데기 + 스타일별 덧붙임(긴 머리 커튼, 올림머리 똬리)
-  function hairGeo(style) {
-    const B = newB();
-    const N = 48, RW = 18;
-    const fr = (th) => (1 + Math.cos(th)) / 2; // 1 이마 쪽, 0 뒤통수
-    const sideK = (th) => Math.pow(Math.abs(Math.sin(th)), 4);
-    let lim, thick, hang = 0.4;
-    const sgn = (th) => Math.atan2(Math.sin(th), Math.cos(th)); // -π..π, 0 이 이마
-    const up = (ph) => Math.max(0, Math.cos(ph));
-    // 남자 머리선: 이마 가운데 → 관자놀이에서 살짝 올라감 → 귀 앞 구레나룻 → 귀 위 → 뒤통수 아래
-    const menLim = (th, d = 0) => tableAt([[0, 0.98 + d], [0.45, 0.9 + d], [0.9, 1.1], [1.12, 1.6], [1.28, 1.58], [1.38, 1.35], [1.72, 1.33], [1.86, 1.8], [2.5, 2.06], [Math.PI, 2.12]], Math.abs(sgn(th)))[0];
-    if (style === 'short' || style === 'crew') {
-      const crew = style === 'crew';
-      lim = (th) => menLim(th, crew ? -0.1 : 0);
-      thick = (th, ph) => (crew ? 0.006 : 0.01) + (crew ? 0.005 : 0.013) * up(ph) + (crew ? 0 : 0.012) * Math.pow(fr(th), 4) * gauss(ph - 0.85, 0.32);
-    } else if (style === 'part') {
-      // 오른쪽 가르마, 반대쪽으로 넘긴 앞머리
-      lim = (th) => menLim(th, -0.04);
-      thick = (th, ph) => (0.011 + 0.018 * up(ph) + 0.026 * gauss(ph - 0.8, 0.38) * gauss(sgn(th) + 0.25, 0.75))
-        * (1 - 0.55 * gauss(sgn(th) - 0.5, 0.09) * sstep(1.3, 0.6, ph));
-    } else if (style === 'bun') {
-      // 가운데 가르마로 귀를 덮으며 뒤로 넘겨 묶은 머리
-      lim = (th) => lerp(2.12, 0.98, fr(th)) + 0.18 * sideK(th);
-      thick = (th, ph) => (0.009 + 0.006 * up(ph) + 0.01 * sideK(th) * sstep(0.9, 1.5, ph)) * (1 - 0.5 * gauss(sgn(th), 0.08) * sstep(1.2, 0.5, ph));
-    } else if (style === 'bob') {
-      lim = (th) => lerp(2.18, 1.2, sstep(0.6, 0.86, fr(th))) + 0.03 * Math.sin(th * 11) * (1 - fr(th));
-      thick = (th, ph) => 0.012 + 0.008 * up(ph) + 0.018 * sstep(1.3, 2.1, ph);
-      hang = 1;
-    } else { // long: 가운데 가르마 + 어깨까지 내려오는 커튼
-      lim = (th) => lerp(2.0, 0.96, sstep(0.55, 0.9, fr(th)));
-      thick = (th, ph) => (0.012 + 0.007 * up(ph) + 0.01 * sstep(1.4, 2.0, ph)) * (1 - 0.5 * gauss(sgn(th), 0.08) * sstep(1.2, 0.5, ph));
-      hang = 1;
-    }
-    const c0 = V3(0, 0, HD.z0);
-    const at = (th, ph, d) => {
-      let p = headPoint(th, ph);
-      if (ph > Math.PI / 2) { // 귀 아래로는 머리를 따라 안으로 말리지 않고 곧게 떨어짐
-        const eq = headPoint(th, Math.PI / 2);
-        p = V3(lerp(p.x, eq.x, hang), p.y, lerp(p.z, eq.z, hang));
-      }
-      const n = V3(p.x, p.y * 0.6, p.z - HD.z0).normalize();
-      return p.addScaledVector(n, d);
+    const sameOpts = (a, b) => { const ka = Object.keys(a), kb = Object.keys(b); return ka.length === kb.length && ka.every((k) => a[k] === b[k]); };
+    // 같은 움직임·같은 옵션이면 다시 풀지 않습니다(매 프레임 불러도 됨)
+    p.pose = (name, t, o = {}) => {
+      if (t === undefined && p.motion[0] === name && sameOpts(p.motion[1], o)) return;
+      p.motion = [name, o];
+      p.h.pose(name, t, o);
     };
-    const rows = [];
-    for (let i = 0; i <= RW + 1; i++) {
-      const v = Math.min(1, i / RW), row = [];
-      for (let j = 0; j < N; j++) {
-        const th = (j / N) * Math.PI * 2;
-        const ph = v * lim(th);
-        // 마지막 줄은 두피 쪽으로 접어 넣어 머리 끝에 두께가 보이게
-        row.push(at(th, ph, i > RW ? -0.002 : thick(th, ph) * (1 - 0.3 * sstep(0.85, 1, v))));
-      }
-      rows.push(row);
-    }
-    surface(B, rows, { center: () => c0 });
-    if (style === 'long') {
-      const CR = 10, CN = 24, rws = [];
-      for (let i = 0; i <= CR; i++) {
-        const u = i / CR, y = lerp(0.03, -0.29, u);
-        const th0 = lerp(1.25, 1.95, sstep(0.25, 1, u));
-        const row = [];
-        for (let j = 0; j <= CN; j++) {
-          const th = lerp(th0, Math.PI * 2 - th0, j / CN);
-          const eq = headPoint(th, Math.PI / 2);
-          const k = 1.17 + 0.1 * u;
-          row.push(V3(eq.x * k, y + (u > 0.95 ? 0.012 * Math.sin(j * 1.9) : 0), (eq.z - HD.z0) * k + HD.z0 - 0.02 * u));
-        }
-        rws.push(row);
-      }
-      surface(B, rws, { closed: false, center: (i) => V3(0, rws[i][0].y, HD.z0) });
-    }
-    if (style === 'bun') {
-      const bun = new THREE.SphereGeometry(0.043, 16, 12);
-      bun.scale(1, 0.92, 0.85);
-      bun.translate(0, 0.058, -0.112 + HD.z0);
-      addGeo(B, bun, 0, [[0, 1]]);
-    }
-    return finish(B, { skin: false });
-  }
-  const HAIR_GEO = {};
-  const hairOf = (style) => HAIR_GEO[style] || (HAIR_GEO[style] = hairGeo(style));
-
-  // ── 몸통 단면 ── hips 기준 높이 y: [반폭, 앞깊이, 뒤깊이]
-  const TORSO = [
-    [-0.15, 0.03, 0.03, 0.03], [-0.14, 0.1, 0.07, 0.075], [-0.115, 0.14, 0.09, 0.098], [-0.07, 0.157, 0.1, 0.108], [0.0, 0.158, 0.1, 0.104],
-    [0.08, 0.151, 0.094, 0.094], [0.16, 0.147, 0.096, 0.09], [0.24, 0.153, 0.106, 0.093], [0.32, 0.165, 0.115, 0.098], [0.39, 0.178, 0.116, 0.1],
-    [0.445, 0.192, 0.108, 0.1], [0.49, 0.2, 0.095, 0.094], [0.522, 0.198, 0.08, 0.083], [0.548, 0.176, 0.068, 0.07], [0.568, 0.128, 0.06, 0.06],
-    [0.585, 0.082, 0.055, 0.055], [0.6, 0.055, 0.05, 0.05], [0.612, 0.02, 0.02, 0.02],
-  ];
-  const TORSO_F = [
-    [-0.15, 0.03, 0.03, 0.03], [-0.14, 0.1, 0.07, 0.08], [-0.115, 0.148, 0.09, 0.1], [-0.07, 0.168, 0.1, 0.112], [0.0, 0.165, 0.098, 0.106],
-    [0.08, 0.146, 0.088, 0.09], [0.16, 0.13, 0.084, 0.083], [0.24, 0.136, 0.094, 0.084], [0.32, 0.148, 0.122, 0.088], [0.39, 0.158, 0.124, 0.09],
-    [0.445, 0.168, 0.1, 0.09], [0.49, 0.178, 0.086, 0.086], [0.522, 0.177, 0.074, 0.076], [0.548, 0.158, 0.064, 0.066], [0.568, 0.12, 0.056, 0.056],
-    [0.585, 0.076, 0.05, 0.05], [0.6, 0.05, 0.046, 0.046], [0.612, 0.02, 0.02, 0.02],
-  ];
-  const TORSO_Y = (() => { const ys = []; for (let i = 0; i < TORSO.length; i++) { ys.push(TORSO[i][0]); if (i < TORSO.length - 1 && i > 0) ys.push((TORSO[i][0] + TORSO[i + 1][0]) / 2); } return ys; })();
-  const BUILDS = [{ k: 0.93, belly: 0 }, { k: 1, belly: 0.006 }, { k: 1.06, belly: 0.022 }];
-  function torsoSec(y, bd) {
-    const [a, bf, bb] = tableAt(bd.T || TORSO, y);
-    const kz = Math.sqrt(bd.k);
-    return { a: a * bd.k, bf: bf * kz + bd.belly * gauss(y - 0.13, 0.12), bb: bb * kz, e: lerp(0.78, 1, sstep(0.5, 0.6, y)) };
-  }
-  // 단면 위 점(θ=0 이 앞 가운데, +x 쪽으로 돎). off 만큼 바깥으로 띄움.
-  function torsoPt(y, th, bd, off = 0, y0 = 0) {
-    const t = torsoSec(y, bd);
-    const s = Math.sin(th), c = Math.cos(th);
-    const x = t.a * spow(s, t.e), z = (c >= 0 ? t.bf : t.bb) * spow(c, t.e);
-    const n = V3(x / (t.a * t.a), 0, z / ((c >= 0 ? t.bf : t.bb) ** 2));
-    if (n.lengthSq() > 0) n.normalize();
-    return V3(x + n.x * off, y + y0, z + n.z * off);
-  }
-  // 앞 x 가 v 인 θ
-  const thetaAtX = (y, v, bd) => { const t = torsoSec(y, bd); return Math.asin(Math.pow(clamp(v / t.a, 0, 0.97), 1 / t.e)); };
-
-  // ── 몸 지오메트리 ── outfit: tux(남자 정장)·tails(지휘자 연미복)·blouse(여자 검은 정장)·dress(드레스)
-  const BODY_GEO = new Map();
-  function bodyGeo(stand, outfit, bi) {
-    const key = `${stand ? 1 : 0}-${outfit}-${bi}`;
-    if (BODY_GEO.has(key)) return BODY_GEO.get(key);
-    const female = outfit === 'blouse' || outfit === 'dress';
-    const bd = { ...BUILDS[bi], T: female ? TORSO_F : TORSO };
-    if (female) bd.belly = 0;
-    const B = newB();
-    const Y0 = stand ? 0.95 : 0.5; // 엉덩이 높이
-    const dress = outfit === 'dress', tux = outfit === 'tux' || outfit === 'tails';
-    const wTorso = (p) => blend(BN.hips, BN.torso, sstep(-0.02, 0.28, p.y - Y0));
-    // 몸통: 앞가슴 V(셔츠) 경계가 정확히 열 위에 오도록 열 각도를 줄마다 정합니다.
-    const HN = 18, KV = 3;
-    const vOf = (y) => {
-      if (tux) return y < 0.3 ? 0 : 0.078 * clamp((y - 0.3) / 0.27, 0, 1);
-      if (outfit === 'blouse') return y < 0.455 ? 0 : torsoSec(y, bd).a * 0.5 * Math.sqrt(clamp((y - 0.455) / 0.11, 0, 1));
-      return 0;
+    p.setIK = (limb, target, pole = null) => {
+      const cur = p.ik[limb];
+      if (cur ? cur.target === target : !target) return;
+      if (target) p.ik[limb] = { target, pole }; else delete p.ik[limb];
+      p.h.ik(limb, target || null, pole);
     };
-    const cols = (y) => {
-      const v = Math.min(vOf(y), torsoSec(y, bd).a * 0.8);
-      const thV = v > 0 ? thetaAtX(y, v, bd) : 0;
-      const half = [];
-      for (let j = 0; j <= HN; j++) half.push(j <= KV ? (thV * j) / KV : thV + ((Math.PI - thV) * (j - KV)) / (HN - KV));
-      const all = half.slice();
-      for (let j = HN + 1; j < HN * 2; j++) all.push(-half[HN * 2 - j]);
-      return all;
+    p.setHand = (sd, shape) => {
+      if ((p.hands[sd] || null) === (shape || null)) return;
+      if (shape) p.hands[sd] = shape; else delete p.hands[sd];
+      p.h.hand(sd, shape || null);
     };
-    const ys = TORSO_Y;
-    const rows = ys.map((y) => cols(y).map((th) => torsoPt(y, th, bd, 0, Y0)));
-    const front = (j) => j < KV || j >= HN * 2 - KV;
-    surface(B, rows, {
-      slotOf: (i, j) => {
-        const yA = ys[i], yB = ys[i + 1];
-        if (tux && front(j) && yB > 0.3) return SL.shirt;
-        if (outfit === 'blouse' && front(j) && yB > 0.455) return SL.skin;
-        if (dress && yA >= 0.467) return SL.skin;
-        if (dress && yB < 0.1) return -1; // 치마 속
-        return SL.cloth;
-      },
-      wOf: wTorso,
-      center: (i) => V3(0, ys[i] + Y0, 0),
-    });
-    if (tux) {
-      // 깃(라펠): V 가장자리를 따라 바깥으로 펼친 광택 띠, 위쪽에서 칼라로 꺾임
-      for (const sd of [-1, 1]) {
-        const lr = [];
-        for (let y = 0.31; y <= 0.565; y += 0.015) {
-          const v = vOf(y), w = lerp(0.012, 0.045, sstep(0.31, 0.47, y)) - 0.016 * sstep(0.5, 0.565, y);
-          const notch = y > 0.49 && y < 0.51 ? 0.4 : 1;
-          const th1 = thetaAtX(y, Math.min(v, torsoSec(y, bd).a * 0.8), bd), th2 = thetaAtX(y, Math.min(v + w * notch, torsoSec(y, bd).a * 0.9), bd);
-          lr.push([torsoPt(y, sd * th1, bd, 0.003, Y0), torsoPt(y, sd * th2, bd, 0.0045, Y0)]);
-        }
-        surface(B, lr, { closed: false, slotOf: () => SL.satin, wOf: wTorso, center: (i) => V3(0, lr[i][0].y, 0) });
-      }
-      // 나비넥타이
-      const ty = 0.583, tz = torsoSec(ty, bd).bf + 0.012;
-      for (const sd of [-1, 1]) {
-        const wing = new THREE.ConeGeometry(0.017, 0.034, 4);
-        wing.rotateZ(sd * Math.PI / 2);
-        wing.scale(1, 1, 0.5);
-        wing.translate(sd * 0.017, ty + Y0, tz);
-        addGeo(B, wing, SL.satin, [[BN.torso, 1]]);
-      }
-      const knot = new THREE.SphereGeometry(0.008, 8, 6);
-      knot.translate(0, ty + Y0, tz + 0.002);
-      addGeo(B, knot, SL.satin, [[BN.torso, 1]]);
-      // 셔츠 칼라
-      const cr = tubeRows([0.572, 0.588, 0.604, 0.618].map((y) => V3(0, y + Y0, -0.006)), (i) => [0.056 - i * 0.0012, 0.058 - i * 0.0012], 20);
-      surface(B, cr, { closed: true, slotOf: () => SL.shirt, wOf: () => [[BN.torso, 1]] });
-    }
-    // 목
-    const nk = tubeRows([0.54, 0.6, 0.65, 0.7].map((y) => V3(0, y + Y0, -0.008)), () => [0.05, 0.048], 16);
-    surface(B, nk, { slotOf: () => SL.skin, wOf: (p) => blend(BN.torso, BN.head, sstep(0.61, 0.69, p.y - Y0)) });
-    // 머리
-    headInto(B, new THREE.Matrix4().makeTranslation(0, Y0 + 0.73, 0), [[BN.head, 1]]);
-    // 연미복 꼬리(지휘자): 허리 뒤에서 무릎 위까지
-    if (outfit === 'tails') {
-      for (const sd of [-1, 1]) {
-        const ys2 = [0.14, 0.06, -0.04, -0.14, -0.26, -0.38, -0.47, -0.52, -0.545];
-        const cs = ys2.map((y) => V3(sd * (0.062 - 0.006 * (y < 0 ? -y : 0)), y + Y0, y > -0.06 ? -torsoSec(y, bd).bb - 0.006 : -0.112 - 0.012 * (-y - 0.06)));
-        const wd = [0.05, 0.05, 0.047, 0.045, 0.042, 0.038, 0.032, 0.02, 0.006];
-        const tr = tubeRows(cs, (i) => [wd[i], 0.006], 12);
-        surface(B, tr, { slotOf: () => SL.cloth, wOf: (p) => blend(BN.hips, BN.torso, sstep(0.03, 0.14, p.y - Y0)) });
-      }
-    }
-    // 팔: 어깨 Group(±0.21, 0.5) 에서 곧게 내린 자세로 만들고, 어깨·팔꿈치에서 뼈 가중치를 섞어 관절이 안 보이게
-    for (const sd of [-1, 1]) {
-      const bSh = sd < 0 ? BN.shR : BN.shL, bEl = sd < 0 ? BN.elR : BN.elL, bHa = sd < 0 ? BN.handR : BN.handL;
-      const sx = sd * 0.21, sy = Y0 + 0.5;
-      const thin = female ? 0.88 : 1;
-      // s: 어깨 축에서 아래로 잰 거리. 어깨 위쪽은 공처럼 닫지 않고 몸통 어깨선을 따라 목 쪽으로 휘어 들어갑니다(래글런처럼).
-      const TOP = [[0.118, 0.551, 0.004], [0.13, 0.549, 0.02], [0.15, 0.538, 0.034], [0.172, 0.526, 0.044], [0.194, 0.513, 0.052]]; // [x, y, 반지름]
-      const S = [0.0, 0.03, 0.08, 0.14, 0.2, 0.25, 0.285, 0.31, 0.335, 0.37, 0.42, 0.47, 0.51, 0.54, 0.548];
-      const rad = (s) => tableAt([[0, 0.057], [0.05, 0.056], [0.14, 0.051], [0.25, 0.047], [0.31, 0.045], [0.37, 0.043], [0.45, 0.04], [0.52, 0.037], [0.548, 0.0372]], s)[0];
-      const rowS = [...TOP.map((_, k) => -0.06 + k * 0.011), ...S];
-      const cs = [...TOP.map(([x, y]) => V3(sd * x, Y0 + y, -0.004)), ...S.map((s) => V3(sx - sd * 0.006 * sstep(0.1, 0.5, s), sy - s, -0.004 + 0.006 * sstep(0.3, 0.5, s)))];
-      const ar = tubeRows(cs, (i) => {
-        if (i < TOP.length) { const r = TOP[i][2] * thin; return [r, r * 1.05]; }
-        const s = S[i - TOP.length], r = (i === cs.length - 1 ? 0.6 : 1) * rad(s) * thin;
-        return [r * (s > 0.3 ? 0.92 : 1), r * (s < 0.2 ? 1.05 : 1)];
-      }, 16);
-      const wArm = (p, i) => {
-        const s = rowS[i];
-        if (s < 0.24) return blend(BN.torso, bSh, sstep(-0.03, 0.07, s));
-        return blend(bSh, bEl, sstep(0.27, 0.33, s));
-      };
-      surface(B, ar, { slotOf: () => (dress ? SL.skin : SL.cloth), wOf: wArm });
-      if (tux) { // 셔츠 소매 끝
-        const cu = tubeRows([0.522, 0.535, 0.552, 0.562, 0.566].map((s) => V3(sx - sd * 0.006, sy - s, 0.002)), (i) => [i === 4 ? 0.018 : 0.035, i === 4 ? 0.018 : 0.0355], 14);
-        surface(B, cu, { slotOf: () => SL.shirt, wOf: () => [[bEl, 1]] });
-      }
-      // 손: 손목이 손 Group 원점, 손가락이 -y, 엄지가 앞(+z), 손바닥이 몸 쪽
-      const hm = new THREE.Matrix4().makeTranslation(sx, sy - 0.57, 0).multiply(new THREE.Matrix4().makeScale(female ? 0.82 : 0.88, female ? 0.82 : 0.88, female ? 0.82 : 0.88));
-      const wH = [[bHa, 1]];
-      const wrist = new THREE.CylinderGeometry(0.024, 0.026, 0.06, 10);
-      wrist.translate(0, 0.012, 0);
-      addGeo(B, wrist, SL.skin, [[bEl, 1]], hm);
-      const palm = new THREE.SphereGeometry(1, 14, 10);
-      palm.scale(0.02, 0.043, 0.039);
-      palm.translate(-sd * 0.002, -0.036, 0.002);
-      addGeo(B, palm, SL.skin, wH, hm);
-      const fl = [0.046, 0.052, 0.049, 0.04];
-      for (let f = 0; f < 4; f++) {
-        const len = fl[f], z = 0.027 - f * 0.018;
-        const fg = new THREE.CapsuleGeometry(0.0082 - f * 0.0005, len, 3, 8);
-        fg.translate(0, -len / 2, 0);
-        fg.rotateZ(-sd * (0.22 + f * 0.04));
-        fg.rotateX(-0.06 * (f - 1.5));
-        fg.translate(-sd * 0.003, -0.07, z);
-        addGeo(B, fg, SL.skin, wH, hm);
-      }
-      const th = new THREE.CapsuleGeometry(0.0098, 0.036, 3, 8);
-      th.translate(0, -0.018, 0);
-      th.rotateX(-0.75);
-      th.rotateZ(-sd * 0.35);
-      th.translate(-sd * 0.006, -0.028, 0.03);
-      addGeo(B, th, SL.skin, wH, hm);
-    }
-    // 다리
-    if (dress) {
-      // 치마: 허리에서 바닥까지 퍼지는 주름 치마
-      const sy = [0.14, 0.06, -0.04, -0.18, -0.36, -0.56, -0.76, -0.9, -0.945, -0.95];
-      const rx = [0.148, 0.16, 0.175, 0.205, 0.255, 0.31, 0.37, 0.41, 0.425, 0.0];
-      const N = 40, rows2 = sy.map((y, i) => {
-        const row = [];
-        const fold = sstep(-0.05, -0.6, y) * 0.05;
-        for (let j = 0; j < N; j++) {
-          const a = (j / N) * Math.PI * 2;
-          const r = rx[i] * (1 + fold * Math.sin(a * 9 + 0.5));
-          const rz = r * lerp(0.72, 0.92, sstep(0.1, -0.6, y));
-          row.push(V3(Math.sin(a) * r, y + Y0, Math.cos(a) * rz + 0.02 * sstep(0, -0.9, y)));
-        }
-        return row;
-      });
-      surface(B, rows2, { slotOf: () => SL.cloth, wOf: () => [[BN.hips, 1]], center: (i) => V3(0, sy[i] + Y0, 0) });
-    } else {
-      for (const sd of [-1, 1]) {
-        const bLeg = sd < 0 ? BN.legR : BN.legL, bKn = sd < 0 ? BN.kneeR : BN.kneeL;
-        let cs, rr, wLeg, foot;
-        if (stand) {
-          const ys2 = [0.07, 0.05, 0.0, -0.08, -0.18, -0.3, -0.4, -0.46, -0.52, -0.6, -0.7, -0.8, -0.86, -0.875];
-          cs = ys2.map((y) => V3(sd * (0.096 - 0.012 * sstep(0, -0.45, y)), y + Y0, 0.004 - 0.01 * sstep(-0.45, -0.65, y)));
-          const r = [0.03, 0.065, 0.086, 0.084, 0.078, 0.07, 0.063, 0.058, 0.058, 0.057, 0.052, 0.048, 0.049, 0.03];
-          rr = (i) => [r[i], r[i] * 1.04];
-          wLeg = (p) => { const y = p.y - Y0; return y > -0.3 ? blend(BN.hips, bLeg, sstep(0.0, -0.12, y)) : blend(bLeg, bKn, sstep(-0.42, -0.5, y)); };
-          foot = { at: V3(sd * 0.084, 0, -0.065), w: [[bKn, 1]], m: null };
-        } else {
-          // 앉은 다리: 허벅지가 앞으로 나갔다가 무릎에서 둥글게 꺾여 내려옵니다(무릎 Group: 다리 + (0,0,0.42))
-          const curve = new THREE.CatmullRomCurve3([
-            V3(sd * 0.095, 0.075, -0.07), V3(sd * 0.1, 0.06, 0.12), V3(sd * 0.104, 0.045, 0.33), V3(sd * 0.105, 0.0, 0.43),
-            V3(sd * 0.1, -0.09, 0.46), V3(sd * 0.098, -0.25, 0.455), V3(sd * 0.098, -0.42, 0.445),
-          ], false, 'centripetal');
-          const n = 26;
-          cs = []; for (let i = 0; i <= n; i++) cs.push(curve.getPointAt(i / n).add(V3(0, Y0, 0)));
-          const rt = [[0, 0.08], [0.15, 0.079], [0.4, 0.068], [0.52, 0.062], [0.62, 0.058], [0.72, 0.057], [0.85, 0.05], [0.97, 0.048], [1, 0.049]];
-          rr = (i) => { const r = tableAt(rt, i / n)[0] * (i === n ? 0.6 : 1); return [r, r * (i / n < 0.5 ? 0.92 : 1.03)]; };
-          wLeg = (p) => (p.z < 0.4 || p.y - Y0 > -0.02 ? [[bLeg, 1]] : [[bKn, 1]]);
-          foot = { at: V3(sd * 0.098, 0, 0.385), w: [[bKn, 1]] };
-        }
-        surface(B, tubeRows(cs, rr, 18), { slotOf: () => SL.cloth, wOf: wLeg });
-        // 구두: 굽 쪽이 높고 앞코가 둥근 광택 구두
-        const zs = [-0.008, 0.0, 0.03, 0.07, 0.11, 0.15, 0.185, 0.205, 0.215];
-        const ws = [0.02, 0.036, 0.042, 0.045, 0.046, 0.042, 0.034, 0.024, 0.008];
-        const hs = [0.05, 0.07, 0.078, 0.07, 0.05, 0.04, 0.035, 0.028, 0.012];
-        const SN = 16, srows = zs.map((z, i) => {
-          const row = [];
-          for (let j = 0; j < SN; j++) {
-            const a = (j / SN) * Math.PI * 2;
-            const x = ws[i] * spow(Math.cos(a), 0.7), y = hs[i] * (0.5 + 0.5 * spow(Math.sin(a), 0.55));
-            row.push(V3(foot.at.x + x, foot.at.y + y, foot.at.z + z));
-          }
-          return row;
-        });
-        surface(B, srows, { slotOf: () => SL.satin, wOf: () => foot.w });
-      }
-    }
-    const g = finish(B);
-    BODY_GEO.set(key, g);
-    return g;
-  }
-
-  function makePerson({ stand = false, dress = null, skin = 0, hair = 0, suit = M.suit, long = false, tails = false } = {}) {
-    const outfit = dress ? 'dress' : tails ? 'tails' : long ? 'blouse' : 'tux';
-    const build = Math.floor(rand2() * BUILDS.length);
-    const styles = long ? ['long', 'bun', 'bob', 'long'] : ['short', 'part', 'crew', 'part'];
-    const style = tails && !long ? 'part' : styles[Math.floor(rand2() * styles.length)];
-    const root = new THREE.Group();
-    const hipY = stand ? 0.95 : 0.5;
-    const hips = new THREE.Group();
-    hips.position.y = hipY;
-    root.add(hips);
-    const torso = new THREE.Group();
-    hips.add(torso);
-    const head = new THREE.Group();
-    head.position.y = 0.73;
-    torso.add(head);
-    const hr = new THREE.Mesh(hairOf(style), HAIR[hair]);
-    hr.castShadow = true;
-    const face = new THREE.Mesh(faceGeos[hair === 4 ? 1 : 0], FACE_MAT);
-    const mouth = new THREE.Mesh(mouthGeo, M.mouth);
-    mouth.position.copy(mouthGeo.userData.pos);
-    mouth.scale.set(1, 0.16, 1);
-    head.add(hr, face, mouth);
-    head.scale.setScalar(0.97 + rand2() * 0.06);
-    const arm = (side) => {
-      const sh = new THREE.Group();
-      sh.position.set(side * 0.21, 0.5, 0);
-      torso.add(sh);
-      const el = new THREE.Group();
-      el.position.y = -0.3;
-      sh.add(el);
-      const hand = new THREE.Group();
-      hand.position.y = -0.27;
-      el.add(hand);
-      return { sh, el, hand };
+    // 뼈 고정(지역 회전). 매 프레임 바꿔도 됩니다(뼈 회전만 덮어씀).
+    p.setBone = (name, q) => {
+      if (q) { (p.bones[name] || (p.bones[name] = new THREE.Quaternion())).copy(q); p.h.setBone(name, p.bones[name]); }
+      else if (p.bones[name]) { delete p.bones[name]; p.h.setBone(name, null); }
     };
-    // 오른쪽 = -x (앞이 +z 일 때)
-    const armR = arm(-1), armL = arm(1);
-    const legG = [-1, 1].map((side) => {
-      const leg = new THREE.Group();
-      leg.position.set(side * 0.1, 0, 0);
-      hips.add(leg);
-      const knee = new THREE.Group();
-      if (stand) knee.position.y = -0.45;
-      else knee.position.set(0, 0, 0.42);
-      leg.add(knee);
-      return { leg, knee };
-    });
-    const legs = dress ? [] : legG;
-    // 뼈 = 위 Group 들. 만든 자세(팔 내림·다리 기본)가 바인드 자세입니다.
-    root.updateMatrixWorld(true);
-    const skel = new THREE.Skeleton([hips, torso, head, armR.sh, armR.el, armR.hand, armL.sh, armL.el, armL.hand, legG[0].leg, legG[0].knee, legG[1].leg, legG[1].knee]);
-    const body = new THREE.SkinnedMesh(bodyGeo(stand, outfit, build), [dress || suit, SKIN[skin], M.shirt, M.satin]);
-    body.bind(skel, new THREE.Matrix4());
-    body.frustumCulled = false; // 스킨 메시 경계 구는 바인드 자세 기준이라 끔
-    body.castShadow = true;
-    root.add(body);
-    return { root, hips, torso, head, hairMesh: hr, mouth, armR, armL, legs, stand };
+    p.lookAt = (o) => { if (p.look === o) return; p.look = o || null; p.h.lookAt(o || null); };
+    p.hold = (socket, obj) => { p.held.push({ socket, obj }); p.h.socket(socket).add(obj); };
+    p.holdBone = (bone, obj) => { p.held.push({ bone, obj }); p.h.bones[bone].add(obj); };
+    p.setTier(tier);
+    return p;
   }
-  const setArm = (a, x = 0, y = 0, z = 0, ex = 0) => { a.sh.rotation.set(x, y, z); a.el.rotation.set(ex, 0, 0); };
-  // Two-bone reach in torso coordinates. The elbow bends toward a stable pole,
-  // so the instrument stays connected to the moving hands during bow strokes.
-  const ik = { axis: new THREE.Vector3(), pole: new THREE.Vector3(), elbow: new THREE.Vector3(), fore: new THREE.Vector3(), q: new THREE.Quaternion() };
-  const down = new THREE.Vector3(0,-1,0);
-  const violinPose = {
-    neck: new THREE.Vector3(), contact: new THREE.Vector3(), across: new THREE.Vector3(), grip: new THREE.Vector3(),
-    leftPole: new THREE.Vector3(.5,-1,.6), rightPole: new THREE.Vector3(-.6,-1,.5), xAxis: new THREE.Vector3(1,0,0),
-    parent: new THREE.Quaternion(), inv: new THREE.Quaternion(), bow: new THREE.Quaternion()
-  };
-  function reachArm(arm, target, pole) {
-    const a = .30, b = .27;
-    ik.axis.subVectors(target, arm.sh.position);
-    const distance = Math.max(Math.abs(a-b)+.0001, Math.min(a+b-.0001, ik.axis.length()));
-    ik.axis.normalize();
-    const along = (a*a-b*b+distance*distance)/(2*distance);
-    const bend = Math.sqrt(Math.max(0, a*a-along*along));
-    ik.pole.copy(pole).addScaledVector(ik.axis, -pole.dot(ik.axis)).normalize();
-    ik.elbow.copy(ik.axis).multiplyScalar(along).addScaledVector(ik.pole, bend);
-    arm.sh.quaternion.setFromUnitVectors(down, ik.fore.copy(ik.elbow).normalize());
-    ik.fore.copy(target).sub(arm.sh.position).sub(ik.elbow).normalize();
-    ik.q.copy(arm.sh.quaternion).invert();
-    ik.fore.applyQuaternion(ik.q).normalize();
-    arm.el.quaternion.setFromUnitVectors(down, ik.fore);
+  // 앉거나 선 자세에서 머리 가운데·어깨 자리(단원 그룹 좌표). 악기 자리를 사람 몸에 맞춰 정할 때 씁니다.
+  function measure(p, g) {
+    g.updateMatrixWorld(true);
+    const at = (o) => g.worldToLocal(o.getWorldPosition(V3()));
+    return { head: at(p.h.socket('head')), shL: at(p.h.bones.armL), shR: at(p.h.bones.armR), chest: at(p.h.bones.chest) };
   }
+  // 손 표시 방향. 쥔 손 소켓은 +Y 가 엄지 쪽으로 나가는 막대 방향, +Z 가 손등입니다.
+  const _ax = V3(), _ay = V3(), _az = V3(), _am = new THREE.Matrix4();
+  function aimRod(o, axis, dorsal) {
+    _ay.copy(axis).normalize();
+    _az.copy(dorsal).addScaledVector(_ay, -_az.dot(_ay)).normalize();
+    _ax.crossVectors(_ay, _az);
+    o.quaternion.setFromRotationMatrix(_am.makeBasis(_ax, _ay, _az));
+    return o;
+  }
+  // 펼친 손: 손가락 방향·손등 방향으로. 손 기준틀(X=손가락×손등)에서 소켓 +Y = 0.96·s·X + 0.28·손가락(s: 왼손 +1, 오른손 -1)
+  const _of = V3(), _od = V3(), _ox = V3();
+  function aimOpen(o, side, fingers, dorsal) {
+    _of.copy(fingers).normalize();
+    _od.copy(dorsal).addScaledVector(_of, -_od.dot(_of)).normalize();
+    _ox.crossVectors(_of, _od).multiplyScalar(side === 'L' ? 0.96 : -0.96).addScaledVector(_of, 0.28);
+    return aimRod(o, _ox, _od);
+  }
+  const marker = (parent, x = 0, y = 0, z = 0) => { const o = new THREE.Object3D(); o.position.set(x, y, z); parent.add(o); return o; };
+  // 손에 쥐는 막대(채·지휘봉): 막대 끝(butt)→머리(tip) 축을 소켓 +Y 로, 끝에서 grip 만큼 들어간 자리를 손 가운데로
+  function inHand(obj, butt, tip, grip) {
+    const w = new THREE.Group();
+    const a = V3().subVectors(tip, butt).normalize();
+    obj.quaternion.setFromUnitVectors(a, V3(0, 1, 0));
+    obj.position.copy(butt).addScaledVector(a, grip).applyQuaternion(obj.quaternion).negate();
+    w.add(obj);
+    w.userData.len = tip.distanceTo(butt) - grip; // 손 가운데에서 머리까지
+    return w;
+  }
+  const qEuler = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
+  // 매 프레임 쓰는 임시 값
+  const _ct = V3(), _acr = V3(), _upv = V3(), _bz = V3(), _ny = V3(), _dl = V3(), _bm = new THREE.Matrix4();
+  const _wp = V3(), _v1 = V3(), _v2 = V3(), _v3 = V3();
+  const _q1 = new THREE.Quaternion(), _e1 = new THREE.Euler();
+  const UPV = V3(0, 1, 0);
 
   // 의자·보면대·악기 모형은 props.js 에서 만듭니다(재질별로 합친 메시를 복제해서 씀)
   function makeChair() { return props.chair(); }
   function makeStand(h = 0.82) { return props.stand(h); }
 
+  // 여자 독창자의 바닥까지 끌리는 공단 드레스 치마. 키트에는 긴 드레스가 없어(요청함) 골반 뼈에 다는 치마를 따로 만듭니다.
+  // 허리에서 바닥까지 넓어지고, 아래로 갈수록 주름(세로 골)이 깊어집니다. 골반을 따라 살짝 흔들립니다.
+  const gownMat = new THREE.MeshPhysicalMaterial({ color: 0x8e1529, roughness: 0.4, sheen: 1, sheenColor: new THREE.Color(0xff7088), sheenRoughness: 0.32, side: THREE.DoubleSide });
+  const sashMat = new THREE.MeshPhysicalMaterial({ color: 0x5e0c1a, roughness: 0.3, sheen: 0.8, sheenColor: new THREE.Color(0xff8a9a), clearcoat: 0.3 });
+  function addGown(p) {
+    p.h.root.updateMatrixWorld(true);
+    const hips = p.h.root.worldToLocal(p.h.bones.hips.getWorldPosition(V3()));
+    const H = hips.y;
+    // [높이, 반지름] 허리 → 밑단. 밑단은 안쪽으로 조금 접어 두께를 줍니다
+    const prof = [[H + 0.14, 0.118], [H + 0.08, 0.135], [H, 0.162], [H - 0.12, 0.185], [H - 0.32, 0.215], [H - 0.55, 0.255], [0.22, 0.32], [0.06, 0.37], [0.012, 0.385], [0.004, 0.37], [0.03, 0.352]];
+    const pts = [];
+    for (let i = prof.length - 1; i >= 0; i--) pts.push(new THREE.Vector2(prof[i][1], prof[i][0]));
+    const geo = new THREE.LatheGeometry(pts, 72);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const a = Math.atan2(z, x), u = clamp((H + 0.1 - y) / (H + 0.1), 0, 1); // u: 허리 0 → 밑단 1
+      const fold = 1 + (Math.sin(a * 11 + 0.6) * 0.6 + Math.sin(a * 5 + 1.3) * 0.4) * 0.07 * u * u;
+      const zs = lerp(0.8, 0.95, u) * (z > 0 ? 1.08 + 0.3 * Math.exp(-(((y - 0.5) / 0.2) ** 2)) : 1); // 앞뒤로 납작하게, 앞은 무릎 자리만큼 더
+      pos.setXYZ(i, x * fold, y, z * fold * zs + (z < 0 ? -0.05 * u * u : 0)); // 뒤는 살짝 끌리게
+    }
+    geo.computeVertexNormals();
+    geo.translate(-hips.x, -hips.y, -hips.z);
+    const gown = new THREE.Mesh(geo, gownMat);
+    gown.castShadow = true;
+    // 허리 띠(공단)
+    const sash = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.014, 8, 48), sashMat);
+    sash.rotation.x = Math.PI / 2;
+    sash.scale.set(1, 0.81, 1.4);
+    sash.position.set(0, 0.1, 0);
+    const g = new THREE.Group();
+    g.add(gown, sash);
+    p.holdBone('hips', g);
+    return g;
+  }
+
   // ───────── 단원 배치 ─────────
   const musicians = [];
   const polar = (r, deg, riser) => ({ x: r * Math.sin(deg * R), y: STAGE_Y + riser, z: CZ - r * Math.cos(deg * R) });
+  let seedN = 0;
   function seat(kind, pos, opts = {}) {
     const stand = Boolean(opts.stand);
-    const skin = Math.floor(rand() * SKIN.length), hair = Math.floor(rand() * 6); // 6번(은발)은 지휘자 몫
+    const skin = Math.floor(rand() * SKIN_TONES.length), hair = Math.floor(rand() * HAIR_C.length);
     const woman = opts.woman ?? rand() < 0.45;
-    const dress = opts.dress || (stand && woman && kind !== 'conductor' ? M.dressR : null);
-    const p = makePerson({ stand, dress, skin, hair, suit: woman ? M.suit2 : M.suit, long: woman, tails: kind === 'conductor' });
+    const spec = personSpec({ kind, woman, stand, skin, hair, seed: 101 + 7 * seedN++ });
+    const p = makePerson(spec, stand, kind === 'conductor' ? 'hero' : 'mid');
+    if (kind === 'voice' && woman) addGown(p);
+    if (stand) p.pose('idle', rand() * 20);
+    else p.pose('sit', rand() * 20, { seatHeight: opts.seatH ?? CHAIR_SEAT });
     const g = new THREE.Group();
     g.position.set(pos.x, pos.y, pos.z);
     // 지휘자 쪽(또는 opts.face)을 봅니다
     const fx = opts.faceX ?? 0, fz = opts.faceZ ?? CZ + 1.2;
     g.rotation.y = opts.rotY ?? Math.atan2(fx - pos.x, fz - pos.z);
-    if (!stand && !opts.noChair) g.add(makeChair());
-    g.add(p.root);
+    let chair = null;
+    if (!stand && !opts.noChair) { chair = makeChair(); g.add(chair); }
+    g.add(p.wrap);
     if (opts.stand2 !== false && (!stand || opts.withStand) && !['piano', 'timpani', 'kit', 'harp', 'bassdrum'].includes(kind)) {
       const st = makeStand(stand ? 1.1 : 0.82);
-      st.position.set(opts.standX ?? 0, 0, stand ? 0.85 : 0.7);
+      st.position.set(opts.standX ?? 0, 0, stand ? 0.85 : 0.78);
       st.rotation.y = Math.PI;
       g.add(st);
     }
-    const m = { kind, g, p, pos, section: opts.section || null, level: 0, lvT: 0, hitT: -9, hitArm: 1, bowDir: 1, bowPh: rand() * 6, ready: 0, slot: null, phase: rand() * 6, extra: {} };
+    const m = { kind, g, p, chair, pos, section: opts.section || null, level: 0, lvT: 0, hitT: -9, hitArm: 1, bowDir: 1, bowPh: rand() * 6, ready: 0, slot: null, phase: rand() * 6, extra: {} };
     attachInstrument(m, opts);
+    if (kind !== 'conductor') addSway(m);
     scene.add(g);
     musicians.push(m);
     return m;
   }
+  // 음악에 맞춘 몸 흔들기. 키트 setBone 은 IK 를 푼 뒤 뼈를 덮어써 손이 악기에서 떨어지므로, 사람(wrap)을 통째로 엉덩이(선 사람은 발) 둘레로 기울입니다.
+  // 손 표시가 단원 그룹에 있으면 IK 가 매 프레임 다시 손을 악기에 붙입니다(피아노·하프·북·첼로).
+  // 턱·입술에 붙은 악기(바이올린·비올라·관악기)와 손 표시가 몸을 따라가는 독창자·캐스터네츠는 악기·표시까지 같이 기울입니다.
+  function addSway(m) {
+    const p = m.p, g = m.g, X = m.extra;
+    g.updateMatrixWorld(true);
+    const pivot = p.stand ? V3(0, 0, p.wrap.position.z) : g.worldToLocal(p.h.bones.hips.getWorldPosition(V3()));
+    const sw = new THREE.Group(), inner = new THREE.Group();
+    sw.position.copy(pivot);
+    inner.position.copy(pivot).negate();
+    sw.add(inner);
+    g.add(sw);
+    const carry = [p.wrap];
+    if (m.kind === 'violin' || m.kind === 'viola') carry.push(X.inst, X.bow, X.gripR, X.gripL);
+    else if (X.horn) carry.push(X.horn);
+    else if (m.kind === 'voice' || m.kind === 'castanets') carry.push(X.h.R, X.h.L);
+    for (const o of carry) inner.add(o);
+    m.sw = sw;
+    m.swayK = m.kind === 'timpani' || m.kind === 'bass' || p.stand ? 0.5 : 1; // 선 사람은 발 둘레라 머리가 크게 움직여 반만
+  }
   function attachInstrument(m, opts) {
-    const p = m.p;
-    if (m.kind === 'violin' || m.kind === 'viola') {
-      const v = props[m.kind]();
-      v.position.set(0.17, 0.5, 0.2);
-      v.rotation.set(-1.1, 0.25, 0.9);
-      p.torso.add(v);
-      v.updateMatrix();
-      m.extra.violin = v;
-      const bow = props.bow();
-      p.armR.hand.add(bow);
-      m.extra.bow = bow;
-    } else if (m.kind === 'cello' || m.kind === 'bass') {
-      // 첼로는 무릎 사이에, 콘트라베이스는 선 연주자 왼쪽 앞에 기대어 세웁니다(끝핀이 바닥에 닿는 높이)
-      const v = props[m.kind]();
-      if (m.kind === 'cello') { v.position.set(0.02, 0.63, 0.3); v.rotation.set(-0.3, 0, 0.1); }
-      else { v.position.set(0.13, 0.8, 0.2); v.rotation.set(-0.2, -0.42, 0.06); }
-      m.g.add(v);
-      v.updateMatrix();
-      m.extra.inst = v;
-      const bow = props.bow(m.kind === 'bass' ? 0.68 : 0.7);
-      p.armR.hand.add(bow);
-      m.extra.bow = bow;
-    } else if (m.kind === 'trumpet' || m.kind === 'trombone') {
-      const t = props[m.kind]();
-      const holder = new THREE.Group();
-      holder.position.set(0, 0.68, 0.14);
-      holder.add(t);
-      t.position.z = 0.22;
-      p.torso.add(holder);
-      m.extra.horn = holder;
-      m.extra.slide = t.userData.slide || null;
-    } else if (m.kind === 'horn') {
-      const h = props.horn();
-      const holder = new THREE.Group();
-      holder.position.set(0.1, 0.38, 0.18);
-      holder.rotation.y = 0.3;
-      holder.add(h);
-      p.torso.add(holder);
-      m.extra.horn = holder;
-    } else if (m.kind === 'flute') {
-      const f = props.flute();
-      f.position.set(-0.22, 0.66, 0.14);
-      f.rotation.y = 0.2;
-      p.torso.add(f);
-      m.extra.horn = f;
-    } else if (m.kind === 'timpani') {
-      m.g.add(props.timpani());
-      for (const a of [p.armR, p.armL]) a.hand.add(props.stick('mallet'));
-    } else if (m.kind === 'kit') {
-      const k = opts.variant === 'bassdrum' ? props.bassDrum() : props.kit();
-      m.g.add(k);
-      m.extra.cym = k.userData.cym;
-      if (opts.variant === 'bassdrum') p.armR.hand.add(props.stick('beater'));
-      else for (const a of [p.armR, p.armL]) a.hand.add(props.stick('stick'));
-    } else if (m.kind === 'piano' || m.kind === 'harp') { /* 악기는 무대에 따로 놓습니다 */ }
-    else if (m.kind === 'castanets') {
-      for (const a of [p.armR, p.armL]) a.hand.add(props.castanet());
-    } else if (m.kind === 'conductor') {
-      if (!opts.woman) p.hairMesh.material = HAIR[6]; // 은발
-      const holder = new THREE.Group();
-      holder.add(props.baton());
-      p.armR.hand.add(holder);
-      m.extra.baton = holder;
+    const p = m.p, g = m.g, X = m.extra;
+    // 북 뒤로 물러서기(채 길이만큼 띄움): 팀파니는 선 채로, 드럼 세트는 의자째로
+    if (m.kind === 'timpani') p.wrap.position.z = -0.42;
+    if (m.kind === 'kit' && opts.variant !== 'bassdrum') { p.wrap.position.z = -0.1; if (m.chair) m.chair.position.z = -0.1; }
+    const B = measure(p, g);
+    m.body = B;
+    const lips = B.head.clone().add(V3(0, -0.075, 0.105));
+    switch (m.kind) {
+      case 'violin': case 'viola': case 'cello': case 'bass': {
+        const v = props[m.kind]();
+        const s = v.scale.x;
+        if (m.kind === 'violin' || m.kind === 'viola') {
+          // 왼쪽 빗장뼈 위, 턱받침(악기 아래 끝 앞판 위)이 왼쪽 턱 밑에 오게. 머리(스크롤)는 왼쪽 앞, 앞판은 활 쪽(오른쪽 위)으로 기울임
+          aimRod(v, V3(0.68, 0.14, 0.72), V3(-0.62, 0.78, 0.0));
+          // (턱받침이 뺨·코 앞으로 솟지 않게 턱 아래·왼쪽 빗장뼈 쪽으로 내려 두고, 고개를 조금 더 숙여 턱을 얹습니다)
+          const jaw = B.head.clone().add(V3(0.1, -0.15, -0.02));
+          v.position.copy(jaw).sub(V3(0.025, -0.175, 0.05).multiplyScalar(s).applyQuaternion(v.quaternion));
+          X.neckY = 0.235;
+          p.setBone('neck', qEuler(0.12, 0.2, 0.06));
+          p.setBone('head', qEuler(0.14, 0.3, 0.2));
+        } else if (m.kind === 'cello') {
+          // 무릎 사이에 세우고 목이 왼쪽 어깨 옆으로
+          v.position.set(0.06, 0.6, 0.28);
+          v.rotation.set(-0.38, 0.16, -0.24);
+          X.neckY = 0.2;
+          // 무릎을 벌려 악기를 낍니다(발을 바깥으로)
+          X.footL = marker(g, 0.27, 0, 0.42); X.footR = marker(g, -0.27, 0, 0.42);
+          p.setIK('legL', X.footL); p.setIK('legR', X.footR);
+          X.look = marker(g, 0.35, 1.0, 2.5);
+          p.lookAt(X.look);
+        } else {
+          // 콘트라베이스: 선 연주자 왼쪽 앞에 기대어 세움(끝핀이 바닥에 닿는 높이)
+          v.position.set(0.12, 0.8, 0.22);
+          v.rotation.set(-0.2, -0.42, 0.06);
+          X.neckY = 0.15;
+          X.look = marker(g, 0.6, 0.6, 2.2);
+          p.lookAt(X.look);
+        }
+        g.add(v);
+        v.updateMatrix();
+        X.inst = v;
+        X.bow = props.bow(m.kind === 'bass' ? 0.68 : m.kind === 'cello' ? 0.7 : 0.72);
+        g.add(X.bow);
+        X.gripR = marker(g); X.gripL = marker(g);
+        p.setIK('armR', X.gripR, V3(-1, -0.5, -0.4));
+        p.setIK('armL', X.gripL, m.kind === 'violin' || m.kind === 'viola' ? V3(-0.2, -1, 0.1) : V3(0.6, -0.7, -0.4));
+        p.setHand('R', 'grip'); p.setHand('L', 'grip');
+        bowStroke(m, 0.3);
+        break;
+      }
+      case 'trumpet': case 'trombone': case 'horn': case 'flute': {
+        const t = props[m.kind]();
+        const holder = new THREE.Group();
+        holder.add(t);
+        g.add(holder);
+        X.horn = holder;
+        let qp;
+        if (m.kind === 'trumpet' || m.kind === 'trombone') {
+          t.position.z = 0.28; // 마우스피스 끝이 입술 자리(holder 원점)
+          qp = qEuler(0.12, 0, 0);
+          if (m.kind === 'trumpet') {
+            // 왼손은 밸브 통을 감싸 쥐고(엄지 위), 오른손 손가락이 밸브 단추 위에
+            X.hL = aimRod(marker(t, 0.012, -0.045, -0.03), V3(0, 1, 0), V3(1, 0, 0.2));
+            X.hR = aimOpen(marker(t, -0.05, -0.005, -0.03), 'R', V3(0.85, 0.5, 0), V3(-0.5, 0.85, 0));
+            p.setHand('L', 'grip'); p.setHand('R', 'relaxed');
+          } else {
+            X.slide = t.userData.slide;
+            // 왼손은 안쪽 버팀대, 오른손은 슬라이드 버팀대
+            X.hL = aimRod(marker(t, 0.0, -0.044, -0.185), V3(0, 1, 0), V3(1, 0, 0));
+            X.hR = aimRod(marker(X.slide, 0.0, -0.044, 0.02), V3(0, 1, 0), V3(-1, 0, 0.3));
+            p.setHand('L', 'grip'); p.setHand('R', 'grip');
+          }
+        } else if (m.kind === 'horn') {
+          // 마우스피스(-0.085, 0.3, -0.085)가 입술에, 감긴 관은 가슴 앞, 벨은 오른쪽 무릎 위 뒤로
+          t.position.set(0.085, -0.3, 0.085);
+          qp = qEuler(-0.35, 0.6, 0);
+          X.hL = aimOpen(marker(t, -0.09, 0.03, 0.085), 'L', V3(-0.2, -1, 0.3), V3(0, 0, 1));
+          const bdir = V3(-0.741, -0.2, -0.641);
+          X.hR = aimOpen(marker(t, -0.135, -0.205, -0.125), 'R', bdir, V3(0.3, 1, -0.2));
+          p.setHand('L', 'relaxed'); p.setHand('R', 'flat');
+        } else {
+          // 플루트: 입술판 구멍(0.22, 0.013, 0)이 아랫입술 밑에, 관은 오른쪽으로 조금 앞·아래
+          t.position.set(-0.22, -0.02, 0.012);
+          qp = qEuler(0, 0.28, 0.12);
+          X.hL = aimRod(marker(t, 0.055, -0.004, 0.0), V3(1, 0, 0), V3(0, -0.35, 1));
+          X.hR = aimRod(marker(t, -0.17, 0.0, 0.0), V3(1, 0, 0), V3(0, 0.45, -1));
+          p.setHand('L', 'grip'); p.setHand('R', 'relaxed');
+        }
+        X.play = { p: lips.clone(), q: qp };
+        // 쉴 때: 무릎 위로 내려 벨(관 끝)을 아래로
+        X.rest = { p: lips.clone().add(V3(m.kind === 'flute' ? 0.05 : -0.04, m.kind === 'horn' ? -0.3 : -0.4, m.kind === 'horn' ? 0.02 : 0.1)), q: qp.clone().premultiply(qEuler(m.kind === 'flute' ? 0.25 : m.kind === 'horn' ? 0.35 : 1.2, 0, 0)) };
+        holder.position.copy(X.rest.p);
+        holder.quaternion.copy(X.rest.q);
+        p.setIK('armL', X.hL, m.kind === 'flute' ? V3(0.5, -1, -0.4) : V3(0.8, -1, -0.2));
+        p.setIK('armR', X.hR, m.kind === 'flute' ? V3(-0.8, -1, -0.2) : V3(-1, -1.2, -0.2));
+        break;
+      }
+      case 'timpani': case 'kit': {
+        const bassdrum = opts.variant === 'bassdrum';
+        const inst = m.kind === 'timpani' ? props.timpani() : bassdrum ? props.bassDrum() : props.kit();
+        g.add(inst);
+        X.cym = inst.userData.cym || null;
+        const sticks = bassdrum ? ['R'] : ['R', 'L'];
+        const kind = m.kind === 'timpani' ? 'mallet' : bassdrum ? 'beater' : 'stick';
+        const tip = { mallet: V3(0, -0.168, 0.252), beater: V3(0, -0.185, 0.275), stick: V3(0, -0.174, 0.277) }[kind];
+        X.h = {};
+        for (const sd of sticks) {
+          const w = inHand(props.stick(kind), V3(0, kind === 'stick' ? 0.035 : 0.03, kind === 'stick' ? -0.06 : -0.05), tip, 0.06);
+          p.hold('hand.' + sd, w);
+          X.len = w.userData.len;
+          X.h[sd] = marker(g);
+          p.setIK('arm' + sd, X.h[sd], V3(sd === 'R' ? -1 : 1, -0.8, -0.4));
+          p.setHand(sd, 'grip');
+        }
+        // 채가 닿는 자리(단원 그룹 좌표)
+        if (m.kind === 'timpani') X.strike = { R: V3(-0.4, 0.805, 0.12), L: V3(0.4, 0.805, 0.14) };
+        else if (bassdrum) {
+          // 기울인 큰북 면(연주자 쪽 위를 봄)
+          X.normal = V3(0, Math.sin(0.95), -Math.cos(0.95));
+          X.strike = { R: V3(-0.06, 0.82, 0.62).addScaledVector(X.normal, 0.228) };
+          X.h.L = aimOpen(marker(g, 0.36, 1.13, 0.42), 'L', V3(0.1, -0.5, 1), V3(0.3, 1, 0.1));
+          p.setIK('armL', X.h.L, V3(1, -0.8, -0.3));
+          p.setHand('L', 'relaxed');
+        } else X.strike = { R: V3(-0.06, 0.732, 0.4), L: V3(0.07, 0.732, 0.41) };
+        break;
+      }
+      case 'castanets': {
+        for (const sd of ['R', 'L']) {
+          const w = new THREE.Group();
+          const c = props.castanet();
+          c.rotation.x = Math.PI; // 예전 손 틀(손가락 -y) → 손바닥 소켓(손가락 +Y)
+          c.position.set(0, -0.01, 0.026);
+          w.add(c);
+          p.hold('palm.' + sd, w);
+          p.setHand(sd, 'relaxed');
+        }
+        X.h = { R: marker(g), L: marker(g) };
+        p.setIK('armR', X.h.R, V3(-1, -0.7, -0.3));
+        p.setIK('armL', X.h.L, V3(1, -0.7, -0.3));
+        break;
+      }
+      case 'voice': {
+        X.h = { R: marker(g), L: marker(g) };
+        p.setIK('armR', X.h.R, V3(-1, -0.8, -0.3));
+        p.setIK('armL', X.h.L, V3(1, -0.8, -0.3));
+        p.setHand('R', 'open'); p.setHand('L', 'open');
+        break;
+      }
+      case 'piano': {
+        // 건반 앞 끝(opts.keys: 단원 그룹 좌표 y·z)에 손을 얹습니다
+        X.keys = opts.keys;
+        X.h = { R: marker(g), L: marker(g) };
+        p.setIK('armR', X.h.R, V3(-0.9, -0.8, -0.5));
+        p.setIK('armL', X.h.L, V3(0.9, -0.8, -0.5));
+        p.setHand('R', 'relaxed'); p.setHand('L', 'relaxed');
+        X.look = marker(g, 0, opts.keys.y - 0.1, opts.keys.z + 0.4);
+        p.lookAt(X.look);
+        break;
+      }
+      case 'harp': {
+        // 뜯는 자리(X.pluck)·현 평면 법선(X.hN)·현 쪽 방향(X.hF)은 하프를 놓은 뒤 채웁니다
+        X.h = { R: marker(g), L: marker(g) };
+        p.setIK('armR', X.h.R, V3(-1, -0.8, -0.2));
+        p.setIK('armL', X.h.L, V3(1, -0.8, -0.2));
+        p.setHand('R', 'relaxed'); p.setHand('L', 'relaxed');
+        break;
+      }
+      case 'conductor': {
+        const w = inHand(props.baton(), V3(0, 0, 0), V3(0, 0, 0.4), 0.035);
+        p.hold('hand.R', w);
+        X.baton = w;
+        X.cR = marker(g); X.cL = marker(g);
+        X.chestR = aimOpen(marker(g, B.chest.x - 0.04, B.chest.y + 0.02, B.chest.z + 0.17), 'R', V3(1, 0.15, 0.1), V3(0, 0.1, 1));
+        X.wide = { R: marker(g), L: marker(g) };
+        p.setHand('R', 'grip'); p.setHand('L', 'open');
+        break;
+      }
+      default: break;
     }
   }
   // 1열: 제1바이올린(왼쪽) · 첼로(오른쪽)
@@ -1072,14 +888,14 @@ export function createHall(canvas) {
   grand.position.set(GRAND.x, STAGE_Y, GRAND.z);
   grand.rotation.y = GRAND.rot;
   scene.add(grand);
-  S.piano = [seat('piano', { x: GRAND.x + Math.sin(GRAND.rot) * 0.66, y: STAGE_Y, z: GRAND.z + Math.cos(GRAND.rot) * 0.66 }, { rotY: GRAND.rot + Math.PI, noChair: true, stand2: false, section: 'chords' })];
+  S.piano = [seat('piano', { x: GRAND.x + Math.sin(GRAND.rot) * 0.66, y: STAGE_Y, z: GRAND.z + Math.cos(GRAND.rot) * 0.66 }, { rotY: GRAND.rot + Math.PI, noChair: true, stand2: false, section: 'chords', seatH: BENCH_SEAT, keys: { y: 0.872, z: 0.66 - 0.215 } })];
   // 업라이트 피아노(오른쪽 뒤 맨 윗단)
   const UPR = { x: 8.6, z: -4.4, rot: Math.PI / 2 };
   const upright = props.upright();
   upright.position.set(UPR.x, STAGE_Y + 0.84, UPR.z);
   upright.rotation.y = UPR.rot;
   scene.add(upright);
-  S.piano.push(seat('piano', { x: UPR.x + Math.sin(UPR.rot) * 0.66, y: STAGE_Y + 0.84, z: UPR.z + Math.cos(UPR.rot) * 0.66 }, { rotY: UPR.rot + Math.PI, noChair: true, stand2: false, section: 'chords' }));
+  S.piano.push(seat('piano', { x: UPR.x + Math.sin(UPR.rot) * 0.66, y: STAGE_Y + 0.84, z: UPR.z + Math.cos(UPR.rot) * 0.66 }, { rotY: UPR.rot + Math.PI, noChair: true, stand2: false, section: 'chords', seatH: BENCH_SEAT, keys: { y: 0.725, z: 0.66 - 0.18 } }));
   // 하프(오른쪽 앞): 현이 객석에서 옆으로 보이게, 연주자는 울림통 뒤에 앉아 지휘자 쪽을 봅니다
   const harp = props.harp();
   harp.position.set(6.4, STAGE_Y, 0.9);
@@ -1090,11 +906,15 @@ export function createHall(canvas) {
     const sp = harp.localToWorld(V3(-0.72, 0, -0.04)), fw = harp.localToWorld(V3(0.3, 0, -0.04));
     const hm = seat('harp', { x: sp.x, y: STAGE_Y, z: sp.z }, { rotY: Math.atan2(fw.x - sp.x, fw.z - sp.z), section: 'chords', stand2: false, woman: true });
     hm.g.updateMatrixWorld(true);
-    hm.extra.pluck = [V3(-0.26, 1.02, 0.07), V3(-0.24, 0.92, -0.06)].map((q) => hm.g.worldToLocal(harp.localToWorld(q)));
+    const toG = (q) => hm.g.worldToLocal(harp.localToWorld(q));
+    hm.extra.pluck = [V3(-0.26, 1.02, 0.07), V3(-0.24, 0.92, -0.06)].map(toG);
+    const o = toG(V3(0, 0, 0));
+    hm.extra.hN = toG(V3(0, 0, 1)).sub(o).normalize(); // 현 평면 법선(오른손 쪽)
+    hm.extra.hF = toG(V3(1, 0, 0)).sub(o).normalize(); // 현 쪽(기둥 방향)
     S.harpist = [hm];
   }
   // 독창자(서서 관객을 봄)
-  S.voice = [[2.5, 1.9], [3.5, 1.7], [-2.5, 1.9], [-3.5, 1.7]].map(([x, z], i) => seat('voice', { x, y: STAGE_Y, z }, { stand: true, woman: i % 2 === 0, dress: i % 2 === 0 ? M.dressR : null, faceX: x * 0.3, faceZ: 20, section: 'melody' }));
+  S.voice = [[2.5, 1.9], [3.5, 1.7], [-2.5, 1.9], [-3.5, 1.7]].map(([x, z], i) => seat('voice', { x, y: STAGE_Y, z }, { stand: true, woman: i % 2 === 0, faceX: x * 0.3, faceZ: 20, section: 'melody' }));
   S.voice.forEach((m, i) => { if (i > 0) m.g.visible = false; });
   // 지휘자(입장 전에는 숨김)
   const conductor = seat('conductor', { x: 0, y: STAGE_Y + PODIUM_H, z: CZ }, { stand: true, woman: false, rotY: Math.PI });
@@ -1142,6 +962,15 @@ export function createHall(canvas) {
   const follow = new THREE.SpotLight(0xfff4e0, 0, 0, 0.13, 0.55, 0.8);
   follow.position.set(0, 16, 14);
   scene.add(follow, follow.target);
+  // 독창자 정면 보조광(그림자 없음). 무대 조명이 높이 있어 서서 관객을 보는 얼굴의 인중·입 둘레·턱이 수염처럼 어둡게 남습니다.
+  // 객석 뒤 위(관객 머리 위)에서 좌우 독창자 자리(x ±2.5~3.5)만 좁게 비춥니다(넓게 비추면 무대 앞 바닥이 번쩍이고 관객 뒤통수가 밝아짐).
+  const soloFills = [1, -1].map((sx) => {
+    const l = new THREE.SpotLight(0xffeedd, 0, 0, 0.085, 0.45, 0.9);
+    l.position.set(sx * 3.0, 5.5, 18);
+    l.target.position.set(sx * 3.0, STAGE_Y + 1.5, 1.8);
+    scene.add(l, l.target);
+    return l;
+  });
   const organGlow = new THREE.PointLight(0xffa860, 0, 18, 1.6);
   organGlow.position.set(0, STAGE_Y + 9, CZ - 10.5);
   scene.add(organGlow);
@@ -1206,7 +1035,8 @@ export function createHall(canvas) {
   // ───────── 후처리(은은한 빛 번짐) ─────────
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.36, 0.5, 0.93);
+  // 문턱을 1 위로 둬서 조명 받은 얼굴·흰 셔츠는 번지지 않고, 전구·금관 반짝임만 번집니다
+  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.34, 0.5, 1.25);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -1250,6 +1080,8 @@ export function createHall(canvas) {
       if (p.inst === 'voice') m.g.visible = true;
       updateTag(p.slot - 1, p);
     }
+    // 가까이 찍히는 사람(지휘자·1~4P 자리)은 hero 단계로, 나머지는 mid 단계로
+    for (const m of musicians) m.p.setTier(m.kind === 'conductor' || m.slot != null ? 'hero' : 'mid');
     // 독창자는 맡은 사람이 없으면 첫 사람만 보입니다
     S.voice.forEach((m, i) => { m.g.visible = i === 0 || m.slot != null; });
     conductor2.g.visible = conductor2.slot != null && (mode === 'perform' || mode === 'over');
@@ -1325,97 +1157,104 @@ export function createHall(canvas) {
   function outroP() { outro = { t0: performance.now() }; }
 
   // ───────── 움직임 ─────────
+  // 몸 자세(앉기·서기·걷기·숨쉬기)는 사람 키트가 풀고, 여기서는 손이 따라갈 표시와 머리·허리 기울기만 움직입니다.
   const WALK = 2.9, TURN1 = 0.45, BOW = 1.7, TURN2 = 0.55;
   const WALK_Z = 1.5; // 앞줄 보면대보다 앞
   const INTRO_T = WALK + TURN1 + BOW + TURN2 + 2.3; // 줌아웃 마무리까지
+  // 허리 숙이기(인사): 척추·가슴 뼈를 앞으로. 팔은 가슴과 같이 돕니다
+  function bend(p, b) {
+    if (b < 0.004) { p.setBone('spine', null); p.setBone('chest', null); p.setBone('neck', null); return; }
+    p.setBone('spine', _q1.setFromEuler(_e1.set(b * 0.42, 0, 0)));
+    p.setBone('chest', _q1.setFromEuler(_e1.set(b * 0.36, 0, 0)));
+    p.setBone('neck', _q1.setFromEuler(_e1.set(b * 0.25, 0, 0)));
+  }
+  // 지휘자가 서서 팔을 내린 자세(IK 풀기)
+  function conductorFree(p) { p.setIK('armR', null); p.setIK('armL', null); }
   function animConductor(m, t, dt) {
-    const p = m.p;
-    const g = m.g;
+    const p = m.p, g = m.g, X = m.extra, B = m.body;
     // 인사 전 입장
     if (intro) {
       const e = (performance.now() - intro.t0) / 1000;
       const sx = -9.5;
       if (e < WALK) {
         const u = e / WALK;
+        _wp.copy(g.position);
         g.position.set(lerp(sx, 0, easeIO(u)), STAGE_Y + (u > 0.88 ? PODIUM_H * ease((u - 0.88) / 0.12) : 0), lerp(WALK_Z, CZ, ease((u - 0.74) / 0.24)));
         g.rotation.y = Math.PI / 2;
-        walkPose(p, e * 2.1, 1 - ease((u - 0.9) / 0.1));
+        const sp = dt > 0 ? Math.hypot(g.position.x - _wp.x, g.position.z - _wp.z) / dt : 0;
+        conductorFree(p);
+        bend(p, 0);
+        if (sp > 0.12 && u < 0.97) p.pose('walk', undefined, { speed: clamp(sp, 0.4, 2.3) });
+        else p.pose('idle');
       } else if (e < WALK + TURN1) {
         const u = (e - WALK) / TURN1;
         g.position.set(0, STAGE_Y + PODIUM_H, CZ);
         g.rotation.y = lerp(Math.PI / 2, 0, easeIO(u));
-        standPose(p);
+        p.pose('idle');
+        conductorFree(p);
       } else if (e < WALK + TURN1 + BOW) {
         const u = (e - WALK - TURN1) / BOW;
         g.rotation.y = 0;
         const b = Math.sin(clamp(u * 1.25, 0, 1) * Math.PI);
-        standPose(p);
-        p.torso.rotation.x = b * 0.78;
-        p.head.rotation.x = b * 0.25;
-        setArm(p.armR, -0.5 * b, 0, 0.05, -1.6 * b); // 오른손은 가슴에
-        setArm(p.armL, 0.05, 0, 0.25 + 0.25 * b, 0);
+        // 오른손은 가슴에 얹고 허리를 숙여 인사
+        p.setIK('armR', b > 0.05 ? X.chestR : null);
+        p.setIK('armL', null);
+        bend(p, b);
       } else if (e < WALK + TURN1 + BOW + TURN2) {
         const u = (e - WALK - TURN1 - BOW) / TURN2;
         g.rotation.y = lerp(0, Math.PI, easeIO(u));
-        standPose(p);
-        readyPose(p, ease(u));
+        bend(p, 0);
+        conductPose(m, 0, 0.3, ease(u), dt);
       } else {
         g.rotation.y = Math.PI;
-        readyPose(p, 1);
+        conductPose(m, 0, 0.3, 1, dt);
         if (e > INTRO_T) { const r = intro.resolve; intro = null; r(); }
       }
       return;
     }
     if (outro) {
       const e = (performance.now() - outro.t0) / 1000;
-      if (e < 0.6) g.rotation.y = lerp(Math.PI, 0, easeIO(e / 0.6));
+      if (e < 0.6) { g.rotation.y = lerp(Math.PI, 0, easeIO(e / 0.6)); conductPose(m, 0, 0, 1 - e / 0.6, dt); }
       else {
         g.rotation.y = 0;
         const b = Math.sin(clamp((e - 0.6) / 1.6, 0, 1) * Math.PI);
-        standPose(p);
-        p.torso.rotation.x = b * 0.7;
-        p.head.rotation.x = b * 0.25;
-        setArm(p.armR, 0.1, 0, -0.5 - 0.6 * (1 - b), 0);
-        setArm(p.armL, 0.1, 0, 0.5 + 0.6 * (1 - b), 0);
+        // 두 팔을 벌렸다가 숙여 인사
+        for (const [sd, s, sh] of [['R', -1, B.shR], ['L', 1, B.shL]]) {
+          const mk = X.wide[sd];
+          mk.position.set(sh.x + s * lerp(0.42, 0.18, b), sh.y - lerp(0.2, 0.5, b), sh.z + lerp(0.25, 0.12, b));
+          aimOpen(mk, sd, _v1.set(s * 0.8, -0.3 - b * 0.5, 0.3), _v2.set(s * 0.1, -1, 0.2));
+          p.setIK('arm' + sd, mk);
+        }
+        p.setHand('L', 'open');
+        bend(p, b * 0.9);
       }
       return;
     }
     if (!g.visible) return;
+    bend(p, 0);
     // 지휘: 사람이 하면 그 사람 지휘봉, 아니면 박에 맞춘 무늬
     const pose = m.slot != null ? batonPose.get(m.slot) : null;
     let bx, by;
     if (pose && performance.now() - pose.t < 600) { bx = clamp(pose.x / 45, -1, 1); by = clamp(pose.y / 45, -1, 1); }
     else if (songRef && mode === 'perform') { [bx, by] = patternPoint(beatPos, songRef); }
     else { bx = Math.sin(t * 0.8) * 0.1; by = 0.3 + countPrep * 0.4; }
-    m.extra.bx = lerp(m.extra.bx ?? 0, bx, clamp(dt * 14, 0, 1));
-    m.extra.by = lerp(m.extra.by ?? 0, by, clamp(dt * 14, 0, 1));
-    standPose(p);
-    // 지휘봉 팔(오른쪽): 위아래 = 어깨 앞뒤, 좌우 = 어깨 옆
-    setArm(p.armR, -1.15 - m.extra.by * 0.55, 0, -0.35 - m.extra.bx * 0.55, -0.55 + m.extra.by * 0.2);
-    setArm(p.armL, -0.75 - m.extra.by * 0.25 - m.level * 0.3, 0, 0.35 + m.extra.bx * 0.2, -0.6);
-    p.torso.rotation.y = -m.extra.bx * 0.12;
-    p.head.rotation.x = -0.1;
+    X.bx = lerp(X.bx ?? 0, bx, clamp(dt * 14, 0, 1));
+    X.by = lerp(X.by ?? 0, by, clamp(dt * 14, 0, 1));
+    conductPose(m, X.bx, X.by, 1, dt);
     m.level *= Math.exp(-dt * 3);
   }
-  function walkPose(p, ph, k) {
-    const s = Math.sin(ph * Math.PI);
-    for (let i = 0; i < p.legs.length; i++) { p.legs[i].leg.rotation.x = (i ? 1 : -1) * s * 0.45 * k; p.legs[i].knee.rotation.x = Math.max(0, (i ? -1 : 1) * s) * 0.5 * k; }
-    setArm(p.armR, s * 0.35 * k, 0, 0.06, -0.2);
-    setArm(p.armL, -s * 0.35 * k, 0, -0.06, -0.2);
-    p.hips.position.y = 0.95 + Math.abs(Math.cos(ph * Math.PI)) * 0.03 * k;
-    p.torso.rotation.x = 0.04;
-  }
-  function standPose(p) {
-    for (const l of p.legs) { l.leg.rotation.x = 0; l.knee.rotation.x = 0; }
-    p.hips.position.y = 0.95;
-    p.torso.rotation.set(0, 0, 0);
-    p.head.rotation.set(0, 0, 0);
-    setArm(p.armR, 0, 0, 0.08, -0.1);
-    setArm(p.armL, 0, 0, -0.08, -0.1);
-  }
-  function readyPose(p, k) {
-    setArm(p.armR, -1.15 * k, 0, -0.35 * k, -0.55 * k);
-    setArm(p.armL, -0.75 * k, 0, 0.35 * k, -0.6 * k);
+  // 지휘 팔: 오른손(지휘봉)은 어깨 앞에서 bx·by(-1~1)를 따라 그리고, 왼손은 손바닥을 아래로 박을 받칩니다. k: 0 이면 팔을 내림
+  function conductPose(m, bx, by, k, dt) {
+    const p = m.p, X = m.extra, B = m.body;
+    p.pose('idle');
+    p.setHand('L', 'open');
+    const sR = B.shR, sL = B.shL;
+    X.cR.position.set(sR.x + lerp(-0.06, -0.1 + bx * 0.27, k), sR.y + lerp(-0.5, 0.1 + by * 0.24, k), sR.z + lerp(0.14, 0.44 - Math.abs(bx) * 0.06, k));
+    aimRod(X.cR, _v1.set(0.18 - bx * 0.15, lerp(-0.6, 0.3 + by * 0.25, k), lerp(0.4, 1, k)), _v2.set(-0.3, 1, 0));
+    X.cL.position.set(sL.x + lerp(0.08, 0.1 + bx * 0.06, k), sL.y + lerp(-0.52, -0.12 + by * 0.08 + m.level * 0.15, k), sL.z + lerp(0.12, 0.36, k));
+    aimOpen(X.cL, 'L', _v1.set(lerp(0.1, -0.15, k), lerp(-1, 0.05, k), lerp(0.1, 1, k)), _v2.set(lerp(1, 0.1, k), lerp(0, 1, k), -0.1));
+    p.setIK('armR', X.cR, _v3.set(-1, -0.7, -0.2));
+    p.setIK('armL', X.cL, _v3.set(1, -0.8, -0.2));
   }
   // 박 위치 → 지휘봉 끝(무늬). x 오른쪽, y 위(-1~1)
   const PATH = {
@@ -1439,117 +1278,129 @@ export function createHall(canvas) {
     return [x, y];
   }
 
-  // 단원 그룹 좌표의 점·방향을 몸통(torso) 좌표로
-  const _tq = new THREE.Quaternion(), _hp = new THREE.Vector3(), _zv = new THREE.Vector3(), _rx90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
-  function toTorso(p, v, dirOnly = false) {
-    if (!dirOnly) v.y -= p.hips.position.y;
-    return v.applyQuaternion(_tq.copy(p.torso.quaternion).invert());
+  // 활 긋기: 왼손은 지판 목을 쥐고, 오른손은 활대를 쥐고 현 접점에서 d 만큼 오른쪽(손잡이 쪽)에서 밀고 당깁니다.
+  // 활은 단원 그룹에 두고 매 프레임 자리를 정하며, 오른손이 그 활대를 IK 로 따라갑니다. 활털이 현을 향합니다.
+  function bowStroke(m, d) {
+    const X = m.extra, inst = X.inst;
+    inst.updateMatrix();
+    _ct.copy(inst.userData.contact).applyMatrix4(inst.matrix);
+    _acr.set(1, 0, 0).applyQuaternion(inst.quaternion);
+    if (_acr.x < 0) _acr.negate(); // 활 끝 쪽(연주자 왼쪽)
+    _upv.set(0, 0, 1).applyQuaternion(inst.quaternion); // 앞판 법선(현이 있는 쪽)
+    X.gripR.position.copy(_ct).addScaledVector(_upv, 0.024).addScaledVector(_acr, -d);
+    aimRod(X.gripR, _acr, UPV);
+    const len = X.bow.userData.len || 0.72;
+    X.bow.position.copy(X.gripR.position).addScaledVector(_acr, len / 2 - 0.065);
+    _bz.crossVectors(_acr, _upv);
+    X.bow.quaternion.setFromRotationMatrix(_bm.makeBasis(_acr, _upv, _bz));
+    const nk = inst.userData.neck;
+    X.gripL.position.set(nk.x, X.neckY, nk.z).applyMatrix4(inst.matrix);
+    _ny.set(0, 1, 0).applyQuaternion(inst.quaternion);
+    _dl.copy(_acr).multiplyScalar(0.8).addScaledVector(_upv, -0.6);
+    // 바이올린·비올라: 손등을 목 축으로 돌려 엄지는 목 아래, 네 손가락은 지판 위로 넘어오게 합니다(안 돌리면 엄지가 지판 위로 솟음)
+    if (m.kind === 'violin' || m.kind === 'viola') _dl.applyAxisAngle(_ny, -1.4);
+    aimRod(X.gripL, _ny, _dl);
   }
-  // 활 긋기: 왼손은 지판, 오른손은 활을 쥐고 현 위에서 d(손~현 접점 거리)만큼 밀고 당깁니다. 활털이 현을 향하게 세웁니다
-  function bowStroke(m, inst, inGroup, d, neckY) {
-    const p = m.p, V = violinPose, k = inst.scale.x;
-    V.neck.copy(inst.userData.neck); V.neck.y = neckY;
-    V.neck.applyMatrix4(inst.matrix);
-    V.contact.copy(inst.userData.contact).applyMatrix4(inst.matrix);
-    V.across.copy(V.xAxis).applyQuaternion(inst.quaternion);
-    _zv.set(0, 0, 1).applyQuaternion(inst.quaternion);
-    V.bow.copy(inst.quaternion).multiply(_rx90);
-    if (inGroup) { toTorso(p, V.neck); toTorso(p, V.contact); toTorso(p, V.across, true); toTorso(p, _zv, true); V.bow.premultiply(_tq); }
-    reachArm(p.armL, V.neck, V.leftPole);
-    // 손목은 활대보다 조금 위(악기 바깥쪽)에 둡니다
-    V.grip.copy(V.contact).addScaledVector(_zv, 0.026 * k + 0.045).addScaledVector(V.across, -d);
-    reachArm(p.armR, V.grip, V.rightPole);
-    if (m.extra.bow) {
-      V.parent.copy(p.armR.sh.quaternion).multiply(p.armR.el.quaternion);
-      V.inv.copy(V.parent).invert();
-      m.extra.bow.quaternion.copy(V.inv).multiply(V.bow);
-      const half = (m.extra.bow.userData.len || 0.72) / 2 - 0.05;
-      m.extra.bow.position.copy(V.across).multiplyScalar(half).addScaledVector(_zv, -0.045).applyQuaternion(V.inv);
-    }
-  }
-
   function animMusician(m, t, dt) {
-    const p = m.p;
+    const p = m.p, X = m.extra;
     const isP = m.slot != null;
     const target = isP ? (performance.now() - m.lvT < 450 ? m.level : m.level * 0.94) : sect[m.section] || 0;
     m.act = lerp(m.act || 0, target, clamp(dt * 10, 0, 1));
     const a = m.act * m.ready;
     const hitAge = (performance.now() - m.hitT) / 1000;
     const hit = hitAge < 0.25 ? Math.sin((hitAge / 0.25) * Math.PI) : 0;
-    const sway = Math.sin(t * 1.6 + m.phase) * 0.04 * (0.3 + a);
-    p.torso.rotation.z = sway;
+    // 음악 세기만큼 좌우로 흔들기(예전 툰 단원과 같은 크기), 북은 칠 때 앞으로 살짝 숙입니다
+    if (m.sw) {
+      m.sw.rotation.z = Math.sin(t * 1.6 + m.phase) * 0.04 * (0.3 + a) * m.swayK;
+      m.sw.rotation.x = m.kind === 'timpani' || m.kind === 'kit' ? hit * 0.035 * m.ready : 0;
+    }
     switch (m.kind) {
       case 'violin': case 'viola': {
         m.bowPh += dt * (1.2 + a * 3.2) * m.bowDir;
-        bowStroke(m, m.extra.violin, false, 0.3 + Math.sin(m.bowPh) * (0.08 + 0.12 * Math.min(1, a * 1.6)), 0.23);
-        p.head.rotation.set(0.15, 0.3, 0.25);
+        bowStroke(m, 0.3 + Math.sin(m.bowPh) * (0.08 + 0.12 * Math.min(1, a * 1.6)));
         break;
       }
       case 'cello': case 'bass': {
         m.bowPh += dt * (1 + a * 2.5) * m.bowDir;
-        // 첼로는 무릎을 벌려 악기를 끼고, 베이스는 몸을 살짝 숙여 활을 긋습니다
-        if (m.kind === 'cello') { for (let i = 0; i < p.legs.length; i++) p.legs[i].leg.rotation.y = (i ? 1 : -1) * 0.5; p.torso.rotation.x = 0.06; }
-        else p.torso.rotation.x = 0.2;
-        bowStroke(m, m.extra.inst, true, 0.27 + Math.sin(m.bowPh) * (0.07 + 0.11 * Math.min(1, a * 1.6)), m.kind === 'cello' ? 0.2 : 0.17);
-        p.head.rotation.set(0.2, m.kind === 'bass' ? 0.25 : 0, 0);
+        bowStroke(m, 0.27 + Math.sin(m.bowPh) * (0.07 + 0.11 * Math.min(1, a * 1.6)));
         break;
       }
       case 'harp': {
         // 두 손이 현 양쪽에서 번갈아 뜯습니다
         const k = 0.25 + a;
         for (let i = 0; i < 2; i++) {
+          const sd = i ? 'L' : 'R', side = i ? -1 : 1;
           const ph = t * (2.2 + a * 3) + m.phase + i * 1.7;
-          _hp.copy(m.extra.pluck[i]);
-          _hp.x += (i ? 1 : -1) * 0.0; _hp.y += Math.sin(ph) * 0.06 * k; _hp.z += (0.02 + Math.max(0, Math.sin(ph * 2)) * 0.035) * k;
-          reachArm(i ? p.armL : p.armR, toTorso(p, _hp), i ? violinPose.leftPole : violinPose.rightPole);
+          const mk = X.h[sd];
+          mk.position.copy(X.pluck[i]).addScaledVector(UPV, Math.sin(ph) * 0.06 * k).addScaledVector(X.hN, side * (0.03 + Math.max(0, Math.sin(ph * 2)) * 0.035) * k);
+          aimOpen(mk, sd, _v1.copy(X.hF).addScaledVector(UPV, 0.25), _v2.copy(X.hN).multiplyScalar(side));
         }
-        p.torso.rotation.x = 0.08;
-        p.head.rotation.set(0.12, -0.25, 0);
         break;
       }
       case 'trumpet': case 'trombone': case 'horn': case 'flute': {
-        const lift = m.ready * (0.6 + 0.4 * Math.min(1, a * 2));
-        if (m.kind === 'horn') { setArm(p.armL, -0.8 * lift, 0, 0.45, -1.4 * lift); setArm(p.armR, -0.6 * lift, 0, -0.5, -1.2 * lift); }
-        else if (m.kind === 'flute') { setArm(p.armR, -1.1 * lift, 0, -0.4, -1.7 * lift); setArm(p.armL, -1.25 * lift, 0, 0.75, -1.7 * lift); }
-        else { setArm(p.armR, -1.2 * lift, 0, -0.18, -1.55 * lift); setArm(p.armL, -1.25 * lift, 0, 0.18, -1.6 * lift); }
-        if (m.extra.horn) { m.extra.horn.visible = true; m.extra.horn.rotation.x = -0.15 * lift - a * 0.12 + (m.kind === 'flute' ? 0 : -0.2); }
-        if (m.extra.slide) m.extra.slide.position.z = (0.04 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.4 + m.phase * 3))) * Math.min(1, a * 3);
-        p.torso.rotation.x = -a * 0.06;
-        p.head.rotation.x = 0.05;
+        // 연주가 시작되면 무릎 위에서 입술로 올립니다. 세게 불수록 벨을 조금 듭니다
+        const u = ease(m.ready);
+        X.horn.position.lerpVectors(X.rest.p, X.play.p, u);
+        X.horn.quaternion.slerpQuaternions(X.rest.q, X.play.q, u);
+        if (m.kind !== 'flute' && m.kind !== 'horn') X.horn.rotateX(-a * 0.1);
+        if (X.slide) X.slide.position.z = (0.04 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.4 + m.phase * 3))) * Math.min(1, a * 3);
         break;
       }
       case 'timpani': case 'kit': {
         const up = m.ready;
-        const r = m.hitArm > 0 ? hit : 0, l = m.hitArm < 0 ? hit : 0;
-        setArm(p.armR, (-0.7 - 0.55 * r + 0.35 * (1 - r) * a) * up, 0, -0.25, -0.9 + 0.5 * r);
-        setArm(p.armL, (-0.7 - 0.55 * l + 0.35 * (1 - l) * a) * up, 0, 0.25, -0.9 + 0.5 * l);
-        p.torso.rotation.x = 0.12;
-        if (m.extra.cym) m.extra.cym.rotation.z = hit * 0.08;
+        if (X.normal) {
+          // 큰북: 북면 위에서 면을 향해 내리침
+          const r = hit;
+          _v1.set(0.05, -0.4, 1).normalize(); // 채 방향: 앞·조금 아래로 북면을 침
+          X.h.R.position.copy(X.strike.R).addScaledVector(_v1, -(X.len + 0.015 + (0.04 + 0.16 * r) * up)).addScaledVector(UPV, (0.05 + 0.1 * r) * up - (1 - up) * 0.3);
+          aimRod(X.h.R, _v1, _v2.set(-0.4, 1, 0));
+        } else {
+          for (const [sd, s] of [['R', -1], ['L', 1]]) {
+            const h = (m.hitArm > 0) === (sd === 'R') ? hit : 0;
+            // 채 머리가 북면 위(쉴 땐 허리 높이로 내림). 친 뒤 튀어 오릅니다
+            const lift = (0.03 + 0.16 * h + 0.05 * (1 - Math.min(1, a * 2))) * up + (1 - up) * 0.02;
+            _v1.set(-s * 0.16, m.kind === 'timpani' ? -0.85 : -0.36, 1).normalize(); // 채 방향(앞·아래·안쪽)
+            const mk = X.h[sd];
+            mk.position.copy(X.strike[sd]).addScaledVector(_v1, -X.len);
+            mk.position.y += lift - (1 - up) * 0.18;
+            aimRod(mk, _v1, _v2.set(s * 0.25, 1, 0));
+          }
+        }
+        if (X.cym) X.cym.rotation.z = hit * 0.08;
         break;
       }
       case 'piano': {
-        const b1 = m.hitArm > 0 ? hit : 0, b2 = m.hitArm < 0 ? hit : 0;
-        setArm(p.armR, -0.85 + b1 * 0.15, 0.1, -0.12, -0.75 - b1 * 0.25);
-        setArm(p.armL, -0.85 + b2 * 0.15, -0.1, 0.12, -0.75 - b2 * 0.25);
-        p.torso.rotation.x = 0.1 + a * 0.06;
-        p.head.rotation.x = 0.15;
+        const K = X.keys;
+        for (const [sd, s] of [['R', -1], ['L', 1]]) {
+          const b = (m.hitArm > 0) === (sd === 'R') ? hit : 0;
+          const mk = X.h[sd];
+          const drift = Math.sin(t * 0.6 + m.phase + s) * 0.06;
+          mk.position.set(s * (0.2 + drift), K.y + 0.055 - b * 0.018 + (1 - m.ready) * 0.0, K.z + 0.035);
+          aimOpen(mk, sd, _v1.set(-s * 0.15, -0.42, 1), _v2.set(s * 0.15, 1, 0.42));
+        }
         break;
       }
       case 'castanets': {
-        const c = hit;
-        setArm(p.armR, -2.4 * m.ready, 0, -0.5 + c * 0.35, -0.9);
-        setArm(p.armL, -2.4 * m.ready, 0, 0.5 - c * 0.35, -0.9);
-        p.torso.rotation.x = -0.05;
-        p.hips.position.y = 0.95 + hit * 0.04;
+        const c = hit, u = ease(m.ready);
+        for (const [sd, s, sh] of [['R', -1, m.body.shR], ['L', 1, m.body.shL]]) {
+          const mk = X.h[sd];
+          // 머리 높이 앞 양옆으로 손을 들고, 칠 때 안으로 모읍니다
+          mk.position.set(sh.x + s * lerp(0.06, 0.2 - c * 0.07, u), sh.y + lerp(-0.6, 0.26, u), sh.z + lerp(0.1, 0.24, u));
+          aimOpen(mk, sd, _v1.set(s * 0.15 * u, lerp(-1, 1, u), lerp(0.1, 0.25, u)), _v2.set(s * lerp(1, 0.55, u), 0, lerp(0, -0.85, u)));
+        }
         break;
       }
       case 'voice': {
         const open = clamp(a * 1.4, 0, 1);
-        setArm(p.armR, -0.35 - open * 0.5, 0, -0.35 - open * 0.45, -0.7);
-        setArm(p.armL, -0.35 - open * 0.5, 0, 0.35 + open * 0.45, -0.7);
-        p.mouth.scale.set(1, 0.2 + open * 1.4, 1);
-        p.torso.rotation.x = -open * 0.08;
-        p.head.rotation.x = -open * 0.15;
+        m.sing = open;
+        const B = m.body;
+        for (const [sd, s, sh] of [['R', -1, B.shR], ['L', 1, B.shL]]) {
+          const mk = X.h[sd];
+          // 가슴 앞에서 모은 손 → 노래할수록 앞 양옆으로 벌리며 손바닥을 위로
+          // (쉴 때 두 손을 4cm 띄워 둡니다. 손가락을 깍지 끼듯 겹치면 멀리서 갈퀴처럼 보입니다)
+          mk.position.set(lerp(B.chest.x + s * 0.07, sh.x + s * 0.27, open), lerp(B.chest.y - 0.2, sh.y - 0.2, open), lerp(B.chest.z + 0.25, sh.z + 0.3, open));
+          aimOpen(mk, sd, _v1.set(lerp(-s * 0.5, s * 0.5, open), lerp(0.4, 0.1, open), lerp(0.5, 0.85, open)), _v2.set(lerp(s * 0.2, 0, open), lerp(0, -1, open), lerp(1, 0.1, open)));
+        }
         break;
       }
       default: break;
@@ -1576,7 +1427,11 @@ export function createHall(canvas) {
   // 개발용: ?cam=x,y,z,lx,ly,lz 로 카메라를 고정해 같은 자리에서 모형을 비교합니다
   const DBG_CAM = (new URLSearchParams(location.search).get('cam') || '').split(',').map(Number);
   function cameraFor(t) {
-    if (DBG_CAM.length === 6 && DBG_CAM.every(Number.isFinite)) { _p.set(DBG_CAM[0], DBG_CAM[1], DBG_CAM[2]); _l.set(DBG_CAM[3], DBG_CAM[4], DBG_CAM[5]); return; }
+    if (DBG_CAM.length >= 6 && DBG_CAM.every(Number.isFinite)) {
+      _p.set(DBG_CAM[0], DBG_CAM[1], DBG_CAM[2]); _l.set(DBG_CAM[3], DBG_CAM[4], DBG_CAM[5]);
+      if (DBG_CAM[6] && camera.fov !== DBG_CAM[6]) { camera.fov = DBG_CAM[6]; camera.updateProjectionMatrix(); }
+      return;
+    }
     if (intro) {
       const e = (performance.now() - intro.t0) / 1000;
       const cp = conductor.g.position;
@@ -1626,6 +1481,8 @@ export function createHall(canvas) {
   }
 
   // ───────── 그리기 ─────────
+  let frameN = 0;
+  const _frus = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(new THREE.Vector3(), 1.6);
   function render(dt, now) {
     const t = (now - t0) / 1000;
     // 조명 분위기
@@ -1633,9 +1490,11 @@ export function createHall(canvas) {
     for (const k of Object.keys(lightMix)) lightMix[k] = lerp(lightMix[k], want[k], clamp(dt * 1.6, 0, 1));
     keys.forEach((s, i) => { s.intensity = (i === 1 ? 58 : 46) * lightMix.key; });
     rim.intensity = 34 * lightMix.rim;
+    soloFills.forEach((l, k) => { l.intensity = S.voice.some((m) => m.g.visible && (m.g.position.x > 0) === (k === 0)) ? 26 * lightMix.key : 0; });
     hemi.intensity = 0.12 + 0.3 * lightMix.house;
     organGlow.intensity = 10 + 30 * lightMix.key;
-    for (const c of chandeliers) c.material.color.setScalar(0.35 + 0.65 * lightMix.house);
+    for (const c of chandeliers) c.material.color.setRGB(1, 0.886, 0.69).multiplyScalar(0.8 + 2.2 * lightMix.house); // 1 넘는 밝기라 빛 번짐
+    for (const cm of crowdMats) cm.color.setScalar(0.06 + 0.84 * Math.pow(lightMix.house, 1.5)); // 연주 중엔 객석 조명을 내려 관객은 무대 빛에 비친 윤곽만
     // 입장 때 따라가는 조명
     if (intro || outro) {
       follow.intensity = lerp(follow.intensity, 42, clamp(dt * 3, 0, 1));
@@ -1645,10 +1504,36 @@ export function createHall(canvas) {
     for (const k of Object.keys(sect)) sect[k] *= Math.exp(-dt * 2.4);
     // 단원 준비 자세(연주 시작 전엔 악기를 내리고 있음)
     const ready = mode === 'perform' ? (intro ? ease(((performance.now() - intro.t0) / 1000 - (WALK + TURN1 + BOW)) / 1.5) : 1) : mode === 'over' ? 0.4 : 0.15;
-    for (const m of musicians) {
-      if (m.kind === 'conductor') { animConductor(m, t, dt); continue; }
-      m.ready = lerp(m.ready, ready, clamp(dt * 3, 0, 1));
-      animMusician(m, t, dt);
+    // 사람 자세 풀기는 CPU 를 씁니다. hero(지휘자·1~4P)는 매 프레임, 나머지는 두 프레임에 한 번(번갈아),
+    // 화면 밖에 있는 사람은 건너뜁니다(쌓인 시간은 다음에 한꺼번에). 악기·활도 그 사람과 같은 박자로 움직여 손과 어긋나지 않습니다.
+    frameN++;
+    _frus.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (let i = 0; i < musicians.length; i++) {
+      const m = musicians[i];
+      m.dtAcc = Math.min(0.25, (m.dtAcc || 0) + dt);
+      const hero = m.p.tier === 'hero';
+      if (!hero && (frameN + i) % 2) continue;
+      if (!hero && m.g.visible) {
+        _sph.center.set(0, 1.0, 0).applyMatrix4(m.g.matrixWorld);
+        if (!_frus.intersectsSphere(_sph)) continue;
+      }
+      const d = m.dtAcc;
+      m.dtAcc = 0;
+      if (m.kind === 'conductor') animConductor(m, t, d);
+      else {
+        m.ready = lerp(m.ready, ready, clamp(d * 3, 0, 1));
+        animMusician(m, t, d);
+      }
+      // 손 표시를 옮긴 뒤 자세를 풉니다(숨은 사람은 건너뜀)
+      if (m.g.visible) {
+        m.p.h.update(d);
+        // 독창자: 노래 세기만큼 고개·가슴을 뒤로 젖힙니다. 풀린 자세 위에 곱하므로(update 가 매번 새로 씀) 쌓이지 않고 IK 도 그대로입니다
+        if (m.kind === 'voice' && m.sing > 0.01) {
+          const B = m.p.h.bones;
+          B.head.quaternion.multiply(_q1.setFromEuler(_e1.set(-m.sing * 0.15, 0, 0)));
+          B.chest.quaternion.multiply(_q1.setFromEuler(_e1.set(-m.sing * 0.06, 0, 0)));
+        }
+      }
     }
     // 사람 자리 조명·고리
     const closePlayer = closePlayerFor(t);
@@ -1683,7 +1568,7 @@ export function createHall(canvas) {
       s.pts.material.opacity = 1 - s.t / 1.2;
     }
     cameraFor(t);
-    const k = intro || DBG_CAM.length === 6 ? 1 : clamp(dt * 1.6, 0, 1);
+    const k = intro || DBG_CAM.length >= 6 ? 1 : clamp(dt * 1.6, 0, 1);
     camState.pos.lerp(_p, k);
     camState.look.lerp(_l, k);
     camera.position.copy(camState.pos);
@@ -1754,6 +1639,8 @@ export function createHall(canvas) {
     judge: judgeFx,
     setTempo(b, song, lead) { beatPos = b; songRef = song; humanLeader = lead; },
     get musicians() { return musicians; },
+    // 개발용: 카메라를 바로 옮김(?cam= 과 같은 값). 빈 배열이면 원래 카메라로
+    debugCam(a) { DBG_CAM.length = 0; if (a) DBG_CAM.push(...a); },
     get introLength() { return INTRO_T; },
   };
 }
@@ -1794,4 +1681,64 @@ function makePlankTexture() {
     }
   }
   return new THREE.CanvasTexture(cv);
+}
+
+// 음향판 무늬목: 세로 결(밝은 바탕이라 판마다 인스턴스 색이 곱해짐)과 판마다 세로 골 셋. bump 는 골이 어두운 회색 그림
+function makeVeneerTexture() {
+  const W = 128, H = 1024;
+  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  const cv = mk(), bv = mk();
+  const g = cv.getContext('2d'), b = bv.getContext('2d');
+  let s = 911;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  g.fillStyle = '#e9e2da'; g.fillRect(0, 0, W, H);
+  b.fillStyle = '#b4b4b4'; b.fillRect(0, 0, W, H);
+  // 결: 물결치는 세로 줄 여러 겹
+  for (let k = 0; k < 70; k++) {
+    const x0 = r() * W, amp = 2 + r() * 5, f = 0.004 + r() * 0.01, ph = r() * 6;
+    const dark = r() < 0.5;
+    g.strokeStyle = dark ? `rgba(70,35,15,${0.05 + r() * 0.12})` : `rgba(255,240,220,${0.05 + r() * 0.1})`;
+    g.lineWidth = 0.6 + r() * 2.2;
+    g.beginPath();
+    for (let y = 0; y <= H; y += 16) { const x = x0 + Math.sin(y * f + ph) * amp; if (y) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.stroke();
+  }
+  // 세로 골(판 하나에 셋): 범프로만 둥글게 파고 색은 아주 조금
+  for (const u of [0.25, 0.5, 0.75]) {
+    const x = u * W;
+    const gr = b.createLinearGradient(x - 6, 0, x + 6, 0);
+    gr.addColorStop(0, '#b4b4b4'); gr.addColorStop(0.35, '#6a6a6a'); gr.addColorStop(0.5, '#4a4a4a'); gr.addColorStop(0.65, '#8a8a8a'); gr.addColorStop(1, '#b4b4b4');
+    b.fillStyle = gr; b.fillRect(x - 6, 0, 12, H);
+    g.fillStyle = 'rgba(60,28,10,.12)'; g.fillRect(x - 2, 0, 4, H);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.anisotropy = 4;
+  t.userData.bump = new THREE.CanvasTexture(bv);
+  return t;
+}
+
+// 무대·단 옆면 판: 짙은 나무 바탕에 가로 결, 1.6m 마다 세로 이음매, 위쪽 걸레받이 띠
+function makePanelTexture() {
+  const W = 512, H = 384;
+  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  const cv = mk(), bv = mk();
+  const g = cv.getContext('2d'), b = bv.getContext('2d');
+  let s = 4242;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  g.fillStyle = '#5a3a2a'; g.fillRect(0, 0, W, H);
+  b.fillStyle = '#9a9a9a'; b.fillRect(0, 0, W, H);
+  for (let k = 0; k < 90; k++) {
+    const y0 = r() * H, amp = 1 + r() * 3, f = 0.01 + r() * 0.02, ph = r() * 6;
+    g.strokeStyle = r() < 0.6 ? `rgba(25,10,4,${0.08 + r() * 0.15})` : `rgba(180,120,80,${0.05 + r() * 0.08})`;
+    g.lineWidth = 0.6 + r() * 2;
+    g.beginPath();
+    for (let x = 0; x <= W; x += 16) { const y = y0 + Math.sin(x * f + ph) * amp; if (x) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.stroke();
+  }
+  // 세로 이음매(양끝)
+  for (const x of [0, W]) { g.fillStyle = 'rgba(10,4,2,.8)'; g.fillRect(x - 3, 0, 6, H); b.fillStyle = '#1a1a1a'; b.fillRect(x - 3, 0, 6, H); }
+  const t = new THREE.CanvasTexture(cv);
+  t.anisotropy = 4;
+  t.userData.bump = new THREE.CanvasTexture(bv);
+  return t;
 }

@@ -23,6 +23,9 @@ const params = new URLSearchParams(location.search);
 const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
 const LAPS = clamp(parseInt(params.get('laps'), 10) || 3, 1, 9);
 const AUTOSTART = params.has('autostart');
+// 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 첫 칸의 카메라를 고정합니다(모델 확대 촬영용). 없으면 아무것도 바꾸지 않습니다.
+const CAM_PARAM = (params.get('cam') || '').split(',').map(Number);
+const DEBUG_CAM = params.has('cam') && CAM_PARAM.length >= 6 && CAM_PARAM.every(Number.isFinite) ? CAM_PARAM : null;
 const ROOM_PARAM = (params.get('room') || '').toUpperCase(); // 시험용: 이 방 코드로 엽니다(폰 흉내 스크립트가 같은 코드로 붙음)
 const GRID_SIZE = 4; // 사람이 모자라면 CPU 카트로 4대를 채웁니다
 const COUNT_MS = 3000; // 카운트다운(3-2-1)
@@ -198,7 +201,8 @@ const game = {
   results: [],
   lastPush: 0,
   diff: 'normal', // 이번 판 난이도(시작할 때 고정)
-  items: true // 이번 판 아이템전 여부
+  items: true, // 이번 판 아이템전 여부
+  debugCam: DEBUG_CAM // 개발용 고정 카메라(?cam=), 평소엔 null
 };
 
 function cpuSkill(level) {
@@ -898,6 +902,9 @@ function tick() {
     if (v.kind === 'spectator') return { ...v, ...spectatorCam(dtR, now), own: null };
     return null;
   });
+  // 고정 카메라: 운전석 대신 카트 몸통이 보이게 own 을 비웁니다. 콘솔에서 __kart.game.debugCam 을 바꾸면 따라갑니다.
+  const pin = game.debugCam;
+  if (pin && cams[0]) Object.assign(cams[0], { pos: pin.slice(0, 3), look: pin.slice(3, 6), fov: pin[6] || 50, roll: 0, own: null });
   view.update(dtR, now, game.karts, items.st);
   view.render(cams.filter(Boolean));
 

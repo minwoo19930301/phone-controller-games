@@ -2,6 +2,7 @@
 // 나무는 크기 1 기준 치수가 core.js 의 KINDS 와 같습니다(물리 장애물과 그림이 맞도록).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { detailCanvas } from './paint.js';
 
 const TAU = Math.PI * 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -55,7 +56,7 @@ function paint(geo, fn) {
 }
 
 // 울퉁불퉁한 덩어리(잎 뭉치·덤불). 법선은 덩어리 중심에서 바깥으로(둥글고 부드럽게 보이는 요령).
-function lump(r, sx, sy, sz, seed, detail = 1, amp = 0.22) {
+function lump(r, sx, sy, sz, seed, detail = 1, amp = 0.22, faceMix = 0.12) {
   const g = new THREE.IcosahedronGeometry(r, detail);
   const p = g.attributes.position;
   const nrm = new Float32Array(p.count * 3);
@@ -72,12 +73,12 @@ function lump(r, sx, sy, sz, seed, detail = 1, amp = 0.22) {
     nrm[i * 3 + 2] = (z * sz) / L;
   }
   g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-  // 면 법선을 30% 섞어 잎 결을 살립니다
+  // 면 법선을 조금(기본 12%) 섞어 잎 결만 살립니다. 많이 섞으면 삼각형 면이 각져 보입니다(잎 결은 재질의 잔 무늬가 맡음)
   const face = g.clone();
   face.computeVertexNormals();
   const fn = face.attributes.normal;
   for (let i = 0; i < p.count; i++) {
-    const a = V(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]).multiplyScalar(0.7).add(V(fn.getX(i), fn.getY(i), fn.getZ(i)).multiplyScalar(0.3)).normalize();
+    const a = V(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]).multiplyScalar(1 - faceMix).add(V(fn.getX(i), fn.getY(i), fn.getZ(i)).multiplyScalar(faceMix)).normalize();
     g.attributes.normal.setXYZ(i, a.x, a.y, a.z);
   }
   face.dispose();
@@ -93,19 +94,27 @@ function leafColor(geo, lo, hi, y0, y1, seed, speck) {
   let sp = false;
   return paint(geo, (c, x, y, z, ny, i) => {
     if (i % 3 === 0) {
-      faceJ = (r() - 0.5) * 0.07;
+      faceJ = (r() - 0.5) * 0.014;
       sp = Boolean(speck) && r() < speck.p;
     }
     const t = Math.min(1, Math.max(0, (y - y0) / (y1 - y0))) * 0.75 + Math.max(0, ny) * 0.25;
     c.copy(a).lerp(b, t);
     c.offsetHSL(0, 0, faceJ);
-    if (sp) c.lerp(new THREE.Color(speck.c), 0.75);
+    // 꽃 점(흰 꽃잎): 면 하나를 통째로 하얗게 칠하면 삼각형이 도드라져서 반쯤만 섞습니다
+    if (sp) c.lerp(new THREE.Color(speck.c), 0.45);
   });
 }
+// 나무껍질: 아래는 짙고 위로 밝게, 둘레를 따라 세로 골(밝고 어두운 줄)이 지게, 밑동은 흙물·이끼로 살짝 어둡고 푸르게
 function barkColor(geo, lo, hi, y0, y1) {
   const a = new THREE.Color(lo);
   const b = new THREE.Color(hi);
-  return paint(geo, (c, x, y) => c.copy(a).lerp(b, Math.min(1, Math.max(0, (y - y0) / (y1 - y0)))));
+  const moss = new THREE.Color('#3d4a2a');
+  return paint(geo, (c, x, y, z) => {
+    c.copy(a).lerp(b, Math.min(1, Math.max(0, (y - y0) / (y1 - y0))));
+    const ang = Math.atan2(z, x);
+    c.offsetHSL(0, 0, Math.sin(ang * 5 + y * 0.9) * 0.035 + Math.sin(ang * 11 - y * 2.3) * 0.015);
+    if (y < 0.7) c.lerp(moss, (0.7 - Math.max(0, y)) * 0.35);
+  });
 }
 // 원기둥을 a→b 로 세웁니다
 function limb(a, b, r0, r1, seg = 6) {
@@ -191,6 +200,19 @@ function oak() {
   }
   parts.push(leafColor(merge(crowns), '#2c4d1f', '#6c9440', 4.5, 11, 7));
   return [{ geo: parts[0], shadow: true }, { geo: parts[1], shadow: true, tint: true }];
+}
+// 먼 참나무: 같은 줄기, 잎 덩어리 넷(크게). 니어핀처럼 멀리 둘러선 숲에 씁니다(삼각형 약 절반)
+function oaklite() {
+  const wood = [new THREE.CylinderGeometry(0.26, 0.42, 5.4, 6).translate(0, 2.7, 0)];
+  for (const [a, L, h] of [[0.3, 3.0, 4.6], [2.4, 2.8, 4.9], [4.4, 2.6, 5.2]]) wood.push(limb(V(0, h, 0), V(Math.cos(a) * L, h + 2.4, Math.sin(a) * L), 0.2, 0.1, 5));
+  const crowns = [];
+  const rr = srand(21);
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * TAU + 0.3 + rr() * 0.4;
+    const d = k === 0 ? 0 : 2.3 + rr() * 0.5;
+    crowns.push(lump(k === 0 ? 3.4 : 2.9 + rr() * 0.4, 1, 0.8, 1, k * 2.3 + 1, 1).translate(Math.cos(a) * d, 7.6 + rr() * 1.0 + (k === 0 ? 1.2 : 0), Math.sin(a) * d));
+  }
+  return [{ geo: barkColor(merge(wood), '#4a3a2e', '#5b4636', 0, 8), shadow: true }, { geo: leafColor(merge(crowns), '#2c4d1f', '#6c9440', 4.5, 11, 7), shadow: true, tint: true }];
 }
 function cherry() {
   const wood = [new THREE.CylinderGeometry(0.2, 0.32, 2.4, 7).translate(0, 1.2, 0)];
@@ -294,9 +316,33 @@ function barrel() {
   const fl = paint(merge(flowers), (c) => c.set('#ffb21f'));
   return [{ geo: merge([body, fl]), shadow: false, tint: false }];
 }
+// 가시금작화 덤불: 큰 덩어리 하나에 작은 덩어리 넷이 붙은 울퉁불퉁한 실루엣, 노란 꽃이 군데군데
 function gorse() {
-  const g = lump(1.5, 1, 0.68, 1, 3, 2, 0.2).translate(0, 0.7, 0);
-  return [{ geo: leafColor(g, '#33492a', '#6a7c3c', 0, 1.6, 31), shadow: true, tint: true }];
+  const rr = srand(33);
+  const parts = [lump(1.2, 1, 0.72, 1, 3, 1, 0.2, 0.12).translate(0, 0.66, 0)];
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * TAU + rr() * 0.8;
+    const d = 0.75 + rr() * 0.3;
+    const r = 0.62 + rr() * 0.22;
+    parts.push(lump(r, 1, 0.78, 1, 5 + k * 1.7, 1, 0.24, 0.12).translate(Math.cos(a) * d, 0.32 + r * 0.45 + rr() * 0.1, Math.sin(a) * d));
+  }
+  // 꽃: 위를 보는 쪽에 자리 값(잔물결)으로 노란 기운을 번지게 칠합니다(면마다 딱 끊기지 않게 정점 자리로만 정함)
+  const g = leafColor(merge(parts), '#2e4426', '#62753a', 0, 1.6, 31);
+  const col = g.attributes.color;
+  const pos = g.attributes.position;
+  const nrm = g.attributes.normal;
+  const y = new THREE.Color('#d9b733');
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const h = pos.getY(i);
+    const z = pos.getZ(i);
+    const n = Math.sin(x * 4.3 + 1.1) * Math.sin(z * 3.9 + 0.4) * Math.sin(h * 5.1 + x * 1.7);
+    const k = Math.max(0, Math.min(1, (n - 0.25) / 0.45)) * Math.max(0, nrm.getY(i) + 0.3) * 0.55;
+    c.setRGB(col.getX(i), col.getY(i), col.getZ(i)).lerp(y, k);
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  return [{ geo: g, shadow: true, tint: true }];
 }
 function shrub() {
   const g = merge([lump(1.2, 1, 0.66, 1, 5, 1, 0.24).translate(0, 0.55, 0), lump(0.8, 1, 0.7, 1, 8, 1).translate(0.7, 0.45, 0.3)]);
@@ -372,7 +418,7 @@ function flower() {
 }
 
 const MAKERS = {
-  tallpine, pine, fir, oak, cherry, redpine, gorse, shrub, barrel, tuft, flower,
+  tallpine, pine, fir, oak, oaklite, cherry, redpine, gorse, shrub, barrel, tuft, flower,
   saguaro0: () => saguaro(0), saguaro1: () => saguaro(1), saguaro2: () => saguaro(2),
   rock: () => rock(3, 0), boulder: () => rock(9, 1)
 };
@@ -806,7 +852,42 @@ export function hillGeo(seed, rx, h, rz) {
 }
 
 // 먼 숲 나무: 침엽수(원뿔 두 겹)와 활엽수(둥근 덩어리) 두 가지
-export function farTreeGeo(kind = 'cone') {
+// lite: 아주 먼 띠(150m 밖)용. 줄기 없이 잎만, 면 수를 줄인 것
+export function farTreeGeo(kind = 'cone', lite = false) {
+  if (lite && kind === 'round') return merge([lump(3.2, 1, 0.85, 1, 7, 0, 0.12).translate(0, 5.6, 0)]);
+  if (lite) return merge([new THREE.ConeGeometry(3.0, 7, 7, 1, true).translate(0, 6.0, 0), new THREE.ConeGeometry(2.2, 6, 7, 1, true).translate(0, 9.2, 0)]);
   if (kind === 'round') return merge([lump(3.2, 1, 0.85, 1, 7, 1, 0.18).translate(0, 5.6, 0), new THREE.CylinderGeometry(0.3, 0.4, 3, 5).translate(0, 1.5, 0)]);
   return merge([new THREE.ConeGeometry(3.0, 7, 8).translate(0, 6.0, 0), new THREE.ConeGeometry(2.2, 6, 8).translate(0, 9.2, 0), new THREE.CylinderGeometry(0.3, 0.4, 2.6, 5).translate(0, 1.3, 0)]);
+}
+
+// 잎·덤불 재질: 정점 색 위에 물체 좌표 삼면 투영 잔 무늬(잎 뭉치 명암 + 잎 결)를 얹어 면이 각져 보이지 않게 합니다.
+// 인스턴스마다 같은 무늬가 돌지 않도록 인스턴스 위치로 무늬를 밀어 줍니다. 두 화면(라운드·니어핀)이 같이 씁니다.
+let LEAF_TEX = null;
+export function foliageMaterial(opts = {}) {
+  if (!LEAF_TEX) {
+    LEAF_TEX = new THREE.CanvasTexture(detailCanvas());
+    LEAF_TEX.wrapS = LEAF_TEX.wrapT = THREE.RepeatWrapping;
+    LEAF_TEX.generateMipmaps = true;
+  }
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, ...opts });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uLeaf = { value: LEAF_TEX };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLeafP;\nvarying vec3 vLeafN;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vLeafP = position;
+  vLeafN = normal;
+#ifdef USE_INSTANCING
+  vLeafP += instanceMatrix[3].xyz * 0.37;
+#endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLeafP;\nvarying vec3 vLeafN;\nuniform sampler2D uLeaf;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  vec3 lw = abs(normalize(vLeafN)); lw = pow(lw, vec3(3.0)); lw /= (lw.x + lw.y + lw.z);
+  float clump = texture2D(uLeaf, vLeafP.yz * 0.42).g * lw.x + texture2D(uLeaf, vLeafP.xz * 0.42).g * lw.y + texture2D(uLeaf, vLeafP.xy * 0.42).g * lw.z;
+  float leaf = texture2D(uLeaf, vLeafP.yz * 0.9).r * lw.x + texture2D(uLeaf, vLeafP.xz * 0.9).r * lw.y + texture2D(uLeaf, vLeafP.xy * 0.9).r * lw.z;
+  diffuseColor.rgb *= (0.7 + 0.6 * smoothstep(0.2, 0.8, clump)) * (0.8 + 0.4 * leaf);`);
+  };
+  mat.customProgramCacheKey = () => 'golf-foliage-v1' + (opts.flatShading ? 'f' : '') + (opts.side ?? 0);
+  return mat;
 }

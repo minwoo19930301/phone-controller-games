@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { COURT } from './physics.js';
-import { makeCourt, makeNet, makeStadium, makeAthlete, makeBall, makeBlob, makeTrail, layoutTrail, glowTex, BALL_VIS } from './models.js';
+import { makeCourt, makeNet, makeStadium, makeBall, makeBlob, makeTrail, layoutTrail, glowTex, BALL_VIS } from './models.js';
+import { makeAthlete } from './athlete.js';
 
 const RD = Math.PI / 180;
 
@@ -76,9 +77,42 @@ export function createScene(cv) {
     if (m.isMesh && !m.material.transparent) m.receiveShadow = true;
   });
 
+  // ---------- 품질 ----------
+  // high: 선수는 키트 hero 단계, 관중 가득. low: 선수 mid 단계, 관중 40%, 그림자 지도 2048.
+  // ?quality=high|low 로 고정할 수 있고, 주지 않으면 프레임이 자주 느릴 때(150프레임 중 30% 넘게 20ms 넘음) 한 번 low 로 내려갑니다.
+  // 60Hz 화면은 프레임이 16.7ms 아니면 33ms 로 떨어지므로 중간값 대신 느린 프레임의 비율을 봅니다.
+  // 처음 한 구간(셰이더 준비·선수 만들기)과 0.25초 넘는 큰 멈춤(탭 전환 등)은 세지 않습니다.
+  // 20fps 아래(0.05초 넘는 프레임)는 느린 프레임으로 셉니다.
+  const qParam = new URLSearchParams(location.search).get('quality');
+  let quality = qParam === 'low' ? 'low' : 'high';
+  const autoQuality = qParam !== 'low' && qParam !== 'high';
+  let qFrames = 0;
+  let qSlow = 0;
+  let qWarm = 1; // 버릴 구간 수
+  function applyQuality(q) {
+    stadium.setCrowdDensity(q === 'low' ? 0.4 : 1);
+    sunLight.shadow.mapSize.set(q === 'low' ? 2048 : 4096, q === 'low' ? 2048 : 4096);
+    if (sunLight.shadow.map) {
+      sunLight.shadow.map.dispose();
+      sunLight.shadow.map = null;
+    }
+  }
+  if (quality === 'low') applyQuality('low');
+  function setQuality(q) {
+    if (q === quality) return;
+    quality = q;
+    applyQuality(q);
+    // 선수는 다음 그림부터 새 단계로 다시 만듭니다.
+    for (const a of athletes.values()) a.tier = null;
+    if (lastList) setAthletes(lastList);
+  }
+
   // ---------- 선수 ----------
   const athletes = new Map();
+  let lastList = null;
   function setAthletes(list) {
+    lastList = list;
+    const tier = quality === 'low' ? 'mid' : 'hero';
     const keep = new Set(list.map((p) => p.key));
     for (const [k, a] of athletes) {
       if (!keep.has(k)) {
@@ -89,15 +123,24 @@ export function createScene(cv) {
     }
     for (const p of list) {
       const cur = athletes.get(p.key);
-      if (cur && cur.color === p.color && cur.cpu === p.cpu) continue;
+      if (cur && cur.color === p.color && cur.cpu === p.cpu && cur.tier === tier) continue;
       if (cur) {
         scene.remove(cur.model.group);
         cur.model.dispose();
       }
-      const model = makeAthlete(p);
-      model.group.visible = false;
+      const model = makeAthlete({ ...p, tier });
+      // 새 선수를 만든 직후 구간은 셰이더 준비로 느릴 수 있어 품질 판단에서 뺍니다.
+      qWarm = 1;
+      qFrames = 0;
+      qSlow = 0;
+      model.group.visible = cur ? cur.model.group.visible : false;
+      if (cur) {
+        model.group.position.copy(cur.model.group.position);
+        model.group.rotation.copy(cur.model.group.rotation);
+        if (cur.model.last) model.pose(cur.model.last);
+      }
       scene.add(model.group);
-      athletes.set(p.key, { model, color: p.color, cpu: p.cpu });
+      athletes.set(p.key, { model, color: p.color, cpu: p.cpu, tier });
       fpKey = undefined; // 새 모델에도 1인칭 숨김을 다시 적용합니다
     }
   }
@@ -214,6 +257,12 @@ export function createScene(cv) {
   function render() {
     if (ball.visible) layoutTrail(trail, camera.position);
     else trail.visible = false;
+    // 선수 자세는 그릴 때 한 번만 풉니다(빨리 감기 중 매 걸음 풀지 않게).
+    for (const a of athletes.values()) {
+      if (!a.model.group.visible) continue;
+      a.model.setBall(ball.visible ? ball.position : null);
+      a.model.apply();
+    }
     renderer.render(scene, camera);
   }
 
@@ -233,8 +282,20 @@ export function createScene(cv) {
     return { x, y, r: Math.hypot(rx - x, ry - y), behind };
   }
 
-  function update(dt, now) {
-    stadium.update(now / 1000);
+  // rawDt: 자르기 전 실제 프레임 간격(초). game.js 는 dt 를 0.05 로 자르므로 20fps 아래 기기는 rawDt 로 봐야 느린 프레임으로 셉니다.
+  function update(dt, now, rawDt = dt) {
+    if (autoQuality && quality === 'high' && rawDt > 0 && rawDt <= 0.25 && !document.hidden) {
+      qFrames++;
+      if (rawDt > 0.02) qSlow++;
+      if (qFrames >= 150) {
+        const slow = qSlow / qFrames;
+        qFrames = 0;
+        qSlow = 0;
+        if (qWarm > 0) qWarm--;
+        else if (slow > 0.3) setQuality('low');
+      }
+    }
+    stadium.update(now / 1000, ball.visible ? ball.position : null);
     if (flashS.visible) {
       flashT -= dt * 4.2;
       if (flashT <= 0) flashS.visible = false;
@@ -257,7 +318,10 @@ export function createScene(cv) {
   }
 
   return {
-    renderer, scene, camera, setAthletes, setFirstPerson, poseAthlete, setBall, flash, mark, setCamera, render, project, update,
+    renderer, scene, camera, setAthletes, setFirstPerson, poseAthlete, setBall, flash, mark, setCamera, render, project, update, setQuality,
+    get quality() {
+      return quality;
+    },
     setBoard: stadium.setBoard, COURT
   };
 }

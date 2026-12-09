@@ -1,4 +1,5 @@
-// 골프 니어핀 3D 장면: 낮 하늘, 파3 코스, 골퍼와 아이언, 공, 깃발.
+// 골프 니어핀 3D 장면: 낮 하늘, 파3 코스, 골퍼(golfer.js, 라운드와 같은 사람), 공, 깃발.
+// 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정합니다(스크린샷 비교용). 없으면 아무것도 바뀌지 않습니다.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -10,10 +11,33 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PIN, TEE_H, AREA, WATER_Y, height, surface, treeSpots, pinHeight } from './course.js';
+import { makeGolfer } from './golfer.js';
+import { treeParts, mountainGeo, farTreeGeo, foliageMaterial } from './courses/models.js';
+import { detailCanvas, waterNormalCanvas, cloudCanvas } from './courses/paint.js';
+import { terrainMaterial } from './courses/build.js';
+import { makeGolfBall, makeFlagstick, makeCup, makeTeeMarker } from './course-props.js';
+import { makeGolfBag, makeHoleSign, makeTeePeg } from './tee-props.js';
+import { makeCaddie } from './caddie.js';
 
 const RD = Math.PI / 180;
 const Y = new THREE.Vector3(0, 1, 0);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const QS = new URLSearchParams(location.search);
+const PIN_CAM = QS.has('cam') ? QS.get('cam').split(',').map(Number) : null;
+const PIN_OK = !!PIN_CAM && PIN_CAM.length >= 6 && PIN_CAM.every(Number.isFinite);
+// 품질: 라운드 화면(scene-round.js)과 같은 판단. 느린 기기·?q=medium|low 면 캐디를 가벼운 단계(mid)로 만듭니다
+const LEVEL = ['high', 'medium', 'low'].includes(QS.get('q')) ? QS.get('q')
+  : (navigator.hardwareConcurrency || 4) >= 8 && (navigator.deviceMemory === undefined || navigator.deviceMemory >= 8) && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'high' : 'medium';
+// 씨앗 난수: 산·먼 숲·구름 자리가 열 때마다 같도록
+function seeded(seed) {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 export const CLUBS = {
   '5i': { name: '5번 아이언', len: 0.965, loft: 24, smash: 1.36 },
@@ -24,12 +48,7 @@ export const CLUBS = {
 
 // 어드레스 기준(골퍼 몸 좌표: +x 목표, +y 위, +z 공 쪽)
 export const ADDR_SHAFT = V(0.06, -0.78, 0.62).normalize();
-const ADDR_ARM = V(0.05, -0.93, 0.36).normalize();
-const LEAN = 0.62;
-const PELVIS = V(0, 0.88, -0.06);
-const ARM_LEN = 0.6;
 const BACK_AXIS = new THREE.Vector3().crossVectors(ADDR_SHAFT, V(-1, 0, 0)).normalize();
-const ARM_AXIS = new THREE.Vector3().crossVectors(ADDR_ARM, V(-1, 0, 0)).normalize();
 
 // ---------- 텍스처 ----------
 function canvas(w, h, draw) {
@@ -109,6 +128,27 @@ function paintCourse(trees, sunDir) {
     g.fill();
   }
   g.globalCompositeOperation = 'source-over';
+  // 티잉 그라운드: 둘레 잔디 깃(조금 짙게), 디벗 자국(모래를 메운 홈)
+  {
+    const [ax, az] = toPx(5, 7);
+    const [bx, bz] = toPx(-5, -6);
+    g.strokeStyle = 'rgba(30,60,22,.35)';
+    g.lineWidth = 2.5;
+    g.strokeRect(Math.min(ax, bx), Math.min(az, bz), Math.abs(bx - ax), Math.abs(bz - az));
+    const r = seeded(77);
+    for (let i = 0; i < 26; i++) {
+      const x = (r() - 0.5) * 8.4;
+      const z = -4.5 + r() * 10.5;
+      if (Math.hypot(x, z) < 1.2) continue;
+      const [px, pz] = toPx(x, z);
+      const w = (0.08 + r() * 0.1) / sx;
+      const h = (0.16 + r() * 0.16) / sz;
+      g.fillStyle = r() < 0.55 ? 'rgba(186,170,128,.55)' : 'rgba(92,70,44,.35)';
+      g.beginPath();
+      g.ellipse(px, pz, w, h, (r() - 0.5) * 0.5, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
   const t = tex(c);
   t.generateMipmaps = true;
   return t;
@@ -129,312 +169,10 @@ const blobTex = tex(canvas(128, 128, (g, w, h) => {
   g.fillStyle = r;
   g.fillRect(0, 0, w, h);
 }));
-const cloudTex = tex(canvas(512, 256, (g, w, h) => {
-  for (let i = 0; i < 26; i++) {
-    const x = w * (0.18 + Math.random() * 0.64);
-    const y = h * (0.45 + Math.random() * 0.25);
-    const r = 40 + Math.random() * 70;
-    const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, 'rgba(255,255,255,.55)');
-    gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr;
-    g.fillRect(0, 0, w, h);
-  }
-}));
-// 공 딤플
-const dimpleTex = tex(canvas(256, 128, (g, w, h) => {
-  g.fillStyle = '#808080';
-  g.fillRect(0, 0, w, h);
-  for (let y = 4; y < h; y += 8) {
-    for (let x = (y / 8) % 2 ? 4 : 8; x < w; x += 8) {
-      const gr = g.createRadialGradient(x, y, 0, x, y, 3.6);
-      gr.addColorStop(0, '#404040');
-      gr.addColorStop(1, '#808080');
-      g.fillStyle = gr;
-      g.fillRect(x - 4, y - 4, 8, 8);
-    }
-  }
-}), false);
-
 // ---------- 재질 ----------
 const std = (color, roughness = 0.6, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, ...extra });
 
 // ---------- 골퍼 ----------
-function ik(a, t, l1, l2, pole) {
-  const d = new THREE.Vector3().subVectors(t, a);
-  let len = d.length();
-  len = Math.min((l1 + l2) * 0.999, Math.max(Math.abs(l1 - l2) + 0.01, len));
-  d.normalize();
-  const x = (l1 * l1 - l2 * l2 + len * len) / (2 * len);
-  const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
-  const p = pole.clone().sub(d.clone().multiplyScalar(pole.dot(d))).normalize();
-  return { joint: a.clone().addScaledVector(d, x).addScaledVector(p, h), end: a.clone().addScaledVector(d, len) };
-}
-function placeSeg(m, a, b) {
-  m.position.addVectors(a, b).multiplyScalar(0.5);
-  const dir = new THREE.Vector3().subVectors(b, a);
-  if (dir.lengthSq() > 1e-8) m.quaternion.setFromUnitVectors(Y, dir.normalize());
-}
-// 위아래 굵기가 다른 팔다리 토막(길이 1을 늘려 씁니다)
-function taper(r0, r1, mat, seg = 14) {
-  const geo = new THREE.CylinderGeometry(r1, r0, 1, seg, 1);
-  const m = new THREE.Mesh(geo, mat);
-  m.castShadow = true;
-  return m;
-}
-function placeTaper(m, a, b) {
-  placeSeg(m, a, b);
-  m.scale.set(1, a.distanceTo(b), 1);
-}
-
-function makeIron(mat, accent) {
-  // 머리: 힐에서 토 쪽으로 길쭉한 블레이드. 2D 옆모습을 두께만큼 밀어냅니다.
-  const s = new THREE.Shape();
-  s.moveTo(0, 0.004);
-  s.bezierCurveTo(0.02, -0.002, 0.06, -0.002, 0.074, 0.006);
-  s.bezierCurveTo(0.083, 0.014, 0.084, 0.036, 0.076, 0.046);
-  s.bezierCurveTo(0.06, 0.05, 0.03, 0.04, 0.012, 0.034);
-  s.lineTo(0.004, 0.03);
-  s.bezierCurveTo(-0.004, 0.026, -0.006, 0.01, 0, 0.004);
-  const blade = new THREE.ExtrudeGeometry(s, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.0025, bevelSegments: 3, curveSegments: 18 });
-  blade.translate(0, 0, -0.012);
-  const head = new THREE.Group();
-  const bm = new THREE.Mesh(blade, mat);
-  bm.castShadow = true;
-  head.add(bm);
-  // 뒷면 캐비티 배지
-  const b2 = new THREE.Shape();
-  b2.moveTo(0.016, 0.01);
-  b2.lineTo(0.066, 0.012);
-  b2.quadraticCurveTo(0.074, 0.024, 0.066, 0.036);
-  b2.lineTo(0.018, 0.028);
-  b2.closePath();
-  const badge = new THREE.Mesh(new THREE.ExtrudeGeometry(b2, { depth: 0.004, bevelEnabled: false }), accent);
-  badge.position.z = -0.0175;
-  head.add(badge);
-  // 페이스 홈(그루브)
-  const grooveMat = std('#8d939b', 0.5, { metalness: 0.6 });
-  for (let i = 0; i < 6; i++) {
-    const gr = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.0012, 0.0008), grooveMat);
-    gr.position.set(0.04, 0.01 + i * 0.0045, 0.0032);
-    head.add(gr);
-  }
-  // 호젤
-  const hosel = new THREE.Mesh(new THREE.CylinderGeometry(0.0062, 0.0075, 0.05, 14), mat);
-  hosel.position.set(-0.004, 0.035, -0.004);
-  hosel.rotation.z = 0.32;
-  head.add(hosel);
-  return head;
-}
-
-function makeClub(clubId, playerColor) {
-  const club = CLUBS[clubId];
-  const g = new THREE.Group(); // +y 가 그립 끝에서 헤드 쪽
-  const chrome = new THREE.MeshStandardMaterial({ color: '#d9dde2', metalness: 1, roughness: 0.18 });
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.0118, 0.0102, 0.27, 16), std('#16181c', 0.85));
-  grip.position.y = 0.135;
-  grip.castShadow = true;
-  g.add(grip);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0122, 0.0122, 0.006, 16), std('#f2f2f2', 0.5));
-  cap.position.y = 0.003;
-  g.add(cap);
-  const shaftLen = club.len - 0.27 - 0.03;
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0046, shaftLen, 12), new THREE.MeshStandardMaterial({ color: '#c8ccd2', metalness: 1, roughness: 0.28 }));
-  shaft.position.y = 0.27 + shaftLen / 2;
-  shaft.castShadow = true;
-  g.add(shaft);
-  const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.012, 12), std('#0e0f12', 0.4));
-  ferrule.position.y = 0.27 + shaftLen;
-  g.add(ferrule);
-  // 헤드: 클럽 몸 좌표에서 토 방향은 (0.85, 0.52), 위는 (0.52, -0.85), 페이스는 +z
-  const head = makeIron(chrome, std(playerColor, 0.35, { metalness: 0.4 }));
-  const toe = V(0.85, 0.52, 0).normalize();
-  const up = V(0.52, -0.85, 0).normalize();
-  const face = V(0, 0, 1);
-  const m = new THREE.Matrix4().makeBasis(toe, up, face);
-  head.quaternion.setFromRotationMatrix(m);
-  // 로프트: 페이스를 위쪽으로 젖힙니다(토 축을 중심으로)
-  head.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(toe, -club.loft * RD * 0.6));
-  head.position.set(0, club.len - 0.012, 0).addScaledVector(toe, -0.006);
-  g.add(head);
-  g.userData.len = club.len;
-  return g;
-}
-
-export function makeGolfer(color) {
-  const g = new THREE.Group();
-  const shirt = std(color, 0.7);
-  const pants = std('#2c3442', 0.8);
-  const skin = std('#e6b48e', 0.62);
-  const white = std('#f3f3f0', 0.55);
-  const dark = std('#15171c', 0.5);
-  const hair = std('#3a2a1f', 0.95); // 뒷머리는 모자 아래에서 목덜미까지 덮어야 띠처럼 안 보입니다
-  const add = (m) => { m.castShadow = true; g.add(m); return m; };
-  const P = {};
-  // 하체
-  P.pelvis = add(new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 14).scale(1.05, 0.72, 0.82), pants));
-  P.belt = add(new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.018, 8, 28).rotateX(Math.PI / 2).scale(1.05, 1, 0.82), dark));
-  P.buckle = add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.012), std('#c9ccd1', 0.3, { metalness: 0.9 })));
-  for (const side of ['L', 'R']) {
-    P['thigh' + side] = add(taper(0.085, 0.062, pants));
-    P['knee' + side] = add(new THREE.Mesh(new THREE.SphereGeometry(0.063, 14, 10), pants));
-    P['shin' + side] = add(taper(0.06, 0.046, pants));
-    const shoe = new THREE.Group();
-    const upper = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12).scale(0.052, 0.045, 0.13), white);
-    upper.position.set(0, 0.035, 0.035);
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.018, 0.27), dark);
-    sole.position.set(0, 0.009, 0.035);
-    upper.castShadow = sole.castShadow = true;
-    shoe.add(upper, sole);
-    P['shoe' + side] = shoe;
-    g.add(shoe);
-  }
-  // 상체: 허리에서 가슴으로 넓어졌다가 어깨로 좁아지는 옆모습을 돌립니다
-  const prof = [[0.0, 0], [0.13, 0.0], [0.142, 0.08], [0.165, 0.22], [0.17, 0.32], [0.15, 0.4], [0.1, 0.45], [0.055, 0.47], [0, 0.47]]
-    .map(([r, y]) => new THREE.Vector2(r, y));
-  P.torso = add(new THREE.Mesh(new THREE.LatheGeometry(prof, 28).scale(1.12, 1, 0.72), shirt));
-  P.collar = add(new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.016, 8, 24, Math.PI * 1.6).rotateX(Math.PI / 2).rotateY(Math.PI * 0.7), white));
-  P.neck = add(new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.055, 0.1, 14), skin));
-  for (const side of ['L', 'R']) {
-    P['shoulder' + side] = add(new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 10), shirt));
-    P['upper' + side] = add(taper(0.05, 0.04, skin));
-    P['sleeve' + side] = add(taper(0.064, 0.056, shirt));
-    P['elbow' + side] = add(new THREE.Mesh(new THREE.SphereGeometry(0.041, 12, 8), skin));
-    P['fore' + side] = add(taper(0.04, 0.031, skin));
-  }
-  // 왼손은 장갑
-  P.handL = add(new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10).scale(0.045, 0.052, 0.032), white));
-  P.handR = add(new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10).scale(0.043, 0.05, 0.03), skin));
-  // 머리
-  const head = new THREE.Group();
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 24, 18).scale(0.92, 1.06, 1), skin);
-  skull.castShadow = true;
-  head.add(skull);
-  const hairM = new THREE.Mesh(new THREE.SphereGeometry(0.104, 24, 16, Math.PI * 1.08, Math.PI * 0.84, Math.PI * 0.3, Math.PI * 0.42).scale(0.94, 1.06, 1.02), hair);
-  head.add(hairM);
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8).scale(0.5, 1, 0.8), skin);
-    ear.position.set(s * 0.092, -0.005, -0.005);
-    head.add(ear);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), dark);
-    eye.position.set(s * 0.032, 0.012, 0.088);
-    head.add(eye);
-  }
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8).scale(0.8, 1, 1.1), skin);
-  nose.position.set(0, -0.012, 0.097);
-  head.add(nose);
-  // 모자: 둥근 크라운 + 앞으로 휜 챙
-  const capMat = std(color, 0.75);
-  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.107, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(0.97, 0.88, 1.04), capMat);
-  crown.position.y = 0.022;
-  crown.castShadow = true;
-  head.add(crown);
-  const brimShape = new THREE.Shape();
-  brimShape.absellipse(0, 0, 0.09, 0.085, Math.PI, 0, true);
-  const brim = new THREE.Mesh(new THREE.ExtrudeGeometry(brimShape, { depth: 0.006, bevelEnabled: false, curveSegments: 20 }), capMat);
-  brim.rotation.x = Math.PI / 2 - 0.18;
-  brim.position.set(0, 0.03, 0.05);
-  brim.castShadow = true;
-  head.add(brim);
-  const button = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), capMat);
-  button.position.y = 0.116;
-  head.add(button);
-  g.add(head);
-  P.head = head;
-
-  // 발밑 그림자
-  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
-  blob.position.y = 0.012;
-  g.add(blob);
-
-  function pose(p) {
-    // p: turn(어깨 회전), hip(골반 회전), shift(목표 쪽 체중 이동), head(고개), hands, shaft, footR(뒷발 들림)
-    const pelvis = PELVIS.clone().add(V(p.shift, 0, 0));
-    const hq = new THREE.Quaternion().setFromAxisAngle(Y, p.hip);
-    P.pelvis.position.copy(pelvis);
-    P.pelvis.quaternion.copy(hq);
-    const tq = new THREE.Quaternion().setFromEuler(new THREE.Euler(LEAN, p.turn, 0, 'XYZ'));
-    const up = (x, y, z) => V(x, y, z).applyQuaternion(tq).add(pelvis);
-    P.belt.position.copy(up(0, 0.06, 0));
-    P.belt.quaternion.copy(new THREE.Quaternion().setFromEuler(new THREE.Euler(LEAN * 0.4, p.hip, 0, 'XYZ')));
-    P.buckle.position.copy(up(0, 0.06, 0.118));
-    P.buckle.quaternion.copy(tq);
-    P.torso.position.copy(up(0, 0.04, 0));
-    P.torso.quaternion.copy(tq);
-    P.collar.position.copy(up(0, 0.47, 0.005));
-    P.collar.quaternion.copy(tq);
-    P.neck.position.copy(up(0, 0.52, 0.01));
-    P.neck.quaternion.copy(tq);
-    P.head.position.copy(up(0, 0.64, 0.02));
-    // 고개는 공을 내려다보다가 피니시에서 목표를 봅니다
-    P.head.quaternion.setFromEuler(new THREE.Euler(LEAN + 0.25 - p.lookUp * 0.7, p.head, 0, 'XYZ'));
-
-    // 다리
-    for (const [side, s] of [['L', 1], ['R', -1]]) {
-      const hip = V(s * 0.1, -0.04, 0).applyQuaternion(hq).add(pelvis);
-      const foot = side === 'R' ? p.footR : V(0.25, 0.08, 0.02);
-      const pole = V(s * 0.15, 0, 1).applyQuaternion(side === 'L' ? hq : new THREE.Quaternion().setFromAxisAngle(Y, p.hip * 0.6));
-      const { joint, end } = ik(hip, foot, 0.44, 0.44, pole);
-      placeTaper(P['thigh' + side], hip, joint);
-      P['knee' + side].position.copy(joint);
-      placeTaper(P['shin' + side], joint, end);
-      const shoe = P['shoe' + side];
-      shoe.position.set(end.x, end.y - 0.075, end.z - 0.035);
-      shoe.rotation.set(side === 'R' ? p.heel : 0, s * 0.22 + (side === 'R' ? p.hip * 0.5 : 0), 0);
-    }
-
-    // 팔: 왼손이 그립 위, 오른손이 그 아래
-    const shaft = p.shaft;
-    const handL = p.hands.clone();
-    const handR = handL.clone().addScaledVector(shaft, 0.085);
-    const reached = {};
-    for (const [side, s, target] of [['L', 1, handL], ['R', -1, handR]]) {
-      const sh = up(s * 0.185, 0.43, 0.0);
-      P['shoulder' + side].position.copy(sh);
-      const pole = V(s * 0.7, -1, -0.15).applyQuaternion(tq);
-      const { joint, end } = ik(sh, target, 0.29, 0.27, pole);
-      placeTaper(P['upper' + side], sh, joint);
-      const sleeveEnd = sh.clone().lerp(joint, 0.55);
-      placeTaper(P['sleeve' + side], sh, sleeveEnd);
-      P['elbow' + side].position.copy(joint);
-      placeTaper(P['fore' + side], joint, end);
-      reached[side] = end;
-    }
-    P.handL.position.copy(reached.L);
-    P.handR.position.copy(reached.R);
-    P.handL.quaternion.setFromUnitVectors(Y, shaft);
-    P.handR.quaternion.setFromUnitVectors(Y, shaft);
-    return reached;
-  }
-  return { group: g, pose };
-}
-
-// 한 순간의 클럽 방향(shaft, face)으로 골퍼 전체 자세를 만듭니다.
-export function swingPose(shaft, phi) {
-  // 팔은 클럽보다 덜 돕니다(손목 코킹). phi 는 들어 올리면 음수.
-  const alpha = phi < 0 ? phi * 0.58 : phi * 0.78;
-  const arm = ADDR_ARM.clone().applyAxisAngle(ARM_AXIS, -alpha * RD);
-  const turn = Math.max(-1.6, Math.min(1.75, alpha * RD * 0.62));
-  const sc = PELVIS.clone().add(V(0, 0.43, 0).applyEuler(new THREE.Euler(LEAN, 0, 0)));
-  const follow = Math.max(0, Math.min(1, phi / 160));
-  const back = Math.max(0, Math.min(1, -phi / 200));
-  sc.x += follow * 0.06 - back * 0.03;
-  const hands = sc.addScaledVector(arm, ARM_LEN);
-  return {
-    turn,
-    hip: turn * (phi < 0 ? 0.45 : 0.72),
-    shift: follow * 0.07 - back * 0.03,
-    head: phi > 60 ? Math.min(1.3, (phi - 60) / 90) : -turn * 0.75,
-    lookUp: phi > 60 ? Math.min(1, (phi - 60) / 100) : 0,
-    hands,
-    shaft,
-    footR: V(-0.25 + follow * 0.08, 0.08 + follow * 0.07, 0.02 + follow * 0.05),
-    heel: -follow * 0.7
-  };
-}
-
-// ---------- 장면 ----------
 export function createScene(cv) {
   const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -493,38 +231,40 @@ export function createScene(cv) {
   }
   shadowFocus(0, TEE_H, 0, 6);
 
-  // 구름
+  // 구름(구름 그림 세 장을 돌려 씁니다)
+  const rnd = seeded(20261207);
+  const cloudTexs = [11, 12, 13].map((k) => tex(cloudCanvas(k)));
   for (let i = 0; i < 16; i++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.75 + Math.random() * 0.2, depthWrite: false, fog: false }));
-    const a = (Math.random() * 1.4 - 0.7) + (Math.random() < 0.2 ? Math.PI : 0);
-    const r = 900 + Math.random() * 900;
-    s.position.set(Math.sin(a) * r, 220 + Math.random() * 260, Math.cos(a) * r + 150);
-    const w = 500 + Math.random() * 700;
-    s.scale.set(w, w * 0.45, 1);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTexs[i % 3], transparent: true, opacity: 0.8 + rnd() * 0.18, depthWrite: false, fog: false }));
+    const a = (rnd() * 1.4 - 0.7) + (rnd() < 0.2 ? Math.PI : 0);
+    const r = 900 + rnd() * 900;
+    s.position.set(Math.sin(a) * r, 220 + rnd() * 260, Math.cos(a) * r + 150);
+    const w = 500 + rnd() * 700;
+    s.scale.set(w, w * 0.42, 1);
     scene.add(s);
   }
 
-  // 먼 산
+  // 먼 산: 능선이 비틀린 바위 봉우리(눈·바위·산자락 숲 정점 색). 한 재질로 묶어 그리기 한 번
   {
-    const mats = [std('#6f8fa0', 1, { flatShading: true }), std('#7d9aa8', 1, { flatShading: true }), std('#5f8193', 1, { flatShading: true })];
-    for (let i = 0; i < 18; i++) {
-      const a = -1.2 + (i / 17) * 2.4 + (Math.random() - 0.5) * 0.12;
-      const r = 900 + Math.random() * 500;
-      const geo = new THREE.ConeGeometry(160 + Math.random() * 220, 90 + Math.random() * 170, 7, 3);
-      const pos = geo.attributes.position;
-      for (let k = 0; k < pos.count; k++) {
-        if (pos.getY(k) > -geo.parameters.height / 2 + 1) pos.setX(k, pos.getX(k) * (0.85 + Math.random() * 0.3));
-      }
-      geo.computeVertexNormals();
-      const m = new THREE.Mesh(geo, mats[i % 3]);
-      m.position.set(Math.sin(a) * r, geo.parameters.height / 2 - 10, Math.cos(a) * r + 120);
-      scene.add(m);
+    const geos = [];
+    for (let i = 0; i < 11; i++) {
+      const a = -1.25 + (i / 10) * 2.5 + (rnd() - 0.5) * 0.14;
+      const r = 1050 + rnd() * 500;
+      const g = mountainGeo(40 + i * 7, 200 + rnd() * 200, 170 + rnd() * 190);
+      g.rotateY(rnd() * 6.28);
+      g.translate(Math.sin(a) * r, -14, Math.cos(a) * r + 120);
+      geos.push(g);
     }
+    const mtn = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
+    geos.forEach((g) => g.dispose());
+    scene.add(mtn);
   }
 
   // 코스
   const trees = treeSpots();
   const courseTex = paintCourse(trees, sun);
+  const detailTex = tex(detailCanvas(), false);
+  detailTex.wrapS = detailTex.wrapT = THREE.RepeatWrapping;
   {
     const W = AREA.x1 - AREA.x0;
     const D = AREA.z1 - AREA.z0;
@@ -539,117 +279,130 @@ export function createScene(cv) {
       uv.setXY(i, (x - AREA.x0) / W, (z - AREA.z0) / D);
     }
     geo.computeVertexNormals();
-    const ground = new THREE.Mesh(geo, std('#ffffff', 0.95, { map: courseTex }));
+    // 칠한 바닥 + 가까울수록 잔디 결(라운드 지형과 같은 셰이더)
+    const ground = new THREE.Mesh(geo, terrainMaterial(courseTex, [], detailTex));
     ground.receiveShadow = true;
     scene.add(ground);
     // 바깥 들판
     const outer = new THREE.Mesh(new THREE.RingGeometry(150, 3000, 64, 1).rotateX(-Math.PI / 2), std('#355f2c', 1));
     outer.position.set(0, 4, 80);
     scene.add(outer);
-    // 코스 바깥 숲: 지평선까지 나무 띠를 채웁니다
+    // 코스 바깥 숲: 지평선까지 나무 띠를 채웁니다(침엽수 두 겹 원뿔 + 둥근 활엽수)
     const n = 1400;
-    const far = new THREE.InstancedMesh(new THREE.ConeGeometry(4, 13, 7).translate(0, 6.5, 0), std('#ffffff', 0.95, { flatShading: true }), n);
+    const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    // 150m 밖이라 화면에서 몇 픽셀이므로 줄기 없는 가벼운 모양을 씁니다
+    const cone = new THREE.InstancedMesh(farTreeGeo('cone', true), farMat, n);
+    const round = new THREE.InstancedMesh(farTreeGeo('round', true), farMat, n);
     const o = new THREE.Object3D();
     const c = new THREE.Color();
-    let k = 0;
-    for (let i = 0; i < n * 3 && k < n; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 150 + Math.pow(Math.random(), 0.7) * 380;
+    let kc = 0;
+    let kr = 0;
+    for (let i = 0; i < n * 3 && kc + kr < n; i++) {
+      const a = rnd() * Math.PI * 2;
+      const r = 150 + Math.pow(rnd(), 0.7) * 380;
       const x = Math.sin(a) * r;
       const z = 80 + Math.cos(a) * r;
       if (z < -60 && Math.abs(x) < 120) continue; // 티 뒤쪽은 비워 둡니다
       o.position.set(x, 3.5, z);
-      o.scale.setScalar(0.8 + Math.random() * 1.1);
-      o.rotation.y = Math.random() * 6;
+      o.scale.setScalar(0.9 + rnd() * 1.1);
+      o.rotation.y = rnd() * 6;
       o.updateMatrix();
-      far.setMatrixAt(k, o.matrix);
-      far.setColorAt(k, c.setHSL(0.3 + Math.random() * 0.06, 0.45, 0.1 + Math.random() * 0.07));
-      k += 1;
+      const isCone = rnd() < 0.58;
+      const m = isCone ? cone : round;
+      const k = isCone ? kc++ : kr++;
+      m.setMatrixAt(k, o.matrix);
+      m.setColorAt(k, isCone ? c.setHSL(0.34 + rnd() * 0.04, 0.42, 0.13 + rnd() * 0.06) : c.setHSL(0.24 + rnd() * 0.06, 0.45, 0.2 + rnd() * 0.07));
     }
-    far.count = k;
-    scene.add(far);
+    cone.count = kc;
+    round.count = kr;
+    scene.add(cone, round);
   }
 
-  // 연못
+  // 연못: 물결 법선이 흐르는 물(라운드 코스 물과 같은 결)
+  const waterN = tex(waterNormalCanvas(), false);
+  waterN.wrapS = waterN.wrapT = THREE.RepeatWrapping;
+  waterN.repeat.set(4, 4);
   {
-    const water = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2),
-      new THREE.MeshPhysicalMaterial({ color: '#2b6f86', roughness: 0.06, metalness: 0, clearcoat: 1, transparent: true, opacity: 0.92 }));
+    const water = new THREE.Mesh(new THREE.CircleGeometry(30, 64).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: '#2a5f6a', roughness: 0.05, metalness: 0.05, normalMap: waterN, normalScale: new THREE.Vector2(0.22, 0.22), transparent: true, opacity: 0.9, envMapIntensity: 1.1 }));
     water.position.set(13, WATER_Y, 100);
+    water.receiveShadow = true;
     scene.add(water);
   }
 
-  // 나무: 침엽수와 활엽수 두 종류를 인스턴스로 뿌립니다
+  // 나무: 라운드 코스의 소나무·전나무·참나무 모델(정점 색 + 인스턴스 색)을 그대로 씁니다
   {
-    const pineGeo = mergeGeometries([
-      new THREE.ConeGeometry(2.6, 4.2, 9, 1).translate(0, 3.6, 0),
-      new THREE.ConeGeometry(2.1, 3.6, 9, 1).translate(0, 5.6, 0),
-      new THREE.ConeGeometry(1.5, 3.0, 9, 1).translate(0, 7.4, 0)
-    ]);
-    const leafGeo = new THREE.IcosahedronGeometry(3.2, 1);
-    const lp = leafGeo.attributes.position;
-    for (let i = 0; i < lp.count; i++) {
-      const v = V(lp.getX(i), lp.getY(i), lp.getZ(i));
-      const n = 1 + (Math.sin(v.x * 2.1) * Math.cos(v.y * 1.7) * Math.sin(v.z * 2.3)) * 0.18;
-      lp.setXYZ(i, v.x * n, v.y * n * 0.85 + 5.6, v.z * n);
-    }
-    leafGeo.computeVertexNormals();
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.32, 3.4, 7).translate(0, 1.7, 0);
-    const pines = trees.filter((t) => t.pine);
-    const leafs = trees.filter((t) => !t.pine);
-    const mk = (geo, mat, list, colorFn) => {
-      const m = new THREE.InstancedMesh(geo, mat, list.length);
-      const o = new THREE.Object3D();
-      const c = new THREE.Color();
-      list.forEach((t, i) => {
-        o.position.set(t.x, t.y - 0.2, t.z);
-        o.rotation.set(0, t.r, 0);
-        o.scale.setScalar(t.s);
-        o.updateMatrix();
-        m.setMatrixAt(i, o.matrix);
-        if (colorFn) m.setColorAt(i, colorFn(t, c));
-      });
-      m.castShadow = true;
-      m.receiveShadow = true;
-      scene.add(m);
+    // 참나무는 티~깃발 길에서 50m 넘게 떨어지면 잎 덩어리가 적은 모델(oaklite)로 그립니다(카메라가 가까이 가지 않는 숲)
+    const L2 = PIN.x * PIN.x + PIN.z * PIN.z;
+    const lane = (x, z) => {
+      const u = Math.max(0, Math.min(1, (x * PIN.x + z * PIN.z) / L2));
+      return Math.hypot(x - u * PIN.x, z - u * PIN.z);
     };
-    const leafMat = std('#ffffff', 0.9, { flatShading: true });
-    mk(pineGeo, leafMat, pines, (t, c) => c.setHSL(0.33 + t.tint * 0.04, 0.5, 0.11 + t.tint * 0.06));
-    mk(leafGeo, leafMat.clone(), leafs, (t, c) => c.setHSL(0.25 + t.tint * 0.07, 0.55, 0.15 + t.tint * 0.08));
-    mk(trunkGeo, std('#5a4030', 0.9), trees, null);
+    const groups = { pine: [], fir: [], oak: [], oaklite: [] };
+    for (const t of trees) groups[t.pine ? (t.tint < 0.35 ? 'fir' : 'pine') : lane(t.x, t.z) > 50 ? 'oaklite' : 'oak'].push(t);
+    const size = { pine: 0.85, fir: 0.62, oak: 0.8, oaklite: 0.8 };
+    const o = new THREE.Object3D();
+    const c = new THREE.Color();
+    for (const [kind, list] of Object.entries(groups)) {
+      if (!list.length) continue;
+      for (const part of treeParts(kind)) {
+        const m = new THREE.InstancedMesh(part.geo, part.tint ? foliageMaterial({ roughness: 0.86 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 }), list.length);
+        list.forEach((t, i) => {
+          o.position.set(t.x, t.y - 0.12, t.z);
+          o.rotation.set(0, t.r, 0);
+          o.scale.setScalar(t.s * size[kind]);
+          o.updateMatrix();
+          m.setMatrixAt(i, o.matrix);
+          if (part.tint) m.setColorAt(i, c.setRGB(0.84 + t.tint * 0.18, 0.88 + ((t.tint * 3.7) % 1) * 0.14, 0.84 + ((t.tint * 5.3) % 1) * 0.14));
+        });
+        // 나무 그림자는 바닥 그림에 구워 두었습니다(그림자 지도는 티·그린 둘레만 덮어서 나무를 다시 그릴 필요가 없음)
+        m.castShadow = false;
+        m.receiveShadow = true;
+        scene.add(m);
+      }
+    }
   }
 
-  // 티 마커와 티
-  const teeGroup = new THREE.Group();
-  scene.add(teeGroup);
-  for (const s of [-1, 1]) {
-    const mk = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), std('#1f6fd1', 0.3, { clearcoat: 1 }));
-    mk.position.set(s * 2.4, TEE_H + 0.08, 1.2);
-    mk.castShadow = true;
+  // 티 마커(큰 공 모양)와 티 꽂이
+  for (const sgn of [-1, 1]) {
+    const mk = makeTeeMarker('#1f6fd1', 'ball');
+    mk.position.set(sgn * 2.4, TEE_H, 1.2);
     scene.add(mk);
   }
-  const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.004, 0.05, 10), std('#f5f5f0', 0.5));
-  peg.position.set(0, TEE_H + 0.004, 0);
+  const peg = makeTeePeg();
+  peg.position.set(0, TEE_H, 0);
   scene.add(peg);
 
-  // 깃발
-  const pinY = pinHeight();
-  const flagCloth = new THREE.PlaneGeometry(0.62, 0.42, 14, 6).translate(0.31, 0, 0);
-  const flagBase = flagCloth.attributes.position.array.slice();
+  // 티 옆 소품: 골프백(골퍼 등 뒤), 홀 안내판(티 앞 오른쪽, 조준 화면에 보이게)
+  const bag = makeGolfBag('#ff5a5f');
+  bag.position.set(3.4, height(3.4, -2.3), -2.3);
+  bag.rotation.y = -2.2;
+  scene.add(bag);
+  // 캐디(공통 사람 키트): 골프백 옆에서 골퍼를 봅니다
+  const caddie = makeCaddie({ tier: LEVEL === 'high' ? 'hero' : 'mid' });
+  scene.add(caddie.root);
+  caddie.place(4.25, height(4.25, -1.45), -1.45, 0.9, 0, V(0.9, TEE_H + 1.45, 0));
   {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 2.3, 10), std('#f6f2e8', 0.4));
-    pole.position.set(PIN.x, pinY + 1.15, PIN.z);
-    pole.castShadow = true;
-    scene.add(pole);
-    const flag = new THREE.Mesh(flagCloth, std('#e23b3b', 0.7, { side: THREE.DoubleSide }));
-    flag.position.set(PIN.x, pinY + 2.05, PIN.z);
-    flag.castShadow = true;
-    scene.add(flag);
-    const cup = new THREE.Mesh(new THREE.CircleGeometry(0.054, 24).rotateX(-Math.PI / 2), std('#121212', 0.9));
-    cup.position.set(PIN.x, pinY + 0.012, PIN.z);
+    const sign = makeHoleSign({ no: 1, par: 3, meters: Math.hypot(PIN.x, PIN.z), name: '니어핀' });
+    const sx = -5.7;
+    const sz = 4.6;
+    sign.position.set(sx, height(sx, sz) - 0.04, sz);
+    sign.rotation.y = 2.8;
+    scene.add(sign);
+  }
+
+  // 깃발과 컵(course-props.js)
+  const pinY = pinHeight();
+  const stick = makeFlagstick({ color: '#e23b3b', num: 1 });
+  stick.group.position.set(PIN.x, pinY, PIN.z);
+  stick.pivot.rotation.y = 0.6;
+  scene.add(stick.group);
+  const flagCloth = stick.clothGeo;
+  const flagBase = stick.clothBase;
+  {
+    const cup = makeCup();
+    cup.position.set(PIN.x, pinY + 0.004, PIN.z);
     scene.add(cup);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.054, 0.062, 24).rotateX(-Math.PI / 2), std('#ffffff', 0.5));
-    ring.position.set(PIN.x, pinY + 0.013, PIN.z);
-    scene.add(ring);
   }
 
   // 조준선
@@ -663,35 +416,31 @@ export function createScene(cv) {
   const stance = new THREE.Group();
   stance.position.set(0, TEE_H, 0);
   scene.add(stance);
+  // 라운드 화면과 같은 골퍼(golfer.js: 한 몸 스킨 메시, 손가락·얼굴·옷). stance 안에서 공(티 위)에 맞춰 섭니다.
   let golfer = null;
-  let club = null;
   let clubId = '7i';
   let golferColor = '#ff5a5f';
-  const bodyRoot = new THREE.Group(); // 골퍼 몸 좌표
-  bodyRoot.rotation.y = -Math.PI / 2; // 몸의 +x(목표) → 세계 +z
-  stance.add(bodyRoot);
+  const BALL_AT = V(0, 0.05 + 0.0214, 0); // stance 좌표의 공(티 꽂이 위)
+  const gAlign = new THREE.Quaternion(); // 폰 기준축 → 골퍼 몸 좌표(어드레스 샤프트를 맞춤)
 
   function setGolfer(color, id) {
-    golferColor = color || golferColor;
+    const c = color || golferColor;
     clubId = id || clubId;
-    if (golfer) bodyRoot.remove(golfer.group);
-    if (club) bodyRoot.remove(club);
-    golfer = makeGolfer(golferColor);
-    club = makeClub(clubId, golferColor);
-    bodyRoot.add(golfer.group, club);
-    // 어드레스 때 클럽 헤드가 공 자리에 오도록 몸을 옮깁니다.
-    const p = swingPose(ADDR_SHAFT, 0);
-    const head = p.hands.clone().addScaledVector(ADDR_SHAFT, club.userData.len);
-    bodyRoot.position.set(0, 0, 0);
-    // bodyRoot 안의 좌표(head)가 stance 원점(공)에 오도록
-    const off = V(-head.x, 0.02 - head.y, -head.z).applyAxisAngle(Y, bodyRoot.rotation.y);
-    bodyRoot.position.copy(off);
+    // 색이 같으면 사람은 두고 클럽만 바꿉니다(다시 만들 때의 끊김을 피함)
+    if (!golfer || c !== golferColor) {
+      if (golfer) golfer.dispose();
+      golferColor = c;
+      golfer = makeGolfer({ color: c });
+      stance.add(golfer.root);
+      bag.userData.setColor(c);
+    }
+    golfer.setClub(clubId.toUpperCase());
+    golfer.placeAtBall(BALL_AT, V(0, 0, 1), 0);
   }
   setGolfer();
 
   // 공
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.0214, 28, 20), new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.35, clearcoat: 0.6, bumpMap: dimpleTex, bumpScale: 0.6 }));
-  ball.castShadow = true;
+  const ball = makeGolfBall(0.0214);
   scene.add(ball);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
   halo.scale.setScalar(0.5);
@@ -765,8 +514,6 @@ export function createScene(cv) {
   let follow = V();
 
   // 스윙 표시용 상태
-  let shaftNow = ADDR_SHAFT.clone();
-  let faceNow = V(1, 0, 0);
   const shaftTarget = ADDR_SHAFT.clone();
   const faceTarget = V(1, 0, 0);
   let phi = 0;
@@ -781,6 +528,9 @@ export function createScene(cv) {
     prevShaft = null;
     shaftTarget.copy(ADDR_SHAFT);
     faceTarget.set(1, 0, 0);
+    // 그림: 골퍼 몸 좌표의 어드레스 샤프트로 맞춥니다(라운드 화면과 같은 방식)
+    gAlign.setFromUnitVectors(s0, golfer.addressFor(clubId.toUpperCase()).shaft);
+    golfer.resetSwing();
   }
   // 폰 기준축(r, u, f) → 몸 좌표(x=f, y=u, z=r)
   function pose(s, fc) {
@@ -794,12 +544,16 @@ export function createScene(cv) {
     prevShaft = sv.clone();
     shaftTarget.copy(sv);
     faceTarget.copy(fv);
+    const gs = V(s[2], s[1], s[0]).normalize().applyQuaternion(gAlign);
+    const gf = V(fc[2], fc[1], fc[0]).normalize().applyQuaternion(gAlign);
+    golfer.poseFromClub(gs, undefined, { local: true, face: gf });
   }
   function resetSwing() {
     phi = 0;
     prevShaft = null;
     shaftTarget.copy(ADDR_SHAFT);
     faceTarget.set(1, 0, 0);
+    if (golfer) golfer.pose('address');
   }
 
   function setAim(yawDeg, dist) {
@@ -821,31 +575,23 @@ export function createScene(cv) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
 
-    // 깃발 펄럭임
+    // 깃발 펄럭임(끝으로 갈수록 크게, 아래로 살짝 처짐)
     const fp = flagCloth.attributes.position;
     for (let i = 0; i < fp.count; i++) {
       const x = flagBase[i * 3];
-      fp.setZ(i, Math.sin(now / 260 + x * 9) * 0.05 * x * 2.2);
-      fp.setY(i, flagBase[i * 3 + 1] - x * x * 0.08);
+      const y = flagBase[i * 3 + 1];
+      const k = x / 0.62;
+      fp.setXYZ(i, x * (1 - 0.05 * k), y - k * k * 0.06, Math.sin(now / 230 - x * 9 + y * 2) * 0.05 * k + Math.sin(now / 410 - x * 4) * 0.015 * k);
     }
     fp.needsUpdate = true;
+    flagCloth.computeVertexNormals();
+    waterN.offset.x += dt * 0.008;
+    waterN.offset.y += dt * 0.005;
 
-    // 클럽 방향을 부드럽게 따라갑니다(빠른 다운스윙은 거의 그대로)
-    const k = 1 - Math.exp(-dt * 40);
-    shaftNow.lerp(shaftTarget, k).normalize();
-    faceNow.lerp(faceTarget, k).normalize();
-    if (v.waggle) {
-      const w = Math.sin(now / 420) * 0.04;
-      shaftNow.copy(ADDR_SHAFT).applyAxisAngle(BACK_AXIS, w);
-    }
-    const p = swingPose(shaftNow, v.waggle ? 0 : phi);
-    golfer.pose(p);
-    // 클럽: y 축 = 샤프트, z 축 = 페이스
-    const yAxis = shaftNow.clone();
-    const zAxis = faceNow.clone().addScaledVector(yAxis, -faceNow.dot(yAxis)).normalize();
-    const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis);
-    club.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
-    club.position.copy(p.hands).addScaledVector(yAxis, -0.03);
+    // 골퍼: 조준 중에는 왜글, 스윙 중에는 pose() 가 준 자세 그대로
+    if (v.waggle) golfer.pose('waggle');
+    golfer.update(dt);
+    caddie.update(dt);
 
     aimLine.visible = v.mode === 'aim';
 
@@ -875,14 +621,14 @@ export function createScene(cv) {
       tPos.copy(rot(-1.3, TEE_H + 2.5, -7.4));
       tLook.copy(rot(-2.5, TEE_H - 1.5, 90));
       tFov = 34;
-      shadowFocus(0, TEE_H, 0, 6);
+      shadowFocus(0, TEE_H, -1, 8.5);
     } else if (v.mode === 'swing') {
       // 정면(공 너머)에서 골퍼 전체를 봅니다. 목표는 화면 오른쪽.
       tPos.copy(rot(-3.5, TEE_H + 1.0, 0.05));
       tLook.copy(rot(0.9, TEE_H + 0.92, 0.05));
       tFov = 36;
       kc = 5;
-      shadowFocus(0, TEE_H, 0, 6);
+      shadowFocus(0, TEE_H, -1, 8.5);
     } else if (v.mode === 'flight') {
       const b = ball.position;
       follow.lerp(b, Math.min(1, dt * 4));
@@ -932,8 +678,13 @@ export function createScene(cv) {
     camPos.y = Math.max(camPos.y, height(camPos.x, camPos.z) + 1.2);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
+    if (PIN_OK) {
+      camera.position.set(PIN_CAM[0], PIN_CAM[1], PIN_CAM[2]);
+      camera.lookAt(PIN_CAM[3], PIN_CAM[4], PIN_CAM[5]);
+      if (PIN_CAM[6] > 0) camera.fov = PIN_CAM[6];
+    }
     camera.updateProjectionMatrix();
-    composer.render();
+    if (compiled) composer.render();
   }
 
   function project(x, y, z) {
@@ -941,5 +692,8 @@ export function createScene(cv) {
     return { x: (p.x * 0.5 + 0.5) * window.innerWidth, y: (-p.y * 0.5 + 0.5) * window.innerHeight, on: p.z < 1 };
   }
 
+  // 처음 셰이더(골퍼·캐디·나무·지형)는 비동기로 컴파일하고 끝난 뒤부터 그립니다. 첫 그림에서 메인 스레드가 몇 초씩 멈춰 방 코드 연결이 늦어지지 않게
+  let compiled = false;
+  renderer.compileAsync(scene, camera).catch(() => {}).finally(() => { compiled = true; });
   return { frame, setGolfer, address, pose, resetSwing, setAim, setTrail, setMarkers, project, getPhi: () => phi, pinY };
 }

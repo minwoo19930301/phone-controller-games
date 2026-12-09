@@ -3,10 +3,13 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { C, PIN_SPOTS } from './physics.mjs';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
-  makeLane, makePinsetter, makePin, makePinRack, makeBall, setBallColor, makeMonitor, drawMonitor, makeBallReturn, makeBallRack, makeSeat,
+  makeLane, makePinsetter, makePin, makeBall, setBallColor, makeMonitor, drawMonitor, makeSeat, pinGeometryLite, pinMaterial,
   carpetTexture, makeLaneMirror, LANE_LEN, LANE_SPACING, APPROACH
 } from './models.js';
+import { makeBallReturn, makeBallRack, makeFascia, makeKickbacks, wallTexture, setLayer, mergeStatic, makePoster, ceilingTexture } from './props.js';
+import { createFigures } from './figures.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -33,54 +36,94 @@ export function createScene(canvas, { low = false } = {}) {
 
   const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.05, 80);
   camera.position.set(0, 1.5, 4.2);
+  camera.layers.enable(1); // 1 층: 레인 거울에는 안 비치는 것(사람·볼 리턴·랙·뒤쪽 가구)
 
   // ---------- 건물 ----------
+  // 레인 7개(가운데가 본 레인). 옆 벽은 바깥 레인 옆 통로 뒤. 벽은 흡음판, 위는 네온 띠.
   const room = new THREE.Group();
   scene.add(room);
-  const W = 13, WALL_Z = -23.5, CEIL = 5.2;
-  const wallMat = new THREE.MeshStandardMaterial({ color: '#141a2c', roughness: 0.85 });
+  const NL = 3; // 가운데에서 양쪽으로 레인 몇 개
+  const EDGE = NL * LANE_SPACING + LANE_SPACING / 2; // 바깥 레인 바깥 끝
+  const W = EDGE + 1.1, WALL_Z = -23.5, CEIL = 5.2;
+  const wallMat = new THREE.MeshStandardMaterial({ map: wallTexture(W * 2 / 2.4, (CEIL + 1) / 2.4), roughness: 0.92 });
+  const sideWallMat = new THREE.MeshStandardMaterial({ map: wallTexture(40 / 2.4, (CEIL + 1) / 2.4), roughness: 0.92 });
   const back = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, CEIL + 1), wallMat);
   back.position.set(0, CEIL / 2 - 0.5, WALL_Z); room.add(back);
   for (const s of [-1, 1]) {
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, CEIL + 1), wallMat);
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, CEIL + 1), sideWallMat);
     wall.rotation.y = -s * Math.PI / 2; wall.position.set(s * W, CEIL / 2 - 0.5, -8); room.add(wall);
+    // 벽 아래 걸레받이(둥근 띠)
+    const base = new THREE.Mesh(new RoundedBoxGeometry(0.04, 0.14, 40, 2, 0.015), new THREE.MeshStandardMaterial({ color: '#0b0d14', roughness: 0.5, metalness: 0.3 }));
+    base.position.set(s * (W - 0.02), 0.07, -8); room.add(base);
   }
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, 50), new THREE.MeshStandardMaterial({ color: '#0d1019', roughness: 0.9 }));
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, 50), new THREE.MeshStandardMaterial({ map: ceilingTexture(W * 2 / 1.2, 50 / 1.2), roughness: 0.9 }));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(0, CEIL, -8); room.add(ceil);
-  // 바닥(카펫): 어프로치 뒤쪽과 레인 옆
+  // 바닥(카펫): 어프로치 뒤쪽
   const carpet = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, 22), new THREE.MeshStandardMaterial({ map: carpetTexture(), roughness: 0.9 }));
   carpet.rotation.x = -Math.PI / 2; carpet.position.set(0, -0.012, APPROACH + 11 - 0.01); carpet.receiveShadow = true; room.add(carpet);
-  const tileTex = (() => {
+  // 레인 아래 바탕(거터 밑으로만 보임)과 바깥 통로(어두운 고무 타일)
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(EDGE * 2, LANE_LEN + 4), new THREE.MeshStandardMaterial({ color: '#07080c', roughness: 0.9 }));
+  under.rotation.x = -Math.PI / 2; under.position.set(0, -0.16, -LANE_LEN / 2 + 1); room.add(under);
+  const walkTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const g = c.getContext('2d');
-    g.fillStyle = '#222a44'; g.fillRect(0, 0, 256, 256);
-    g.fillStyle = '#0c1020'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
-    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 3; g.strokeRect(0, 0, 256, 256);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(W * 2 / 1.6, (LANE_LEN + 4) / 1.6); t.anisotropy = 8;
+    g.fillStyle = '#181c28'; g.fillRect(0, 0, 256, 256);
+    let a = 77; const r = () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
+    for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(255,255,255,${r() * 0.05})`; g.fillRect(r() * 256, r() * 256, 1.5, 1.5); }
+    g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; g.strokeRect(0, 0, 256, 256);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, (LANE_LEN + APPROACH + 4) / 0.6); t.anisotropy = 8;
     return t;
   })();
-  const floorSide = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, LANE_LEN + 4), new THREE.MeshPhysicalMaterial({ map: tileTex, roughness: 0.28, metalness: 0.1, clearcoat: 0.8, clearcoatRoughness: 0.15, envMapIntensity: 0.8 }));
-  floorSide.rotation.x = -Math.PI / 2; floorSide.position.set(0, -0.02, -LANE_LEN / 2 + 1); floorSide.receiveShadow = true; room.add(floorSide);
+  for (const s of [-1, 1]) {
+    const walk = new THREE.Mesh(new THREE.PlaneGeometry(W - EDGE, LANE_LEN + APPROACH + 4), new THREE.MeshPhysicalMaterial({ map: walkTex, roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.4 }));
+    walk.rotation.x = -Math.PI / 2; walk.position.set(s * (EDGE + (W - EDGE) / 2), -0.004, -LANE_LEN / 2 + APPROACH / 2); walk.receiveShadow = true; room.add(walk);
+  }
+  // 옆 벽: 기둥(둥근 판, 위로 비추는 빛 띠) 사이에 포스터 라이트박스
+  const pilMat = new THREE.MeshPhysicalMaterial({ color: '#1c2234', roughness: 0.45, metalness: 0.3, clearcoat: 0.4 });
+  const washMat = new THREE.MeshBasicMaterial({ color: '#ffb46a', toneMapped: false, transparent: true, opacity: 0.85 });
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 6; i++) {
+      const z = 3.0 - i * 4.4;
+      const pil = new THREE.Mesh(new RoundedBoxGeometry(0.22, CEIL, 0.36, 3, 0.05), pilMat);
+      pil.position.set(s * (W - 0.11), CEIL / 2, z); room.add(pil);
+      const wash = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 1.6), washMat);
+      wash.rotation.y = -s * Math.PI / 2; wash.position.set(s * (W - 0.222), 0.95, z); room.add(wash);
+      if (i < 5) {
+        const p = makePoster((i + (s > 0 ? 1 : 0)) % 3, 1.05, 1.3);
+        p.rotation.y = -s * Math.PI / 2; p.position.set(s * (W - 0.035), 1.75, z - 2.2); room.add(p);
+      }
+    }
+  }
   // 벽 네온 띠
   const neonCols = ['#ff4f9a', '#3ee6d6', '#ffb13c'];
   neonCols.forEach((c, i) => {
     const m = new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
     for (const s of [-1, 1]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 40), m);
+      const strip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 40, 8).rotateX(Math.PI / 2), m);
       strip.position.set(s * (W - 0.05), 2.6 + i * 0.42, -8); room.add(strip);
     }
-    const bs = new THREE.Mesh(new THREE.BoxGeometry(W * 2, 0.06, 0.06), m);
+    const bs = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, W * 2, 8).rotateZ(Math.PI / 2), m);
     bs.position.set(0, 3.4 + i * 0.4, WALL_Z + 0.1); room.add(bs);
   });
-  // 천장 조명 띠(레인마다)
+  // 네온 관 받침 띠(어두운 금속)
+  for (const s of [-1, 1]) {
+    const rail = new THREE.Mesh(new RoundedBoxGeometry(0.03, 1.1, 40, 2, 0.01), new THREE.MeshStandardMaterial({ color: '#0e1118', roughness: 0.4, metalness: 0.6 }));
+    rail.position.set(s * (W - 0.015), 3.02, -8); room.add(rail);
+  }
+  // 천장 조명(레인마다): 조명 상자(테두리) + 빛나는 판. 이것들은 레인 거울에 비칩니다.
+  const ceilLights = new THREE.Group();
+  scene.add(ceilLights);
   const lightMat = new THREE.MeshBasicMaterial({ color: '#fff0cf', toneMapped: false });
-  for (let k = -3; k <= 3; k++) {
+  const housingMat = new THREE.MeshStandardMaterial({ color: '#1b2030', roughness: 0.5, metalness: 0.5 });
+  for (let k = -NL; k <= NL; k++) {
     for (const z of [-2, -9, -16]) {
-      const f = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.28), lightMat);
-      f.position.set(k * LANE_SPACING, CEIL - 0.1, z); room.add(f);
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.28).rotateX(Math.PI / 2), lightMat);
+      f.position.set(k * LANE_SPACING, CEIL - 0.111, z); ceilLights.add(f);
+      const hsg = new THREE.Mesh(new RoundedBoxGeometry(1.2, 0.08, 0.38, 2, 0.02), housingMat);
+      hsg.position.set(k * LANE_SPACING, CEIL - 0.07, z); ceilLights.add(hsg);
     }
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 40), new THREE.MeshStandardMaterial({ color: '#1b2030', roughness: 0.7 }));
-    lamp.position.set(k * LANE_SPACING - 0.8, CEIL - 0.06, -8); room.add(lamp);
+    const lamp = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.05, 40, 2, 0.015), housingMat);
+    lamp.position.set(k * LANE_SPACING - 0.8, CEIL - 0.06, -8); ceilLights.add(lamp);
   }
   // 어프로치 뒤 칸막이(낮은 벽)와 좌석
   const seatCols = ['#ff7a3c', '#2fbfb4', '#ff4f9a', '#6a7cff'];
@@ -101,31 +144,55 @@ export function createScene(canvas, { low = false } = {}) {
   barTop.position.set(0, 1.07, APPROACH + 8); room.add(barTop);
   const barLight = new THREE.Mesh(new THREE.BoxGeometry(9, 0.05, 0.05), new THREE.MeshBasicMaterial({ color: '#ff9a3c', toneMapped: false }));
   barLight.position.set(0, 1.9, APPROACH + 8.2); room.add(barLight);
+  setLayer(room);
+  mergeStatic(room);
+  mergeStatic(ceilLights);
 
   // ---------- 레인들 ----------
   const lanes = new THREE.Group();
   scene.add(lanes);
   const neighbors = [];
-  for (const k of [-2, -1, 1, 2]) {
+  const nbPins = [];
+  const laneNo = (k) => k + NL + 1; // 왼쪽부터 1번
+  for (let k = -NL; k <= NL; k++) {
+    if (k === 0) continue;
     const cx = k * LANE_SPACING;
     lanes.add(makeLane(cx, { detailed: false, dim: true }));
-    lanes.add(makePinsetter(cx, { logo: k % 2 ? 'LANE\n' + (k < 0 ? 3 + k + 2 : k + 4) : 'LANE\n' + (k < 0 ? 1 : 6) }));
-    const rack = new THREE.Group();
-    lanes.add(rack);
-    makePinRack(rack, cx);
-    rack.children.forEach((p) => { p.traverse((o) => { if (o.isMesh) o.castShadow = false; }); });
-    // 이웃 레인 모니터
-    const mon = makeMonitor(1.7, 0.95);
-    mon.position.set(cx, 3.35, -7.8 - (Math.abs(k) - 1) * 0.0);
-    mon.rotation.x = 0.1;
-    lanes.add(mon);
-    neighbors.push({ cx, mon });
+    lanes.add(makePinsetter(cx));
+    for (const sp of PIN_SPOTS) nbPins.push([cx + sp.x, -sp.y]);
+    // 이웃 레인 모니터(가까운 두 레인씩)
+    if (Math.abs(k) <= 2) {
+      const mon = makeMonitor(1.7, 0.95);
+      mon.position.set(cx, 3.35, -7.8);
+      mon.rotation.x = 0.1;
+      lanes.add(mon);
+      neighbors.push({ cx, mon, no: laneNo(k) });
+    }
   }
+  // 옆 레인 핀: 인스턴스 한 번에(그림자는 안 내림)
+  const nbPinMesh = new THREE.InstancedMesh(pinGeometryLite(), pinMaterial(), nbPins.length);
+  {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+    nbPins.forEach(([x, z], i) => { q.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2)); m4.compose(new THREE.Vector3(x, 0, z), q, sc); nbPinMesh.setMatrixAt(i, m4); });
+  }
+  nbPinMesh.receiveShadow = true;
+  scene.add(nbPinMesh);
   const mainLane = makeLane(0, { detailed: true });
   lanes.add(mainLane);
-  const setter = makePinsetter(0, { logo: 'STRIKE\nCLUB' });
+  const setter = makePinsetter(0);
   lanes.add(setter);
   const sweep = setter.userData.sweep;
+  sweep.userData.keep = true; // 움직이므로 합치지 않음(옆 레인 스윕은 합침)
+  // 핀 덱 위 마스킹 간판(모든 레인 한 장) + 킥백(레인 사이 옆판)
+  const laneList = [];
+  for (let k = -NL; k <= NL; k++) laneList.push({ cx: k * LANE_SPACING, label: laneNo(k), main: k === 0 });
+  lanes.add(makeFascia(laneList, { zFront: -LANE_LEN - 0.05 }));
+  // 본 레인 양옆 킥백은 물리의 옆벽(넘어진 핀 중심 |x| 0.96, 반지름 0.1)에 맞춰 바깥으로(±1.06, 얇게).
+  // 그래서 본 레인과 옆 레인 사이 경계(±0.8)에는 세우지 않습니다(누운 핀이 판을 뚫지 않게).
+  const kbX = [{ x: -1.06, w: 0.03 }, { x: 1.06, w: 0.03 }];
+  for (let k = -NL; k <= NL + 1; k++) { const x = (k - 0.5) * LANE_SPACING; if (Math.abs(x) > 1) kbX.push(x); }
+  lanes.add(makeKickbacks(kbX, { zFrom: -(C.HEAD_Y - 0.55), zTo: -LANE_LEN - 1.45 }));
+  mergeStatic(lanes);
   const mirror = makeLaneMirror(C.LANE_W, LANE_LEN, { res: low ? 0.5 : 1 });
   mirror.position.set(0, 0.0012, -LANE_LEN / 2);
   scene.add(mirror);
@@ -137,6 +204,7 @@ export function createScene(canvas, { low = false } = {}) {
   const pinPose = [];
   for (let i = 0; i < 10; i++) {
     const p = makePin();
+    p.children[0].rotation.y = i * 2.1; // 로고가 여러 쪽을 보게(안쪽 메시만 돌림. 자세는 바깥 pivot 이 받음)
     pinGroup.add(p);
     pins.push(p);
     pinPose.push({ pitT: -1, lift: 0, dropIn: 0 });
@@ -156,17 +224,21 @@ export function createScene(canvas, { low = false } = {}) {
     drawMonitor(n.mon, [
       { name: 'ALEX', color: '#ff7a5c', score: 118 + i * 17, marks: 'X 7/ 9- X', active: false },
       { name: 'JIN', color: '#3ab4ff', score: 96 + i * 11, marks: '8/ X 6- 7/', active: i % 2 === 0 }
-    ], { title: `LANE ${i < 2 ? i + 1 : i + 2}`, right: 'FRAME ' + (4 + i) });
+    ], { title: `LANE ${n.no}`, right: 'FRAME ' + (4 + i) });
   });
 
   // 볼 리턴(어프로치 오른쪽) · 볼 랙(왼쪽)
-  const ret = makeBallReturn('#d8352f');
+  const ret = makeBallReturn('#d8352f', ['#3ab4ff', '#ffc93c']);
   ret.position.set(1.02, 0, 3.2);
+  setLayer(ret);
   scene.add(ret);
-  const rack = makeBallRack(['#ff5a5f', '#3ab4ff', '#ffc93c', '#5ee07a', '#c77dff', '#ff8fd1', '#3ee6d6', '#ff9b3d']);
-  rack.position.set(-1.12, 0, 3.4);
+  const rack = makeBallRack(['#ff5a5f', '#3ab4ff', '#ffc93c', '#5ee07a', '#c77dff', '#ff8fd1', '#3ee6d6', '#ff9b3d', '#5b3a8c']);
+  rack.position.set(-1.28, 0, 3.7);
   rack.rotation.y = 0.25;
+  setLayer(rack);
   scene.add(rack);
+  mergeStatic(ret);
+  mergeStatic(rack);
 
   // 서는 자리 표시(발밑 링) · 안내선
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.2, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, toneMapped: false }));
@@ -182,6 +254,9 @@ export function createScene(canvas, { low = false } = {}) {
   const guideMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, toneMapped: false, depthWrite: false });
   for (let i = 0; i < 38; i++) { const d = new THREE.Mesh(dotGeo, guideMat); d.rotation.x = -Math.PI / 2; guide.add(d); guideDots.push(d); }
   guide.visible = false;
+
+  // ---------- 사람(옆 레인) ----------
+  const figures = createFigures(scene, { low, makeBallMesh: makeBall });
 
   // ---------- 조명 ----------
   scene.add(new THREE.HemisphereLight('#ffe4bf', '#2a1a12', 0.55));
@@ -396,13 +471,14 @@ export function createScene(canvas, { low = false } = {}) {
   let tAmb = 0;
   function update(dt) {
     tAmb += dt;
+    figures.update(dt);
     marker.material.opacity = 0.7 + 0.25 * Math.sin(tAmb * 4);
     markerGlow.material.opacity = 0.18 + 0.08 * Math.sin(tAmb * 4);
   }
   function render() { renderer.render(scene, camera); }
 
   return {
-    renderer, scene, camera, pins, ball, monitor, sweep, cam, marker, markerGlow, guide, ret, rack, pinPose,
+    renderer, scene, camera, pins, ball, monitor, sweep, cam, marker, markerGlow, guide, ret, rack, pinPose, figures,
     posePin, setStanding, applyFrame, sweepAt, resetSweep, rackDrop, setStand, ballAtLine, setGuide, setShot, cut, updateCamera, update, render, resize,
     drawMonitor: (rows, o) => drawMonitor(monitor, rows, o),
     setMarkerVisible(v) { marker.visible = v; markerGlow.visible = v; },

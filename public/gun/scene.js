@@ -1,7 +1,8 @@
 // 좀비 건 아케이드 장면: 렌더러·안개·조명, 카메라(1인칭, 레일 위), 파티클(피·불꽃), 바닥/벽에 남는 얼룩.
 // 구역마다 안개 색과 조명 분위기가 카메라 위치에 따라 부드럽게 바뀝니다.
 import * as THREE from 'three';
-import { makeWorld, STAGE_Z, splatTexture, makeZombie, makeMedkit } from './models.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { makeWorld, STAGE_Z, splatTexture, makeZombie, makeMedkit, warmZombies, setZombieIdle, zombieLodStats } from './models.js';
 
 export { STAGE_Z };
 
@@ -9,9 +10,9 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 // 구역별 분위기(구역 이름 순서: 거리, 쇼핑몰, 주차장)
 const MOODS = [
-  { fog: '#0a1124', dens: 0.034, hemiSky: '#5a78b8', hemiGround: '#12161e', hemi: 0.55, moon: 0.45, spot: 14, exp: 1.0 },
-  { fog: '#0c1518', dens: 0.044, hemiSky: '#5f8088', hemiGround: '#1a1812', hemi: 0.5, moon: 0.0, spot: 15, exp: 1.05 },
-  { fog: '#17100a', dens: 0.046, hemiSky: '#8a6a4a', hemiGround: '#1a120c', hemi: 0.5, moon: 0.0, spot: 15, exp: 1.05 }
+  { fog: '#0a1124', dens: 0.034, hemiSky: '#5a78b8', hemiGround: '#12161e', hemi: 0.55, moon: 0.45, spot: 7.5, exp: 1.0, env: 0.16 },
+  { fog: '#0c1518', dens: 0.044, hemiSky: '#5f8088', hemiGround: '#1a1812', hemi: 0.5, moon: 0.0, spot: 8, exp: 1.05, env: 0.22 },
+  { fog: '#17100a', dens: 0.046, hemiSky: '#8a6a4a', hemiGround: '#1a120c', hemi: 0.5, moon: 0.0, spot: 8, exp: 1.05, env: 0.18 }
 ];
 const _c1 = new THREE.Color();
 const _c2 = new THREE.Color();
@@ -125,7 +126,9 @@ function makeParticles(max, additive) {
 
 export function createScene(cv) {
   const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
-  const maxPr = Math.min(window.devicePixelRatio || 1, 1.5);
+  // 화질: ?q=low 면 픽셀 배율 1. 그 밖에는 느린 프레임이 3초 넘게 이어지면 스스로 1 로 내립니다(update 참고).
+  const lowQ = new URLSearchParams(location.search).get('q') === 'low';
+  const maxPr = lowQ ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
   renderer.setPixelRatio(maxPr);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -134,6 +137,12 @@ export function createScene(cv) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(MOODS[0].fog);
   scene.fog = new THREE.FogExp2(MOODS[0].fog, MOODS[0].dens);
+
+  // 반사용 환경 지도(방 모양 빛). 밤 분위기를 지키려고 세기는 낮게, 구역마다 조금씩 다르게.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = MOODS[0].env;
+  pmrem.dispose();
 
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 140);
   scene.add(camera);
@@ -145,7 +154,8 @@ export function createScene(cv) {
   moon.position.set(-8, 20, 6);
   scene.add(moon);
   // 카메라에 붙은 손전등: 정면의 좀비가 어둠 속에서도 보이게
-  const flash = new THREE.SpotLight('#fff1d6', MOODS[0].spot, 40, 0.6, 0.65, 1.0);
+  // 손전등. 감쇠를 0.7 로 낮춰 코앞(물기 거리 1.7m)의 좀비가 하얗게 타지 않게 하고, 8m 앞 밝기는 예전(감쇠 1, 세기 14)과 같게 맞췄습니다.
+  const flash = new THREE.SpotLight('#fff1d6', MOODS[0].spot, 40, 0.6, 0.65, 0.7);
   flash.position.set(0.15, -0.1, 0);
   flash.target.position.set(0, 0.1, -10);
   camera.add(flash, flash.target);
@@ -204,6 +214,9 @@ export function createScene(cv) {
   const fires = world.group.userData.fireCones || [];
   const mood = { i: 0 };
 
+  // 좀비 셰이더·얼굴 질감을 미리 만들어 첫 웨이브에서 멈칫하지 않게
+  warmZombies(renderer, scene, camera);
+
   function resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -249,11 +262,21 @@ export function createScene(cv) {
     moon.intensity = m0.moon + (m1.moon - m0.moon) * t;
     flash.intensity = m0.spot + (m1.spot - m0.spot) * t;
     renderer.toneMappingExposure = m0.exp + (m1.exp - m0.exp) * t;
+    scene.environmentIntensity = m0.env + (m1.env - m0.env) * t;
   }
 
   let clock = 0;
+  let slowT = 0;
   function update(dt, camZ) {
     clock += dt;
+    // 노트북에서 버거우면(프레임 24ms 넘게 3초) 픽셀 배율을 1 로 내려 그리는 양을 줄입니다.
+    if (dt > 0.024 && dt < 0.25) slowT += dt;
+    else slowT = Math.max(0, slowT - dt * 0.5);
+    if (slowT > 3 && renderer.getPixelRatio() > 1) {
+      renderer.setPixelRatio(1);
+      resize();
+      slowT = 0;
+    }
     applyMood(camZ);
     // 길가 조명 배정
     for (const s of srcs) {
@@ -302,6 +325,8 @@ export function createScene(cv) {
     renderer, scene, camera, world, blood, sparks, splat, muzzleFlash, update, resize,
     render: () => renderer.render(scene, camera),
     makeZombie, makeMedkit,
+    // 가까운 좀비용 hero 대역은 한가할 때(대기실·결과)만 만듭니다
+    zombieIdle: setZombieIdle, zombieLod: zombieLodStats,
     add: (o) => scene.add(o),
     remove: (o) => scene.remove(o)
   };

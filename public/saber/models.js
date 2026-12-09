@@ -77,7 +77,7 @@ export function pixels(w, h, fn) {
   });
 }
 // 높이(0~1) 캔버스 → 법선 맵
-function normalFromCanvas(src, strength) {
+export function normalFromCanvas(src, strength) {
   const w = src.width;
   const h = src.height;
   const sd = src.getContext('2d').getImageData(0, 0, w, h).data;
@@ -1266,8 +1266,8 @@ function wallModuleTex() {
     g.fillRect(0, 0, W, H);
     const panel = (x, y, w, h, tone) => {
       const gr = g.createLinearGradient(x, y, x, y + h);
-      gr.addColorStop(0, `rgb(${24 * tone},${28 * tone},${38 * tone})`);
-      gr.addColorStop(1, `rgb(${14 * tone},${17 * tone},${24 * tone})`);
+      gr.addColorStop(0, `rgb(${30 * tone},${35 * tone},${46 * tone})`);
+      gr.addColorStop(1, `rgb(${17 * tone},${20 * tone},${28 * tone})`);
       g.fillStyle = gr;
       g.fillRect(x + 4, y + 4, w - 8, h - 8);
       g.strokeStyle = 'rgba(0,0,0,.8)';
@@ -1294,7 +1294,91 @@ function wallModuleTex() {
       g.fillRect(40 + k * 14, 360, 8, 8);
     }
   });
-  return { map: tex(map, true, true), emis: tex(emis, true, true) };
+  // 판 높이: 판 안쪽은 높고 이음매·가로 홈은 낮게. 판마다 작은 환기구·나사 자국.
+  const height = canvas(W, H, (g) => {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, H);
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 2; c++) {
+        const x = c * 256, y = r * 170 + 2;
+        g.fillStyle = '#9a9a9a';
+        g.fillRect(x + 6, y + 6, 244, 158);
+        g.fillStyle = '#c8c8c8';
+        g.fillRect(x + 14, y + 14, 228, 142);
+        if (hash2(r, c, 8) > 0.5) {
+          g.fillStyle = '#404040';
+          for (let k = 0; k < 6; k++) g.fillRect(x + 150, y + 40 + k * 14, 70, 6);
+        }
+        g.fillStyle = '#ffffff';
+        for (const [sx, sy] of [[x + 22, y + 22], [x + 234, y + 22], [x + 22, y + 148], [x + 234, y + 148]]) g.fillRect(sx - 3, sy - 3, 6, 6);
+      }
+    }
+    g.fillStyle = '#000';
+    g.fillRect(0, 298, W, 30);
+    g.fillRect(0, 758, W, 26);
+  });
+  const rough = canvas(W, H, (g) => {
+    g.fillStyle = 'rgb(120,120,120)';
+    g.fillRect(0, 0, W, H);
+    for (let k = 0; k < 900; k++) {
+      g.fillStyle = `rgba(${hash2(k, 1, 4) > 0.5 ? 200 : 60},${hash2(k, 1, 4) > 0.5 ? 200 : 60},${hash2(k, 1, 4) > 0.5 ? 200 : 60},.08)`;
+      g.fillRect(hash2(k, 2, 4) * W, hash2(k, 3, 4) * H, 8 + hash2(k, 5, 4) * 60, 2 + hash2(k, 6, 4) * 30);
+    }
+  });
+  return { map: tex(map, true, true), emis: tex(emis, true, true), normal: tex(normalFromCanvas(height, 2.2), false, true), rough: tex(rough, false, true) };
+}
+
+// 훈련장 구조물 조각 도구: 둥근 상자·원기둥을 모아 재질 하나로 합칩니다(그리기 호출 하나).
+// 멀리 있는 것이 많아 모서리 마디는 1(45도 깎은 모서리)이 기본, 크게 보이는 것만 2.
+function rbx(w, h, d, r, x, y, z, ry = 0, seg = 1) {
+  const g = new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3));
+  if (ry) g.rotateY(ry);
+  g.translate(x, y, z);
+  return g;
+}
+function bx(w, h, d, x, y, z) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  g.translate(x, y, z);
+  return g;
+}
+function cylx(r, len, x, y, z, axis = 'x', seg = 16) {
+  const g = new THREE.CylinderGeometry(r, r, len, seg);
+  if (axis === 'x') g.rotateZ(Math.PI / 2);
+  else if (axis === 'z') g.rotateX(Math.PI / 2);
+  g.translate(x, y, z);
+  return g;
+}
+function mergeAll(list) {
+  const flat = list.map((g) => {
+    const n = g.index ? g.toNonIndexed() : g;
+    for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k);
+    n.clearGroups();
+    return n;
+  });
+  const m = mergeGeometries(flat, false);
+  m.computeBoundingSphere();
+  return m;
+}
+// 경고 줄무늬(노랑·검정 사선) 띠
+let hazardT = null;
+function hazardTex() {
+  if (hazardT) return hazardT;
+  hazardT = tex(canvas(256, 32, (g, w, h) => {
+    g.fillStyle = '#d9a514';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#121317';
+    for (let x = -64; x < w + 64; x += 32) {
+      g.beginPath();
+      g.moveTo(x, 0); g.lineTo(x + 16, 0); g.lineTo(x + 16 + 32, h); g.lineTo(x + 32, h);
+      g.fill();
+    }
+    // 닳은 자국
+    for (let k = 0; k < 60; k++) {
+      g.fillStyle = `rgba(40,40,40,${0.15 + hash2(k, 0, 3) * 0.25})`;
+      g.fillRect(hash2(k, 1, 3) * w, hash2(k, 2, 3) * h, 2 + hash2(k, 4, 3) * 8, 1 + hash2(k, 5, 3) * 3);
+    }
+  }), true, true);
+  return hazardT;
 }
 
 const HOLO_VS = /* glsl */`
@@ -1383,7 +1467,13 @@ export function makeHall() {
     em.repeat.set(repeatX, 1);
     map.needsUpdate = true;
     em.needsUpdate = true;
-    return new THREE.MeshStandardMaterial({ map, emissiveMap: em, emissive: '#ffffff', emissiveIntensity: 0.9, roughness: 0.55, metalness: 0.4 });
+    const nm = WT.normal.clone();
+    const rm = WT.rough.clone();
+    nm.repeat.set(repeatX, 1);
+    rm.repeat.set(repeatX, 1);
+    nm.needsUpdate = true;
+    rm.needsUpdate = true;
+    return new THREE.MeshStandardMaterial({ map, emissiveMap: em, emissive: '#ffffff', emissiveIntensity: 0.9, roughness: 1, roughnessMap: rm, metalness: 0.45, normalMap: nm, normalScale: new THREE.Vector2(1, 1) });
   };
   const far = new THREE.Mesh(new THREE.PlaneGeometry(FW, 12), wallMat(FW / 6));
   far.position.set(0, 6, -24.5);
@@ -1410,22 +1500,86 @@ export function makeHall() {
     strips.push(b);
   }
   group.add(new THREE.Mesh(mergeGeometries(strips), new THREE.MeshBasicMaterial({ color: hdr('#dfe9ff', 2.2) })));
+  // 조명 몸체(어두운 금속 갓) + 천장 트러스(가로 보 4줄, 위아래 현 + 세로대)
+  const tr = [];
+  for (let x = -33; x <= 33; x += 6) {
+    tr.push(rbx(0.72, 0.18, 28.4, 0.05, x, 11.99, -9));
+    tr.push(bx(0.06, 0.08, 28.4, x - 0.3, 11.88, -9), bx(0.06, 0.08, 28.4, x + 0.3, 11.88, -9));
+  }
+  for (const z of [-3.5, -10, -16.5, -22.6]) {
+    tr.push(bx(FW, 0.16, 0.16, 0, 11.65, z), bx(FW, 0.16, 0.16, 0, 10.85, z));
+    for (let x = -39; x <= 39; x += 1.5) tr.push(bx(0.08, 0.8, 0.08, x, 11.25, z));
+  }
+
   // 기둥(먼 벽, 칸막이 줄과 맞춤) + 세로 빛줄
   const pil = [];
   const pilLight = [];
+  const pilDark = [];
+  const pilBolt = [];
   for (const x of [-36, -24, -12, 0, 12, 24, 36]) {
-    const b = new THREE.BoxGeometry(1.3, 12, 1.1);
-    b.translate(x, 6, -23.9);
-    pil.push(b);
+    // 기둥: 몸통 + 양옆 날개판 + 받침·머리 + 가로 띠 3개. 앞면 가운데 홈에 빛줄이 들어갑니다.
+    pil.push(rbx(1.0, 12, 0.9, 0.06, x, 6, -23.95, 0, 2));
+    for (const s of [-1, 1]) pil.push(rbx(0.16, 11.2, 1.14, 0.04, x + s * 0.58, 6, -23.9));
+    pil.push(rbx(1.7, 0.62, 1.4, 0.07, x, 0.31, -23.82, 0, 2), rbx(1.5, 0.14, 1.28, 0.04, x, 0.69, -23.86), rbx(1.7, 0.55, 1.4, 0.07, x, 11.72, -23.82));
+    for (const y of [3, 6.6, 9.2]) pil.push(rbx(1.46, 0.18, 1.24, 0.05, x, y, -23.88));
+    pilDark.push(rbx(0.3, 10.6, 0.12, 0.03, x, 6, -23.47));
+    for (const s of [-1, 1]) {
+      pilDark.push(bx(0.05, 2.0, 0.04, x + s * 0.32, 1.9, -23.49), bx(0.05, 2.0, 0.04, x + s * 0.32, 4.8, -23.49));
+      for (const y of [0.31, 11.72]) pilBolt.push(cylx(0.045, 0.04, x + s * 0.6, y, -23.11, 'z', 12), cylx(0.045, 0.04, x + s * 0.25, y, -23.11, 'z', 12));
+      for (const y of [3, 6.6, 9.2]) pilBolt.push(cylx(0.03, 0.03, x + s * 0.5, y, -23.25, 'z', 10));
+    }
     const l = new THREE.BoxGeometry(0.1, 10.5, 0.06);
-    l.translate(x, 6, -23.32);
+    l.translate(x, 6, -23.4);
     pilLight.push(l);
   }
-  const pillarMat = new THREE.MeshPhysicalMaterial({ color: '#1a1e27', metalness: 0.7, roughness: 0.35, clearcoat: 0.6 });
-  const pillars = new THREE.Mesh(mergeGeometries(pil), pillarMat);
+  const pillarMat = new THREE.MeshPhysicalMaterial({ color: '#2b313d', metalness: 0.72, roughness: 0.5, roughnessMap: brushedTex, clearcoat: 0.5, clearcoatRoughness: 0.25, envMapIntensity: 2.4 });
+
+  const darkMetal = new THREE.MeshStandardMaterial({ color: '#07090d', metalness: 0.6, roughness: 0.6 });
+  const boltM = new THREE.MeshPhysicalMaterial({ color: '#9aa3b3', metalness: 1, roughness: 0.3, envMapIntensity: 2.2 });
+  // 먼 벽: 아래 걸레받이 + 배관 3줄과 받침, 7m 높이 점검 통로(바닥판·난간·아래 빛줄)
+  const wallBits = [rbx(FW, 0.55, 0.24, 0.05, 0, 0.275, -24.38)];
+  const pipes = [cylx(0.08, FW, 0, 1.25, -24.3, 'x', 18), cylx(0.055, FW, 0, 1.55, -24.33, 'x', 14), cylx(0.055, FW, 0, 1.75, -24.33, 'x', 14)];
+  for (let x = -39; x <= 39; x += 3) {
+    wallBits.push(bx(0.14, 0.75, 0.26, x, 1.5, -24.36));
+    pilBolt.push(cylx(0.09, 0.05, x + 1.5, 1.25, -24.3, 'x', 18));
+  }
+  const walk = [rbx(FW, 0.16, 1.3, 0.04, 0, 6.62, -23.85), rbx(FW, 0.3, 0.06, 0.02, 0, 6.5, -23.2)];
+  for (let x = -39.5; x <= 39.5; x += 1.25) walk.push(bx(0.05, 0.95, 0.05, x, 7.17, -23.24));
+  for (let x = -38; x <= 38; x += 4) walk.push(bx(0.1, 0.36, 1.1, x, 6.36, -23.85));
+  const rails = [cylx(0.03, FW, 0, 7.64, -23.24, 'x', 10), cylx(0.02, FW, 0, 7.2, -23.24, 'x', 8), cylx(0.02, FW, 0, 6.88, -23.24, 'x', 8)];
+  // 기둥·천장 트러스·벽 구조물은 같은 재질이라 한 덩어리로 그립니다.
+  const pillars = new THREE.Mesh(mergeAll([...pil, ...tr, ...wallBits, ...walk]), pillarMat);
   pillars.receiveShadow = true;
   group.add(pillars);
-  group.add(new THREE.Mesh(mergeGeometries(pilLight), new THREE.MeshBasicMaterial({ color: hdr('#6fc4ff', 2.6) })));
+  group.add(new THREE.Mesh(mergeAll([...pipes, ...rails, ...pilBolt]), boltM));
+  group.add(new THREE.Mesh(mergeAll(pilDark), darkMetal));
+  const underLight = new THREE.Mesh(mergeAll([...pilLight, bx(FW, 0.03, 0.05, 0, 0.56, -24.26)]), new THREE.MeshBasicMaterial({ color: hdr('#6fc4ff', 2.4) }));
+  group.add(underLight);
+  // 통로 아래 빛줄: 스테이션 간판 바로 뒤(선수 눈에서 간판과 겹치는 곳)는 비워 글자가 줄에 가리지 않게 합니다.
+  const walkLight = [];
+  for (let k = 0; k < STATION_X.length - 1; k++) {
+    const a = STATION_X[k] + 3.4, b = STATION_X[k + 1] - 3.4;
+    walkLight.push(bx(b - a, 0.03, 0.05, (a + b) / 2, 6.53, -23.17));
+  }
+  walkLight.push(bx(FW / 2 + STATION_X[0] - 3.4, 0.03, 0.05, (-FW / 2 + STATION_X[0] - 3.4) / 2, 6.53, -23.17));
+  walkLight.push(bx(FW / 2 - STATION_X[STATION_X.length - 1] - 3.4, 0.03, 0.05, (FW / 2 + STATION_X[STATION_X.length - 1] + 3.4) / 2, 6.53, -23.17));
+  group.add(new THREE.Mesh(mergeAll(walkLight), new THREE.MeshBasicMaterial({ color: hdr('#6fc4ff', 1.6) })));
+  // 벽에 번지는 빛(가짜 반사광): 통로 아래 빛줄과 걸레받이 빛줄 위로 세로로 옅어지는 띠
+  const washT = tex(canvas(8, 128, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.25, 'rgba(255,255,255,.35)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+  }), false);
+  const washM = new THREE.MeshBasicMaterial({ map: washT, color: hdr('#4f9dff', 0.15), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const washG = mergeAll([
+    (() => { const g = new THREE.PlaneGeometry(FW, 2.6); g.translate(0, 6.4 - 1.3, -24.47); return g; })(),
+    (() => { const g = new THREE.PlaneGeometry(FW, 1.6); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); g.translate(0, 0.56 + 0.8, -24.47); return g; })()
+  ]);
+  group.add(new THREE.Mesh(washG, washM));
+
   // 먼 벽의 큰 홀로그램 글자
   const titleTex = textCanvas(2048, 256, (g, w, h) => {
     g.fillStyle = '#000';
@@ -1492,6 +1646,22 @@ export function makeHall() {
     return tex(c);
   })();
   const padBase = new THREE.LatheGeometry(smoothProfile([[0, 0.04], [1.24, 0.04], [1.29, 0.034], [1.33, 0.012], [1.34, 0]], 2), 96);
+  const bayGeo = (() => {
+    const fr = [rbx(3.2, 0.32, 0.36, 0.06, 0, 1.0, 0.18), rbx(3.2, 0.32, 0.36, 0.06, 0, -1.0, 0.18), rbx(0.32, 2.32, 0.36, 0.06, 1.44, 0, 0.18), rbx(0.32, 2.32, 0.36, 0.06, -1.44, 0, 0.18),
+      rbx(3.5, 0.1, 0.12, 0.03, 0, 1.2, 0.08), rbx(0.5, 0.12, 0.42, 0.04, -1.0, 1.0, 0.2), rbx(0.5, 0.12, 0.42, 0.04, 1.0, 1.0, 0.2)];
+    const inner = [rbx(2.56, 0.04, 0.34, 0.01, 0, 0.82, 0.17), rbx(2.56, 0.04, 0.34, 0.01, 0, -0.82, 0.17), rbx(0.04, 1.64, 0.34, 0.01, 1.26, 0, 0.17), rbx(0.04, 1.64, 0.34, 0.01, -1.26, 0, 0.17)];
+    for (let k = -3; k <= 3; k++) inner.push(bx(0.05, 1.6, 0.06, k * 0.34, 0, 0.03));
+    const bl = [];
+    for (const [x, y] of [[-1.44, 0.95], [1.44, 0.95], [-1.44, -0.95], [1.44, -0.95], [-1.44, 0.3], [1.44, 0.3], [-1.44, -0.3], [1.44, -0.3]]) bl.push(cylx(0.04, 0.04, x, y, 0.37, 'z', 12));
+    const hz = new THREE.PlaneGeometry(2.6, 0.2);
+    hz.translate(0, -1.0, 0.362);
+    const uv = hz.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 3);
+    const lamps = [cylx(0.07, 0.08, -1.44, 1.2, 0.2, 'z', 14), cylx(0.07, 0.08, 1.44, 1.2, 0.2, 'z', 14)];
+    return { frame: mergeAll(fr), inner: mergeAll(inner), bolts: mergeAll(bl), hazard: hz, lamps: mergeAll(lamps) };
+  })();
+  const bayHazM = new THREE.MeshStandardMaterial({ map: hazardTex(), roughness: 0.6, metalness: 0.2 });
+  const bayLampM = new THREE.MeshBasicMaterial({ color: hdr('#ff3355', 2.4) });
   const padM = new THREE.MeshPhysicalMaterial({ color: '#141821', metalness: 0.8, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
   const stations = STATION_X.map((x, i) => {
     const g = new THREE.Group();
@@ -1552,16 +1722,23 @@ export function makeHall() {
     const frameM = new THREE.MeshBasicMaterial({ color: new THREE.Color(ENEMY).multiplyScalar(2.2) });
     const hole = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.6), new THREE.MeshBasicMaterial({ color: '#020205' }));
     bay.add(hole);
-    for (const [w, h, x, y] of [[2.6, 0.06, 0, 0.83], [2.6, 0.06, 0, -0.83], [0.06, 1.72, 1.27, 0], [0.06, 1.72, -1.27, 0]]) {
+    for (const [w, h, x, y] of [[2.52, 0.05, 0, 0.795], [2.52, 0.05, 0, -0.795], [0.05, 1.64, 1.235, 0], [0.05, 1.64, -1.235, 0]]) {
       const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), frameM);
-      f.position.set(x, y, 0.02);
+      f.position.set(x, y, 0.32);
       bay.add(f);
     }
+
     bay.position.set(0, 4.2, -24.4);
     g.add(bay);
     group.add(g);
     return { g, x, i, ringM, arcsM, arcs, topM, markM, sign, signC, signT, active: false };
   });
+  // 격납구 틀(네 스테이션을 재질별로 하나씩 합침): 벽에서 0.35m 나온 두꺼운 테 + 안쪽 벽(깊이감) + 아래 경고 줄무늬 + 위 모서리 경고등
+  {
+    const at = (geo) => STATION_X.map((x) => geo.clone().translate(x, 4.2, -24.4));
+    group.add(new THREE.Mesh(mergeAll(at(bayGeo.frame)), pillarMat), new THREE.Mesh(mergeAll(at(bayGeo.inner)), darkMetal), new THREE.Mesh(mergeAll(at(bayGeo.bolts)), boltM),
+      new THREE.Mesh(mergeAll(at(bayGeo.hazard)), bayHazM), new THREE.Mesh(mergeAll(at(bayGeo.lamps)), bayLampM));
+  }
   // 스테이션 사이 에너지 칸막이
   const barM = new THREE.ShaderMaterial({
     uniforms: { uColor: { value: hdr('#6fc4ff', 1.05) }, uTime: { value: 0 } },
@@ -1574,19 +1751,26 @@ export function makeHall() {
   });
   const railM = new THREE.MeshPhysicalMaterial({ color: '#1a1e27', metalness: 0.8, roughness: 0.3, clearcoat: 1 });
   const railLight = new THREE.MeshBasicMaterial({ color: hdr('#6fc4ff', 2.4) });
+  const railG = [];
+  const railL = [];
   for (const x of [-12, 0, 12]) {
     const b = new THREE.Mesh(new THREE.PlaneGeometry(13, 3.4), barM);
     b.rotation.y = Math.PI / 2;
     b.position.set(x, 1.7, -7.6);
     group.add(b);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 13), railM);
-    rail.position.set(x, 0.05, -7.6);
-    rail.castShadow = true;
-    group.add(rail);
-    const rl = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 13), railLight);
-    rl.position.set(x, 0.104, -7.6);
-    group.add(rl);
+    // 칸막이 받침: 둥근 레일 + 1.3m 마다 투사기 + 양 끝 기둥(경고 줄무늬 띠)
+    const rg = [rbx(0.24, 0.1, 13, 0.035, x, 0.05, -7.6)];
+    for (let k = 0; k <= 10; k++) rg.push(rbx(0.14, 0.15, 0.16, 0.03, x, 0.075, -1.1 - k * 1.3));
+    for (const z of [-1.0, -14.2]) rg.push(rbx(0.3, 0.6, 0.3, 0.05, x, 0.3, z), rbx(0.36, 0.08, 0.36, 0.03, x, 0.62, z));
+    railG.push(...rg);
+    const lg = [rbx(0.03, 0.012, 13, 0.005, x, 0.104, -7.6)];
+    for (let k = 0; k <= 10; k++) lg.push(rbx(0.07, 0.02, 0.07, 0.01, x, 0.156, -1.1 - k * 1.3));
+    for (const z of [-1.0, -14.2]) lg.push(rbx(0.2, 0.03, 0.2, 0.01, x, 0.67, z));
+    railL.push(...lg);
   }
+  const rail = new THREE.Mesh(mergeAll(railG), railM);
+  rail.castShadow = true;
+  group.add(rail, new THREE.Mesh(mergeAll(railL), railLight));
   anim.push(barM);
 
   function drawSign(st, label, color, sub) {

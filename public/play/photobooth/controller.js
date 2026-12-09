@@ -1,7 +1,7 @@
 // 네컷 사진관 폰: 시작(카메라 허용) → 처음이면 연습 → 대기실(모드·프레임·난이도, 준비) → 촬영(3-2-1 찰칵, 다시 찍기)
 // → 다 찍음(준비) → 꾸미기(낙서·스티커) → 완성(저장). 사진은 이 방 큰 화면에만 보내고, 폰에도 메모리에만 둡니다.
 //
-// 시험: &debug(아래 상태 줄, 튜토리얼 성공 처리 버튼), ?fakecam=1(그림 얼굴 카메라), ?tut=1|0, ?haptics=ios|visual
+// 시험: &debug(아래 상태 줄, 튜토리얼 성공 처리 버튼), ?fakecam=1(3D 사람 가짜 카메라), ?tut=1|0, ?haptics=ios|visual
 // PC 처럼 터치가 없는 기기에서 카메라가 안 열리면 저절로 시험 카메라(그림 얼굴)로 바뀝니다.
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';

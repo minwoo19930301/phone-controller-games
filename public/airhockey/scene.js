@@ -64,7 +64,8 @@ export function createScene(cv) {
   scene.add(endA, endB);
 
   // ---------- 물건 ----------
-  scene.add(makeRoom());
+  const room = makeRoom();
+  scene.add(room);
   const cabinet = makeCabinet();
   scene.add(cabinet.group);
   const field = makePlayfield();
@@ -283,6 +284,9 @@ export function createScene(cv) {
   const tPos = new THREE.Vector3();
   const tLook = new THREE.Vector3();
   let first = true;
+  // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정해 같은 자리에서 모형을 비교합니다. 없으면 아무것도 바뀌지 않습니다.
+  const DBG_CAM = (new URLSearchParams(location.search).get('cam') || '').split(',').map(Number);
+  const dbgCam = (DBG_CAM.length === 6 || DBG_CAM.length === 7) && DBG_CAM.every(Number.isFinite);
   /**
    * mode: 'play' | 'lobby' | 'over'
    */
@@ -312,9 +316,17 @@ export function createScene(cv) {
     cam.position.set(camPos.x + (Math.random() - 0.5) * j, camPos.y + (Math.random() - 0.5) * j, camPos.z + (Math.random() - 0.5) * j);
     cam.fov = 34;
     cam.lookAt(camLook);
+    if (dbgCam) {
+      cam.position.set(DBG_CAM[0], DBG_CAM[1], DBG_CAM[2]);
+      if (DBG_CAM.length === 7) cam.fov = DBG_CAM[6];
+      cam.lookAt(DBG_CAM[3], DBG_CAM[4], DBG_CAM[5]);
+    }
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
 
+    // settled: 경기 카메라가 제자리(0.12m 안)에 왔는지. 내려오는 동안에는 게임기 줄·손님을 그대로 보여 줍니다.
+    const settled = mode === 'play' && camPos.distanceTo(tPos) < 0.12;
+    room.userData.update(dt, dbgCam ? 'lobby' : mode, settled); // ?cam 고정 보기에서는 경기 중에도 게임기·손님을 보여 줍니다(비교 캡처용)
     rails.update(dt, now);
     rings.update(dt);
     sparks.update(dt);

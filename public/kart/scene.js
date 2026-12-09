@@ -1,8 +1,40 @@
 // 카트 장면: 서킷과 하늘을 한 번 만들고, 화면 분할(뷰포트)마다 그 칸 주인의 운전석 카메라로 그립니다.
 // 렌더러 하나로 setViewport/setScissor 를 바꿔 가며 그립니다. 칸 주인의 카트 몸통은 그 칸에서만 숨기고 운전석(후드·핸들)을 보여 줍니다.
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { makeKart, makeCockpit, makeTrackMeshes, makeSky, makePuffs, makeItemBox, makeBanana, makeMissile, makeBolt } from './models.js';
+import { makeSky, makePuffs, makeItemBox, makeBanana, makeMissile, makeBolt } from './models.js';
+import { makeTrackMeshes } from './circuit.js';
+import { makeKart, makeCockpit, driveKart, disposeKart, disposeDrivers, setDriverLod, ensureHero, LOD_NEAR } from './kartmodel.js';
+
+// 반사용 환경: 노을 하늘 그라데이션 + 낮은 해 + 아래는 아스팔트·잔디 색. 칠한 차체·헬멧·금속이 이 하늘을 비춥니다.
+function makeEnvScene() {
+  const env = new THREE.Scene();
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 128);
+  gr.addColorStop(0, '#3a4f96');
+  gr.addColorStop(0.3, '#8a78c4');
+  gr.addColorStop(0.46, '#f3a382');
+  gr.addColorStop(0.5, '#ffd3a0');
+  gr.addColorStop(0.53, '#6d6a5a');
+  gr.addColorStop(0.62, '#4a5a3c');
+  gr.addColorStop(1, '#2e3036');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 4, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  env.add(new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide })));
+  const sun = new THREE.Mesh(new THREE.SphereGeometry(3, 16, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 10, 6.5) }));
+  sun.position.set(-300, 160, -240).normalize().multiplyScalar(36);
+  env.add(sun);
+  // 하늘 쪽 넓고 은은한 빛(구름 판)
+  const soft = new THREE.Mesh(new THREE.PlaneGeometry(40, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.3, 1.2), side: THREE.DoubleSide }));
+  soft.position.set(0, 30, 0);
+  soft.rotation.x = Math.PI / 2;
+  env.add(soft);
+  return env;
+}
 
 export function createScene(cv, track) {
   const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
@@ -13,10 +45,12 @@ export function createScene(cv, track) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#ffd9a6');
+  scene.matrixWorldAutoUpdate = false; // render() 첫머리에서 한 번 풉니다
   scene.fog = new THREE.Fog('#f4c79a', 160, 1100);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.5;
+  scene.environment = pmrem.fromScene(makeEnvScene(), 0.03, 0.1, 100).texture;
+  scene.environmentIntensity = 0.75;
+  pmrem.dispose();
 
   // 노을 햇빛: 낮게 깔리는 따뜻한 직사광 + 하늘색 보조광
   scene.add(new THREE.HemisphereLight('#a9bde8', '#6b5a4a', 1.25));
@@ -31,24 +65,36 @@ export function createScene(cv, track) {
 
   // ---------- 카트 모델(자리마다 하나씩) ----------
   const models = new Map(); // id -> { group, cockpit }
+  // 바깥 카트의 고급 운전자는 로스터를 만든 뒤 한 프레임에 한 대씩 만듭니다(출발할 때 한꺼번에 만들면 화면이 멈칫해서).
+  const heroQueue = [];
+  let heroLow = false; // 마지막 프레임이 3~4칸이었는지
   let roster = [];
   function setRoster(list) {
+    const t0 = performance.now();
     for (const m of models.values()) {
       scene.remove(m.group);
-      scene.remove(m.cockpit);
+      if (m.cockpit) scene.remove(m.cockpit);
+      disposeKart(m.group);
+      disposeKart(m.cockpit);
     }
     models.clear();
     roster = list;
     list.forEach((k, i) => {
       const group = makeKart(k.color, k.num || i + 1);
-      const cockpit = makeCockpit(k.color);
-      cockpit.visible = false;
+      const cockpit = makeCockpit(k.color, k.num || i + 1, k.kind);
       group.rotation.order = 'YXZ'; // 먼저 앞 축 기울임(롤), 그다음 방향 회전
-      cockpit.rotation.order = 'YXZ';
-      scene.add(group, cockpit);
+      scene.add(group);
+      if (cockpit) {
+        cockpit.visible = false;
+        cockpit.rotation.order = 'YXZ';
+        scene.add(cockpit);
+      }
       models.set(k.id, { group, cockpit, k });
+      heroQueue.push(group);
     });
+    stats.rosterMs = Math.round(performance.now() - t0);
   }
+  const stats = { rosterMs: 0 };
 
   // Refresh only the CPU car taken over by a late player. Rebuilding every
   // car on each join leaves GPU resources behind and can interrupt animations.
@@ -56,12 +102,20 @@ export function createScene(cv, track) {
     const old = models.get(k.id);
     if (!old) return;
     const group = makeKart(k.color, k.num);
-    const cockpit = makeCockpit(k.color);
-    cockpit.visible = false;
-    group.rotation.order = cockpit.rotation.order = 'YXZ';
-    scene.remove(old.group, old.cockpit);
-    scene.add(group, cockpit);
+    const cockpit = makeCockpit(k.color, k.num, k.kind);
+    group.rotation.order = 'YXZ';
+    scene.remove(old.group);
+    if (old.cockpit) scene.remove(old.cockpit);
+    scene.add(group);
+    if (cockpit) {
+      cockpit.visible = false;
+      cockpit.rotation.order = 'YXZ';
+      scene.add(cockpit);
+    }
     models.set(k.id, { group, cockpit, k });
+    heroQueue.push(group);
+    // 운전자(공통 사람 키트)는 키트가 공유 재질을 세어 가며 버립니다. 일반 정리에서 빼려고 먼저 떼어 냅니다.
+    for (const root of [old.group, old.cockpit]) if (root) disposeDrivers(root);
 
     // Materials and geometries such as wheels are shared. Dispose only assets
     // no longer referenced by anything in the live scene, including textures.
@@ -73,7 +127,7 @@ export function createScene(cv, track) {
       for (const m of materials(o)) { keepM.add(m); for (const t of textures(m)) keepT.add(t); }
     });
     const doneG = new Set(), doneM = new Set(), doneT = new Set();
-    for (const root of [old.group, old.cockpit]) root.traverse((o) => {
+    for (const root of [old.group, old.cockpit]) if (root) root.traverse((o) => {
       if (o.geometry && !keepG.has(o.geometry) && !doneG.has(o.geometry)) { doneG.add(o.geometry); o.geometry.dispose(); }
       for (const m of materials(o)) {
         if (keepM.has(m) || doneM.has(m)) continue;
@@ -134,16 +188,19 @@ export function createScene(cv, track) {
       ud.lightMat.emissive.copy(BLACK);
       m.wasStar = false;
     }
+    driveKart(g, k.steer, dt);
     const c = m.cockpit;
+    if (!c) return;
     c.position.set(k.x, 0, k.z);
     c.rotation.set(0, -k.h, 0);
     c.rotation.x = g.rotation.x;
     c.scale.setScalar(k.vScale);
     for (const w of c.userData.wheels) {
       w.spin.rotation.z = -k.wheelSpin;
-      w.holder.rotation.y = -k.steer * 0.45;
+      if (w.front) w.holder.rotation.y = -k.steer * 0.45;
     }
-    c.userData.wheel.rotation.z = -k.steer * 1.25; // 핸들: 오른쪽 조향이면 시계 방향
+    // 핸들을 돌리고 운전자(두 손이 핸들을 따라감)를 갱신합니다. 칸마다가 아니라 프레임마다 한 번.
+    driveKart(c, k.steer, dt);
     const cb = c.userData.bodyMat;
     if (star) { cb.emissive.copy(ud.bodyMat.emissive); cb.emissiveIntensity = 0.55 * fade; }
     else if (cb.emissiveIntensity) { cb.emissive.copy(BLACK); cb.emissiveIntensity = 0; }
@@ -174,6 +231,7 @@ export function createScene(cv, track) {
     const extra = all[all.length - 1];
     itemRoot.add(extra);
     for (const m of all) { m.visible = true; m.position.set(0, -50, 0); }
+    scene.updateMatrixWorld();
     try { renderer.compile(scene, cam); } catch (e) {}
     for (const m of all) m.visible = false;
     itemRoot.remove(extra);
@@ -251,6 +309,24 @@ export function createScene(cv, track) {
    */
   function render(views) {
     const H = window.innerHeight;
+    const low = views.length >= 3;
+    // 월드 행렬은 프레임마다 한 번만 풉니다(칸마다 renderer.render 가 장면 전체를 다시 풀지 않게). 칸 사이에는 보이기·떼어 붙이기만 바뀝니다.
+    // 운전자 단계: 화면이 1~2칸이면 1인칭은 고급, 바깥 카트는 칸마다 그 카메라에서 가장 가까운 한 대(LOD_NEAR m 안)만 고급.
+    // 프레임마다 한 번 정해 칸 사이에 벌을 갈아 끼우지 않습니다. 3~4칸이면 전부 중간 단계, 관중도 절반 남짓만 그립니다.
+    heroLow = low;
+    const heroes = new Set();
+    if (!low) for (const v of views) {
+      let best = null, bestD = LOD_NEAR * LOD_NEAR;
+      for (const m of models.values()) {
+        if (m.k.id === v.own) continue;
+        const dx = m.group.position.x - v.pos[0], dz = m.group.position.z - v.pos[2];
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD) { best = m; bestD = d2; }
+      }
+      if (best) heroes.add(best);
+    }
+    for (const m of models.values()) setDriverLod(m.group, heroes.has(m));
+    scene.updateMatrixWorld();
     renderer.setScissorTest(true);
     renderer.setViewport(0, 0, window.innerWidth, H);
     renderer.setScissor(0, 0, window.innerWidth, H);
@@ -269,8 +345,12 @@ export function createScene(cv, track) {
       for (const m of models.values()) {
         const mine = m.k.id === v.own;
         m.group.visible = !mine;
-        m.cockpit.visible = mine;
+        if (m.cockpit) {
+          m.cockpit.visible = mine;
+          if (mine) setDriverLod(m.cockpit, !low);
+        }
       }
+      trackMeshes.view(cam.position, low);
       const y = H - v.y - v.h;
       renderer.setViewport(v.x, y, v.w, v.h);
       renderer.setScissor(v.x, y, v.w, v.h);
@@ -280,7 +360,11 @@ export function createScene(cv, track) {
   }
 
   function update(dt, now, karts, itemsState) {
-    trackMeshes.update(now / 1000);
+    while (heroQueue.length && !heroLow) { // 3~4칸이면 고급 벌을 쓰지 않으니 만들지 않습니다
+      const g = heroQueue.shift();
+      if (g.parent && ensureHero(g)) break; // 장면에서 빠진(버린) 카트는 건너뜁니다
+    }
+    trackMeshes.update(now / 1000, dt);
     for (const k of karts) {
       const m = models.get(k.id);
       if (m) poseKart(m, k, now, dt);
@@ -290,5 +374,5 @@ export function createScene(cv, track) {
   }
 
   warm(cams[0]);
-  return { render, update, setRoster, refreshRacer, puffs, renderer, scene, THREE };
+  return { render, update, setRoster, refreshRacer, puffs, renderer, scene, THREE, stats };
 }

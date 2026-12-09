@@ -322,6 +322,7 @@ function beginTurn(P) {
   view.setMarkerVisible(true);
   view.ballAtLine(P.aimX * AIM_RANGE_X, P.color);
   view.setShot('aim');
+  view.figures.watch(null);
   game.standX = P.aimX * AIM_RANGE_X;
   game.aimDeadline = TURN_TIMEOUT_S;
   game.warned = false;
@@ -392,6 +393,7 @@ function updateRoll(dt) {
   }
   const pos = view.applyFrame(sim, game.tp, dt * game.timeScale);
   view.cam.ballX = pos.x; view.cam.ballZ = -pos.y;
+  if (view.ball.visible) view.figures.watch(view.ball.position); // 옆 레인 볼러가 고개로 따라 봄(그림만)
   sfx.rollUpdate(clamp(game.throwInfo.hook.speed01 * 0.8 + 0.2, 0, 1), sim.ballState === 'gutter');
   // 카메라: 핀 가까이 오면 핀 카메라로
   if (!game.pinCam && sim.firstContactT != null && game.tp > sim.firstContactT - 0.45) {
@@ -470,6 +472,7 @@ function finishRoll() {
     const hk = kind === 'strike' || kind === 'turkey' ? 'perfect' : kind === 'spare' ? 'great' : kind === 'gutter' ? 'miss' : count >= 7 ? 'good' : 'bump';
     if (hk !== 'bump') sendHaptic(socket, P.slot, hk, 1);
     send('cue', { text: kind === 'open' ? `${count}핀` : title, kind }, P.slot); // 폰이 자기 언어로 번역하도록 한국어 원문을 보냄
+    view.figures.react(kind); // 옆 레인 볼러: 스트라이크 환호·스페어 박수(그림만)
     if (kind === 'strike' || kind === 'turkey' || kind === 'spare') view.setShot('celebrate');
     else view.setShot('pins2', { side: 1 });
     void sheet; void nb;

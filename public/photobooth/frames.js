@@ -170,6 +170,49 @@ function stampDate(d = new Date()) {
   return `'${p(d.getFullYear() % 100)} ${p(d.getMonth() + 1)} ${p(d.getDate())}`;
 }
 
+// 종이·필름 결: 작은 무늬 한 장을 구워 두고 판 전체에 반복해 깝니다(매 프레임 다시 만들지 않음).
+const paperCache = new Map();
+function paperTile(kind) {
+  if (paperCache.has(kind)) return paperCache.get(kind);
+  if (typeof document === 'undefined') return null;
+  const n = 192;
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d');
+  const r = rng(kind === 'dark' ? 31 : kind === 'film' ? 47 : 19);
+  // 섬유: 짧은 가는 선 여러 방향
+  for (let i = 0; i < 520; i++) {
+    const x = r() * n;
+    const y = r() * n;
+    const a = r() * Math.PI;
+    const l = 3 + r() * 9;
+    const light = r() < 0.5;
+    g.strokeStyle = kind === 'dark' ? (light ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.18)') : kind === 'film' ? (light ? 'rgba(255,220,180,.03)' : 'rgba(0,0,0,.14)') : light ? 'rgba(255,255,255,.5)' : 'rgba(110,96,70,.06)';
+    g.lineWidth = 0.6 + r() * 0.8;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    g.stroke();
+  }
+  // 고운 점
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = kind === 'dark' ? (r() < 0.5 ? 'rgba(255,255,255,.03)' : 'rgba(0,0,0,.12)') : kind === 'film' ? 'rgba(0,0,0,.1)' : r() < 0.5 ? 'rgba(120,110,90,.05)' : 'rgba(255,255,255,.4)';
+    g.fillRect(r() * n, r() * n, 1.4, 1.4);
+  }
+  paperCache.set(kind, c);
+  return c;
+}
+function paperGrain(ctx, s, kind) {
+  const tile = paperTile(kind);
+  if (!tile) return;
+  const pat = ctx.createPattern(tile, 'repeat');
+  if (!pat) return;
+  ctx.save();
+  ctx.fillStyle = pat;
+  ctx.fillRect(0, 0, s.w, s.h);
+  ctx.restore();
+}
+
 // ---------- 테마 ----------
 // 각 테마: bg(배경) · under(사진 칸 밑) · empty(빈 칸) · over(사진 위 장식) · 글자 색 · 사진 톤(filter)
 const NEON = ['#3ee6ff', '#ff4fd8', '#ffe14f', '#7cff6b'];
@@ -184,6 +227,7 @@ export const THEMES = [
       g.addColorStop(1, '#0c0c0e');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, s.w, s.h);
+      paperGrain(ctx, s, 'dark');
     }
   },
   {
@@ -192,7 +236,8 @@ export const THEMES = [
     bg(ctx, s) {
       ctx.fillStyle = '#fbfaf6';
       ctx.fillRect(0, 0, s.w, s.h);
-      // 종이결: 아주 옅은 점
+      // 종이결: 섬유 + 옅은 점
+      paperGrain(ctx, s, 'paper');
       const r = rng(77 + s.id * 13);
       ctx.fillStyle = 'rgba(120,110,90,.05)';
       for (let i = 0; i < 260; i++) ctx.fillRect(r() * s.w, r() * s.h, 2, 2);
@@ -256,11 +301,21 @@ export const THEMES = [
       const hh = 18 * u;
       const pitch = 46 * u;
       const xs = s.kind === 'grid' ? [16 * u, s.w - 16 * u - hw] : [19 * u, s.w - 19 * u - hw];
-      ctx.fillStyle = '#efe6d4';
+      // 필름 가장자리(구멍 줄)는 사진 쪽보다 조금 밝은 갈색 + 결
+      ctx.fillStyle = 'rgba(70,48,30,.35)';
+      for (const x of xs) ctx.fillRect(x - 9 * u, 0, hw + 18 * u, s.h);
+      paperGrain(ctx, s, 'film');
+      // 뚫린 구멍: 뒤 빛 + 위 안쪽 그늘(두께) + 아래 가는 빛 테
       for (let y = 18 * u; y < s.h - hh; y += pitch) {
         for (const x of xs) {
+          ctx.fillStyle = '#efe6d4';
           rrect(ctx, x, y, hw, hh, 4 * u);
           ctx.fill();
+          ctx.fillStyle = 'rgba(60,40,20,.35)';
+          rrect(ctx, x, y, hw, hh * 0.28, 4 * u);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,250,240,.6)';
+          ctx.fillRect(x + 3 * u, y + hh - 1.6 * u, hw - 6 * u, 1.2 * u);
         }
       }
     },
@@ -553,26 +608,71 @@ export function drawSwatch(ctx, themeId, kind, w, h) {
 }
 
 const silCache = new Map();
-/** 견본용 사람 실루엣 그림(컷마다 색이 다름) */
+/** 견본용 사람 실루엣 그림(컷마다 색이 다름): 커튼 배경 앞 상반신(머리·목·어깨), 빛 받는 쪽은 밝게 */
 export function silhouette(i) {
   if (silCache.has(i)) return silCache.get(i);
   const c = document.createElement('canvas');
-  c.width = 160;
-  c.height = 160;
+  c.width = 200;
+  c.height = 200;
   const g = c.getContext('2d');
-  const cols = [['#ffb3c1', '#ff5a5f'], ['#b3e1ff', '#3ab4ff'], ['#ffe9a8', '#ffc93c'], ['#c4f5cf', '#5ee07a']][i % 4];
-  const bg = g.createLinearGradient(0, 0, 0, 160);
+  const cols = [['#ffb3c1', '#ff5a5f', '#c23d4d'], ['#b3e1ff', '#3ab4ff', '#1f7fc0'], ['#ffe9a8', '#ffc93c', '#c8902a'], ['#c4f5cf', '#5ee07a', '#2f9e4c']][i % 4];
+  // 배경: 세로 주름 커튼 + 가운데 빛
+  const bg = g.createLinearGradient(0, 0, 0, 200);
   bg.addColorStop(0, cols[0]);
   bg.addColorStop(1, '#ffffff');
   g.fillStyle = bg;
-  g.fillRect(0, 0, 160, 160);
-  g.fillStyle = cols[1];
+  g.fillRect(0, 0, 200, 200);
+  for (let x = 0; x < 200; x += 12) {
+    const f = g.createLinearGradient(x, 0, x + 12, 0);
+    f.addColorStop(0, 'rgba(0,0,0,.07)');
+    f.addColorStop(0.5, 'rgba(255,255,255,.12)');
+    f.addColorStop(1, 'rgba(0,0,0,.07)');
+    g.fillStyle = f;
+    g.fillRect(x, 0, 12, 200);
+  }
+  const spot = g.createRadialGradient(100, 80, 10, 100, 80, 120);
+  spot.addColorStop(0, 'rgba(255,255,255,.35)');
+  spot.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = spot;
+  g.fillRect(0, 0, 200, 200);
+  // 몸: 어깨선이 둥글게 내려가는 상반신 + 목
+  const body = g.createLinearGradient(40, 0, 170, 0);
+  body.addColorStop(0, cols[1]);
+  body.addColorStop(1, cols[2]);
+  g.fillStyle = body;
   g.beginPath();
-  g.arc(80, 70, 30, 0, Math.PI * 2);
+  g.moveTo(14, 206);
+  g.bezierCurveTo(16, 160, 40, 140, 78, 134);
+  g.lineTo(122, 134);
+  g.bezierCurveTo(160, 140, 184, 160, 186, 206);
+  g.closePath();
   g.fill();
+  g.fillStyle = cols[2];
   g.beginPath();
-  g.ellipse(80, 168, 60, 52, 0, Math.PI, 0);
+  g.moveTo(84, 112);
+  g.lineTo(116, 112);
+  g.lineTo(119, 138);
+  g.quadraticCurveTo(100, 150, 81, 138);
+  g.closePath();
   g.fill();
+  // 머리: 살짝 갸름한 달걀형 + 오른쪽 그늘
+  const head = g.createRadialGradient(90, 70, 6, 100, 82, 46);
+  head.addColorStop(0, cols[1]);
+  head.addColorStop(1, cols[2]);
+  g.fillStyle = head;
+  g.beginPath();
+  g.ellipse(100, 80, 31, 37, 0, 0, Math.PI * 2);
+  g.fill();
+  // 테두리 빛(뒤에서 오는 빛)
+  g.strokeStyle = 'rgba(255,255,255,.45)';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.ellipse(100, 80, 31, 37, 0, Math.PI * 1.05, Math.PI * 1.6);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(26, 190);
+  g.bezierCurveTo(30, 160, 48, 146, 78, 140);
+  g.stroke();
   silCache.set(i, c);
   return c;
 }

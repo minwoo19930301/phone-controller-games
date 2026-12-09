@@ -2,12 +2,13 @@
 // game.js 가 매 프레임 update(dt, view) 로 지금 상태(깃발 위치·박자·모드)를 알려 주면 여기서 그립니다.
 import * as THREE from 'three';
 import {
-  clamp, lerp, TEAM_COLOR, makeGround, makeChalk, makeSkyTexture, makeEnvScene, makeClouds, makeSchool, makeGym, makeTent, makeTree, makeFence,
-  makeBunting, makeCrowd, makeRope, makeCenterFlag, makeRibbon, Puller, makeCaller
+  clamp, lerp, TEAM_COLOR, makeGround, makeChalk, makeSkyTexture, makeEnvScene, makeClouds, makeSchool, makeGym, makeTent, makeTrees, makeFence,
+  makeBunting, makeRope, makeCenterFlag, makeRibbon
 } from './models.js';
+import { Puller, makeDrummer, makeSpectators } from './people.js';
 
 export const LINE_X = 3.2; // 가운데 선에서 각 팀 선까지(깃발이 이 선에 닿으면 이김)
-const GRIP_Y = 1.03; // 밧줄 높이
+const GRIP_Y = 0.64; // 밧줄 높이(아이 배꼽 높이: 키트 pull 의 기본 줄 높이와 맞춤)
 const GAP = 1.45; // 깃발에서 첫 사람까지
 const SPACING = 0.98;
 const TAU = Math.PI * 2;
@@ -57,49 +58,35 @@ school.scale.setScalar(1.35);
   gym.rotation.y = -0.45;
   scene.add(gym);
   const tent = makeTent();
-  tent.position.set(-15, 0, -7.5);
+  tent.position.set(-22.5, 0, -7.2);
   tent.rotation.y = 0.25;
   scene.add(tent);
   const bunting = makeBunting();
   scene.add(bunting);
-  const crowd = makeCrowd();
-  scene.add(crowd);
+  const crowd = makeSpectators();
+  scene.add(crowd.root);
   const trees = [[-30, -18, 1.2], [-24, -14, 1], [-19.5, -20, 1.3], [20, -16, 1.1], [26, -12, 0.95], [-36, -10, 1.3], [38, -8, 1.2], [-12, -24, 1.4], [14, -26, 1.3], [-44, -22, 1.5], [46, -20, 1.4]];
-  trees.forEach(([x, z, s], i) => {
-    const t = makeTree(i + 1, s);
-    t.position.set(x, 0, z);
-    scene.add(t);
-  });
-  for (const x of [-19, 19]) {
-    const f = makeFence(11);
-    f.position.set(x, 0, -4.1);
+  scene.add(makeTrees(trees));
+  // 관중석 앞 울타리(앉은 아이들 뒤, 서 있는 어른들 앞)
+  for (const x of [-14.3, 14.3]) {
+    const f = makeFence(11.2);
+    f.position.set(x, 0, -5.5);
     scene.add(f);
   }
-  // 관중 앞 낮은 울타리
-  const barrier = makeFence(46);
-  barrier.position.set(0, 0, -4.1);
-  barrier.visible = false;
 
   // ---------- 밧줄 · 깃발 · 리본 ----------
-  const rope = makeRope(60);
+  const rope = makeRope();
+  const RR = rope.userData.radius;
   scene.add(rope);
-  const flag = makeCenterFlag();
+  const flag = makeCenterFlag(RR);
   scene.add(flag);
-  const ribbons = { left: makeRibbon('blue'), right: makeRibbon('white') };
+  const ribbons = { left: makeRibbon('blue', RR), right: makeRibbon('white', RR) };
   scene.add(ribbons.left, ribbons.right);
-  const knots = [0, 1].map(() => {
-    const k = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshStandardMaterial({ color: 0xb48a50, roughness: 0.9 }));
-    k.castShadow = true;
-    scene.add(k);
-    return k;
-  });
 
-  // ---------- 구령 담당 ----------
-  const callerGroup = makeCaller();
+  // ---------- 구령 담당(단상 위 큰북) ----------
+  const callerGroup = makeDrummer();
   callerGroup.position.set(0, 0, -4.8);
-callerGroup.scale.setScalar(1.2);
   scene.add(callerGroup);
-  const caller = callerGroup.userData.caller;
   const hit = { l: 0, r: 0 };
 
   // ---------- 먼지 ----------
@@ -163,6 +150,8 @@ callerGroup.scale.setScalar(1.2);
   scene.add(teamGroup);
   const layout = { left: { team: 'blue', ids: [] }, right: { team: 'white', ids: [] } };
   let size = 3;
+  // 사람은 팀·슬롯(또는 CPU 순번)이 같으면 다시 씁니다(로비 명단이 바뀔 때마다 새로 만들지 않음)
+  const pool = new Map(); // key → Puller
   function clearTeams() {
     for (const m of members.values()) teamGroup.remove(m.puller.root);
     members.clear();
@@ -171,23 +160,36 @@ callerGroup.scale.setScalar(1.2);
   }
   // def: { left:{team, members:[{id, slot, name, color, cpu}]}, right:{...} }
   function setTeams(def, seed = 1) {
+    void seed;
     clearTeams();
     size = Math.max(def.left.members.length, def.right.members.length, 3);
+    const used = new Set();
     for (const side of ['left', 'right']) {
-      layout[side].team = def[side].team;
+      const team = def[side].team;
+      layout[side].team = team;
+      let cpuN = 0;
       def[side].members.forEach((m, i) => {
-        const puller = new Puller({ team: def[side].team, seed: seed * 31 + i * 7 + (side === 'left' ? 0 : 3) + (m.slot || 0) * 13, slot: m.slot, name: m.name, color: m.color, cpu: m.cpu });
+        const key = m.cpu ? `${team}|cpu${cpuN++}` : `${team}|s${m.slot}|${m.name || ''}|${m.color || ''}`;
+        let puller = pool.get(key);
+        if (!puller) {
+          const sd = m.cpu ? 101 + cpuN * 17 + (team === 'blue' ? 0 : 400) : 7 + (m.slot || 0) * 13 + (team === 'blue' ? 0 : 200);
+          // 한 팀 안에서 남녀를 번갈아 세워 머리 모양이 겹치지 않게
+          puller = new Puller({ team, seed: sd, slot: m.slot, name: m.name, color: m.color, cpu: m.cpu, girl: (i + (team === 'blue' ? 0 : 1)) % 2 === 0, look: i });
+          pool.set(key, puller);
+        }
+        used.add(key);
         const dir = side === 'left' ? 1 : -1; // 바라보는 쪽(깃발 방향)
-        puller.root.rotation.y = side === 'left' ? 0 : Math.PI;
+        puller.setMirror(side === 'right');
         teamGroup.add(puller.root);
         members.set(m.id, {
           id: m.id, puller, side, idx: i, dir, def: m,
           heave: 0, heaveT: 9, pw: 0.7, stumble: 0, stumbleT: 9, tired: 0, mood: 'pull', fall: 0, fallV: 0, cheerT: 0, jump: 0,
-          ph: Math.random() * 6, x: 0, z: (i % 2 ? 0.1 : -0.1), flash: 0
+          ph: Math.random() * 6, x: 0, z: puller.rope0.x + (i % 2 ? 0.015 : -0.015), flash: 0
         });
         layout[side].ids.push(m.id);
       });
     }
+    for (const [k, p] of pool) if (!used.has(k)) { p.dispose(); pool.delete(k); }
   }
   // 왼팀은 깃발 왼쪽(-), 오른팀은 오른쪽(+)
   const rootX = (m, flagX) => flagX + (m.side === 'left' ? -1 : 1) * (GAP + m.idx * SPACING);
@@ -201,93 +203,57 @@ callerGroup.scale.setScalar(1.2);
   // 밧줄 높이(월드 좌표 x 에서)
   function ropeY(x, v = S) {
     const hw = 10;
-    const sag = 0.1 * Math.max(0, 1 - Math.pow((x - v.flagX) / 1.8, 2));
+    const sag = 0.05 * Math.max(0, 1 - Math.pow((x - v.flagX) / 1.8, 2));
     const wave = v.ropeWave * Math.sin((x - v.flagX) * 1.6 - v.time * 18) * 0.05;
-    return GRIP_Y - sag + wave - v.ropeDrop * (GRIP_Y - 0.1);
+    return GRIP_Y - sag + wave - v.ropeDrop * (GRIP_Y - RR - 0.002);
   }
 
+  // 한 사람의 몸짓: 게임 상태(당김 박·버티기·지침·비틀거림)를 키트 pull 의 '젖힘(heave 0..1)' 하나로 모아 줍니다.
+  // 두 손은 키트가 이 사람 자리의 실제 밧줄 높이에 맞춰 잡게 하므로, 몸이 어떻게 젖혀져도 줄에서 떨어지지 않습니다.
+  const drv = { mood: 'pull', heave: 0, rx: 0, ry: 0, rz: 0, fall: 0, hop: 0, phase: 0 };
   function pose(m, dt, v) {
     const st = m;
-    const p = st.puller;
     st.heaveT += dt;
     st.stumbleT += dt;
     // 당김 곡선: 0.09초 만에 올라가고 0.6초에 걸쳐 풀림
     const e = st.heaveT < 0.09 ? ease(st.heaveT / 0.09) : Math.exp(-(st.heaveT - 0.09) * 4.2);
     st.heave = st.heaveT < 3 ? e : 0;
     const w = v.mode === 'run' ? ease(clamp(1 - st.windupIn / 0.5, 0, 1)) * (st.windupIn > 0 ? 1 : 0) : 0; // 당기기 직전 웅크림
-    const tired = st.tired;
     const t = S.time + st.ph;
-    const sway = Math.sin(t * 1.7) * 0.012;
     const mode = st.mood;
-    let P;
     const x0 = rootX(st, S.flagX);
     // 쓰러짐(진 팀) · 환호(이긴 팀)
-    st.fall += (mode === 'fall' ? 1 - st.fall : -st.fall * 0) * Math.min(1, dt * 2.4);
-    if (mode !== 'fall') st.fall = Math.max(0, st.fall - dt * 3);
-    const ry = Math.max(0, S.ropeDrop);
+    if (mode === 'fall') st.fall += (1 - st.fall) * Math.min(1, dt * 2.4);
+    else st.fall = Math.max(0, st.fall - dt * 3);
+    drv.mood = 'pull';
+    drv.hop = 0;
+    drv.heave = 0;
     if (mode === 'cheer') {
       st.cheerT += dt;
-      const hop = Math.abs(Math.sin(st.cheerT * 7 + st.ph)) * 0.22;
-      st.jump = hop;
-      const raise = 1.95 + Math.sin(st.cheerT * 9 + st.ph) * 0.08;
-      P = {
-        a: 0.0 + Math.sin(st.cheerT * 3.5 + st.ph) * 0.06, px: 0, py: 0.86 + 0.02, footF: [0.12, hop], footB: [-0.14, hop],
-        handF: [0.28, raise], handB: [-0.1, raise - 0.05], mouth: 1, nod: 0, turn: 0.55, flutter: 0.3, elbowDir: 1, footAngle: 0
-      };
+      drv.mood = 'cheer';
+      drv.phase = st.cheerT;
+      drv.hop = Math.abs(Math.sin(st.cheerT * 7 + st.ph)) * 0.14;
+    } else if (mode === 'fall') {
+      drv.mood = 'fall';
     } else if (mode === 'idle') {
-      const br = Math.sin(t * 1.9);
-      P = {
-        a: 0.12 + sway, px: -0.04, py: 0.84 + br * 0.006, footF: [0.12, 0], footB: [-0.2, 0],
-        handF: [0.3, 0.72 + br * 0.01], handB: [0.16, 0.7], mouth: 0.15, nod: 0, turn: 0.5, flutter: 0, elbowDir: -1
-      };
-      if (v.hold) {
-        P.a = 0.34;
-        P.handF = [0.4, GRIP_Y];
-        P.handB = [0.2, GRIP_Y];
-        P.footF = [0.2, 0];
-        P.footB = [-0.46, 0];
-        P.py = 0.74;
-      }
+      // 로비·인트로: 줄을 쥐고 준비(인트로 '잡아!' 때는 조금 더 젖힘)
+      drv.heave = v.hold ? 0.3 : 0.05 + 0.04 * Math.sin(t * 1.9);
     } else {
-      // 줄다리기 자세
       const sw = st.stumbleT < 1.1 ? Math.sin(st.stumbleT * 22) * Math.exp(-st.stumbleT * 3.2) : 0;
-      const pw = st.pw;
-      const a = 0.5 + (0.42 * st.heave * (0.55 + 0.45 * pw)) - 0.12 * w - 0.07 * tired + sway + sw * 0.28 + (mode === 'fall' ? 0 : 0);
-      const px = -0.08 - 0.12 * st.heave - 0.04 * sw;
-      const py = 0.74 - 0.07 * w - 0.05 * st.heave - 0.05 * tired + Math.abs(sw) * 0.03;
-      const sx = px - 0.5 * Math.sin(a);
-      const reach = 0.52 - 0.13 * st.heave + 0.06 * w + sw * 0.1;
-      const ly = (ropeY(x0 + st.dir * 0.2) - 0 + Math.sin(t * 40) * 0.004 * st.heave);
-      const gripY = v.hold ? GRIP_Y : ly;
-      P = {
-        a, px, py, footF: [0.26 + 0.07 * st.heave, 0], footB: [-0.56 - 0.1 * st.heave, 0],
-        handF: [sx + reach + 0.1, gripY + 0.02 * sw], handB: [sx + reach - 0.1, gripY - 0.015],
-        mouth: clamp(st.heave * 1.2 + (st.stumbleT < 0.9 ? 0.6 : 0) + 0.15, 0, 1), nod: 0.1 * w, turn: 0.5, flutter: 0.4 * st.heave + 0.1 * Math.sin(t * 9), elbowDir: -1
-      };
-      if (mode === 'fall') {
-        // 엎어지는 중에도 팔은 줄을 향해 뻗음
-        P.a = 0.1;
-        P.handF = [0.75, ry > 0.5 ? 0.25 : 0.9];
-        P.handB = [0.55, ry > 0.5 ? 0.2 : 0.85];
-        P.mouth = 0.8;
-        P.py = 0.7;
-      }
+      drv.heave = 0.26 + 0.74 * st.heave * (0.55 + 0.45 * st.pw) - 0.22 * w - 0.14 * st.tired + Math.sin(t * 1.7) * 0.03 + sw * 0.35;
     }
-    p.pose(P);
-    const r = p.root;
-    // 쓰러짐: 발끝 기준으로 앞(깃발 쪽)으로 90도 가까이 엎어짐
-    const f = ease(clamp(st.fall, 0, 1));
-    r.rotation.z = -f * 1.42;
-    r.position.set(x0, (mode === 'cheer' ? 0 : 0) + f * 0.08, st.z);
-    if (mode === 'fall') r.position.x += st.dir * f * 0.9;
-    r.visible = true;
-    return P;
+    drv.fall = ease(clamp(st.fall, 0, 1));
+    // 주저앉을 때 한 사람 걸러 줄 바깥(카메라 반대쪽)으로 조금 비켜 앉아 줄 세운 듯 보이지 않게(쓰러짐은 IK 를 끄므로 손 자리와 무관)
+    st.puller.root.position.set(x0, 0, st.z - (st.idx % 2 ? 0.16 : 0) * drv.fall);
+    drv.rx = x0 + st.dir * 0.25;
+    drv.ry = ropeY(drv.rx) + Math.sin(t * 40) * 0.003 * st.heave;
+    drv.rz = 0;
+    drv.yAt = ropeY;
+    st.puller.drive(dt, drv);
   }
 
   // ---------- 밧줄 그리기 ----------
   function drawRope(v) {
-    const segs = rope.userData.segs;
-    const n = segs.length;
     let xL = -4, xR = 4;
     for (const m of members.values()) {
       const x = rootX(m, S.flagX);
@@ -296,34 +262,27 @@ callerGroup.scale.setScalar(1.2);
     }
     xL -= 0.9;
     xR += 0.9;
-    const a = new THREE.Vector3(), b = new THREE.Vector3();
-    for (let i = 0; i < n; i++) {
-      const x0 = lerp(xL, xR, i / n), x1 = lerp(xL, xR, (i + 1) / n);
-      a.set(x0, ropeY(x0), 0);
-      b.set(x1, ropeY(x1), 0);
-      const s = segs[i];
-      const d = b.clone().sub(a);
-      const len = d.length();
-      s.position.copy(a).addScaledVector(d, 0.5);
-      s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-      s.scale.set(1, len * 1.04, 1);
-      s.rotateY(i * 1.3);
-    }
-    knots[0].position.set(xL, ropeY(xL), 0);
-    knots[1].position.set(xR, ropeY(xR), 0);
-    flag.position.set(S.flagX, ropeY(S.flagX) + 0.02, 0);
+    rope.userData.update(xL, xR, ropeY);
+    flag.position.set(S.flagX, ropeY(S.flagX), 0);
+    // 줄이 땅에 내려앉으면 깃발 천은 흙 위로 눕습니다(땅을 뚫지 않게)
+    const room = clamp((ropeY(S.flagX) - RR) / (flag.userData.H + 0.04), 0, 1);
+    flag.userData.cloth.scale.y = Math.max(0.04, room);
+    flag.userData.cloth.rotation.x = (1 - room) * -1.3;
     const cl = flag.userData.cloth;
     const pos = cl.geometry.attributes.position;
     const base = flag.userData.base;
+    const H = flag.userData.H;
+    const top = base[1];
     for (let i = 0; i < pos.count; i++) {
       const y = base[i * 3 + 1];
-      const f = (0.39 - y) / 0.78; // 줄에 가까울수록 0
-      pos.setZ(i, Math.sin(S.time * 4 + base[i * 3] * 5 + y * 3) * 0.06 * f * (1 + S.beatPulse));
+      const f = clamp((top - y) / H, 0, 1); // 줄에 가까울수록 0
+      pos.setZ(i, Math.sin(S.time * 4 + base[i * 3] * 9 + y * 6) * 0.035 * f * (1 + S.beatPulse));
     }
     pos.needsUpdate = true;
-    const side = v.leftTeam === 'blue' ? 1 : 1;
-    ribbons.left.position.set(S.flagX - 1.0, ropeY(S.flagX - 1.0) + 0.02, 0);
-    ribbons.right.position.set(S.flagX + 1.0, ropeY(S.flagX + 1.0) + 0.02, 0);
+    cl.geometry.computeVertexNormals();
+    ribbons.left.position.set(S.flagX - 1.0, ropeY(S.flagX - 1.0), 0);
+    ribbons.right.position.set(S.flagX + 1.0, ropeY(S.flagX + 1.0), 0);
+    void v;
   }
 
   function recolorRibbons(leftTeam) {
@@ -335,11 +294,20 @@ callerGroup.scale.setScalar(1.2);
 
   // ---------- 카메라 ----------
   const look = new THREE.Vector3();
+  // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정해 같은 자리에서 모형을 비교합니다. 없으면 아무것도 바뀌지 않습니다.
+  const DBG_CAM = (new URLSearchParams(location.search).get('cam') || '').split(',').map(Number);
+  const dbgCam = (DBG_CAM.length === 6 || DBG_CAM.length === 7) && DBG_CAM.every(Number.isFinite);
   function placeCamera(dt, v) {
+    if (dbgCam) {
+      camera.position.set(DBG_CAM[0], DBG_CAM[1], DBG_CAM[2]);
+      camera.lookAt(DBG_CAM[3], DBG_CAM[4], DBG_CAM[5]);
+      if (DBG_CAM.length === 7 && camera.fov !== DBG_CAM[6]) { camera.fov = DBG_CAM[6]; camera.updateProjectionMatrix(); }
+      return;
+    }
     const aspect = camera.aspect;
     const vfov = S.fov * Math.PI / 180;
     const tanH = Math.tan(vfov / 2) * aspect;
-    const need = 4.2 + size * 1.08 + (S.mode === 'lobby' ? 0.5 : 0);
+    const need = 3.0 + size * 0.92 + (S.mode === 'lobby' ? 0.5 : 0);
     const baseDist = clamp(need / tanH, 9, 34);
     const target = S.mode === 'lobby' ? 0 : S.flagX;
     S.camX += (target - S.camX) * Math.min(1, dt * 3);
@@ -347,21 +315,21 @@ callerGroup.scale.setScalar(1.2);
     S.shake = Math.max(0, S.shake - dt * 3.2);
     const dist = baseDist * (1 - 0.2 * ease(clamp(S.punch, 0, 1)));
     S.dist += (dist - S.dist) * Math.min(1, dt * 6);
-    let cx = S.camX - 1.4, cy = 2.05, cz = S.dist;
-    let ly = 1.55;
+    let cx = S.camX - 1.4, cy = 1.75, cz = S.dist;
+    let ly = 1.2;
     if (S.mode === 'over') S.orbit += dt * 0.12;
     if (S.mode === 'lobby') {
       S.orbit += dt * 0.12;
       cx = S.camX + Math.sin(S.orbit) * 4.5;
       cz = S.dist * (0.96 + Math.cos(S.orbit * 0.7) * 0.04);
-      cy = 2.1 + Math.sin(S.orbit * 0.8) * 0.3;
+      cy = 1.85 + Math.sin(S.orbit * 0.8) * 0.25;
     }
     if (S.mode === 'over') {
       // 결과 화면: 위쪽 카드를 피해 사람들이 아래쪽에 오도록 시선을 올림
       cx = S.camX + Math.sin(S.orbit * 0.5) * 1.6;
       cy = 1.5;
       cz = S.dist * 1.0;
-      ly = 3.3;
+      ly = 2.75; // 카메라가 예전보다 가까워져(아이 키에 맞춤) 시선을 낮춰야 사람들이 카드 아래로 숨지 않습니다
     }
     const sh = S.shake;
     camera.position.set(cx + (Math.random() - 0.5) * sh * 0.25, cy + (Math.random() - 0.5) * sh * 0.18, cz);
@@ -392,7 +360,7 @@ callerGroup.scale.setScalar(1.2);
     S.cheer += ((v.cheer ?? 0.2) - S.cheer) * Math.min(1, dt * 2);
     S.ropeDrop += ((v.ropeDrop ?? 0) - S.ropeDrop) * Math.min(1, dt * 3.5);
     S.fov += ((v.fov ?? 34) - S.fov) * Math.min(1, dt * 5);
-    if (Math.abs(camera.fov - S.fov) > 0.01) { camera.fov = S.fov; camera.updateProjectionMatrix(); }
+    if (!dbgCam && Math.abs(camera.fov - S.fov) > 0.01) { camera.fov = S.fov; camera.updateProjectionMatrix(); }
     // 사람
     for (const m of members.values()) {
       m.windupIn = v.timeToPull - (v.braceTeam === layout[m.side].team ? 99 : 0);
@@ -438,24 +406,10 @@ callerGroup.scale.setScalar(1.2);
     // 구령 담당
     hit.l = Math.max(0, hit.l - dt * 5);
     hit.r = Math.max(0, hit.r - dt * 5);
-    const cp = caller;
-    const bob = Math.sin(S.time * 2.2) * 0.01;
-    cp.pose({
-      a: 0.08, px: -0.02, py: 0.84 + bob, footF: [0.12, 0], footB: [-0.18, 0],
-      handF: [0.78, 0.98 + 0.3 * hit.l], handB: [0.74, 0.98 + 0.3 * hit.r], mouth: hit.l > 0.5 || hit.r > 0.5 ? 0.9 : 0.25, nod: 0, turn: 0.2, elbowDir: -1
-    });
-    const sticks = callerGroup.userData.sticks;
-    cp.rig.updateMatrixWorld(true);
-    sticks.forEach((s, i) => {
-      const hand = cp.arms[i].hand;
-      s.position.copy(hand.position).add(new THREE.Vector3(0.05, 0.0, 0));
-      s.rotation.set(0, 0, 1.2 + (i ? 0.1 : -0.1));
-    });
-    const drum = callerGroup.userData.drum;
-    drum.scale.setScalar(1 + S.beatPulse * 0.04);
+    callerGroup.userData.update(dt, hit.l, hit.r, S.beatPulse);
     // 환경 움직임
     bunting.userData.update(S.time);
-    crowd.userData.update(S.time, S.cheer);
+    crowd.update(dt, S.cheer);
     school.userData.cloth.rotation.y = Math.sin(S.time * 2.4) * 0.35;
     for (const c of scene.children) if (c.isSprite && c.userData.v) c.position.x += c.userData.v * dt;
     placeCamera(dt, v);
@@ -522,7 +476,7 @@ callerGroup.scale.setScalar(1.2);
     punch: (k = 1) => { S.punch = Math.max(S.punch, k); },
     shake: (k = 1) => { S.shake = Math.max(S.shake, k); },
     ropeWave: (k = 1) => { S.ropeWave = Math.max(S.ropeWave, k); },
-    snapFlag, rootOf, headScreen, worldScreen, setScore: (b, w) => tent.userData.setScore(b, w),
+    snapFlag, rootOf, headScreen, worldScreen, ropeYAt: (x) => ropeY(x), setScore: (b, w) => tent.userData.setScore(b, w),
     get size() { return size; }
   };
 }
