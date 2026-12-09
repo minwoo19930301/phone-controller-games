@@ -7,7 +7,7 @@ import { analyzeSwing, summarize, renderPanel } from './analysis.js';
 import { displayMayReceiveFollow, displayShowsFollow } from './follow-through.mjs';
 import { nextFarthest, nextTeeOrder, skipHole, rankedScores } from './turn-order.mjs';
 import { createSettings, fields } from '/common/settings.js';
-import { levelOf, shapePower, shapeAngle, shapePutterSpeed, nominalSwing, limitPower, WIND_MAX } from './assist.mjs';
+import { levelOf, shapeAngle, nominalSwing, WIND_MAX, assistSwingPower, assistPutterSpeed, blendPutterSpeed, boostOf, boostField } from './assist.mjs';
 import { mountSoundGate } from './sound-gate.js';
 import { createGolfSfx } from './real-sfx.js';
 
@@ -23,8 +23,14 @@ await Promise.race([
 let selectedCourse = COURSES[0], hole = selectedCourse.holes[0], difficulty = 'easy';
 const settings = createSettings({
   game: 'golf',
-  fields: [fields.difficulty({ hints: { easy: '가까운 티 · 약한 바람', normal: '보통 티 · 보통 바람', hard: '먼 티 · 센 바람' } })],
-  onChange: () => { difficulty = levelOf(settings.difficulty()); view.setHole(hole, selectedCourse, difficulty); pushState(); }
+  fields: [fields.difficulty({ hints: { easy: '가까운 티 · 약한 바람', normal: '보통 티 · 보통 바람', hard: '먼 티 · 센 바람' } }), boostField()],
+  onChange: (v, change) => {
+    const was = difficulty;
+    difficulty = levelOf(settings.difficulty());
+    // 세기 보정만 바뀌면 홀을 다시 그리지 않습니다
+    if (!change || change.key === 'difficulty' || difficulty !== was) view.setHole(hole, selectedCourse, difficulty);
+    pushState();
+  }
 });
 difficulty = levelOf(settings.difficulty());
 const view = createScene($('cv'), hole, selectedCourse, difficulty);
@@ -541,16 +547,26 @@ function simulate(shot) {
 function idealPuttSwing() {
   const pos = game.scores[game.order[game.turn]].pos;
   const ball = Math.sqrt(2 * 0.549 * (hole.distToPin(...pos) + 0.4));
-  return ball / 1.2 / (RD * 0.9);
+  // simulate 가 퍼터 스피드를 4.4m/s 로 자르므로 그 위는 의미가 없습니다(멀리서 퍼터로 칠 때 보정이 끝없이 커지지 않게).
+  return Math.min(ball / 1.2, 4.4) / (RD * 0.9);
 }
-// 난이도 보정: 약한 스윙도 어느 정도 나가고, 손목 흔들림(페이스·궤도)은 작게 반영합니다. hard 는 예전 그대로.
+// 보정: 약한 스윙은 '세기 보정' 설정만큼 끌어올리고(난이도와 따로), 손목 흔들림(페이스·궤도)은 난이도만큼 작게 반영합니다.
+// 퍼터는 자이로 속도와 백스트로크 각도(back)를 섞어 세기를 정합니다. back 이 없는 예전 폰은 자이로 그대로.
 function assistShot(d, club) {
   const putter = club === 'pt';
   const level = difficulty;
+  const boost = boostOf(settings.get('boost'));
   const auto = Boolean(d.auto); // 폰의 '탭으로 치기': 보통 세기로 똑바로
   const nominal = putter ? idealPuttSwing() : nominalSwing(CLUBS[club]);
+  const back = Number(d.back) || 0;
   let speed = auto ? nominal : Math.max(0, Number(d.speed) || 0);
-  if (!auto) speed = putter ? shapePutterSpeed(speed, nominal, level) : limitPower(shapePower(speed, nominal, level), nominal, Number(d.back) || 0);
+  if (!auto && putter) {
+    // back 은 그대로 넘깁니다(없음과 0 을 구분: 없으면 예전 폰이라 자이로 그대로).
+    const blended = blendPutterSpeed(speed, d.back, 1);
+    const out = assistPutterSpeed(blended, nominal, level, boost, d.back);
+    console.debug('[putt]', { gyro: speed, back: d.back, blended: +blended.toFixed(1), ideal: +nominal.toFixed(1), out: +out.toFixed(1), boost });
+    speed = out;
+  } else if (!auto) speed = assistSwingPower(speed, nominal, back, boost);
   const face = auto ? 0 : Number(d.face) || 0;
   const path = auto ? 0 : Number(d.path) || 0;
   // 시뮬레이터는 0.8·0.2·0.16 계수를 쓰므로 배율만 미리 곱해 넘기고, 화면에 보이는 값은 원래 값으로 되돌립니다.

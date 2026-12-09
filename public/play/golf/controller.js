@@ -197,8 +197,8 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     swing.stage = 'done';
     capture.impact(performance.now());
     setTimeout(()=>capture.finish(),1800);
-    // back: 백스윙 크기(도). 큰 화면이 짧은 스냅 스윙의 세기를 줄이는 데 씁니다.
-    sendImpact({ speed: Math.round(speed), face: +face.toFixed(1), path: +path.toFixed(1), miss: +miss.toFixed(1), back: Math.round(-swing.top), club, aim });
+    // back: 백스윙 크기(도, 소수 한 자리). 큰 화면이 짧은 스냅 스윙의 세기를 줄이고, 퍼터는 세기의 대부분을 이 값으로 정합니다.
+    sendImpact({ speed: Math.round(speed), face: +face.toFixed(1), path: +path.toFixed(1), miss: +miss.toFixed(1), back: +(-swing.top).toFixed(1), club, aim });
   }
   // 임팩트를 큰 화면에 보내고 결과 화면으로 넘어갑니다(스윙·돌발 회전·탭으로 치기 모두 같은 길).
   function sendImpact(data) {

@@ -112,9 +112,9 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
   let rotNow = 0; // 자이로 회전 속도 크기(도/초)
   let hasGyro = false;
   const toBasis = (v) => [dot(v, basis.r), dot(v, basis.u), dot(v, basis.f)];
-  const det = { stage: 'idle', samples: [], th: 0, face: 0, rate: 0, minTh: 0, thStart: 0, peak: 0, peakAt: 0, faceAtPeak: 0, fwdAt: 0, settleUntil: 0, stillSince: 0, lastPoseAt: 0 };
+  const det = { stage: 'idle', samples: [], th: 0, face: 0, rate: 0, minTh: 0, restTh: 0, thStart: 0, peak: 0, peakAt: 0, faceAtPeak: 0, fwdAt: 0, settleUntil: 0, stillSince: 0, lastPoseAt: 0 };
   function resetDet(t) {
-    Object.assign(det, { stage: 'settle', samples: [], th: 0, face: 0, rate: 0, minTh: 0, thStart: 0, peak: 0, peakAt: 0, faceAtPeak: 0, fwdAt: 0, settleUntil: t + 450, stillSince: t });
+    Object.assign(det, { stage: 'settle', samples: [], th: 0, face: 0, rate: 0, minTh: 0, restTh: 0, thStart: 0, peak: 0, peakAt: 0, faceAtPeak: 0, fwdAt: 0, settleUntil: t + 450, stillSince: t });
   }
 
   // 퍼터 쪽 기준은 화면 방향입니다. 퍼터 샤프트(폰 길이)는 거의 수직이라 수평 성분이 믿을 만하지 않습니다.
@@ -162,6 +162,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
       if (t > det.settleUntil) {
         det.stage = 'ready';
         det.minTh = th;
+        det.restTh = th; // 어드레스 자리: 백스트로크 크기를 여기서부터 잽니다
         det.stillSince = t;
       }
       return;
@@ -170,7 +171,8 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
       det.minTh = Math.min(det.minTh, th);
       // 가만히 있으면 백스윙 기준을 지금 자리로 다시 잡습니다.
       if (Math.abs(rate) < 6) {
-        if (t - det.stillSince > 600) det.minTh = th;
+        // 어드레스 자리도 같이 옮기되, 백스트로크 꼭대기에서 멈춘 것(어드레스보다 3도 넘게 뒤)은 어드레스로 보지 않습니다.
+        if (t - det.stillSince > 600) { det.minTh = th; if (th > det.restTh - 3) det.restTh = th; }
       } else det.stillSince = t;
       if (rate > SD().fwdRate && th > det.minTh + SD().rise) {
         det.stage = 'fwd';
@@ -216,14 +218,16 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
       det.stage = 'ready';
       det.minTh = det.th;
       det.stillSince = t;
-      hint('더 세게 톡!');
+      hint('조금 더 크게 밀어요');
       return;
     }
     det.stage = 'done';
     clearTimeout(hintTimer);
     const speed = clamp(det.peak * RD * PIVOT, 0.05, 3.6);
     const face = clamp(det.faceAtPeak, -15, 15);
-    const data = { speed: +speed.toFixed(3), face: +face.toFixed(2), ago: Math.max(0, Math.round(performance.now() - det.peakAt)), rtt: Math.round(rtt()) };
+    // back: 백스트로크 크기(도). 큰 화면이 자이로 속도와 섞어 세기를 정합니다(실제 퍼팅 거리는 대부분 백스트로크 길이로 정해짐).
+    const back = Math.max(0, det.restTh - det.thStart);
+    const data = { speed: +speed.toFixed(3), back: +back.toFixed(1), face: +face.toFixed(2), ago: Math.max(0, Math.round(performance.now() - det.peakAt)), rtt: Math.round(rtt()) };
     if (!send('stroke', data)) {
       lostConnection();
       return;
@@ -427,7 +431,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     clearTimeout(hintTimer);
     hintTimer = setTimeout(function again() {
       if (mode !== 'stroke') return;
-      if (det.stage === 'ready' || det.stage === 'settle') hint('더 세게 톡!');
+      if (det.stage === 'ready' || det.stage === 'settle') hint('조금 더 크게 밀어요');
       hintTimer = setTimeout(again, HINT_AFTER_MS);
     }, HINT_AFTER_MS);
   }

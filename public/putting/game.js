@@ -5,13 +5,14 @@ import { getHole, HOLE_COUNT, readLine } from './greens.js';
 import { simulate, planPutt, flatDistance, speedForFlat, MAX_BALL_SPEED } from './physics.js';
 import { sfx, audio, getCtx } from './sfx.js';
 import { createSettings, fields } from '/common/settings.js';
-import { levelOf, putt, assistAim, shapePutterSpeed, shapePutterFace } from '/golf/assist.mjs';
+import { levelOf, putt, assistAim, shapePutterFace, assistPutterSpeed, blendPutterSpeed, boostOf, boostField } from '/golf/assist.mjs';
 import { mountSoundGate } from '/golf/sound-gate.js';
 
 const RD = Math.PI / 180;
 const MAX_STROKES = 5; // 한 홀 최대 타수. 못 넣으면 6타로 적습니다.
 const PICKUP = MAX_STROKES + 1;
 const SMASH = 1.2; // 볼 스피드 = 퍼터 스피드 × 1.2
+const PIVOT = 0.9; // 퍼터 스피드(m/s) = 폰 회전 속도(rad/s) × 0.9m (폰과 같은 값)
 const FACE_K = 0.88; // 공이 출발하는 방향 = 조준 + 페이스 × 0.88 (어려움·봇·키보드. 쉬움·보통은 assist.mjs 의 faceK)
 const AIM_MAX = 25;
 const PUTTER_MAX = MAX_BALL_SPEED / SMASH;
@@ -52,7 +53,7 @@ const view = createScene($('cv'));
 // 난이도는 공통 설정 알약으로 고르고, 기본은 쉬움입니다. 자동 조준·세기 자석·넉넉한 컵은 쉬움·보통에서만.
 const settings = createSettings({
   game: 'putting',
-  fields: [fields.difficulty({ hints: { easy: '자동 조준 · 세기 보정 · 넉넉한 컵', normal: '방향 일부 보정 · 약한 세기 보정', hard: '직접 읽고 직접 쳐요' } })],
+  fields: [fields.difficulty({ hints: { easy: '자동 조준 · 넉넉한 컵', normal: '방향 일부 보정', hard: '조준 보정 없이 직접 읽어요' } }), boostField()],
   onChange: () => pushState()
 });
 settings.mount($('setBox'));
@@ -62,6 +63,7 @@ let hole = getHole(0);
 view.setHole(hole);
 view.setGolfer(SLOT_INFO[1].color);
 view.setBagColor(SLOT_INFO[1].color);
+view.prewarm(Object.values(SLOT_INFO).map((s) => s.color), () => game.phase === 'lobby'); // 다른 자리 색 골퍼는 대기실에서 쉬는 틈에 미리 만듭니다
 
 // ================================================================
 // 연결
@@ -622,7 +624,16 @@ function onStroke(d, local) {
   const ideal = game.plan ? game.plan.speed / SMASH : speedForFlat(distOf(game.turn) + 0.4) / SMASH;
   const auto = Boolean(d.auto); // 폰의 '탭으로 치기': 알맞은 세기로 똑바로
   let putter = auto ? ideal : num(d.speed, 0);
-  if (assisted && !auto) putter = shapePutterSpeed(putter, ideal, lv);
+  // 폰은 자이로 속도(speed)와 백스트로크 크기(back, 도)를 보냅니다. 각도를 주로 쓰고 자이로를 섞습니다(back 이 없는 예전 폰은 자이로 그대로).
+  // 약하게 친 퍼팅은 '세기 보정' 설정만큼 이상적인 세기 쪽으로 끌어올립니다.
+  if (assisted && !auto) {
+    // back 은 그대로 넘깁니다(없음과 0 을 구분: 없으면 예전 폰이라 자이로 그대로).
+    const boost = boostOf(settings.get('boost'));
+    const blended = blendPutterSpeed(putter, d.back, RD * PIVOT);
+    const out = assistPutterSpeed(blended, ideal, lv, boost, d.back);
+    console.debug('[putt]', { gyro: putter, back: d.back, blended: +blended.toFixed(3), ideal: +ideal.toFixed(3), out: +out.toFixed(3), boost });
+    putter = out;
+  }
   putter = clamp(putter, 0.05, PUTTER_MAX);
   const rawFace = auto ? 0 : clamp(num(d.face, 0), -15, 15);
   const face = assisted ? shapePutterFace(rawFace, lv) : rawFace;
