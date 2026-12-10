@@ -22,7 +22,7 @@ const T = (tpl, vars) => (typeof window !== 'undefined' && window.PCG && typeof 
 export const DEFAULT_DIFFICULTY = 'easy';
 export const DIFFICULTIES = ['easy', 'normal', 'hard'];
 export const DIFF_LABEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
-export const PLAYER_COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d' };
+export const PLAYER_COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
 
 /** 난이도별 값 고르기. table = { easy, normal, hard }. 없는 칸은 normal → hard 순으로 채웁니다. */
 export function byDifficulty(level, table) {

@@ -862,6 +862,50 @@ function buildUpright() {
   return g;
 }
 
+// ───────── 오르간 연주대(콘솔) ─────────
+// 뒤 벽 파이프 오르간을 치는 연주대: 나무 몸통, 건반 두 단(아래 단 윗면 y 0.74, 앞 끝 z 0.2), 양옆 스톱 손잡이, 발 건반, 의자.
+// 원점 = 몸통 앞 바닥 가운데, 연주자는 +z 쪽에 앉아 −z 를 봅니다(업라이트 피아노와 같은 방향).
+function buildOrganConsole() {
+  const M = propMaterials(), K = new Kit();
+  const wood = M.shellWood;
+  K.add(wood, box(1.56, 0.62, 0.5), { p: [0, 0.31, -0.25] });
+  K.add(wood, box(1.56, 0.66, 0.34), { p: [0, 1.15, -0.33] });
+  K.add(wood, box(1.62, 0.05, 0.44), { p: [0, 1.5, -0.3] });
+  K.add(M.gold, box(1.62, 0.02, 0.02), { p: [0, 1.47, -0.08] });
+  // 양옆 날개(스톱 손잡이 판)
+  for (const sx of [-1, 1]) {
+    K.add(wood, box(0.16, 0.5, 0.42), { p: [sx * 0.72, 0.98, -0.12] });
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) {
+      const y = 1.16 - r * 0.075, z = 0.02 - c * 0.07;
+      K.add(M.ebony, cyl(0.009, 0.009, 0.05, 8), { p: [sx * 0.64, y, z], r: [0, 0, Math.PI / 2] });
+      K.add(r % 2 ? M.ivory : M.felt, cyl(0.017, 0.017, 0.012, 12), { p: [sx * 0.61, y, z], r: [0, 0, Math.PI / 2] });
+    }
+  }
+  // 건반 두 단(아래 단이 앞, 위 단이 조금 뒤·위)
+  K.add(wood, box(1.32, 0.09, 0.4), { p: [0, 0.655, 0.0] });
+  keyboard(K, M, 0.74, 0.2, 1.224, 0.15);
+  K.add(wood, box(1.3, 0.05, 0.2), { p: [0, 0.79, -0.08] });
+  keyboard(K, M, 0.84, 0.06, 1.224, 0.13);
+  K.add(M.felt, box(1.23, 0.006, 0.012), { p: [0, 0.74, 0.05] });
+  // 악보대와 악보
+  K.add(wood, box(0.8, 0.03, 0.06), { p: [0, 0.98, -0.12] });
+  K.add(M.paper, box(0.5, 0.32, 0.004), { p: [0, 1.12, -0.13], r: [-0.18, 0, 0] });
+  // 발 건반(바닥에 부채꼴로 놓인 긴 나무 건반)
+  for (let i = 0; i < 17; i++) {
+    const x = (i - 8) * 0.07;
+    const black = [1, 3, 6, 8, 10, 13, 15].includes(i);
+    K.add(black ? M.ebony : M.maple, box(0.045, black ? 0.05 : 0.035, 0.5), { p: [x, black ? 0.05 : 0.025, 0.42], r: [0, -x * 0.12, 0] });
+  }
+  K.add(wood, box(1.3, 0.06, 0.08), { p: [0, 0.03, 0.15] });
+  const g = K.build();
+  // 의자(조금 높은 오르간 의자)
+  const B = new Kit();
+  B.add(M.shellWood, box(1.0, 0.06, 0.34), { p: [0, 0.6, 0.66] });
+  for (const sx of [-1, 1]) B.add(M.shellWood, box(0.05, 0.57, 0.3), { p: [sx * 0.44, 0.285, 0.66] });
+  g.add(B.build());
+  return g;
+}
+
 // ───────── 하프 ─────────
 // 하프 평면이 XY. 기둥이 +x 쪽, 어깨(연주자 쪽)가 −x 쪽 위. 연주자는 x ≈ −0.8 에서 +x 를 보고 앉습니다.
 function buildHarp() {
@@ -1012,6 +1056,7 @@ export const props = {
   grand: () => proto('grand', buildGrand),
   upright: () => proto('upright', buildUpright),
   harp: () => proto('harp', buildHarp),
+  organ: () => proto('organ', buildOrganConsole),
   chair: () => proto('chair', buildChair),
   stand: (h = 1.05) => proto('stand' + h, () => buildStand(h)),
   baton: () => proto('baton', buildBaton),

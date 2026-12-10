@@ -4,9 +4,10 @@
 // 흐름: lobby(대기) → [모두 준비] → shoot(촬영, playing) → review(다 찍음, 대기) → [모두 준비] → decorate(꾸미기, playing) → over(결과, 대기)
 // 시험: ?bots=N(가짜 셀카 봇), ?autostart(봇만 있을 때 끝까지 자동), ?mode=pose&theme=neon&difficulty=easy
 // 키: Enter 시작·다음, Space 바로 찰칵, M 모드, T 프레임, D 난이도, S 저장, B 봇 낙서, Esc 처음으로(촬영·꾸미기 중엔 두 번)
-import { createSettings, fields } from '/common/settings.js';
+import { createSettings, fields, PLAYER_COLORS } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { sendHaptic } from '/common/haptics.js';
+import { togetherCuts, sheetRows } from './layout.mjs';
 import { MODES, MODE, THEMES, THEME, makeSheet, drawSheet, drawSwatch, silhouette, aspectOf, fmtDate, rrect, SANS, ANTON, heartPath, starPath, sparkPath } from './frames.js';
 import { drawItems, drawItem, cleanItem, cleanPoints, Q, STICKERS, PEN_COLORS } from './deco.js';
 import { drawAvatar, avatarCanvas, avatarReady, avatarStats, avatarPrewarm, avatarGate, POSES, GROUP_HEART } from './avatar.js';
@@ -18,14 +19,13 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const now = () => performance.now();
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
+const MAX = 10; // 10명까지(서버 GAMES.photobooth.max 와 같게)
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX);
 const AUTOSTART = params.has('autostart');
-const SLOT_INFO = {
-  1: { name: '1P', color: '#ff5a5f' },
-  2: { name: '2P', color: '#3ab4ff' },
-  3: { name: '3P', color: '#ffc93c' },
-  4: { name: '4P', color: '#5ee07a' }
-};
+const SLOT_INFO = {};
+for (let s = 1; s <= MAX; s++) SLOT_INFO[s] = { name: `${s}P`, color: PLAYER_COLORS[s] || '#fff' };
+// 사람이 많으면(7명부터) 폰 미리보기·완성 사진을 가볍게 합니다.
+const CROWD = 6;
 const DECO_MS = 90000; // 꾸미기 90초
 // 난이도 = 찍기 여유. 쉬움이 기본이고 아주 넉넉합니다. 보통은 예전 쉬움 정도, 어려움은 그대로.
 const DIFF = {
@@ -149,7 +149,7 @@ function infoOf(slot) {
 function lobbyPlayers() {
   const list = serverPlayers.map((p) => ({ ...p, bot: false }));
   let need = BOTS;
-  for (let s = 1; s <= 4 && need > 0; s++) {
+  for (let s = 1; s <= MAX && need > 0; s++) {
     if (list.some((p) => p.slot === s)) continue;
     list.push({ slot: s, name: SLOT_INFO[s].name, color: SLOT_INFO[s].color, connected: true, bot: true });
     need -= 1;
@@ -372,13 +372,17 @@ let polSig = '';
 function renderPlayers() {
   const list = lobbyPlayers();
   const box = $('players');
-  const sig = list.map((p) => `${p.slot}${p.bot ? 'b' : ''}`).join(',');
+  // 4명까지는 자리 네 개, 넷이 다 차거나 5P 이상이 들어오면 10자리를 두 줄로 작게 보여 줍니다.
+  const many = list.length >= 4 || list.some((p) => p.slot > 4);
+  const shown = many ? MAX : 4;
+  const sig = `${shown}|` + list.map((p) => `${p.slot}${p.bot ? 'b' : ''}`).join(',');
   const fresh = sig !== polSig;
-  const prev = new Set(polSig.split(',').filter(Boolean));
+  const prev = new Set(polSig.replace(/^\d+\|/, '').split(',').filter(Boolean));
   if (fresh) {
     polSig = sig;
+    box.classList.toggle('many', many);
     let html = '';
-    for (let s = 1; s <= 4; s++) {
+    for (let s = 1; s <= shown; s++) {
       const p = list.find((q) => q.slot === s);
       const joinAnim = p && !prev.has(`${s}${p.bot ? 'b' : ''}`) ? ' pop-in' : '';
       html += p
@@ -487,14 +491,33 @@ function layoutSample(enter) {
     views[0].place((bw - w) / 2, (bh - h) / 2, w, h, -3, enter);
     return;
   }
-  // 각자 네컷: 여러 띠를 부채꼴로
+  // 각자 네컷: 여러 띠를 부채꼴로(6장부터는 두 줄)
   const n = views.length;
+  if (sheetRows(n) > 1) {
+    const per = Math.ceil(n / 2);
+    const gapY = bh * 0.04;
+    let h = (bh * 0.96 - gapY) / 2;
+    let w = h * asp;
+    const over = 0.8;
+    let total = w + (per - 1) * w * over;
+    if (total > bw * 0.95) { const k = (bw * 0.95) / total; w *= k; h *= k; total *= k; }
+    views.forEach((v, i) => {
+      const row = i < per ? 0 : 1;
+      const k = row ? i - per : i;
+      const cnt = row ? n - per : per;
+      const rowTotal = w + (cnt - 1) * w * over;
+      const x = (bw - rowTotal) / 2 + k * w * over;
+      const y = (bh - (h * 2 + gapY)) / 2 + row * (h + gapY);
+      v.place(x, y, w, h, ((k % 2) ? 1 : -1) * (2 + (k % 3)), enter);
+    });
+    return;
+  }
   let h = bh * 0.92;
   let w = h * asp;
   const over = 0.66;
   let total = w + (n - 1) * w * over;
   if (total > bw * 0.95) { const k = (bw * 0.95) / total; w *= k; h *= k; total *= k; }
-  const rots = { 2: [-5, 5], 3: [-7, 0, 7], 4: [-9, -3, 3, 9] }[n] || [];
+  const rots = { 2: [-5, 5], 3: [-7, 0, 7], 4: [-9, -3, 3, 9], 5: [-10, -5, 0, 5, 10] }[n] || [];
   views.forEach((v, i) => {
     const x = (bw - total) / 2 + i * w * over;
     const y = (bh - h) / 2 + Math.abs(i - (n - 1) / 2) * h * 0.035;
@@ -508,8 +531,8 @@ function layoutSample(enter) {
 function buildSheets(mode, slots) {
   if (mode === 'each') return slots.map((s) => makeSheet('strip', { id: s ?? 0, owner: s, cutSlots: [[s], [s], [s], [s]] }));
   if (mode === 'pose') return [makeSheet('grid', { id: 0, cutSlots: [slots, slots, slots, slots] })];
-  const order = [0, 1, 2, 3].map((i) => slots[i % slots.length]);
-  return [makeSheet('strip', { id: 0, cutSlots: order.map((s) => [s]) })];
+  // 모두 한 장: 4명까지 한 컷에 한 명씩, 5명부터는 모두가 한 번씩 나오게 한 컷에 2~3명(10명 = 3·3·2·2)
+  return [makeSheet('strip', { id: 0, cutSlots: togetherCuts(slots) })];
 }
 function shufflePoses() {
   const p = POSES.slice();
@@ -519,7 +542,8 @@ function shufflePoses() {
 function buildShots(mode, slots) {
   if (mode === 'pose') return shufflePoses().map((p, c) => ({ cut: c, slots: slots.slice(), prompt: { text: p.text, e: p.e, k: p.k, tip: p.tip } }));
   if (mode === 'each') return FREE.map((p, c) => ({ cut: c, slots: slots.slice(), prompt: p }));
-  return FREE.map((p, c) => ({ cut: c, slots: [slots[c % slots.length]], prompt: p }));
+  const cuts = togetherCuts(slots);
+  return FREE.map((p, c) => ({ cut: c, slots: cuts[c].slice(), prompt: p }));
 }
 const sheetIdOf = (S0, slot) => (S0.mode === 'each' ? slot : 0);
 const keyOf = (S0, slot, cut) => `${sheetIdOf(S0, slot)}:${cut}:${slot}`;
@@ -645,12 +669,13 @@ async function runShoot(S0) {
     const shot = S0.shots[i];
     let shooters = shot.slots.filter(alive);
     if (S0.mode === 'together' && !shooters.length) {
-      // 차례인 사람이 나갔으면 남은 사람이 대신 찍습니다.
+      // 차례인 사람이 모두 나갔으면 남은 사람이 대신 찍습니다(그 컷은 한 칸으로 다시 나눔).
       const k = S0.slots.indexOf(shot.slots[0]);
       const alt = [...S0.slots.slice(k + 1), ...S0.slots.slice(0, k + 1)].find(alive);
       if (alt != null) {
         shot.slots = [alt];
-        S0.sheets[0].cuts[shot.cut].subs[0].slot = alt;
+        const cut = S0.sheets[0].cuts[shot.cut];
+        cut.subs = [{ x: cut.x, y: cut.y, w: cut.w, h: cut.h, slot: alt }];
         shooters = [alt];
       }
     }
@@ -674,7 +699,7 @@ async function runShoot(S0) {
   sfx.done();
   setPhase('review');
   // 다 찍은 판을 폰에도 바로 보여 줍니다(꾸미기 바탕으로도 그대로 씀).
-  S0.bases = S0.sheets.map((sh) => sheetBase(sh));
+  S0.bases = sheetBases(S0);
   send('msg', { type: 'sheets', session: S0.id, sheets: S0.bases, preview: true });
   if (AUTOSTART && !phonesPresent()) setTimeout(() => { if (S === S0 && G.phase === 'review') startDecorate(); }, 2600);
 }
@@ -956,14 +981,24 @@ function layoutStudio(enter) {
     placeBulbs(iw + 48, ih + 48);
     return;
   }
-  // 여러 판 나란히(각자 네컷) 또는 한 판 가운데(꾸미기·결과)
-  const gap = n > 1 ? clamp(area.w * 0.03, 24, 56) : 0;
-  let h = area.h * (n > 1 ? 0.9 : 0.98);
+  // 여러 판 나란히(각자 네컷, 6장부터 두 줄) 또는 한 판 가운데(꾸미기·결과)
+  const rows = sheetRows(n);
+  const per = Math.ceil(n / rows);
+  const gap = n > 1 ? clamp(area.w * (rows > 1 ? 0.02 : 0.03), 16, 56) : 0;
+  const gapY = rows > 1 ? clamp(area.h * 0.03, 14, 28) : 0;
+  let h = (area.h * (n > 1 ? 0.9 : 0.98) - gapY * (rows - 1)) / rows;
   let w = h * asp;
-  if (w * n + gap * (n - 1) > area.w) { w = (area.w - gap * (n - 1)) / n; h = w / asp; }
-  const total = w * n + gap * (n - 1);
+  if (w * per + gap * (per - 1) > area.w) { w = (area.w - gap * (per - 1)) / per; h = w / asp; }
   const rots = n > 1 ? [-1.6, 1.2, -0.8, 1.6] : [G.phase === 'over' ? -2 : -1];
-  views.forEach((v, i) => v.place(area.x + (area.w - total) / 2 + i * (w + gap), area.y + (area.h - h) / 2 + (n > 1 ? 18 : 0), w, h, rots[i % rots.length], enter));
+  const blockH = h * rows + gapY * (rows - 1);
+  views.forEach((v, i) => {
+    const row = Math.floor(i / per);
+    const k = i - row * per;
+    const cnt = Math.min(per, n - row * per);
+    const total = w * cnt + gap * (cnt - 1);
+    const y = area.y + (area.h - blockH) / 2 + row * (h + gapY) + (n > 1 && rows === 1 ? 18 : 0);
+    v.place(area.x + (area.w - total) / 2 + k * (w + gap), y, w, h, rots[i % rots.length], enter);
+  });
 }
 let bulbSig = '';
 function placeBulbs(w, h) {
@@ -1011,25 +1046,37 @@ function itemsOf(S0, sh) {
 function startDecorate() {
   if (G.phase !== 'review' || !S) return;
   S.deco = { items: new Map(), done: new Set(), until: now() + DECO_MS, relay: [], tips: new Map(), bots: new Map(), lastPush: 0, lastSec: null };
-  if (!S.bases) S.bases = S.sheets.map((sh) => sheetBase(sh));
+  if (!S.bases) S.bases = sheetBases(S);
   send('msg', { type: 'sheets', session: S.id, sheets: S.bases, left: DECO_MS / 1000 });
   for (const s of S.slots) if ((info.get(s) || {}).bot) S.deco.bots.set(s, { nextAt: now() + 1500 + Math.random() * 1500, n: 0, max: 5 + Math.floor(Math.random() * 3), cur: null });
   setPhase('decorate');
   sfx.cue();
 }
-function sheetBase(sheet) {
+// 폰에 보내는 바탕 판들은 소켓 메시지 하나에 다 들어갑니다(서버 한도 4MB). 합쳐서 이 크기를 넘으면 더 작게 다시 만듭니다.
+const BASES_BUDGET = 1_500_000;
+const BASE_STEPS = [[0.6, 0.82], [0.5, 0.78], [0.42, 0.74], [0.34, 0.7], [0.28, 0.66]];
+function sheetBases(S0) {
+  let out = null;
+  for (const [k, q] of BASE_STEPS) {
+    out = S0.sheets.map((sh) => sheetBase(S0, sh, k, q));
+    const bytes = out.reduce((a, b) => a + b.img.length, 0);
+    S0.basesBytes = bytes;
+    if (bytes <= BASES_BUDGET) break;
+  }
+  return out;
+}
+function sheetBase(S0, sheet, k = 0.6, q = 0.82) {
   // 폰이 그 위에 그릴 바탕(꾸미기 없는 완성 판). 작게 줄인 JPEG.
-  const k = sheet.kind === 'grid' ? 0.6 : 0.6;
   const c = document.createElement('canvas');
   c.width = Math.round(sheet.w * k);
   c.height = Math.round(sheet.h * k);
   const g = c.getContext('2d');
   g.scale(k, k);
-  drawSheet(g, sheet, S.theme, finalOpts(S, sheet));
+  drawSheet(g, sheet, S0.theme, finalOpts(S0, sheet));
   return {
     id: sheet.id, owner: sheet.owner, kind: sheet.kind, w: sheet.w, h: sheet.h,
     cuts: sheet.cuts.map((x) => ({ x: x.x, y: x.y, w: x.w, h: x.h })),
-    img: c.toDataURL('image/jpeg', 0.82)
+    img: c.toDataURL('image/jpeg', q)
   };
 }
 function sendDecoSync(slot) {
@@ -1198,26 +1245,29 @@ function finalOpts(S0, sheet) {
     label: (ci, sub) => (sub.slot == null ? null : { text: nameOf(sub.slot), color: colorOf(sub.slot), sub: '' })
   };
 }
-function renderSheetFull(S0, sheet) {
+function renderSheetFull(S0, sheet, k = 1) {
   const c = document.createElement('canvas');
-  c.width = sheet.w;
-  c.height = sheet.h;
+  c.width = Math.round(sheet.w * k);
+  c.height = Math.round(sheet.h * k);
   const g = c.getContext('2d');
+  if (k !== 1) g.scale(k, k);
   drawSheet(g, sheet, S0.theme, finalOpts(S0, sheet));
   if (S0.deco) drawItems(g, itemsOf(S0, sheet.id), sheet.w, sheet.h);
   return c;
 }
 function renderCombined(S0, canvases) {
-  // 각자 네컷: 모두의 띠를 한 장에
-  const sc = 0.75;
+  // 각자 네컷: 모두의 띠를 한 장에(6명부터 두 줄, 7명부터 띠를 더 작게)
+  const n = canvases.length;
+  const sc = n > CROWD ? 0.5 : 0.75;
   const sw = 800 * sc;
   const sh = 2400 * sc;
   const pad = 70;
   const head = 170;
-  const n = canvases.length;
+  const rows = sheetRows(n);
+  const per = Math.ceil(n / rows);
   const c = document.createElement('canvas');
-  c.width = Math.round(pad + n * (sw + pad));
-  c.height = Math.round(head + sh + pad);
+  c.width = Math.round(Math.max(pad + per * (sw + pad), 1400));
+  c.height = Math.round(head + rows * (sh + pad));
   const g = c.getContext('2d');
   const th = THEME[S0.theme] || THEMES[0];
   const dark = th.id !== 'white' && th.id !== 'pastel';
@@ -1242,12 +1292,16 @@ function renderCombined(S0, canvases) {
   g.fillText('PHONE CONTROLLER GAMES', c.width - pad, 100);
   if ('letterSpacing' in g) g.letterSpacing = '0px';
   canvases.forEach((cv, i) => {
-    const x = pad + i * (sw + pad);
+    const row = Math.floor(i / per);
+    const k = i - row * per;
+    const cnt = Math.min(per, n - row * per);
+    const x0 = (c.width - (cnt * sw + (cnt - 1) * pad)) / 2;
+    const x = x0 + k * (sw + pad);
     g.save();
     g.shadowColor = 'rgba(0,0,0,.35)';
     g.shadowBlur = 30;
     g.shadowOffsetY = 10;
-    g.drawImage(cv, x, head, sw, sh);
+    g.drawImage(cv, x, head + row * (sh + pad), sw, sh);
     g.restore();
   });
   return c;
@@ -1271,7 +1325,9 @@ async function finishDeco() {
   await nap(450);
   const base = `${T('네컷')}-${stamp(S0.startedAt)}`;
   const per = new Map();
-  const canv = S0.sheets.map((sh) => renderSheetFull(S0, sh));
+  // 7명부터 각자 네컷 띠는 0.75배로(띠 10장 + 모아 찍은 한 장이 서버 임시 보관 메모리를 너무 많이 쓰지 않게)
+  const fullK = S0.sheets.length > CROWD ? 0.75 : 1;
+  const canv = S0.sheets.map((sh) => renderSheetFull(S0, sh, fullK));
   const all = S0.mode === 'each' && canv.length > 1 ? renderCombined(S0, canv) : canv[0];
   const allBlob = await toBlob(all);
   if (S !== S0) return;
@@ -1401,11 +1457,13 @@ function renderSide(popPrompt) {
   const ppl = $('sidePeople');
   const shot = S.shots[S.idx] || S.shots[0];
   const each = S.mode === 'each';
+  ppl.classList.toggle('many', Math.max(S.slots.length, lobbyPlayers().length) > CROWD);
+  ti.classList.toggle('multi', S.mode === 'together' && shot.slots.length > 1);
   if (G.phase === 'shoot') {
     ey.textContent = `CUT ${shot.cut + 1} / ${S.shots.length}${S.retry ? ' · 다시' : ''}`;
     if (S.mode === 'together') {
-      const s = S.active[0] ?? shot.slots[0];
-      ti.innerHTML = T('{p}차례!', { p: `<span class="who" style="--c:${colorOf(s)}">${nameOf(s)}</span>` });
+      const who = S.active.length ? S.active : shot.slots;
+      ti.innerHTML = T('{p}차례!', { p: who.map((s) => `<span class="who" style="--c:${colorOf(s)}">${nameOf(s)}</span>`).join('') });
     } else ti.textContent = S.mode === 'pose' ? `미션 ${shot.cut + 1}` : '모두 함께!';
     const p = shot.prompt || {};
     const ptxt = `<span class="em">${p.e || ''}</span><span>${p.text || ''}</span>`;
@@ -1670,6 +1728,7 @@ window.__booth = {
     items: S && S.deco ? S.deco.items.size : 0, done: S && S.deco ? [...S.deco.done] : [],
     result: S && S.result ? { w: S.result.all.w, h: S.result.all.h, bytes: S.result.all.blob.size, per: [...S.result.per.keys()] } : null,
     clips: S ? S.clips : null, upload: S ? S.upload : null,
+    basesBytes: S ? S.basesBytes || 0 : 0, connected: socket.connected, sid: socket.id,
     players: lobbyPlayers().map((p) => ({ slot: p.slot, bot: p.bot, cam: (info.get(p.slot) || {}).cam || null, pv: Boolean(liveSrc(p.slot)) }))
   }),
   start: () => startSession(),

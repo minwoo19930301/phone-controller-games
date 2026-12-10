@@ -15,6 +15,11 @@ const ROWS = [
   ['호른', 'Horn', 'ホルン', '圆号'],
   ['드럼', 'Drums', 'ドラム', '鼓'],
   ['캐스터네츠', 'Castanets', 'カスタネット', '响板'],
+  ['오르간', 'Organ', 'オルガン', '管风琴'],
+  ['하프', 'Harp', 'ハープ', '竖琴'],
+  ['건반을 꾹 눌러요', 'Hold the keys', '鍵盤を押し続ける', '按住琴键'],
+  ['줄을 뜯어요', 'Pluck the strings', '弦をはじく', '拨动琴弦'],
+  ['손목을 탁!', 'Flick your wrist!', '手首をパッ！', '甩一下手腕！'],
   ['빠르기·셈여림', 'Tempo & dynamics', 'テンポと強弱', '速度与强弱'],
   ['선율', 'Melody', '旋律', '旋律'],
   ['화음', 'Harmony', '和音', '和声'],
@@ -57,7 +62,7 @@ const ROWS = [
   ['폰 오케스트라', 'Phone Orchestra', 'スマホオーケストラ', '手机管弦乐团'],
   ['참가', 'Join', '参加', '加入'],
   ['참가 QR', 'Join QR', '参加用QR', '加入二维码'],
-  ['PHONE ORCHESTRA · 1~4인', 'PHONE ORCHESTRA · 1–4 players', 'PHONE ORCHESTRA · 1〜4人', 'PHONE ORCHESTRA · 1~4人'],
+  ['PHONE ORCHESTRA · 1~10인', 'PHONE ORCHESTRA · 1–10 players', 'PHONE ORCHESTRA · 1〜10人', 'PHONE ORCHESTRA · 1~10人'],
   ['오케스트라', 'Orchestra', 'オーケストラ', '管弦乐团'],
   ['각자 폰이 악기가 돼요', 'Your phone is your instrument', 'スマホが楽器になる', '手机变成乐器'],
   ['QR을 찍고 폰에서 악기를 골라요.', 'Scan the QR and pick an instrument on your phone.', 'QRを読み取って、スマホで楽器を選ぼう。', '扫二维码，在手机上选乐器。'],
@@ -222,6 +227,34 @@ const ROWS = [
   ['톡!', 'Tap!', 'トン！', '敲！'],
   ['화면을 톡!', 'Tap the screen!', '画面をトン！', '点一下屏幕！'],
   ['세 번 두드려요', 'Tap three times', '3回たたく', '敲三下'],
+
+  // 캐스터네츠(손목 털기)
+  ['손목을 탁! 털어요', 'Flick your wrist!', '手首をパッと振ろう', '甩一下手腕！'],
+  ['빠르게 흔들면 드르륵', 'Shake fast for a roll', '速く振るとカラララ', '快速摇动就是连击'],
+  ['화면을 톡톡!', 'Tap the screen!', '画面をトントン！', '轻敲屏幕！'],
+  ['센서가 없어요 · 두 손가락 = 드르륵', 'No sensor · two fingers = roll', 'センサーなし · 2本指でカラララ', '没有传感器 · 两指 = 连击'],
+  ['폰을 쥐고 손목을 탁!', 'Hold the phone and flick your wrist!', 'スマホを持って手首をパッ！', '握住手机甩一下手腕！'],
+  ['세 번 털어요', 'Flick three times', '3回振る', '甩三下'],
+  ['탁!', 'Flick!', 'パッ！', '甩！'],
+  ['두 손가락 = 드르륵', 'Two fingers = roll', '2本指でカラララ', '两指 = 连击'],
+  ['드르륵!', 'Brrrap!', 'カラララ！', '哒啦啦！'],
+  ['빠르게 흔들어요', 'Shake it fast', '速く振ろう', '快速摇动'],
+
+  // 하프
+  ['폰을 가로로 돌려요', 'Turn your phone sideways', 'スマホを横にしてね', '请横过手机'],
+  ['빛나는 줄을 뜯어요', 'Pluck the glowing string', '光る弦をはじこう', '拨动发光的琴弦'],
+  ['아무 줄이나 톡 · 쓸어도 돼요', 'Tap any string · or sweep across', 'どの弦でもトン · なでてもOK', '随便拨一根 · 也可以扫弦'],
+  ['줄을 톡 · 여러 줄을 쓸어요', 'Tap a string · sweep across several', '弦をトン · 何本もなでる', '拨一根弦 · 或扫过几根'],
+  ['줄을 톡 뜯어요', 'Pluck a string', '弦をはじこう', '拨一下琴弦'],
+  ['1~5번 줄 아무거나', 'Any string, 1 to 5', '1〜5番のどれでも', '1~5号弦都可以'],
+  ['손가락으로 여러 줄을 쓸어요', 'Sweep a finger across the strings', '指で何本もなでよう', '用手指扫过几根弦'],
+  ['아름다운 소리!', 'Beautiful!', 'きれいな音！', '真好听！'],
+
+  // 오르간
+  ['아무 건반이나 꾹 누르고 있어요', 'Hold down any key', 'どの鍵盤でも押し続けて', '按住任意琴键'],
+  ['누르고 있는 동안 울려요', 'It sounds while you hold', '押している間鳴ります', '按住时持续发声'],
+  ['빛나는 건반을 꾹 눌러요', 'Hold the glowing key', '光る鍵盤を押し続けよう', '按住发光的琴键'],
+  ['{n}명이 꽉 찼어요', 'Room full ({n} players)', '{n}人で満員です', '已满 {n} 人'],
 
   // 피아노
   ['아무 건반이나 톡', 'Tap any key', 'どの鍵盤でもトン', '随便点一个琴键'],

@@ -10,7 +10,8 @@ import { createHud } from './hud.js';
 import { sfx, audio } from './sfx.js';
 import { createDuel, DUEL_LEVEL, KIND_TEXT } from './duel.js';
 import { ROBOT_Z } from './robot.js';
-import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
+import { createSettings, fields, DIFF_LABEL, PLAYER_COLORS } from '/common/settings.js';
+import { MAX_SABER, isShared, SEAT_X, seatsFor, effLevel, tuneDrone, tuneDuel } from './arena.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { sendHaptic } from '/common/haptics.js';
 import { t as tr, mountSwitcher } from '/common/i18n.js';
@@ -21,7 +22,7 @@ mountSwitcher($('langBox'), { reload: true, compact: true }); // 언어 고르�
 const params = new URLSearchParams(location.search);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const num = (v, d) => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_SABER);
 const AUTOSTART = params.has('autostart');
 
 // ---------- 난이도·모드 ----------
@@ -60,7 +61,8 @@ const DRONE_LEVEL = {
   }
 };
 const levelOf = (P) => (P && P.level) || settings.difficulty();
-const dl = (P) => DRONE_LEVEL[levelOf(P)] || DRONE_LEVEL.normal;
+// 경기 중에는 인원 보정을 건 값(P.dlv, arena.js)을 씁니다. P.level 은 보정 뒤의 실제 난이도입니다.
+const dl = (P) => (P && P.dlv) || DRONE_LEVEL[levelOf(P)] || DRONE_LEVEL.normal;
 
 // ---------- 규칙과 조정 값 ----------
 const ROUND_S = clamp(num(params.get('round'), 90), 10, 600); // 드론 훈련 한 판(초). ?round=20 으로 짧게 시험할 수 있습니다.
@@ -91,15 +93,12 @@ const WAVES = [
   { drones: 4, gap: 1.12, charge: 0.56, speed: 10.2, dmg: 13, double: 0.35 },
   { drones: 5, gap: 0.92, charge: 0.5, speed: 11.4, dmg: 14, double: 0.45 }
 ];
-const SLOT_INFO = {
-  1: { name: '1P', color: '#ff5a5f' },
-  2: { name: '2P', color: '#3ab4ff' },
-  3: { name: '3P', color: '#ffc93c' },
-  4: { name: '4P', color: '#5ee07a' }
-};
+// 자리 1~10: 이름과 색(공통 팔레트, 서버가 주는 색과 같음)
+const SLOT_INFO = Object.fromEntries(Array.from({ length: MAX_SABER }, (_, k) => [k + 1, { name: `${k + 1}P`, color: PLAYER_COLORS[k + 1] || '#ffffff' }]));
 const DEMO_COLOR = '#a98bff';
-// 스테이션 배치(선수 수 → STATION_X 번호)
+// 스테이션 배치(선수 수 → STATION_X 번호). 5명부터는 한 공간(arena.js SEAT_X)에 섭니다.
 const STATION_ORDER = { 1: [1], 2: [1, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] };
+const SPLIT_MAX = 4;
 
 // 선수 기준 위치(스테이션 원점 기준). 모든 스테이션은 -Z(드론 쪽)를 봅니다.
 const EYE_Y = 1.62;
@@ -210,7 +209,7 @@ board.attach(socket);
 function lobbyPlayers() {
   const list = serverPlayers.map((p) => ({ ...p, bot: false }));
   let need = BOTS;
-  for (let s = 1; s <= 4 && need > 0; s++) {
+  for (let s = 1; s <= MAX_SABER && need > 0; s++) {
     if (list.some((p) => p.slot === s)) continue;
     list.push({ slot: s, name: SLOT_INFO[s].name, color: SLOT_INFO[s].color, connected: true, bot: true });
     need -= 1;
@@ -237,13 +236,17 @@ const game = {
   lastCount: 0,
   allGoneSince: 0,
   results: [],
-  mode: settings.get('mode') // 이번 판의 모드(시작할 때 정해짐)
+  mode: settings.get('mode'), // 이번 판의 모드(시작할 때 정해짐)
+  shared: false, // 이번 판이 한 공간(5명 이상)인지. 시작할 때 정하고 판 끝까지 바꾸지 않습니다.
+  n: 0, // 이번 판을 시작한 인원(난이도 보정 기준)
+  eff: null // { level, plus, bumped } 인원 보정 뒤 난이도
 };
 const isDuel = () => game.mode === 'duel';
 
 const V = () => new THREE.Vector3();
-function newPlayer(p, stationIdx, demo = false) {
-  const sx = STATION_X[stationIdx];
+// stationIdx: 나눈 화면이면 STATION_X 번호, 한 공간이면 자리 번호(0~9, SEAT_X)
+function newPlayer(p, stationIdx, demo = false, shared = false) {
+  const sx = shared ? SEAT_X[stationIdx] : STATION_X[stationIdx];
   return {
     slot: demo ? null : p.slot, name: demo ? 'DEMO' : p.name, color: demo ? DEMO_COLOR : p.color,
     bot: demo || Boolean(p.bot), demo, key: demo ? 'demo' : `p${p.slot}`, station: stationIdx, sx,
@@ -262,6 +265,13 @@ function newPlayer(p, stationIdx, demo = false) {
     blades: Array.from({ length: 20 }, () => ({ t: -1e9, e: V(), tip: V(), on: false })), bladeHead: 0,
     keyDir: null, keyUntil: 0
   };
+}
+// 이번 판 난이도(인원 보정 포함)를 선수에게 겁니다. 8명부터 한 단계 위, 한 공간이면 슬로우 대신 판정 창을 넓힘(arena.js).
+function applyLevel(P) {
+  const e = game.eff || { level: settings.difficulty(), plus: false };
+  P.level = e.level;
+  P.plus = e.plus;
+  P.dlv = tuneDrone(DRONE_LEVEL[e.level] || DRONE_LEVEL.normal, game.n || 1, e.plus);
 }
 // 지금 웨이브 값에 난이도 배율을 곱합니다(쉬울수록 느리고 적고 약하게).
 function waveInfo(P) {
@@ -387,11 +397,23 @@ function onCalibrate(d) {
 // ================================================================
 const BAY_Y = 4.2;
 const BAY_Z = -24.2;
+// 드론이 나오는 격납구 x: 한 공간에서는 그 사람에게 가장 가까운 격납구
+function bayX(P) {
+  if (!game.shared || P.demo) return P.sx;
+  return STATION_X.reduce((a, b) => (Math.abs(b - P.sx) < Math.abs(a - P.sx) ? b : a));
+}
+// 한 공간이면 모든 사람의 드론이 한 무리입니다(튕긴 광탄은 누구의 드론이든 맞힐 수 있음).
+function dronesFor(P) {
+  if (!game.shared || P.demo) return P.drones;
+  const all = [];
+  for (const Q of game.players) for (const dr of Q.drones) all.push(dr);
+  return all;
+}
 function spawnDrone(P, delay = 0) {
   const d = view.newDrone();
   const dr = {
     d, P, state: 'enter', t: -delay, enterDur: 2.2 + Math.random() * 0.6,
-    from: new THREE.Vector3(P.sx + (Math.random() - 0.5) * 1.6, BAY_Y + (Math.random() - 0.5) * 0.6, BAY_Z + 0.6),
+    from: new THREE.Vector3(bayX(P) + (Math.random() - 0.5) * 1.6, BAY_Y + (Math.random() - 0.5) * 0.6, BAY_Z + 0.6),
     p: V(), v: V(), slot: 0, ph: Math.random() * 10, w: 0.6 + Math.random() * 0.5,
     dist: 3.9 + Math.random() * 1.9, h: 1.45 + Math.random() * 1.15, charge: 0, chargeT: 0, chargeDur: 0.7,
     aim: V(), recoil: 0, alive: true, slotAz: (Math.random() - 0.5) * P.az
@@ -664,7 +686,7 @@ function updateBolts(P, dtG, dtR, now) {
       const step = b.speed * dtG;
       b.p.addScaledVector(b.dir, step);
       // 드론 맞힘(격추로 정해진 것, 또는 우연히 다른 드론에 맞은 것)
-      for (const dr of P.drones) {
+      for (const dr of dronesFor(P)) {
         if (!dr.alive || dr.state === 'enter' && dr.t < 0.3) continue;
         if (dr.p.distanceTo(b.p) < DRONE_HIT && (b.kill === true || dr !== b.candidate)) {
           killDrone(P, dr, b);
@@ -762,7 +784,7 @@ function deflect(P, b, cBolt, cBlade, tBlade, dtR, now) {
   // 튕긴 방향과 가장 가까운 드론
   let best = null;
   let bestAng = 9;
-  for (const dr of P.drones) {
+  for (const dr of dronesFor(P)) {
     if (!dr.alive) continue;
     _dv.subVectors(dr.p, C).normalize();
     const ang = out.angleTo(_dv);
@@ -825,11 +847,10 @@ function knockDown(P, now) {
     dr.charge = 0;
     if (dr.alive) dr.d.setCharge(0);
   }
-  const i = viewIndex(P);
   if (isDuel()) {
     P.result = 'ko';
-    if (i >= 0) hud.banner(i, tr('패배'), scoreText(P.score), tr('막기 {a} · 베기 {b}', { a: P.parries, b: P.strikes }), 'bad');
-  } else if (i >= 0) hud.banner(i, tr('쓰러졌어요'), scoreText(P.score), tr('막기 {a} · 격추 {b}', { a: P.deflects, b: P.kills }), 'bad');
+    hudBanner(P, tr('패배'), scoreText(P.score), tr('막기 {a} · 베기 {b}', { a: P.parries, b: P.strikes }), 'bad');
+  } else hudBanner(P, tr('쓰러졌어요'), scoreText(P.score), tr('막기 {a} · 격추 {b}', { a: P.deflects, b: P.kills }), 'bad');
   pushState(true);
   if (allOut(now)) endRound(now);
 }
@@ -841,8 +862,10 @@ function allOut(now) {
   return game.players.some((x) => x.down) && game.players.every((x) => x.down || gone(x));
 }
 
+// P = 튕겨 낸 사람(점수), dr.P = 드론 주인(한 공간에서는 다를 수 있음. 새 드론은 주인 쪽에서 나옵니다)
 function killDrone(P, dr, b) {
   dr.alive = false;
+  const owner = dr.P || P;
   const p = dr.p.clone();
   view.flash(p, '#ffffff', 1.1, 0.25, 'glow', 5);
   view.flash(p, '#ff8a3a', 1.7, 0.6, 'glow', 2.5);
@@ -851,11 +874,11 @@ function killDrone(P, dr, b) {
   view.sparks.emit(p, P.demo ? 10 : 24, { color: ENEMY, color2: '#ffffff', speed: 3, life: 0.6, size: 0.05, hot: 3 });
   view.burstDebris(p, P.demo ? 5 : 9, 3.2);
   view.freeDrone(dr.d);
-  const idx = P.drones.indexOf(dr);
-  if (idx >= 0) P.drones.splice(idx, 1);
+  const idx = owner.drones.indexOf(dr);
+  if (idx >= 0) owner.drones.splice(idx, 1);
   // 2초쯤 뒤 새 드론이 격납구에서 나옵니다.
-  P.respawn.push(P.clock.gt + 1.8 + Math.random() * 0.8);
-  assignSlots(P);
+  owner.respawn.push(owner.clock.gt + 1.8 + Math.random() * 0.8);
+  assignSlots(owner);
   if (P.demo) return;
   P.kills += 1;
   P.score += KILL_BONUS;
@@ -1030,21 +1053,25 @@ const duel = createDuel({
     else send(event, data, slot);
   },
   level: (P) => levelOf(P),
+  tune: (P, lv) => (P.demo ? lv : tuneDuel(lv, game.n || 1, P.plus)),
   live: (P) => P.demo || (game.phase === 'playing' && game.stage === 'live'),
   elapsed: () => (game.stage === 'live' ? (performance.now() - game.liveAt) / 1000 : 0),
   timeLeft: () => secondsLeft(),
   poseLag: (P) => (P.pose && P.pose.local ? 0 : 55 + displayRtt() / 2),
   hudCall, hudToast, hudNote, hudHurt,
   hudFx: (P, kind, data) => {
+    if (arenaOn()) {
+      if (kind === 'dmg') hud.pop(P.key, `-${Math.round(data.dmg || 0)}`, '', 'kill', 900);
+      return;
+    }
     const i = viewIndex(P);
     if (i >= 0) hud.fx(i, kind, data);
   },
   knockDown, pushState,
   setBotDir, botSwing,
   onWin: (P, bonus) => {
-    const i = viewIndex(P);
     const sec = Math.round(P.winAt);
-    if (i >= 0) hud.banner(i, tr('승리!'), scoreText(P.score), tr('{t}초 만에 쓰러뜨림 · 보너스 +{b}', { t: sec, b: bonus }), 'good');
+    hudBanner(P, tr('승리!'), scoreText(P.score), tr('{t}초 만에 쓰러뜨림 · 보너스 +{b}', { t: sec, b: bonus }), 'good');
     sfx.win();
     if (allOut(performance.now())) endRound(performance.now());
   }
@@ -1186,10 +1213,14 @@ function syncSabers() {
   const playing = game.phase === 'playing';
   const list = playing ? game.players.map((P) => ({ key: P.key, color: P.color })) : [];
   if (game.demo) list.push({ key: 'demo', color: DEMO_COLOR });
-  view.setSabers(list);
-  view.setStations(playing
-    ? game.players.map((P) => ({ i: P.station, color: P.color, label: P.name, sub: P.bot ? 'BOT' : isDuel() ? 'DUEL' : '' }))
-    : game.demo ? [{ i: game.demo.station, color: DEMO_COLOR, label: 'DEMO', sub: game.demo.mode === 'duel' ? 'DUEL' : 'AUTO' }] : []);
+  // 한 공간에 칼이 많으면(5개 넘게) 칼마다 붙은 점광원은 끕니다(조명 수가 늘면 모든 재질이 무거워짐).
+  const lights = list.length <= 5;
+  view.setSabers(list.map((x) => ({ ...x, light: lights })));
+  const shared = playing && game.shared;
+  view.setShared(shared ? game.players.map((P) => ({ x: P.sx, color: P.color })) : null);
+  view.setStations(shared ? []
+    : playing ? game.players.map((P) => ({ i: P.station, color: P.color, label: P.name, sub: P.bot ? 'BOT' : isDuel() ? 'DUEL' : '' }))
+      : game.demo ? [{ i: game.demo.station, color: DEMO_COLOR, label: 'DEMO', sub: game.demo.mode === 'duel' ? 'DUEL' : 'AUTO' }] : []);
 }
 
 // Each player has an independent station and opponent, so a late arrival can
@@ -1205,13 +1236,16 @@ function joinLivePlayers() {
       duel.clear(existing);
       game.players.splice(game.players.indexOf(existing), 1);
     }
-    if (game.players.length >= 4) continue;
+    // 나눈 화면(1~4명으로 시작한 판)은 4칸까지, 한 공간은 10자리까지 판 도중에 들어옵니다.
+    if (game.players.length >= (game.shared ? MAX_SABER : SPLIT_MAX)) continue;
     const occupied = new Set(game.players.map((p) => p.station));
-    const station = [1, 2, 0, 3].find((i) => !occupied.has(i));
+    const station = game.shared
+      ? SEAT_X.map((x, i) => i).filter((i) => !occupied.has(i)).sort((a, b) => Math.abs(SEAT_X[a] - meanX()) - Math.abs(SEAT_X[b] - meanX()))[0]
+      : [1, 2, 0, 3].find((i) => !occupied.has(i));
     if (station === undefined) continue;
-    const P = newPlayer(player, station);
+    const P = newPlayer(player, station, false, game.shared);
     P.calibrated = game.ready.has(P.slot);
-    P.level = settings.difficulty();
+    applyLevel(P);
     P.autoplay = false;
     P.ignTarget = game.stage === 'live' ? 1 : 0;
     game.players.push(P);
@@ -1219,7 +1253,7 @@ function joinLivePlayers() {
     if (isDuel()) duel.setup(P, { walk: game.stage !== 'live' });
     else {
       const v = layoutViews().find((x) => x.key === P.key);
-      P.az = clamp(((v ? hFov(v) : 90) / 2 - 9) * (Math.PI / 180), 0.32, 0.72);
+      P.az = game.shared ? SHARED_AZ : clamp(((v ? hFov(v) : 90) / 2 - 9) * (Math.PI / 180), 0.32, 0.72);
       topUpDrones(P);
       P.nextShot = game.stage === 'live' ? 0.9 : INTRO_S + 0.6;
     }
@@ -1227,6 +1261,9 @@ function joinLivePlayers() {
   }
   if (changed) { syncSabers(); pushState(true); }
 }
+
+const SHARED_AZ = 0.42; // 한 공간에서 드론이 자기 사람 앞에서 좌우로 퍼지는 각(라디안)
+const meanX = () => (game.players.length ? game.players.reduce((a, P) => a + P.sx, 0) / game.players.length : 0);
 
 // 대기실 글: 고른 모드에 맞춰 설명과 결과 화면 제목을 바꿉니다.
 function applyModeCopy() {
@@ -1249,7 +1286,7 @@ function onSettingsChanged() {
 function startGame() {
   if (game.phase === 'playing') return;
   if (!settings.requireAnswered()) return;
-  const list = lobbyPlayers().filter((p) => p.connected).slice(0, 4);
+  const list = lobbyPlayers().filter((p) => p.connected).slice(0, MAX_SABER);
   if (!list.length) {
     lobbyMessage(tr('폰을 먼저 연결해 주세요. QR을 찍고 시작하기를 누르면 자리가 생겨요.'));
     return;
@@ -1263,12 +1300,16 @@ function startGame() {
   game.mode = settings.get('mode');
   settings.lock(true);
   board.hide(true);
-  const order = STATION_ORDER[list.length];
-  game.players = list.map((p, k) => newPlayer(p, order[k]));
+  // 1~4명은 화면을 나누고, 5명부터는 한 공간. 8명부터는 난이도 한 단계 위(arena.js).
+  game.n = list.length;
+  game.shared = isShared(list.length);
+  game.eff = effLevel(settings.difficulty(), list.length);
+  const order = game.shared ? seatsFor(list.length) : STATION_ORDER[list.length];
+  game.players = list.map((p, k) => newPlayer(p, order[k], false, game.shared));
   for (const P of game.players) {
     P.calibrated = game.ready.has(P.slot);
     P.autoplay = P.bot;
-    P.level = settings.difficulty();
+    applyLevel(P);
   }
   game.phase = 'playing';
   game.stage = 'intro';
@@ -1288,7 +1329,7 @@ function startGame() {
     // 칸 모양에 맞춰 드론이 날아다닐 좌우 폭을 정합니다(화면 안에 머물도록).
     const v = views.find((x) => x.key === P.key);
     const hf = v ? hFov(v) : 90;
-    P.az = clamp((hf / 2 - 9) * (Math.PI / 180), 0.32, 0.72);
+    P.az = game.shared ? SHARED_AZ : clamp((hf / 2 - 9) * (Math.PI / 180), 0.32, 0.72);
     topUpDrones(P);
     P.nextShot = INTRO_S + 0.6;
   }
@@ -1312,7 +1353,10 @@ function goLive(now) {
   sfx.go();
   sfx.ignite();
   showCount(tr('시작!'), true);
-  if (isDuel()) for (const P of game.players) hudCall(P, tr(DUEL_TEXT[P.level] || DUEL_TEXT.normal), '', 'duelcall', 1800);
+  if (isDuel()) {
+    if (arenaOn()) hudAll(tr(DUEL_TEXT[game.eff.level] || DUEL_TEXT.normal), levelTag(), 'duelcall', 1800);
+    else for (const P of game.players) hudCall(P, tr(DUEL_TEXT[P.level] || DUEL_TEXT.normal), '', 'duelcall', 1800);
+  }
   pushState(true);
 }
 const DUEL_TEXT = { easy: '검투 · 쉬움', normal: '검투 시작', hard: '검투 · 어려움' };
@@ -1322,14 +1366,13 @@ function endRound(now) {
   game.stage = 'end';
   game.endAt = now;
   for (const P of game.players) {
-    const i = viewIndex(P);
     if (isDuel()) {
       const had = P.result;
       duel.timeUp(P);
-      if (!had && i >= 0) {
+      if (!had) {
         const left = P.duel ? Math.ceil(P.duel.hp) : 0;
-        if (P.result === 'tw') hud.banner(i, tr('판정승'), scoreText(P.score), tr('시간 끝 · 로봇 체력 {n} 남음', { n: left }), 'good');
-        else hud.banner(i, tr('판정패'), scoreText(P.score), tr('시간 끝 · 로봇 체력 {n} 남음', { n: left }), 'bad');
+        if (P.result === 'tw') hudBanner(P, tr('판정승'), scoreText(P.score), tr('시간 끝 · 로봇 체력 {n} 남음', { n: left }), 'good');
+        else hudBanner(P, tr('판정패'), scoreText(P.score), tr('시간 끝 · 로봇 체력 {n} 남음', { n: left }), 'bad');
       }
       continue;
     }
@@ -1338,7 +1381,7 @@ function endRound(now) {
       dr.charge = 0;
       if (dr.alive) dr.d.setCharge(0);
     }
-    if (!P.down && i >= 0) hud.banner(i, tr('훈련 끝!'), scoreText(P.score), tr('막기 {a} · 격추 {b}', { a: P.deflects, b: P.kills }), 'good');
+    if (!P.down) hudBanner(P, tr('훈련 끝!'), scoreText(P.score), tr('막기 {a} · 격추 {b}', { a: P.deflects, b: P.kills }), 'good');
   }
   sfx.retract();
   showCount(tr('끝!'), false);
@@ -1446,7 +1489,7 @@ let lastPush = 0;
 function statePlayers() {
   const out = {};
   if (game.phase === 'lobby') {
-    for (const p of lobbyPlayers().filter((x) => x.connected).slice(0, 4)) {
+    for (const p of lobbyPlayers().filter((x) => x.connected).slice(0, MAX_SABER)) {
       out[p.slot] = { hp: MAX_HP, score: 0, deflects: 0, kills: 0, down: false, ready: game.ready.has(p.slot) };
     }
     return out;
@@ -1510,7 +1553,10 @@ function renderLobby() {
   const st = readyState;
   const practicing = new Set(board.practicing ? board.practicing() : []);
   let html = '';
-  for (let s = 1; s <= 4; s++) {
+  // 빈 칸은 4칸까지만 보여 주고, 5명 넘게 들어오면 들어온 자리까지 늘립니다(최대 10칸).
+  const upto = Math.max(4, ...list.map((x) => x.slot));
+  box.classList.toggle('many', upto > 4);
+  for (let s = 1; s <= Math.min(MAX_SABER, upto); s++) {
     const p = list.find((x) => x.slot === s);
     if (!p) {
       html += `<div class="slot">${tr('{s}P 비어 있음', { s })}</div>`;
@@ -1556,21 +1602,42 @@ function duelHud(P) {
     warn: game.stage === 'end' || P.down ? null : st.warn
   };
 }
+// 한 공간(5~10명)에는 사람마다 칸이 없으므로, 알림은 그 사람 이름표 위에 짧게 띄웁니다.
+const arenaOn = () => game.shared && game.phase === 'playing';
 function hudCall(P, main, sub, cls, ms) {
+  if (P.demo) return;
+  if (arenaOn()) return hud.pop(P.key, main, sub, cls, ms);
   const i = viewIndex(P);
   if (i >= 0) hud.callout(i, main, sub, cls, ms);
 }
 function hudToast(P, main, sub, cls) {
+  if (P.demo) return;
+  if (arenaOn()) return hud.pop(P.key, main, sub, cls, 1400);
   const i = viewIndex(P);
   if (i >= 0) hud.toast(i, main, sub, cls);
 }
 function hudNote(P, text, ms) {
+  if (P.demo) return;
+  if (arenaOn()) return hud.pop(P.key, text, '', 'note', ms);
   const i = viewIndex(P);
   if (i >= 0) hud.note(i, text, ms);
 }
 function hudHurt(P) {
+  if (P.demo) return;
+  if (arenaOn()) return hud.tagHurt(P.key);
   const i = viewIndex(P);
   if (i >= 0) hud.hurt(i);
+}
+function hudBanner(P, main, sub, extra, cls) {
+  if (P.demo) return;
+  if (arenaOn()) return hud.pop(P.key, main, sub, cls, 2400);
+  const i = viewIndex(P);
+  if (i >= 0) hud.banner(i, main, sub, extra, cls);
+}
+// 모두에게 하는 말(WAVE·검투 시작): 한 공간이면 가운데에 한 번만
+function hudAll(main, sub, cls, ms) {
+  if (arenaOn()) return hud.arenaCall(main, sub, cls, ms);
+  for (const P of game.players) hudCall(P, main, sub, cls, ms);
 }
 
 // ================================================================
@@ -1581,6 +1648,8 @@ function layoutViews() {
   const W = window.innerWidth;
   const H = window.innerHeight;
   if (game.phase !== 'playing') return [{ kind: 'overview', x: 0, y: 0, w: W, h: H }];
+  // 한 공간(5~10명): 칸을 나누지 않고 뒤에서 내려다보는 화면 하나
+  if (game.shared) return [{ kind: 'arena', x: 0, y: 0, w: W, h: H }];
   const n = game.players.length;
   const hw = Math.floor(W / 2);
   const hh = Math.floor(H / 2);
@@ -1654,8 +1723,41 @@ function overviewCam(now, v) {
     const yaw = want - phi;
     return { pos: [px, 1.75 + Math.sin(t * 0.13) * 0.12, pz], look: [px - Math.tan(yaw) * ahead, 1.85, pz - ahead], fov };
   }
+  if (game.shared) {
+    // 한 공간: 줄 선 사람들 뒤·위에서 모두와 그 앞 드론·로봇이 한 화면에 들어오게
+    const half = span / 2 + 2.2;
+    const dz = 6.4 + span * 0.12;
+    const aspect = v.w / Math.max(1, v.h);
+    const fov = clamp(2 * Math.atan(Math.tan(Math.atan(half / dz)) / aspect) * (180 / Math.PI), 52, 74);
+    return { pos: [cx + Math.sin(t * 0.07) * 0.35, 3.7 + span * 0.05, dz], look: [cx, 1.45, -5.5], fov };
+  }
   const dist = 9 + span * 0.35;
   return { pos: [cx + Math.sin(t * 0.07) * 1.5, 6.2 + span * 0.08, dist * 0.85], look: [cx, 1.2, -6], fov: clamp(52 + span * 0.6, 52, 70), aspect: v.w / v.h };
+}
+
+// 한 공간 HUD 값: 점수판 줄과 머리 위 이름표(화면 좌표)
+const _tagP = V();
+function levelTag() {
+  const e = game.eff;
+  if (!e) return '';
+  return `${e.bumped ? '▲ ' : ''}${tr(DIFF_LABEL[e.level] || '')}${e.plus ? '+' : ''} · ${game.players.length}P`;
+}
+function arenaHud(i, timeText, urgent) {
+  const rows = [];
+  const tags = [];
+  const now = performance.now();
+  for (const P of game.players) {
+    const rhp = P.duel ? Math.round((Math.max(0, P.duel.hp) / P.duel.max) * 100) : null;
+    rows.push({ key: P.key, name: P.name, color: P.color, score: P.score, hp: P.hp, down: P.down, rhp });
+    const pr = view.project(i, _tagP.set(P.sx, 2.05, 0));
+    const st = P.duel && !P.down && game.stage === 'live' ? duel.hudState(P) : null;
+    tags.push({
+      key: P.key, x: pr ? pr.x : 0, y: pr ? pr.y : 0, show: Boolean(pr && pr.inside), name: P.bot ? `${P.name}·BOT` : P.name, color: P.color,
+      hp: P.hp, down: P.down, away: P.away || (!P.bot && !P.autoplay && game.stage === 'live' && !(P.pose && now - P.pose.at < 1500)),
+      warn: st ? st.warn : null, open: Boolean(st && st.state === 'stagger'), rhp
+    });
+  }
+  return { time: timeText, urgent, level: levelTag(), wave: isDuel() ? null : game.wave, rows, tags };
 }
 
 // 화면 밖에서 충전 중인 드론 방향 화살표
@@ -1708,7 +1810,8 @@ function updatePlayer(P, now, dtR, active) {
   const c = P.clock;
   const duelOn = Boolean(P.duel);
   // 슬로우: 드론은 광탄이 몸에 닿기 직전, 검투는 로봇이 휙 벨 때와 칼끼리 부딪힌 순간(잠깐 멈춤)
-  const target = duelOn ? (active || P.demo ? duel.slowTarget(P, now) : 1) : active ? slowTarget(P, now) : 1;
+  // 한 공간이면 세상이 하나라 사람마다 다른 슬로우는 끕니다(대신 판정 창을 넓힘, arena.js).
+  const target = game.shared && !P.demo ? 1 : duelOn ? (active || P.demo ? duel.slowTarget(P, now) : 1) : active ? slowTarget(P, now) : 1;
   const tau = target < c.scale ? 0.04 : 0.09;
   c.scale += (target - c.scale) * (1 - Math.exp(-dtR / tau));
   if (Math.abs(c.scale - target) < 0.003) c.scale = target;
@@ -1768,9 +1871,10 @@ function tick() {
       if (wave !== game.wave) {
         game.wave = wave;
         sfx.wave();
+        if (arenaOn()) hudAll(`WAVE ${wave}`, '', 'wavecall', 1600);
         for (const P of game.players) {
           if (P.down) continue;
-          hudCall(P, `WAVE ${wave}`, '', 'wavecall', 1600);
+          if (!arenaOn()) hudCall(P, `WAVE ${wave}`, '', 'wavecall', 1600);
           const i = viewIndex(P);
           if (i >= 0) hud.wave(i);
           topUpDrones(P);
@@ -1822,7 +1926,7 @@ function tick() {
   const views = layoutViews();
   lastViews = views;
   const cams = views.map((v) => {
-    if (v.kind === 'overview') return { ...v, ...overviewCam(now, v) };
+    if (v.kind === 'overview' || v.kind === 'arena') return { ...v, ...overviewCam(now, v) };
     const P = game.players.find((x) => x.key === v.key);
     return { ...v, ...playerCam(P, v, dtR, now) };
   });
@@ -1835,6 +1939,10 @@ function tick() {
     const left = secondsLeft();
     const timeText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     cams.forEach((v, i) => {
+      if (v.kind === 'arena') {
+        hud.arena(i, arenaHud(i, timeText, game.stage === 'live' && left <= 10));
+        return;
+      }
       if (v.kind === 'overview') {
         hud.overview(i, game.players.map((P) => ({
           name: P.name, color: P.color, score: P.score, hp: P.hp, down: P.down,

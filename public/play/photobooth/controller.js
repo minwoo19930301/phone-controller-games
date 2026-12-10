@@ -156,14 +156,20 @@ function myAspect() {
   if (me && sh && sh.aspects && sh.aspects[me.slot]) return sh.aspects[me.slot];
   return 0.75;
 }
+// 7명부터는 큰 화면이 받는 그림이 너무 많아지지 않게 초당 장수와 크기를 줄입니다.
+const CROWD = 6;
 function pvPlan() {
   const sub = state.sub || state.phase;
-  if (sub === 'lobby') return { fps: tut.isRunning() ? 1.5 : 3, aspect: 0.75, edge: 220 };
+  const crowd = ((state.slots && state.slots.length) || (state.players && state.players.length) || 0) > CROWD;
+  if (sub === 'lobby') return { fps: tut.isRunning() ? 1.5 : crowd ? 2 : 3, aspect: 0.75, edge: crowd ? 180 : 220 };
   if (sub === 'shoot') {
     const sh = state.shot;
     const active = sh && sh.active && me && sh.active.includes(me.slot);
-    if (active && (sh.step === 'intro' || sh.step === 'count')) return { fps: state.mode === 'each' ? 8 : 10, aspect: myAspect(), edge: state.mode === 'each' ? 240 : 360 };
-    return { fps: 1, aspect: myAspect(), edge: 200 };
+    if (active && (sh.step === 'intro' || sh.step === 'count')) {
+      if (crowd && sh.active.length > 3) return { fps: 4, aspect: myAspect(), edge: 200 };
+      return { fps: state.mode === 'each' ? 8 : 10, aspect: myAspect(), edge: state.mode === 'each' ? 240 : 360 };
+    }
+    return { fps: crowd ? 0.5 : 1, aspect: myAspect(), edge: crowd ? 160 : 200 };
   }
   return null;
 }
@@ -512,8 +518,9 @@ function paintShoot() {
   const p = sh.prompt || {};
   let who;
   if (state.mode === 'together') {
-    const s = (sh.active && sh.active[0]) ?? (sh.slots && sh.slots[0]);
-    who = s === me.slot ? '내 차례!' : `${s}P 차례`;
+    // 5명부터는 한 컷에 2~3명이 같이 찍습니다.
+    const list = sh.active && sh.active.length ? sh.active : sh.slots || [];
+    who = list.includes(me.slot) ? '내 차례!' : `${list.map((s) => `${s}P`).join('·')} 차례`;
   } else who = state.mode === 'pose' ? `미션 ${(sh.cut ?? 0) + 1}` : '모두 함께';
   $('sWho').textContent = who;
   const html = `<span class="em">${p.e || ''}</span><span>${p.text || ''}</span>`;
@@ -547,8 +554,8 @@ function paintShootBottom() {
   fileBtn.classList.add('hidden');
   const mine = shoot && shoot.seq === sh.seq && shoot.shooter;
   if (!active && !mine) {
-    const s = sh.active && sh.active[0];
-    st.innerHTML = state.mode === 'together' && s ? T('{p} 차례 · 큰 화면을 봐요', { p: `<b>${s}P</b>` }) : T('큰 화면을 봐요');
+    const list = sh.active || [];
+    st.innerHTML = state.mode === 'together' && list.length ? T('{p} 차례 · 큰 화면을 봐요', { p: list.map((s) => `<b>${s}P</b>`).join('·') }) : T('큰 화면을 봐요');
     return;
   }
   const fileMode = cam.state === 'file' || !cam.ready();
@@ -806,7 +813,7 @@ socket.on('no_room', () => {
   }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', () => message('4명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', (d) => message(T('{n}명이 꽉 찼어요', { n: (d && d.max) || 10 }), '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 socket.on('display_status', (d) => {

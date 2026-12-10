@@ -6,7 +6,8 @@ import { drawItems, STICKERS, PEN_COLORS, PEN_SIZES, BRUSHES, Q, hitSticker } fr
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const now = () => performance.now();
-const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a' };
+// 자리 색(/common/settings.js PLAYER_COLORS 와 같은 값)
+const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
 
 /**
  * opts: { root, send(event, data, volatile), slot: () => 내 자리, color: () => 내 색, haptics, toast(msg), onDone(on) }

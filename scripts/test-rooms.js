@@ -2,6 +2,7 @@
 const assert = require('assert');
 const { io: client } = require('socket.io-client');
 process.env.RESERVE_MS = '300';
+process.env.READY_COUNTDOWN_MS = '0'; // 카운트다운은 test-room-flow.js 에서 따로 봅니다
 const { httpServer } = require('../server');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

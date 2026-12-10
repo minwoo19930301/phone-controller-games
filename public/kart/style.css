@@ -130,6 +130,12 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .bd-r b { flex: 1; font-family: var(--display); font-weight: 400; color: var(--c); }
 .bd-r span { color: var(--dim); font-weight: 700; font-size: 0.8em; }
 .bd-r.fin span { color: #7dff9a; }
+/* 6대 이상: 지도는 왼쪽, 순위 목록은 오른쪽(9줄이 칸 안에 들어가게) */
+.vp.board.many { display: grid; grid-template-columns: 1fr 1.25fr; grid-template-rows: auto 1fr; gap: 1.2cqh 3cqw; }
+.vp.board.many .bd-head { grid-column: 1 / -1; font-size: clamp(12px, 7cqh, 36px); }
+.vp.board.many .minimap.big { height: 100%; min-height: 0; }
+.vp.board.many .bd-list { gap: 0.6cqh; justify-content: center; min-height: 0; }
+.vp.board.many .bd-r { font-size: clamp(9px, 6.6cqh, 26px); padding: 0.05em 0.6em; border-radius: 8px; border-left-width: 4px; }
 
 /* ---------- 대기실 ---------- */
 .screen { position: fixed; inset: 0; display: grid; place-items: safe center; overflow: auto; padding: 78px 40px 34px; /* 위쪽은 모두 준비 띠 자리 */
@@ -155,6 +161,15 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .slot.ready small { color: var(--c); }
 .slot.away { opacity: 0.45; }
 .slot.away small::after { content: " · 연결 끊김"; }
+.slots.many { gap: 8px; }
+.slots.many .slot { height: 54px; }
+.slots.many .slot b { font-size: 22px; }
+/* 결과 6~9대: 줄을 낮춥니다 */
+.podium.many { gap: 6px; margin: 16px 0 14px; }
+.podium.many .r, .podium.many .r:first-child { padding: 5px 20px; }
+.podium.many .rank, .podium.many .r:first-child .rank { font-size: 28px; }
+.podium.many .who, .podium.many .num b { font-size: 23px; }
+.podium.many .num span { font-size: 11px; }
 @keyframes spop { from { transform: scale(0.9); } to { transform: none; } }
 .pairs { min-height: 20px; margin-bottom: 18px; font-size: 14px; font-weight: 700; color: #d3d8e6; }
 .hint { color: var(--dim); font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

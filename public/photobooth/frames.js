@@ -37,21 +37,9 @@ function cutsOf(kind) {
   return out;
 }
 
-/** 한 컷을 n 칸으로 나눕니다(포즈 미션 콜라주). 세로 컷은 위아래, 가로 컷은 좌우가 먼저입니다. */
-export function splitRect(r, n, gap = 10) {
-  const R = (x, y, w, h) => ({ x, y, w, h });
-  if (n <= 1) return [R(r.x, r.y, r.w, r.h)];
-  const portrait = r.h >= r.w;
-  const hw = (r.w - gap) / 2;
-  const hh = (r.h - gap) / 2;
-  if (n === 2) return portrait ? [R(r.x, r.y, r.w, hh), R(r.x, r.y + hh + gap, r.w, hh)] : [R(r.x, r.y, hw, r.h), R(r.x + hw + gap, r.y, hw, r.h)];
-  if (n === 3) {
-    return portrait
-      ? [R(r.x, r.y, r.w, hh), R(r.x, r.y + hh + gap, hw, hh), R(r.x + hw + gap, r.y + hh + gap, hw, hh)]
-      : [R(r.x, r.y, hw, r.h), R(r.x + hw + gap, r.y, hw, hh), R(r.x + hw + gap, r.y + hh + gap, hw, hh)];
-  }
-  return [R(r.x, r.y, hw, hh), R(r.x + hw + gap, r.y, hw, hh), R(r.x, r.y + hh + gap, hw, hh), R(r.x + hw + gap, r.y + hh + gap, hw, hh)];
-}
+// 한 컷을 n 칸으로 나누기는 layout.mjs(가져오는 모듈 없음, node 시험용)에 있습니다.
+import { splitRect } from './layout.mjs';
+export { splitRect };
 
 /**
  * 판 하나. kind = 'strip' | 'grid'. cutSlots[i] = 그 컷에 들어갈 자리 번호들(없으면 빈 칸 하나).

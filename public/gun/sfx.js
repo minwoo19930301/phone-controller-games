@@ -134,7 +134,7 @@ const jit = (a, b) => a + Math.random() * (b - a);
 let lastShot = 0;
 let shotCount = 0;
 const synth = {
-  // 총소리: 자리 번호로 음높이를 달리해 8명이 쏴도 서로 구분됩니다.
+  // 총소리: 자리 번호로 음높이를 달리해 10명이 쏴도 서로 구분됩니다.
   shot(slot = 1, limited = false) {
     if (!ready()) return;
     if (!limited) {
@@ -142,7 +142,7 @@ const synth = {
       if (now - lastShot < 28 && shotCount++ % 2) return;
       lastShot = now;
     }
-    const k = 1 + ((slot - 1) % 8) * 0.045;
+    const k = 1 + ((slot - 1) % 10) * 0.045;
     // 총소리: 금속 약실 울림(모드 합성) + 폭발 잡음. 자리마다 음높이가 다름
     modal(actx, master, [[210 * k, 1, 0.09], [540 * k, 0.5, 0.06], [1330 * k, 0.3, 0.04]], { gain: 0.32, drop: 0.35 });
     grit(actx, master, { sec: 0.12, freq: 2600 * k, q: 0.8, gain: 0.5, sweep: 600 });
@@ -233,14 +233,14 @@ const synth = {
 
 // 실제 녹음 매핑(세기는 임팩트가 가장 크고 바탕은 작게). 맞는 녹음이 없는 소리(바탕 바람, 좀비 물기)는 합성음 그대로.
 export const sfx = {
-  // 총소리: 자리마다 속도(음높이)를 조금씩 달리하고 좌우로 나눠 8명이 쏴도 구분됩니다. 짧은 간격이면 솎아 냄.
+  // 총소리: 자리마다 속도(음높이)를 조금씩 달리하고 좌우로 나눠 10명이 쏴도 구분됩니다. 짧은 간격이면 솎아 냄.
   shot(slot = 1) {
     if (!ready()) return;
     const now = performance.now();
     if (now - lastShot < 28 && shotCount++ % 2) return;
     lastShot = now;
-    const i = (slot - 1) % 8;
-    rec('gun/shot', { gain: 0.55, rate: 0.9 + i * 0.035, pan: (i - 3.5) / 5, jitter: 0.03 }, () => synth.shot(slot, true));
+    const i = (slot - 1) % 10;
+    rec('gun/shot', { gain: 0.55, rate: 0.9 + i * 0.035, pan: (i - 4.5) / 6.4, jitter: 0.03 }, () => synth.shot(slot, true));
   },
   hit() { rec('gun/impact', { gain: 0.5, rate: jit(0.9, 1.15) }, () => synth.hit()); },
   head() { rec('gun/headshot', { gain: 0.85, rate: jit(0.95, 1.1) }, () => synth.head()); },

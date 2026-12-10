@@ -4,20 +4,25 @@
 // 악보 음 하나: { i, b(박), d(길이 박), m(midi), v(세기), fill: [[박차, 길이, midi, 세기], ...], ... }
 //  - 쉬움·보통은 빠른 음을 묶어 '앞 음'의 fill 로 넣습니다. 화면에는 남은 음만 보이고, 소리는 fill 까지 이어서 냅니다
 //    (관·현·성악은 부는/긋는/부르는 동안 음높이가 저절로 따라가고, 피아노는 한 번 누르면 묶인 음까지 이어서 칩니다).
-//  - 트럼펫·호른: valves(1=1번, 2=2번, 4=3번 밸브의 합), 바이올린: str(0=G 1=D 2=A 3=E), 캐스터네츠: roll, 지휘: dir·n.
+//  - 트럼펫·호른: valves(1=1번, 2=2번, 4=3번 밸브의 합), 바이올린: str(0=G 1=D 2=A 3=E), 캐스터네츠: roll, 지휘: dir·n,
+//    하프: str(0~4 = 1~5번 줄). 하프 줄 다섯 개의 음은 그때그때 화음(chordAt)에서 저절로 고릅니다(harpStrings).
 import { bpmAt, chordAt } from '/common/music/songs.js';
 
 export const INSTRUMENTS = {
   conductor: { key: 'conductor', label: '지휘자', part: null, synth: null, kind: 'baton', role: '빠르기·셈여림', how: '박자를 저어요', motion: true },
   violin: { key: 'violin', label: '바이올린', part: 'melody', synth: 'violin', kind: 'bow', role: '선율', how: '화면을 문질러요' },
   piano: { key: 'piano', label: '피아노', part: 'melody', synth: 'piano', kind: 'keys', role: '선율', how: '건반을 눌러요' },
+  organ: { key: 'organ', label: '오르간', part: 'harmony', synth: 'organ', kind: 'keys', role: '화음', how: '건반을 꾹 눌러요', hold: true },
+  harp: { key: 'harp', label: '하프', part: 'harp', synth: 'harp', kind: 'harp', role: '화음', how: '줄을 뜯어요', landscape: true },
   voice: { key: 'voice', label: '성악가', part: 'melody', synth: 'choir', kind: 'voice', role: '선율', how: '노래해요', mic: true },
   trumpet: { key: 'trumpet', label: '트럼펫', part: 'melody', synth: 'trumpet', kind: 'wind', role: '선율', how: '불며 밸브', mic: true },
   horn: { key: 'horn', label: '호른', part: 'harmony', synth: 'horn', kind: 'wind', role: '화음', how: '불며 밸브', mic: true },
   drum: { key: 'drum', label: '드럼', part: 'drums', synth: 'drums', kind: 'strike', role: '리듬', how: '아래로 톡', motion: true },
-  castanets: { key: 'castanets', label: '캐스터네츠', part: 'perc', synth: 'castanets', kind: 'tap', role: '장단', how: '톡톡' },
+  castanets: { key: 'castanets', label: '캐스터네츠', part: 'perc', synth: 'castanets', kind: 'tap', role: '장단', how: '손목을 탁!', motion: true },
 };
-export const INST_ORDER = ['conductor', 'violin', 'piano', 'voice', 'trumpet', 'horn', 'drum', 'castanets'];
+export const INST_ORDER = ['conductor', 'violin', 'piano', 'organ', 'harp', 'voice', 'trumpet', 'horn', 'drum', 'castanets'];
+/** 한 방에 들어올 수 있는 사람 수(server.js GAMES.orchestra.max 와 같게) */
+export const MAX_PLAYERS = 10;
 export const SUSTAIN_KINDS = ['wind', 'bow', 'voice'];
 export const isSustain = (inst) => INSTRUMENTS[inst] && SUSTAIN_KINDS.includes(INSTRUMENTS[inst].kind);
 
@@ -167,7 +172,7 @@ function pitchedNotes(song, inst, diff) {
   for (const n of src) { const k = Math.round(n.b * 1000); const p = byB.get(k); if (!p || n.m > p.m) byB.set(k, n); }
   src = [...byB.values()].sort((a, b) => a.b - b.b);
   // 악기 음역에 맞춥니다
-  const range = { trumpet: [54, 84], horn: [45, 74], violin: [55, 93], voice: [48, 84], piano: [36, 96] }[inst] || [36, 96];
+  const range = { trumpet: [54, 84], horn: [45, 74], violin: [55, 93], voice: [48, 84], piano: [36, 96], organ: [48, 84] }[inst] || [36, 96];
   const med = median(src.map((n) => n.m));
   let shift = 0;
   while (med + shift > range[1] - 4) shift -= 12;
@@ -258,6 +263,79 @@ function batonNotes(song, diff) {
   return out;
 }
 
+// ───────── 하프: 줄 다섯 개를 화음에 맞춰 저절로 고르기 ─────────
+// 피아노 어려움의 화음 음처럼 곡의 화음(chordAt)을 그대로 씁니다. 화음마다 가장 낮은 줄(1번)을 앞 화음의 1번 줄과 가깝게 두고,
+// 그 위로 화음 음을 차례로 쌓아 1~5번 줄을 만듭니다(낮은 음 → 높은 음). 화음이 없는 곳은 곡 조의 으뜸화음, 곡이 없으면 5음 음계.
+export const HARP_N = 5;
+export const HARP_FREE = [60, 62, 64, 67, 69]; // 연습(곡 없음): 도 레 미 솔 라, 아무 줄이나 뜯어도 어울림
+const KEY_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+/** 'D' 'Am' 'F#m' 'Bb' → { root, ivs } */
+export function keyChord(key) {
+  const m = /^([A-G])([#b]?)(m?)/.exec(String(key || 'C'));
+  if (!m) return { root: 0, ivs: [0, 4, 7] };
+  const root = (KEY_PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12) % 12;
+  return { root, ivs: m[3] ? [0, 3, 7] : [0, 4, 7] };
+}
+/** 화음 하나 → 다섯 줄 음(오름차순). prevLow: 앞 화음의 1번 줄(가깝게 이어지게) */
+export function voiceHarp(chord, prevLow = 57) {
+  let pcs = [...new Set(chord.ivs.map((iv) => (chord.root + iv) % 12))];
+  if (pcs.length > 4) pcs = pcs.filter((p) => p !== (chord.root + 7) % 12);
+  let low = null, best = 1e9;
+  for (let m = 50; m <= 64; m++) {
+    if (!pcs.includes(m % 12)) continue;
+    // 앞 줄과 가깝게, 그러면서 너무 낮거나 높아지지 않게(57 근처), 같으면 으뜸음을 바닥에
+    const cost = Math.abs(m - prevLow) + Math.abs(m - 57) * 0.35 + (m % 12 === chord.root ? -0.6 : 0);
+    if (cost < best) { best = cost; low = m; }
+  }
+  const out = [low];
+  for (let m = low + 1; out.length < HARP_N && m < low + 40; m++) if (pcs.includes(m % 12)) out.push(m);
+  return out;
+}
+const harpCache = new WeakMap();
+/** 곡 전체의 하프 줄 계획: [{ beat, dur, strings }] (화음 순서대로, 앞 화음과 가깝게 이어서) */
+export function harpPlan(song) {
+  if (!song) return [];
+  let plan = harpCache.get(song);
+  if (plan) return plan;
+  plan = [];
+  let prevLow = 57;
+  for (const c of song.chordTrack || []) {
+    const strings = voiceHarp(c, prevLow);
+    prevLow = strings[0];
+    plan.push({ beat: c.beat, dur: c.dur, strings });
+  }
+  if (!plan.length) plan.push({ beat: 0, dur: song.beats || 1e9, strings: voiceHarp(keyChord(song.key)) });
+  harpCache.set(song, plan);
+  return plan;
+}
+/** 지금 박의 하프 줄 다섯 음(1번 → 5번, 낮은 음 → 높은 음). 곡이 없으면 HARP_FREE */
+export function harpStrings(song, beat) {
+  if (!song) return HARP_FREE.slice();
+  const plan = harpPlan(song);
+  let k = 0;
+  // 화음이 바뀌기 조금 전(0.12박)부터 다음 화음 줄로 바꿔, 박에 딱 맞춰 뜯어도 새 화음이 나게 합니다
+  for (let i = 0; i < plan.length; i++) if (plan[i].beat <= beat + 0.12) k = i; else break;
+  const p = plan[k];
+  // 곡 앞(첫 화음 전)·화음 없음(N) 구간: 가장 가까운 화음을 그대로 둡니다
+  return p.strings.slice();
+}
+const HARP_STEP = { easy: 1, normal: 1, hard: 0.5 };
+// 1→5→1 로 오르내리는 펼침화음. 화음이 바뀌면 1번 줄부터 다시
+const ARP = [0, 1, 2, 3, 4, 3, 2, 1];
+function harpNotes(song, diff) {
+  const plan = harpPlan(song);
+  const step = pickD(diff, HARP_STEP);
+  const src = [];
+  for (const p of song.chordTrack && song.chordTrack.length ? plan : []) {
+    let k = 0;
+    for (let b = p.beat; b < p.beat + p.dur - 1e-6 && b < song.beats - 0.5; b += step) {
+      const str = ARP[k++ % ARP.length];
+      src.push({ b: round4(b), d: step, m: p.strings[str], v: 0.75, str });
+    }
+  }
+  return thin(src, song, diff).map((n) => ({ ...n, fill: [] }));
+}
+
 /** 곡·악기·난이도 → 그 사람이 따라 할 악보 */
 export function buildPart(song, inst, diff = 'easy') {
   const I = INSTRUMENTS[inst];
@@ -266,6 +344,7 @@ export function buildPart(song, inst, diff = 'easy') {
   if (I.kind === 'baton') notes = batonNotes(song, diff);
   else if (I.kind === 'strike') notes = drumNotes(song, diff);
   else if (I.kind === 'tap') notes = castanetNotes(song, diff);
+  else if (I.kind === 'harp') notes = harpNotes(song, diff);
   else notes = pitchedNotes(song, inst, diff);
   notes.forEach((n, i) => { n.i = i; });
   let lo = 127, hi = 0;
@@ -323,5 +402,7 @@ export const ICONS = {
   trumpet: S(`<path d="M37 33c8 0 13-4 21-11v24c-8-7-13-11-21-11z" ${SOFT}/><path d="M4 33h4M8 30v6"/><path d="M8 33h29"/><path d="M37 33c8 0 13-4 21-11v24c-8-7-13-11-21-11"/><path d="M15 33v7a4 4 0 0 0 4 4h14a4 4 0 0 0 4-4v-7" stroke-width="2.4"/><path d="M20 23v10M26 23v10M32 23v10" stroke-width="3.4"/><path d="M18 21h4M24 21h4M30 21h4" stroke-width="2.6"/>`),
   horn: S(`<circle cx="28" cy="35" r="15" ${SOFT}/><circle cx="28" cy="35" r="15"/><circle cx="28" cy="35" r="8" stroke-width="2.4"/><path d="M40 26c5-4 9-9 12-16 3 5 6 8 9 9-7 2-12 5-16 11"/><path d="M13 35H5" stroke-width="2.4"/><path d="M24 22v-5M30 22v-5" stroke-width="2.4"/>`),
   drum: S(`<ellipse cx="32" cy="38" rx="21" ry="7" ${SOFT}/><ellipse cx="32" cy="38" rx="21" ry="7"/><path d="M11 38v11c0 4 9 7 21 7s21-3 21-7V38"/><path d="M18 43l5 11M29 45l1 11M40 45l-1 11M48 42l-4 11" stroke-width="2"/><path d="M12 8l20 26M52 8 34 33" stroke-width="3.4"/><circle cx="12" cy="8" r="2.6" fill="currentColor" stroke="none"/><circle cx="52" cy="8" r="2.6" fill="currentColor" stroke="none"/>`),
+  organ: S(`<path d="M10 30V14M17 30V9M24 30V12M31 30V6M38 30V12M45 30V9M52 30V14" stroke-width="4"/><rect x="6" y="30" width="52" height="24" rx="3" ${SOFT}/><rect x="6" y="30" width="52" height="24" rx="3"/><path d="M6 40h52" stroke-width="2"/><path d="M14 40v14M22 40v14M30 40v14M38 40v14M46 40v14" stroke-width="1.6"/>`),
+  harp: S(`<path d="M14 56 12 10c10 0 16 4 22 10s14 9 20 8L48 56z" ${SOFT}/><path d="M12 10l2 46h34"/><path d="M12 10c10 0 16 4 22 10s14 9 20 8"/><path d="M14 56 54 28" stroke-width="5"/><path d="M19 14v38M25 16v33M31 19v28M37 24v19M43 27v12" stroke-width="1.6"/>`),
   castanets: S(`<path d="M8 36c0-9 7-15 15-15 7 0 12 5 12 11 0 8-7 14-15 14-7 0-12-4-12-10z" ${SOFT}/><path d="M8 36c0-9 7-15 15-15 7 0 12 5 12 11 0 8-7 14-15 14-7 0-12-4-12-10z"/><path d="M29 30c0-9 7-15 15-15 7 0 12 5 12 11 0 8-7 14-15 14" /><path d="M14 36c2-5 6-8 11-8" stroke-width="2"/><path d="M33 13c3-6 9-7 12-3" stroke-width="2"/><path d="M47 47l3 3M52 42l4 1M42 50l0 4" stroke-width="2.2"/>`),
 };

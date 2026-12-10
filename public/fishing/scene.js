@@ -1581,12 +1581,13 @@ export function createScene(cvEl) {
   }
   // 들어오고 나갈 때마다 장비를 새로 만들고 지우면(예전 방식) 지울 때 셰이더 프로그램도 같이 내려가서,
   // 다음 사람이 들어올 때 반사용 프로그램을 다시 컴파일합니다. 느린 PC·TV 에서는 그때마다 화면이 멈칫했습니다.
-  // 그래서 자리 8개 분을 처음에 다 만들어 두고(반사용까지 미리 컴파일) 보이기/숨기기만 합니다.
+  // 그래서 자리 10개 분을 처음에 다 만들어 두고(반사용까지 미리 컴파일) 보이기/숨기기만 합니다.
   const POOL = [
     { slot: 1, color: '#ff5a5f', name: '1P' }, { slot: 2, color: '#3ab4ff', name: '2P' },
     { slot: 3, color: '#ffc93c', name: '3P' }, { slot: 4, color: '#5ee07a', name: '4P' },
     { slot: 5, color: '#c77dff', name: '5P' }, { slot: 6, color: '#ff8fd1', name: '6P' },
-    { slot: 7, color: '#3ee6d6', name: '7P' }, { slot: 8, color: '#ff9b3d', name: '8P' }
+    { slot: 7, color: '#3ee6d6', name: '7P' }, { slot: 8, color: '#ff9b3d', name: '8P' },
+    { slot: 9, color: '#b6f03c', name: '9P' }, { slot: 10, color: '#f4f6fa', name: '10P' }
   ];
   function makeRig(p) {
     const rod = makeRod(p.color);

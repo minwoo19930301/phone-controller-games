@@ -245,6 +245,8 @@ function haptic(slot, kind, strength) {
 const lastSeen = {};
 const lagEst = {};
 let players = [];
+// 방 정원은 서버(GAMES.baseball.max)가 room·players 로 알려 줍니다. 대기실 자리 칸 수가 이 값을 따릅니다.
+let roomMax = 4;
 const rtts = [];
 function displayRtt() {
   if (!rtts.length) return 40;
@@ -268,6 +270,7 @@ socket.on('connect', () => {
 socket.on('room', async (r) => {
   try { sessionStorage.setItem('pcg-room', r.code); } catch (e) {}
   players = r.players;
+  if (r.max) roomMax = r.max;
   // 서버가 다시 떠서 방이 새로 만들어졌으면 진행 중이던 경기는 대기실로 돌립니다.
   if (r.fresh && game.phase !== 'lobby') backToLobby();
   $('code').textContent = r.code;
@@ -283,6 +286,7 @@ socket.on('room', async (r) => {
 socket.on('players', (p) => {
   const before = new Set(players.map((x) => x.slot));
   players = p.players;
+  if (p.max) roomMax = p.max;
   // 나간 사람의 연습 표시는 지웁니다.
   for (const s of [...tutInfo.keys()]) if (!players.some((x) => x.slot === s)) tutInfo.delete(s);
   for (const pl of players) {
@@ -386,7 +390,7 @@ function renderSlots() {
   const ready = new Set((readySt && readySt.ready) || []);
   const spare = [...bots];
   const cards = [];
-  for (let s = 1; s <= 4; s++) {
+  for (let s = 1; s <= roomMax; s++) {
     const p = players.find((x) => x.slot === s);
     if (p) cards.push({ p, slot: s });
     else if (spare.length) cards.push({ p: spare.shift(), bot: true });

@@ -8,7 +8,8 @@ import { register } from '/common/i18n.js';
 
 const ROWS = [
   // ───── 큰 화면: 대기실 ─────
-  ['1~4인 · 차례로 한 발씩', '1–4 players · One arrow each, in turn', '1〜4人 · 順番に1射ずつ', '1~4人 · 轮流各射一箭'],
+  ['1~6인 · 차례로 한 발씩', '1–6 players · One arrow each, in turn', '1〜6人 · 順番に1射ずつ', '1~6人 · 轮流各射一箭'],
+  ['{n}명 이상은 3엔드 · 한 발 {s}초', '{n}+ players: 3 ends · {s}s per arrow', '{n}人以上は3エンド · 1射{s}秒', '{n}人以上固定3局 · 每箭{s}秒'],
   ['폰으로 겨누고, 시위를 당겼다 놓으면 쏩니다.', 'Aim with your phone, then pull the string and let go.', 'スマホで狙って、弦を引いて放つと射てます。', '用手机瞄准，拉弦后松手即可射箭。'],
   ['폰에서 모두 준비를 누르면 시작해요', 'Starts when everyone taps Ready on their phone', '全員がスマホで準備を押すと始まります', '所有人在手机上点“准备”后开始'],
   ['폰에서 모두 다시 하기를 누르면 새 경기', 'New match when everyone taps Play again', '全員が「もう一度」を押すと新しい試合', '所有人点“再来一局”后开始新比赛'],
@@ -148,7 +149,7 @@ const ROWS = [
   ['잠시만 기다려 주세요.', 'Please wait a moment.', '少々お待ちください。', '请稍等。'],
   ['방을 찾을 수 없어요', "Can't find the room", 'ルームが見つかりません', '找不到房间'],
   ['큰 화면의 QR을 다시 찍어 주세요.', 'Scan the QR on the big screen again.', '大画面のQRをもう一度読み取ってください。', '请重新扫描大屏幕上的二维码。'],
-  ['4명이 꽉 찼어요', 'All 4 seats are taken', '4人で満員です', '4个座位已满'],
+  ['{n}명이 꽉 찼어요', 'All {n} seats are taken', '{n}人で満員です', '{n}个座位已满'],
   ['빈자리가 생기면 다시 찍어 주세요.', 'Scan again when a seat opens up.', '空きが出たらもう一度読み取ってください。', '有空位时请再次扫描。'],
   ['다른 탭에서 열었어요', 'Opened in another tab', '別のタブで開きました', '已在其他标签页打开'],
   ['마지막으로 연 화면에서 조작해요.', 'Play from the screen opened last.', '最後に開いた画面で操作します。', '请在最后打开的页面操作。'],

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07090f">
+<link rel="icon" href="data:,">
+<script src="/common/i18n-wait.js"></script>
+<title>버거 크루</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
+</script>
+<!-- 사전을 공통 사전과 같은 모듈 묶음에서 먼저 등록해, 첫 번역(부팅)이 사전이 다 들어온 뒤에 돌게 합니다 -->
+<script type="module" src="/burger/i18n.js"></script>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div class="vig" id="vig"></div>
+<div id="labels" class="labels"></div>
+
+<!-- 영업 중 HUD -->
+<div id="hud" class="hud hidden">
+  <div class="wallet" id="wallet">
+    <svg class="coin" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#e8b84a" stroke="#a8761d" stroke-width="3"/><circle cx="20" cy="20" r="11" fill="none" stroke="#f7dc8e" stroke-width="2.5"/><path d="M14 22c2 4 10 4 12 0M15 17h10" stroke="#a8761d" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>
+    <b id="walletN" data-i18n="off">0</b>
+    <div class="floats" id="walletFloats"></div>
+  </div>
+  <div class="daybar" id="daybar">
+    <div class="day-track"><i class="day-fill" id="dayFill"></i><svg class="sun" id="daySun" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="8" fill="#ffd45a"/><g stroke="#ffd45a" stroke-width="3" stroke-linecap="round"><path d="M20 3v5M20 32v5M3 20h5M32 20h5M8 8l3.5 3.5M28.5 28.5L32 32M8 32l3.5-3.5M28.5 11.5L32 8"/></g></svg></div>
+    <div class="day-row"><span class="day-lbl" id="dayLbl">영업 중</span><b class="day-time" id="dayTime" data-i18n="off">4:00</b></div>
+  </div>
+  <div class="stats" id="stats">
+    <div class="st-row"><span class="pill orders" id="ordersPill"><span id="ordersTxt">주문 0개</span></span><span class="pill sold"><span id="soldTxt">버거 0개</span></span></div>
+    <div class="meter" id="meter"><i class="meter-fill" id="meterFill"></i><span class="tick t1" style="left:35%"><svg viewBox="0 0 24 24"><path d="M12 2l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8 5.7 21.4l1.5-7.1L1.8 9.4 9 8.6z"/></svg></span><span class="tick t2" style="left:65%"><svg viewBox="0 0 24 24"><path d="M12 2l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8 5.7 21.4l1.5-7.1L1.8 9.4 9 8.6z"/></svg></span><span class="tick t3" style="left:100%"><svg viewBox="0 0 24 24"><path d="M12 2l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8 5.7 21.4l1.5-7.1L1.8 9.4 9 8.6z"/></svg></span></div>
+    <span class="pill missed hidden" id="missedPill"><span id="missedTxt"></span></span>
+  </div>
+  <div class="join"><img id="qrMini" alt=""><div><span class="join-k">참가</span><b id="codeMini">----</b></div></div>
+  <div class="chips" id="chips"></div>
+</div>
+<div id="toast" class="toast"></div>
+<div id="banner" class="banner"><b></b><span></span></div>
+
+<section id="lobby" class="screen">
+  <div class="lobby">
+    <div class="lobby-copy">
+      <div class="eyebrow">1~8인 · 함께 장사</div>
+      <h1 class="wordmark">BURGER<br>CREW</h1>
+      <p class="lede">버거를 쌓아 나르고 돈을 벌어요</p>
+      <div class="slots" id="slots"></div>
+      <div class="setbox" id="setBox"></div>
+      <div class="tutbox" id="tutBox"></div>
+      <div class="hint"><kbd>D</kbd><span>난이도</span><span class="dot"></span><kbd>T</kbd><span>영업 시간</span><span class="dot"></span><kbd>C</kbd><span>이어서 영업</span></div>
+    </div>
+    <div class="range"></div>
+    <div class="lang-box" id="langBox"></div>
+    <div class="sound-chip hidden" id="soundChip">화면을 한 번 눌러 소리 켜기</div>
+    <div class="qr-card">
+      <img id="qr" alt="">
+      <div class="qr-code"><span>방 코드</span><b id="code">----</b></div>
+      <div class="qr-url" id="url"></div>
+      <div class="qr-warn hidden" id="warn">이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.</div>
+    </div>
+  </div>
+</section>
+
+<section id="over" class="screen over-screen hidden">
+  <div class="over">
+    <h1 class="wordmark sm" id="overTitle">영업 끝!</h1>
+    <div class="ostars" id="oStars"><i></i><i></i><i></i></div>
+    <div class="osum">
+      <div class="osales"><svg class="coin" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#e8b84a" stroke="#a8761d" stroke-width="3"/><circle cx="20" cy="20" r="11" fill="none" stroke="#f7dc8e" stroke-width="2.5"/></svg><span id="oSales">매출 0</span></div>
+      <div class="oline" id="oSold">버거 0개 팔았어요</div>
+      <div class="oline" id="oCust">손님 0명 · 놓친 손님 0명</div>
+      <div class="orec" id="oRec"></div>
+    </div>
+    <div class="cards" id="cards"></div>
+    <div class="over-foot">
+      <div class="setbox" id="setBoxOver"></div>
+      <div class="again" id="again">모두 준비하면 다시 열어요</div>
+      <div class="odrop" id="oDrop"></div>
+    </div>
+    <div class="tutbox" id="tutBoxOver"></div>
+  </div>
+</section>
+
+<section id="replaced" class="screen hidden">
+  <div class="over"><h1 class="wordmark sm">다른 화면에서 열었어요</h1><p class="lede">이 방은 마지막으로 연 화면에서 이어져요.</p></div>
+</section>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="/burger/i18n.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>

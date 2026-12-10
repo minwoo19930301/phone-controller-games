@@ -865,7 +865,7 @@ socket.on('no_room', () => {
   }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', () => message('4명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', (d) => message(t('{n}명이 꽉 찼어요', { n: (d && d.max) || 9 }), '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 socket.on('display_status', (d) => {

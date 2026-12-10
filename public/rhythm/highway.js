@@ -163,17 +163,20 @@ export function createHighways(canvas) {
   /** 사람 수에 맞춰 길 위치를 정합니다 */
   function layout(players) {
     const n = Math.max(1, players.length);
-    const gap = n >= 4 ? 22 : 34;
-    const maxW = n === 1 ? 560 : n === 2 ? 480 : n === 3 ? 420 : 380;
-    const totalW = Math.min(W * 0.95, n * maxW + (n - 1) * gap);
+    // 5명부터(최대 10명): 틈을 줄이고 화면 폭을 거의 다 씁니다. 1920 폭에서 10명이면 길 하나가 약 175px.
+    const many = n >= 5;
+    const gap = many ? 12 : n >= 4 ? 22 : 34;
+    const maxW = many ? (W * 0.97 - (n - 1) * gap) / n : n === 1 ? 560 : n === 2 ? 480 : n === 3 ? 420 : 380;
+    const totalW = Math.min(W * (many ? 0.97 : 0.95), n * maxW + (n - 1) * gap);
     const hw = (totalW - (n - 1) * gap) / n;
     const x0 = (W - totalW) / 2;
     const top = Math.max(84, H * 0.1);
     players.forEach((p, i) => {
       const lanes = p.lanes || 4;
       const laneW = hw / lanes;
-      const arrow = Math.min(laneW * 0.88, 120);
-      p.rect = { x: x0 + i * (hw + gap), y: top, w: hw, h: H - top, laneW, arrow, rcy: top + 96 + arrow / 2 };
+      // 정수로 맞춰 화살표 그림 캐시가 크기마다 늘지 않게 합니다
+      const arrow = Math.round(Math.min(laneW * 0.88, 120));
+      p.rect = { x: x0 + i * (hw + gap), y: top, w: hw, h: H - top, laneW, arrow, rcy: top + 96 + arrow / 2, narrow: many && hw < 240 };
     });
   }
 
@@ -208,6 +211,33 @@ export function createHighways(canvas) {
     g.arcTo(x, y + h, x, y, r);
     g.arcTo(x, y, x + w, y, r);
     g.closePath();
+  }
+
+  // 좁은 길(5명 이상)의 머리띠: 첫 줄 = 자리 표시 + 점수, 둘째 줄 = 입력 · 난이도 · 별. 높이는 넓은 머리띠와 같아서 체력 띠·받침 위치는 그대로입니다.
+  function drawHeadNarrow(p, R, hy, lanes) {
+    const { x, w } = R;
+    const fx = p.fx;
+    const bw = (p.name || '').length > 2 ? 44 : 36;
+    g.fillStyle = p.color;
+    roundRect(x + 8, hy - 2, bw, 24, 8);
+    g.fill();
+    g.fillStyle = '#0b1220';
+    g.font = `400 18px ${ANTON}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(p.name || `${p.slot}P`, x + 8 + bw / 2, hy + 11);
+    g.textAlign = 'right';
+    g.fillStyle = '#fff';
+    g.font = `400 ${w < 160 ? 18 : 21}px ${ANTON}`;
+    const shown = fx ? Math.round(fx.scoreShown) : 0;
+    g.fillText(shown.toLocaleString('en-US'), x + w - 10, hy + 11, w - bw - 24);
+    const modeTxt = p.input === 'motion' ? '모션' : lanes === 5 ? '패드 5키' : '패드';
+    const mode = p.bot ? t('{mode} · 봇', { mode: modeTxt }) : p.keys ? t('{mode} · 키보드', { mode: modeTxt }) : t(modeTxt);
+    g.textAlign = 'left';
+    g.font = `800 12px ${SANS}`;
+    g.fillStyle = '#e8eef8';
+    const line = `${mode} · ${t('{d} · ★{k}', { d: DIFF_KO[p.diff] || '보통', k: p.stars || 1 })}`;
+    g.fillText(line, x + 10, hy + 33, w - 20);
   }
 
   // ---------- 한 사람 길 ----------
@@ -275,27 +305,30 @@ export function createHighways(canvas) {
 
     // 머리띠: 1P · 입력 · 난이도 · 점수
     const hy = y + 12;
-    g.fillStyle = p.color;
-    roundRect(x + 12, hy, 54, 34, 10);
-    g.fill();
-    g.fillStyle = '#0b1220';
-    g.font = `400 24px ${ANTON}`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(p.name || `${p.slot}P`, x + 39, hy + 18);
-    g.textAlign = 'left';
-    g.fillStyle = '#e8eef8';
-    g.font = `800 15px ${SANS}`;
-    const modeTxt = p.input === 'motion' ? '모션' : lanes === 5 ? '패드 5키' : '패드';
-    g.fillText(p.bot ? t('{mode} · 봇', { mode: modeTxt }) : p.keys ? t('{mode} · 키보드', { mode: modeTxt }) : t(modeTxt), x + 76, hy + 10);
-    g.fillStyle = '#9fb0cc';
-    g.font = `700 13px ${SANS}`;
-    g.fillText(t('{d} · ★{k}', { d: DIFF_KO[p.diff] || '보통', k: p.stars || 1 }), x + 76, hy + 28);
-    g.textAlign = 'right';
-    g.fillStyle = '#fff';
-    g.font = `400 ${w < 300 ? 24 : 30}px ${ANTON}`;
-    const shown = fx ? Math.round(fx.scoreShown) : 0;
-    g.fillText(shown.toLocaleString('en-US').padStart(7, ' '), x + w - 14, hy + 19);
+    if (R.narrow) drawHeadNarrow(p, R, hy, lanes);
+    else {
+      g.fillStyle = p.color;
+      roundRect(x + 12, hy, 54, 34, 10);
+      g.fill();
+      g.fillStyle = '#0b1220';
+      g.font = `400 24px ${ANTON}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(p.name || `${p.slot}P`, x + 39, hy + 18);
+      g.textAlign = 'left';
+      g.fillStyle = '#e8eef8';
+      g.font = `800 15px ${SANS}`;
+      const modeTxt = p.input === 'motion' ? '모션' : lanes === 5 ? '패드 5키' : '패드';
+      g.fillText(p.bot ? t('{mode} · 봇', { mode: modeTxt }) : p.keys ? t('{mode} · 키보드', { mode: modeTxt }) : t(modeTxt), x + 76, hy + 10);
+      g.fillStyle = '#9fb0cc';
+      g.font = `700 13px ${SANS}`;
+      g.fillText(t('{d} · ★{k}', { d: DIFF_KO[p.diff] || '보통', k: p.stars || 1 }), x + 76, hy + 28);
+      g.textAlign = 'right';
+      g.fillStyle = '#fff';
+      g.font = `400 ${w < 300 ? 24 : 30}px ${ANTON}`;
+      const shown = fx ? Math.round(fx.scoreShown) : 0;
+      g.fillText(shown.toLocaleString('en-US').padStart(7, ' '), x + w - 14, hy + 19);
+    }
 
     // 체력 띠
     const ly = hy + 44, lw = w - 24;
@@ -460,6 +493,8 @@ export function createHighways(canvas) {
 
     // 판정 글자 + 콤보
     const midY = R.rcy + Math.min(220, (H - R.rcy) * 0.36);
+    // 좁은 길(5명 이상)에서는 판정·콤보 글자를 길 폭에 비해 조금 크게 잡아 멀리서도 읽히게 합니다
+    const popK = R.narrow ? 0.19 : 0.15, comboK = R.narrow ? 0.17 : 0.14;
     if (fx && fx.popup) {
       const age = now - fx.popup.t;
       if (age < 0.75) {
@@ -467,7 +502,7 @@ export function createHighways(canvas) {
         const cols = JCOL[j] || JCOL.good;
         const pop = age < 0.08 ? 1.35 - (age / 0.08) * 0.35 : 1;
         const a = age > 0.5 ? 1 - (age - 0.5) / 0.25 : 1;
-        const fs = Math.min(w * 0.15, 54) * pop;
+        const fs = Math.min(w * popK, 54) * pop;
         g.save();
         g.globalAlpha = a;
         g.translate(x + w / 2, midY);
@@ -488,9 +523,9 @@ export function createHighways(canvas) {
       }
     }
     if (st && st.combo >= 4) {
-      const cy = midY + Math.min(w * 0.15, 54) * 0.98;
+      const cy = midY + Math.min(w * popK, 54) * 0.98;
       const cp = fx ? fx.comboPop : 0;
-      const fs = Math.min(w * 0.14, 48) * (1 + cp * 0.18);
+      const fs = Math.min(w * comboK, 48) * (1 + cp * 0.18);
       g.save();
       g.textAlign = 'center';
       g.textBaseline = 'middle';
@@ -500,7 +535,7 @@ export function createHighways(canvas) {
       g.strokeText(String(st.combo), x + w / 2, cy);
       g.fillStyle = '#ffffff';
       g.fillText(String(st.combo), x + w / 2, cy);
-      g.font = `400 ${Math.round(fs * 0.32)}px ${ANTON}`;
+      g.font = `400 ${Math.max(11, Math.round(fs * 0.32))}px ${ANTON}`;
       g.fillStyle = rgba(p.color, 0.95);
       g.fillText('COMBO', x + w / 2, cy + fs * 0.62);
       g.restore();
@@ -512,7 +547,7 @@ export function createHighways(canvas) {
       g.textAlign = 'center';
       g.font = `400 ${Math.min(w * 0.14, 46)}px ${ANTON}`;
       g.fillStyle = '#ffe27a';
-      g.fillText(`${fx.milestone.n} COMBO!`, x + w / 2, R.rcy + R.arrow * 0.9 + age * 30);
+      g.fillText(`${fx.milestone.n} COMBO!`, x + w / 2, R.rcy + R.arrow * 0.9 + age * 30, w - 12);
       g.restore();
     }
 
@@ -523,11 +558,11 @@ export function createHighways(canvas) {
       g.fill();
       g.textAlign = 'center';
       g.fillStyle = '#fff';
-      g.font = `800 20px ${SANS}`;
-      g.fillText(t('연결이 끊겼어요'), x + w / 2, H * 0.5);
+      g.font = `800 ${R.narrow ? 16 : 20}px ${SANS}`;
+      g.fillText(t('연결이 끊겼어요'), x + w / 2, H * 0.5, w - 16);
       g.fillStyle = '#9fb0cc';
-      g.font = `700 15px ${SANS}`;
-      g.fillText(t('다시 들어오면 이어서 해요'), x + w / 2, H * 0.5 + 26);
+      g.font = `700 ${R.narrow ? 12 : 15}px ${SANS}`;
+      g.fillText(t('다시 들어오면 이어서 해요'), x + w / 2, H * 0.5 + (R.narrow ? 22 : 26), w - 16);
     }
     g.restore();
   }

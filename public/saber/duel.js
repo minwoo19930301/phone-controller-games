@@ -37,7 +37,7 @@ export const KIND_TEXT = {
   overhead: { main: '위 막기', sub: '' },
   thrust: { main: '찌르기', sub: '' }
 };
-const ROBOT_NAMES = ['KR-07', 'KR-12', 'KR-21', 'KR-33'];
+const ROBOT_NAMES = ['KR-07', 'KR-12', 'KR-21', 'KR-33', 'KR-41', 'KR-48', 'KR-52', 'KR-60', 'KR-66', 'KR-74'];
 const PARRY_PTS = 20;
 const STRIKE_PTS = 25;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -124,20 +124,25 @@ export function createDuel(ctx) {
     return T;
   }
 
-  const L = (P) => DUEL_LEVEL[P.duel ? P.duel.level : ctx.level(P)] || DUEL_LEVEL.normal;
+  // ctx.tune(P, lv): 인원 보정(한 공간이면 슬로우 없음·판정 창 넓힘, 8명부터 한 단계 위). 없으면 표 그대로.
+  const tuned = (P, level) => {
+    const lv = DUEL_LEVEL[level] || DUEL_LEVEL.normal;
+    return ctx.tune ? ctx.tune(P, lv) : lv;
+  };
+  const L = (P) => (P.duel ? P.duel.lv : tuned(P, ctx.level(P)));
 
   // ---------- 준비 ----------
   function setup(P, o = {}) {
     clear(P);
     const level = ctx.level(P);
-    const lv = DUEL_LEVEL[level] || DUEL_LEVEL.normal;
+    const lv = tuned(P, level);
     const R = acquire();
     const tel = acquireTel();
     R.state.power = 0;
     R.state.trailInit = false;
     R.root.position.set(P.sx, 0, ROBOT_Z - (o.walk === false ? 0 : 2.8));
     const D = {
-      R, tel, level, hp: lv.robotHp, max: lv.robotHp, hpShown: lv.robotHp, name: ROBOT_NAMES[P.station] || 'KR-00',
+      R, tel, level, lv, hp: lv.robotHp, max: lv.robotHp, hpShown: lv.robotHp, name: ROBOT_NAMES[P.station] || 'KR-00',
       state: o.walk === false ? 'guard' : 'enter', t: 0, dur: o.walk === false ? 1.2 : 2.3, kind: null, attackId: 0, comboLeft: 0, comboN: 0,
       pose: copyPose(o.walk === false ? POSES.guard : POSES.carry), out: copyPose(POSES.guard), anim: null, impact: null,
       powerT: o.walk === false ? 1 : 0, hurtK: 0, hurtSide: 1, shake: 0, eyeFlash: 0, coreK: 0, stopUntil: 0,

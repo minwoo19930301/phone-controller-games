@@ -1,4 +1,4 @@
-// 배스 낚시 큰 화면(1인칭 · 늘 열린 호수). 폰 1~8대가 같은 물에서 동시에, 동작으로 낚시합니다.
+// 배스 낚시 큰 화면(1인칭 · 늘 열린 호수). 폰 1~10대가 같은 물에서 동시에, 동작으로 낚시합니다.
 // 대기실·시간 제한 없이 QR 을 찍으면 바로 자리가 생기고, 나가면 15초 뒤 자리가 비워집니다.
 // 서버는 방과 이벤트만 중계하고 판정은 모두 여기서 합니다.
 import { createScene } from './scene.js';
@@ -21,9 +21,11 @@ const SLOT_INFO = {
   5: { name: '5P', color: '#c77dff' },
   6: { name: '6P', color: '#ff8fd1' },
   7: { name: '7P', color: '#3ee6d6' },
-  8: { name: '8P', color: '#ff9b3d' }
+  8: { name: '8P', color: '#ff9b3d' },
+  9: { name: '9P', color: '#b6f03c' },
+  10: { name: '10P', color: '#f4f6fa' }
 };
-const MAX_ANGLERS = 8;
+const MAX_ANGLERS = 10;
 // 꽝: 가까이(이 거리 안) 던진 찌를 감아 올리면 가끔 물건이 딸려 옵니다.
 const JUNK_NEAR = 9;
 const JUNK_CHANCE = 0.18;
@@ -37,7 +39,7 @@ const HEARTBEAT_MS = 5000;
 const $ = (id) => document.getElementById(id);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const params = new URLSearchParams(location.search);
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 8);
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_ANGLERS);
 const DEBUG = params.has('debug');
 const FISH_N = clamp(parseInt(params.get('fish'), 10) || POP, 1, 30);
 const RD = Math.PI / 180;
@@ -215,7 +217,7 @@ function syncRoster() {
   }
   view.setPlayers(anglers().map((a) => ({ slot: a.slot, color: a.color, name: a.name })));
   // 사람이 많을수록 물고기도 늘립니다(4명까지 기본, 그 위로 한 명당 2마리)
-  pond.setTarget(clamp(FISH_N + Math.max(0, anglers().length - 4) * 2, FISH_N, FISH_N + 8));
+  pond.setTarget(clamp(FISH_N + Math.max(0, anglers().length - 4) * 2, FISH_N, FISH_N + 12));
   renderBoard();
   renderSeats();
 }
@@ -1431,6 +1433,12 @@ function renderBoard() {
   $('rec').classList.toggle('hidden', !rec);
   $('board').classList.toggle('hidden', !list.length && !rec);
 }
+// 밝은 카드 위에서 잘 안 보이는 색인지(#rrggbb 상대 밝기)
+function isLight(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  if (!Number.isFinite(n)) return false;
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255 > 0.85;
+}
 function renderSeats() {
   const box = $('seats');
   box.innerHTML = '';
@@ -1439,6 +1447,7 @@ function renderSeats() {
     const i = document.createElement('i');
     i.style.setProperty('--c', SLOT_INFO[s].color);
     if (taken.has(s)) i.className = game.players.get(s).bot ? 'on bot' : 'on';
+    if (isLight(SLOT_INFO[s].color)) i.classList.add('light');
     box.appendChild(i);
   }
   const phones = serverPlayers.length;

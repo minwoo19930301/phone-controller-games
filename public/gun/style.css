@@ -105,6 +105,16 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 @media (max-width: 1100px) {
   .cards { flex-wrap: wrap; } .card { flex-basis: 22%; }
 }
+/* 7~10명: 카드를 줄이고, 좁으면 다섯 장씩 두 줄 */
+.cards.many { gap: 6px; padding: 0 12px 12px; }
+.cards.many .card { padding: 6px 8px 7px; border-radius: 10px; }
+.cards.many .card .nm { font-size: 17px; }
+.cards.many .card .sc { font-size: 18px; }
+.cards.many .card .hpbar { margin: 5px 0 4px; }
+.cards.many .card .meta { font-size: 10px; }
+@media (max-width: 1400px) {
+  .cards.many { flex-wrap: wrap; } .cards.many .card { flex: 0 1 calc(20% - 6px); }
+}
 
 /* ---------- 카운트·배너 ---------- */
 .count { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%) scale(0.6); opacity: 0; pointer-events: none; z-index: 7;
@@ -166,7 +176,7 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .rules div { display: flex; align-items: baseline; gap: 8px; padding: 10px 16px; border-radius: 14px; border: 1px dashed rgba(255, 122, 92, 0.32); }
 .rules b { font-family: var(--display); font-weight: 400; font-size: 26px; color: var(--accent); }
 .rules span { font-size: 13px; font-weight: 700; color: var(--dim); }
-.slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+.slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 16px; }
 .slot { position: relative; height: 62px; border-radius: 12px; border: 2px dashed rgba(255, 255, 255, 0.2); display: flex; flex-direction: column;
   align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.4); font-weight: 700; font-size: 15px; transition: all 0.3s; }
 .slot b { font-family: var(--display); font-weight: 400; font-size: 24px; line-height: 1; }
@@ -216,7 +226,7 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
   .range { display: none; }
   .steps { grid-template-columns: 1fr; }
   .rules { grid-template-columns: repeat(2, auto); }
-  .slots { grid-template-columns: repeat(4, 1fr); }
+  .slots { grid-template-columns: repeat(5, 1fr); }
   .qr-card { width: 280px; }
   .podium .num { min-width: 48px; }
 }
@@ -230,6 +240,8 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .diff[data-d="easy"] { background: #5ee07a; }
 .diff[data-d="hard"] { background: #ff7a59; }
 .eyebrow .diff { margin-left: 12px; vertical-align: 2px; letter-spacing: 0.02em; }
+.ntag { padding: 2px 9px; border-radius: 999px; font: 800 12px/1.5 var(--sans); font-style: normal; color: #fff; background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28); }
 .setbox { max-width: 720px; margin: 0 0 16px; }
 .setbox .pcgs-panel { --pcgs-accent: var(--accent); }
 /* 대기실 왼쪽 칸이 좁아 난이도 설명이 잘리지 않게 두 줄까지 */

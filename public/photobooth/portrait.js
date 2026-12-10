@@ -1,7 +1,7 @@
 // 가짜 셀카 봇 사진(3D): 사람 키트(hero)로 만든 사람을 사진관 벨벳 커튼 앞에 세우고, 폰 셀카처럼 찍어 2D 캔버스에 옮깁니다.
 // avatar.js 가 처음 쓰일 때 불러옵니다(봇 ?bots=N, 폰 시험 카메라 ?fakecam=1 에서만). 진짜 카메라 사진에는 손대지 않습니다.
 //
-// 자리(1~4P)마다 생김새가 정해져 있고, 포즈 미션(브이·볼하트·꽃받침·엄지 척·파이팅·단체 손하트 …)은 팔 IK·손 모양·소품(선글라스·혀)으로 만듭니다.
+// 자리(1~10P)마다 생김새가 정해져 있고, 포즈 미션(브이·볼하트·꽃받침·엄지 척·파이팅·단체 손하트 …)은 팔 IK·손 모양·소품(선글라스·혀)으로 만듭니다.
 // 표정은 키트가 만들 때 정하므로 표정별로 한 사람씩 따로 만듭니다(웃음 → 놀람 → 무표정 순서로 한가할 때 하나씩).
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -13,9 +13,20 @@ const LOOK = {
   1: { skin: '#e2b190', hair: { style: 'long', color: '#3b2a24' }, top: { type: 'tshirt', color: '#ff5a5f' }, bottom: { type: 'jeans', color: '#3d4f73' }, body: 'slim', height: 1.66, stubble: 0, curtain: '#e08a9c', yaw: 0.12 },
   2: { skin: '#e2b08c', hair: { style: 'short', color: '#16141a' }, top: { type: 'tracksuit', color: '#3ab4ff' }, bottom: { type: 'trousers', color: '#2c3441' }, body: 'average', height: 1.78, stubble: 0.25, curtain: '#7fb0d8', yaw: -0.1 },
   3: { skin: '#d9a585', hair: { style: 'curly', color: '#9a4f26' }, top: { type: 'shirt', color: '#ffc93c' }, bottom: { type: 'jeans', color: '#4a5f86' }, body: 'slim', height: 1.64, stubble: 0, curtain: '#b58ac9', yaw: 0.16 },
-  4: { skin: '#c99068', hair: { style: 'bun', color: '#2a1e1a' }, top: { type: 'polo', color: '#5ee07a' }, bottom: { type: 'trousers', color: '#3a3f4a' }, body: 'average', height: 1.7, stubble: 0, curtain: '#7cc0a0', yaw: -0.14 }
+  4: { skin: '#c99068', hair: { style: 'bun', color: '#2a1e1a' }, top: { type: 'polo', color: '#5ee07a' }, bottom: { type: 'trousers', color: '#3a3f4a' }, body: 'average', height: 1.7, stubble: 0, curtain: '#7cc0a0', yaw: -0.14 },
+  // 5~10P: 윗옷은 자리 색(/common/settings.js PLAYER_COLORS)
+  5: { skin: '#e8bc9a', hair: { style: 'ponytail', color: '#2b201b' }, top: { type: 'tshirt', color: '#c77dff' }, bottom: { type: 'jeans', color: '#34405e' }, body: 'slim', height: 1.63, stubble: 0, curtain: '#a98fd0', yaw: 0.1 },
+  6: { skin: '#d6a080', hair: { style: 'short', color: '#3a2a20' }, top: { type: 'polo', color: '#ff8fd1' }, bottom: { type: 'trousers', color: '#30343d' }, body: 'average', height: 1.75, stubble: 0.15, curtain: '#e3a0c4', yaw: -0.12 },
+  7: { skin: '#c4906c', hair: { style: 'curly', color: '#1c1613' }, top: { type: 'tshirt', color: '#3ee6d6' }, bottom: { type: 'jeans', color: '#3f4c6b' }, body: 'average', height: 1.72, stubble: 0, curtain: '#78c4c0', yaw: 0.14 },
+  8: { skin: '#e4b896', hair: { style: 'long', color: '#5a3a26' }, top: { type: 'shirt', color: '#ff9b3d' }, bottom: { type: 'trousers', color: '#2f3540' }, body: 'slim', height: 1.65, stubble: 0, curtain: '#e0a878', yaw: -0.1 },
+  9: { skin: '#dcaa88', hair: { style: 'short', color: '#121014' }, top: { type: 'tracksuit', color: '#b6f03c' }, bottom: { type: 'trousers', color: '#2c3038' }, body: 'slim', height: 1.8, stubble: 0.3, curtain: '#a6c87a', yaw: 0.12 },
+  10: { skin: '#cf9a76', hair: { style: 'bun', color: '#3a2620' }, top: { type: 'shirt', color: '#f4f6fa' }, bottom: { type: 'jeans', color: '#384868' }, body: 'average', height: 1.68, stubble: 0, curtain: '#a8b0c0', yaw: -0.15 }
 };
-const lookOf = (slot) => LOOK[((Number(slot) || 1) - 1) % 4 + 1];
+const LOOKS = Object.keys(LOOK).length;
+const slotOf = (slot) => ((Number(slot) || 1) - 1) % LOOKS + 1;
+const lookOf = (slot) => LOOK[slotOf(slot)];
+// 5P 부터는 웃는 얼굴 하나만 만듭니다(봇 10명이 표정마다 따로 만들어지면 hero 30명이라 화면이 멈춤).
+const faceFor = (slot, face) => (slot > 4 ? 'smile' : face);
 // 표정(키트 face.ex 값)
 const FACES = {
   smile: { smile: 3, open: 0.4 }, // 키트 기본(1)은 작은 칸에서 안 보여 입꼬리를 더 올리고 입을 벌려 윗니가 보이게(3 넘게는 더 달라지지 않음)
@@ -358,9 +369,9 @@ export function setBuildGate(fn) {
 }
 /** 이 판에서 쓸 포즈들의 표정을 미리 만들어 둡니다(웃음 먼저). 필요 없는 표정은 만들지 않습니다. */
 export function prewarm(slots, poses) {
-  for (const slot of slots) wantPerson(((Number(slot) || 1) - 1) % 4 + 1, 'smile');
+  for (const slot of slots) wantPerson(slotOf(slot), 'smile');
   const faces = [...new Set((poses || []).map((p) => gestureOf(p).face))].filter((f) => f !== 'smile');
-  for (const f of faces) for (const slot of slots) wantPerson(((Number(slot) || 1) - 1) % 4 + 1, f);
+  for (const f of faces) for (const slot of slots) if (faceFor(slotOf(slot), f) === f) wantPerson(slotOf(slot), f);
 }
 function buildPerson(k) {
   const [slotS, face] = k.split(':');
@@ -522,9 +533,9 @@ function frameCamera(P, G, aspect) {
 
 /** 이 자리의 사람이 다 만들어졌는지(pose 를 주면 그 포즈 표정까지) */
 export function ready(slot, pose) {
-  const s = ((Number(slot) || 1) - 1) % 4 + 1;
+  const s = slotOf(slot);
   if (!people.has(`${s}:smile`)) return false;
-  return pose ? people.has(`${s}:${gestureOf(pose).face}`) : true;
+  return pose ? people.has(`${s}:${faceFor(s, gestureOf(pose).face)}`) : true;
 }
 
 /**
@@ -532,12 +543,13 @@ export function ready(slot, pose) {
  * o: { slot, t(초), pose, still }
  */
 export function drawPortrait(ctx, w, h, o = {}) {
-  const slot = ((Number(o.slot) || 1) - 1) % 4 + 1;
+  const slot = slotOf(o.slot);
   const G = gestureOf(o.pose);
+  const face = faceFor(slot, G.face);
   // 지금 그릴 표정만 부탁합니다(예전엔 놀람·무표정까지 미리 만들어 hero 12명을 만들며 화면이 멈췄음).
-  wantPerson(slot, G.face, true);
+  wantPerson(slot, face, true);
   wantPerson(slot, 'smile', true);
-  const P = people.get(`${slot}:${G.face}`) || people.get(`${slot}:smile`);
+  const P = people.get(`${slot}:${face}`) || people.get(`${slot}:smile`);
   if (!P) return false;
   const t0 = performance.now();
   const { renderer, scene, curtain, camera, cv } = init();

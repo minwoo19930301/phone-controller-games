@@ -296,7 +296,17 @@ export function createScene(cv, track) {
   }
 
   // ---------- 카메라와 화면 분할 ----------
-  const cams = [0, 1, 2, 3].map(() => new THREE.PerspectiveCamera(65, 1, 0.05, 2600));
+  // 화면 칸은 최대 9개(3x3, 사람 9명). 칸마다 카메라 하나.
+  const cams = Array.from({ length: 9 }, () => new THREE.PerspectiveCamera(65, 1, 0.05, 2600));
+  // 칸이 5개 이상이면 한 프레임에 장면을 5~9번 그리므로 픽셀 배율을 1로 낮춥니다(칸이 작아 화질 차이는 거의 안 보임).
+  const DPR_FULL = Math.min(window.devicePixelRatio || 1, 1.5);
+  let dprNow = DPR_FULL;
+  function setDpr(v) {
+    if (v === dprNow) return;
+    dprNow = v;
+    renderer.setPixelRatio(v);
+    resize();
+  }
   function resize() {
     renderer.setSize(window.innerWidth, window.innerHeight, false);
   }
@@ -310,6 +320,7 @@ export function createScene(cv, track) {
   function render(views) {
     const H = window.innerHeight;
     const low = views.length >= 3;
+    setDpr(views.length >= 5 ? 1 : DPR_FULL);
     // 월드 행렬은 프레임마다 한 번만 풉니다(칸마다 renderer.render 가 장면 전체를 다시 풀지 않게). 칸 사이에는 보이기·떼어 붙이기만 바뀝니다.
     // 운전자 단계: 화면이 1~2칸이면 1인칭은 고급, 바깥 카트는 칸마다 그 카메라에서 가장 가까운 한 대(LOD_NEAR m 안)만 고급.
     // 프레임마다 한 번 정해 칸 사이에 벌을 갈아 끼우지 않습니다. 3~4칸이면 전부 중간 단계, 관중도 절반 남짓만 그립니다.
@@ -374,5 +385,5 @@ export function createScene(cv, track) {
   }
 
   warm(cams[0]);
-  return { render, update, setRoster, refreshRacer, puffs, renderer, scene, THREE, stats };
+  return { render, update, setRoster, refreshRacer, puffs, renderer, scene, THREE, stats, dpr: () => dprNow };
 }

@@ -19,13 +19,13 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
 
 1. **Open on a Big Screen** — Visit [**phone-controller-games.pages.dev**](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
 2. **Scan the QR Code** — Point your phone camera at the screen QR code to join the room instantly in your mobile browser.
-3. **Play with Motion & Touch** — Your phone streams gyroscope/accelerometer & touch input at ~60Hz while the big screen renders the 3D action for **1–4 players** (up to **8 players** in Fishing, Zombie Gun, and Tug of War).
+3. **Play with Motion & Touch** — Your phone streams gyroscope/accelerometer & touch input at ~60Hz while the big screen renders the 3D action for **1–4 players** (up to **8 players** in Fishing, Zombie Gun, Tug of War, and Burger Crew).
 
 > **Note:** Game servers run on free Render instances and sleep when idle; first load may take ~30–60 seconds to wake up.
 
 ---
 
-## Games (16 Titles)
+## Games (17 Titles)
 
 <table>
   <tr>
@@ -55,7 +55,7 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
   <tr>
     <td width="50%" valign="top">
       <img src="public/previews/bowling.gif" alt="Bowl Night" width="100%"><br>
-      <strong>Bowl Night</strong> (<code>/bowling/</code>) • 1–4P<br>
+      <strong>Bowl Night</strong> (<code>/bowling/</code>) • 1–6P<br>
       Ten-pin bowling with custom pin physics, wrist-twist hook curves, and 5/10-frame modes.
     </td>
     <td width="50%" valign="top">
@@ -120,8 +120,15 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/photobooth.gif" alt="Photo Booth" width="100%"><br>
-      <strong>Photo Booth</strong> (<code>/photobooth/</code>) • 1–4P<br>
+      <strong>Photo Booth</strong> (<code>/photobooth/</code>) • 1–10P<br>
       4-cut party photo booth controlled from phones with live drawing, stickers, and instant download.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="public/previews/burger.gif" alt="Burger Crew" width="100%"><br>
+      <strong>Burger Crew</strong> (<code>/burger/</code>) • 1–8P<br>
+      Co-op burger shop: drag your thumb to haul patties and burgers, serve customers, and spend the cash on upgrades.
     </td>
   </tr>
 </table>

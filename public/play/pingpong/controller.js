@@ -1038,7 +1038,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     }
     message('방을 찾을 수 없습니다', '큰 화면의 QR을 다시 찍어 주십시오.');
   });
-  socket.on('room_full', () => message('4명이 꽉 찼습니다', '빈자리가 생기면 다시 찍어 주십시오.'));
+  socket.on('room_full', (d) => message(`${(d && d.max) || 4}명이 꽉 찼습니다`, '빈자리가 생기면 다시 찍어 주십시오.'));
   socket.on('replaced', () => message('다른 탭에서 열었습니다', '마지막으로 연 화면에서 조작합니다.'));
   socket.on('room_closed', () => message('방이 닫혔습니다', '큰 화면의 새 QR을 찍어 주십시오.'));
 

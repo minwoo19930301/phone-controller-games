@@ -76,6 +76,19 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .sheets.dense .fr .mk i { min-width: 19px; height: 21px; font-size: 17px; }
 .sheets.dense .fr .sc { font-size: 24px; }
 .sheets.dense .who { width: 108px; }
+/* 5~6명: 줄마다 한 줄 높이로 줄여서 레인이 가려지지 않게(점수는 왼쪽, 표시는 오른쪽) */
+.sheets.crowd { gap: 3px; bottom: 10px; }
+.sheets.crowd .srow { padding: 2px; border-radius: 9px; gap: 3px; }
+.sheets.crowd .who { width: 92px; padding: 0 8px; flex-direction: row; align-items: center; justify-content: space-between; }
+.sheets.crowd .who b { font-size: 19px; }
+.sheets.crowd .who small { margin-top: 0; font-size: 10px; }
+.sheets.crowd .fr { height: 30px; flex-direction: row; align-items: center; border-radius: 6px; }
+.sheets.crowd .fr .no { top: 50%; transform: translateY(-50%); left: 4px; font-size: 9px; }
+.sheets.crowd .fr .mk { order: 2; height: auto; padding: 0 3px 0 0; }
+.sheets.crowd .fr .mk i { min-width: 17px; height: 18px; font-size: 14px; border-radius: 4px; }
+.sheets.crowd .fr .sc { order: 1; font-size: 19px; padding-left: 12px; }
+.sheets.crowd .tot { width: 78px; border-radius: 6px; }
+.sheets.crowd .tot b { font-size: 24px; }
 
 /* ---------- 배너·카운트 ---------- */
 .banner { position: fixed; left: 0; right: 0; top: 17%; z-index: 7; text-align: center; pointer-events: none; opacity: 0; transform: translateY(14px) scale(0.96); transition: opacity 0.3s, transform 0.45s cubic-bezier(.2, 1.3, .4, 1); }
@@ -105,7 +118,7 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .wordmark { margin: 0; font-family: var(--display); font-weight: 400; font-size: clamp(60px, 7.6vw, 124px); line-height: 0.92; letter-spacing: 0.02em; text-shadow: 0 0 50px rgba(255, 150, 60, 0.45); }
 .wordmark.sm { font-family: var(--sans); font-weight: 900; font-size: 60px; letter-spacing: -0.03em; text-shadow: none; }
 .lede { margin: 16px 0 20px; font-size: 20px; color: #d9e0f0; line-height: 1.55; max-width: 62ch; }
-.slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+.slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
 .slot { position: relative; height: 62px; border-radius: 12px; border: 2px dashed rgba(255, 255, 255, 0.2); display: flex; flex-direction: column; align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.4); font-weight: 700; font-size: 15px; transition: all 0.3s; }
 .slot b { font: 400 24px/1 var(--display); }
 .slot small { font-size: 10.5px; font-weight: 800; color: var(--dim); margin-top: 4px; white-space: nowrap; }
@@ -148,6 +161,16 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .podium .num span { display: block; color: var(--dim); font-size: 11px; font-weight: 700; margin-top: 3px; }
 .podium .num.big { min-width: 120px; }
 .podium .num.big b { font-size: 40px; color: var(--fg); }
+/* 5~6명: 결과 줄을 낮춰 아래 설정 칸과 겹치지 않게 */
+.podium.crowd { gap: 5px; margin: 14px 0 14px; }
+.podium.crowd .r { padding: 5px 18px; border-radius: 12px; }
+.podium.crowd .r:first-child { padding: 9px 18px; }
+.podium.crowd .rank { font-size: 26px; }
+.podium.crowd .r:first-child .rank { font-size: 34px; }
+.podium.crowd .who { font-size: 24px; }
+.podium.crowd .num b { font-size: 20px; }
+.podium.crowd .num span { margin-top: 1px; font-size: 10px; }
+.podium.crowd .num.big b { font-size: 30px; }
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 .over-foot { display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap; }
 .over-foot .setbox { margin: 0; max-width: 520px; }

@@ -5,7 +5,8 @@ import { register } from '/common/i18n.js';
 
 const ROWS = [
   // ───────── 큰 화면: 대기실 ─────────
-  ['1~8인 · 한 화면', '1–8 players · one screen', '1〜8人 · 1画面', '1~8人 · 同屏'],
+  ['1~10인 · 한 화면', '1–10 players · one screen', '1〜10人 · 1画面', '1~10人 · 同屏'],
+  ['{n}명 난이도', '{n}-player difficulty', '{n}人用の難易度', '{n}人难度'],
   ['폰을 겨누고 좀비를 쏴요.', 'Aim your phone and shoot zombies.', 'スマホを向けてゾンビを撃とう。', '用手机瞄准，射击僵尸。'],
   ['화면을 한 번 눌러 소리 켜기', 'Click the screen once to turn on sound', '画面を一度タップして音を出す', '点一下屏幕以开启声音'],
   ['남은 좀비', 'Zombies left', 'ゾンビ残り', '剩余僵尸'],
@@ -100,7 +101,7 @@ const ROWS = [
   ['잠시만 기다려 주세요.', 'Please wait a moment.', '少々お待ちください。', '请稍等。'],
   ['방을 찾을 수 없어요', 'Room not found', 'ルームが見つかりません', '找不到房间'],
   ['큰 화면의 QR을 다시 찍어 주세요.', 'Scan the QR code on the big screen again.', '大画面のQRをもう一度読み取ってください。', '请重新扫描大屏幕上的二维码。'],
-  ['8명이 꽉 찼어요', 'All 8 seats are taken', '8人で満員です', '8个位置已满'],
+  ['{n}명이 꽉 찼어요', 'All {n} seats are taken', '{n}人で満員です', '{n}个位置已满'],
   ['빈자리가 생기면 다시 찍어 주세요.', 'Scan again when a seat opens up.', '空きができたらもう一度読み取ってください。', '有空位时请再扫描。'],
   ['다른 탭에서 열었어요', 'Opened in another tab', '別のタブで開かれました', '已在其他标签页打开'],
   ['마지막으로 연 화면에서 조작해요.', 'Play from the last one you opened.', '最後に開いた画面で操作します。', '请在最后打开的页面操作。'],

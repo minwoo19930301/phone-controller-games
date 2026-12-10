@@ -74,12 +74,35 @@ export function createHud(root) {
     return { el: c, kind: 'overview', boards, last: '' };
   }
 
+  // 한 공간(5~10명): 화면 하나. 위쪽에 시간·난이도, 양옆 위에 점수판 두 줄, 선수 머리 위에 이름표(체력·예고·알림)
+  function arenaCell() {
+    const c = el('div', 'vp ar');
+    const top = el('div', 'ar-top', '<span class="ar-lv"></span><b class="ar-tm"></b><span class="ar-wv"></span>');
+    const left = el('div', 'ar-board l');
+    const right = el('div', 'ar-board r');
+    const tags = el('div', 'ar-tags');
+    const call = el('div', 'ar-call', '<b></b><span></span>');
+    c.append(tags, top, left, right, call);
+    return { el: c, kind: 'arena', top, left, right, tags, call, tagEls: new Map(), last: {}, timers: {} };
+  }
+  function arenaTag(c, key) {
+    let t = c.tagEls.get(key);
+    if (t) return t;
+    const e = el('div', 'tg', '<div class="tg-w"></div><b class="tg-n"></b><div class="tg-hp"><i></i></div><div class="tg-rhp"><i></i></div><div class="tg-pops"></div>');
+    c.tags.appendChild(e);
+    t = { e, n: e.querySelector('.tg-n'), hp: e.querySelector('.tg-hp i'), rhp: e.querySelector('.tg-rhp'), rhpI: e.querySelector('.tg-rhp i'),
+      w: e.querySelector('.tg-w'), pops: e.querySelector('.tg-pops'), last: {} };
+    c.tagEls.set(key, t);
+    return t;
+  }
+  const arenaOf = () => cells.find((c) => c.kind === 'arena') || null;
+
   function layout(views) {
     const k = views.map((v) => `${v.kind}:${v.slot ?? ''}:${v.color ?? ''}`).join('|');
     if (k !== key) {
       key = k;
       root.innerHTML = '';
-      cells = views.map((v) => (v.kind === 'overview' ? overviewCell() : playerCell(v)));
+      cells = views.map((v) => (v.kind === 'overview' ? overviewCell() : v.kind === 'arena' ? arenaCell() : playerCell(v)));
       for (const c of cells) root.appendChild(c.el);
     }
     views.forEach((v, i) => {
@@ -328,6 +351,94 @@ export function createHud(root) {
         c.dmg.appendChild(n);
         setTimeout(() => n.remove(), 1000);
       }
+    },
+    /**
+     * 한 공간 화면. s: { time, urgent, level('어려움 · 10P'), wave(숫자 또는 null),
+     *   rows: [{ key, name, color, score, hp, down, rhp? }],
+     *   tags: [{ key, x, y, show, name, color, hp, down, away, warn(left|right|overhead|thrust|null), open, rhp? }] }
+     */
+    arena(i, s) {
+      const c = cell(i);
+      if (!c || c.kind !== 'arena') return;
+      const L = c.last;
+      if (L.level !== s.level) { L.level = s.level; c.top.querySelector('.ar-lv').textContent = s.level || ''; }
+      if (L.time !== s.time) { L.time = s.time; c.top.querySelector('.ar-tm').textContent = s.time || ''; }
+      const wv = s.wave ? `WAVE ${s.wave}` : '';
+      if (L.wave !== wv) { L.wave = wv; c.top.querySelector('.ar-wv').textContent = wv; }
+      c.top.classList.toggle('urgent', Boolean(s.urgent));
+      // 점수판: 앞 절반은 왼쪽, 나머지는 오른쪽
+      const half = Math.ceil(s.rows.length / 2);
+      const row = (r) => `<div class="ovr${r.down ? ' down' : ''}"><i style="background:${r.color}"></i><span class="n" style="color:${r.color}">${esc(r.name)}</span>` +
+        `<b>${r.score.toLocaleString('ko-KR')}</b><span class="hpm"><span style="width:${Math.max(0, r.hp)}%;background:${r.color}"></span></span>` +
+        (r.rhp != null ? `<span class="hpm rob"><span style="width:${Math.max(0, r.rhp)}%"></span></span>` : '') + '</div>';
+      const lh = s.rows.slice(0, half).map(row).join('');
+      const rh = s.rows.slice(half).map(row).join('');
+      if (L.lh !== lh) { L.lh = lh; c.left.innerHTML = lh; }
+      if (L.rh !== rh) { L.rh = rh; c.right.innerHTML = rh; }
+      // 이름표
+      const keep = new Set();
+      for (const g of s.tags) {
+        keep.add(g.key);
+        const t = arenaTag(c, g.key);
+        t.e.style.display = g.show ? '' : 'none';
+        if (!g.show) continue;
+        t.e.style.transform = `translate(${g.x.toFixed(0)}px, ${g.y.toFixed(0)}px) translate(-50%, -100%)`;
+        const k = `${g.name}|${g.color}|${Math.ceil(g.hp)}|${g.down}|${g.away}|${g.warn || ''}|${g.open}|${g.rhp ?? ''}`;
+        if (t.last.k === k) continue;
+        t.last.k = k;
+        t.e.style.setProperty('--c', g.color);
+        if (t.n.textContent !== g.name) t.n.textContent = g.name;
+        t.hp.style.width = `${Math.max(0, Math.min(100, g.hp))}%`;
+        t.hp.classList.toggle('low', g.hp <= 30);
+        t.rhp.style.display = g.rhp != null ? '' : 'none';
+        if (g.rhp != null) t.rhpI.style.width = `${Math.max(0, g.rhp)}%`;
+        t.e.classList.toggle('down', Boolean(g.down));
+        t.e.classList.toggle('away', Boolean(g.away));
+        t.e.classList.toggle('open', Boolean(g.open));
+        const w = g.open ? 'open' : g.warn || '';
+        if (t.last.w !== w) {
+          t.last.w = w;
+          t.w.innerHTML = g.open ? `<em>${esc(tr('지금 베기!'))}</em>` : g.warn ? WARN_ICON[g.warn] || '' : '';
+          t.w.className = `tg-w ${w}`;
+        }
+      }
+      for (const [key, t] of c.tagEls) {
+        if (keep.has(key)) continue;
+        t.e.remove();
+        c.tagEls.delete(key);
+      }
+    },
+    /** 한 공간: 그 사람 이름표 위로 떠오르는 짧은 글자(막기·격추·맞음 등) */
+    pop(key, main, sub, cls, ms = 1000) {
+      const c = arenaOf();
+      if (!c || !main) return;
+      const t = arenaTag(c, key);
+      while (t.pops.children.length >= 2) t.pops.firstChild.remove();
+      const n = el('div', `pp ${cls || ''}`, `<b>${esc(main)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}`);
+      n.style.animationDuration = `${Math.max(600, ms)}ms`;
+      t.pops.appendChild(n);
+      setTimeout(() => n.remove(), Math.max(600, ms));
+    },
+    /** 한 공간: 맞았을 때 이름표가 붉게 번쩍 */
+    tagHurt(key) {
+      const c = arenaOf();
+      if (!c) return;
+      const t = arenaTag(c, key);
+      t.e.classList.remove('hit');
+      void t.e.offsetWidth;
+      t.e.classList.add('hit');
+    },
+    /** 한 공간: 가운데 큰 글자(WAVE·시작 같은 모두에게 하는 말) */
+    arenaCall(main, sub, cls, ms = 1500) {
+      const c = arenaOf();
+      if (!c) return;
+      c.call.className = `ar-call ${cls || ''}`;
+      c.call.querySelector('b').textContent = main;
+      c.call.querySelector('span').textContent = sub || '';
+      void c.call.offsetWidth;
+      c.call.classList.add('on');
+      clearTimeout(c.timers.call);
+      c.timers.call = setTimeout(() => c.call.classList.remove('on'), ms);
     },
     overview(i, rows) {
       const c = cell(i);

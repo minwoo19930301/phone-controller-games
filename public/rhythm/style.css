@@ -199,3 +199,46 @@ body:not([data-phase="select"]) .sound-chip { display: none; }
   .pc.empty { grid-template-columns: 58px 1fr; }
   .pc.empty .pc-sub { grid-column: 2; grid-row: 1 / span 4; }
 }
+
+/* ---------- 5명 이상(최대 10명) ---------- */
+/* 사람 카드: 5장 한 줄 또는 5장씩 두 줄. 카드 폭이 좁아서 칩·화살표를 아래 줄로 내린 배치를 화면 폭과 상관없이 씁니다. */
+.roster.many { grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: 10px; }
+.roster.many .pc { grid-template-columns: 46px 1fr; padding: 10px 12px; gap: 3px 10px; min-height: 0; border-radius: 16px; }
+.roster.many .pc-badge { grid-row: 1 / span 4; width: 46px; height: 46px; border-radius: 13px; font-size: 21px; }
+.roster.many .pc-state { grid-column: 2 / -1; grid-row: 4; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 6px; }
+.roster.many .pc-chip { padding: 2px 8px; font-size: 12px; }
+.roster.many .pc-arrows i { width: 18px; height: 18px; font-size: 11px; border-radius: 6px; }
+.roster.many .pc-mode { font-size: 15px; gap: 6px; }
+.roster.many .pc-mode svg { width: 18px; height: 18px; }
+.roster.many .pc-diff { font-size: 12px; gap: 6px; }
+.roster.many .pc-mode, .roster.many .pc-diff, .roster.many .pc-sub { grid-column: 2 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.roster.many .pc-sub:empty { display: none; }
+.roster.many .pc.empty { grid-template-columns: 46px 1fr; }
+.roster.many .pc.empty .pc-sub { grid-column: 2; grid-row: 1 / span 4; }
+/* 두 줄일 때는 CD 선반 자리를 남기려고 더 납작하게 */
+.roster.rows2 { gap: 8px 10px; }
+.roster.rows2 .pc { grid-template-columns: 38px 1fr; padding: 7px 10px; gap: 2px 9px; border-radius: 14px; }
+.roster.rows2 .pc-badge { grid-row: 1 / span 3; width: 38px; height: 38px; border-radius: 11px; font-size: 18px; }
+.roster.rows2 .pc-mode { font-size: 14px; }
+.roster.rows2 .pc-sub { display: none; }
+.roster.rows2 .pc-state { grid-row: 3; }
+.roster.rows2 .pc.empty { grid-template-columns: 38px 1fr; min-height: 58px; }
+.roster.rows2 .pc.empty .pc-sub { display: block; grid-row: 1 / span 3; }
+/* 결과: 5장씩 줄을 맞춘 작은 카드 */
+.ranks.many { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 14px; margin-top: 4px; }
+.ranks.many .rk { max-width: none; padding: 10px 12px 10px; border-radius: 18px; gap: 4px; }
+.ranks.many .rk.first { transform: none; }
+.ranks.many .rk-rank { font-size: 24px; }
+.ranks.many .rk-rank small { font-size: 13px; }
+.ranks.many .rk-badge { font-size: 16px; padding: 2px 10px; }
+.ranks.many .rk-grade { font-size: clamp(52px, 8vh, 84px); margin: 0; }
+.ranks.many .rk-tags { min-height: 20px; gap: 4px; }
+.ranks.many .rk-tags span { font-size: 10px; padding: 2px 7px; letter-spacing: 0.03em; }
+.ranks.many .rk-score { font-size: 26px; }
+.ranks.many .rk-acc { font-size: 12px; text-align: center; }
+.ranks.many .rk-acc b { font-size: 13px; }
+.ranks.many .rk-counts { margin-top: 2px; gap: 3px; }
+.ranks.many .rk-counts div { padding: 3px 1px; border-radius: 8px; }
+.ranks.many .rk-counts span { font-size: 9px; letter-spacing: 0.04em; }
+.ranks.many .rk-counts b { font-size: 15px; }
+#over:has(.ranks.many) .over { gap: 8px; width: min(1700px, 96vw); }

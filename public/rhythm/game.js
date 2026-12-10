@@ -1,4 +1,4 @@
-// 리듬 스텝 큰 화면: DDR·펌프처럼 화살표 노트에 맞춰 밟는(누르는) 리듬 게임. 1~4명.
+// 리듬 스텝 큰 화면: DDR·펌프처럼 화살표 노트에 맞춰 밟는(누르는) 리듬 게임. 1~10명.
 // 사람마다 폰에서 입력을 고릅니다: 패드(폰 화면의 큰 화살표를 누름) 또는 모션(폰을 들고 위·아래·왼쪽·오른쪽으로 휙).
 // 노래는 큰 화면이 공용 합성기(/common/music/synth.js)로 연주하고, 판정은 오디오 시계로 합니다.
 //   폰이 누른 실제 순간 = 도착 시각 − 폰이 잰 이벤트 지연(ago) − 폰 왕복/2 − 화면 왕복/2  (다른 종목과 같은 지연 보정)
@@ -14,7 +14,7 @@ import { createSynth, createTransport, playPreview } from '/common/music/synth.j
 import { genChart, chartInfo } from '/common/music/charts.js';
 import { createRhythmSounds } from './sounds.js';
 import { createDiscPicker, drawCover } from '/common/disc-picker.js';
-import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
+import { createSettings, fields, DIFF_LABEL, PLAYER_COLORS } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { t, lang, mountSwitcher } from '/common/i18n.js';
 
@@ -23,7 +23,8 @@ const params = new URLSearchParams(location.search);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const num = (v, d) => (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : d);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
+const MAX_SLOTS = 10; // 서버 GAMES.rhythm.max 와 같게
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_SLOTS);
 const KEYS = params.has('keys');
 const AUTOSTART = params.has('autostart');
 const SONG_PARAM = params.get('song');
@@ -32,13 +33,20 @@ const SONG_PARAM = params.get('song');
 const LEAD_S = 3.4; // 시작 전 카운트다운(초). 첫 노트가 아래에서 올라오는 것도 이 동안 보입니다.
 const OVER_MS = 18000; // 결과 화면을 보여 주는 시간. 그 뒤 노래 고르기로 돌아갑니다.
 const DRIVER_MS = 2600; // 폰으로 CD 를 넘긴 사람 표시 시간
-const SLOT_INFO = { 1: { name: '1P', color: '#ff5a5f' }, 2: { name: '2P', color: '#3ab4ff' }, 3: { name: '3P', color: '#ffc93c' }, 4: { name: '4P', color: '#5ee07a' } };
+const SLOT_INFO = {};
+for (let s = 1; s <= MAX_SLOTS; s++) SLOT_INFO[s] = { name: `${s}P`, color: PLAYER_COLORS[s] || '#ffffff' };
 // 봇 설정(자리마다 다르게 해서 화면에 여러 입력 방식이 보이게)
 const BOT_CFG = {
   1: { input: 'pad', lanes: 4, diff: 'normal', sd: 0.02 },
   2: { input: 'motion', lanes: 4, diff: 'easy', sd: 0.045 },
   3: { input: 'pad', lanes: 5, diff: 'hard', sd: 0.018 },
-  4: { input: 'pad', lanes: 4, diff: 'normal', sd: 0.028 }
+  4: { input: 'pad', lanes: 4, diff: 'normal', sd: 0.028 },
+  5: { input: 'motion', lanes: 4, diff: 'normal', sd: 0.035 },
+  6: { input: 'pad', lanes: 5, diff: 'normal', sd: 0.024 },
+  7: { input: 'pad', lanes: 4, diff: 'hard', sd: 0.02 },
+  8: { input: 'motion', lanes: 4, diff: 'easy', sd: 0.04 },
+  9: { input: 'pad', lanes: 4, diff: 'easy', sd: 0.03 },
+  10: { input: 'pad', lanes: 5, diff: 'hard', sd: 0.022 }
 };
 const KEYMAP4 = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3, ArrowLeft: 0, ArrowDown: 1, ArrowUp: 2, ArrowRight: 3 };
 const KEYMAP5 = { KeyZ: 0, KeyQ: 1, KeyS: 2, KeyE: 3, KeyC: 4, KeyD: 0, KeyF: 1, Space: 2, KeyJ: 3, KeyK: 4 };
@@ -263,8 +271,8 @@ function syncRoster() {
     P.present = true; P.bot = false; P.keys = true; P.connected = true;
     seen.add(1);
   }
-  // 봇은 뒤 자리(4P 부터)를 채웁니다. 폰은 서버가 앞 자리부터 주므로 경기 중에 들어온 폰과 겹치지 않습니다.
-  for (let s = 4; s >= 1 && needBots > 0; s--) {
+  // 봇은 뒤 자리(4P, 봇이 4보다 많으면 그 수의 자리부터)를 채웁니다. 폰은 서버가 앞 자리부터 주므로 경기 중에 들어온 폰과 겹치지 않습니다.
+  for (let s = Math.max(4, BOTS); s >= 1 && needBots > 0; s--) {
     if (seen.has(s)) continue;
     const P = ensureP(s);
     P.present = true; P.bot = true; P.keys = false; P.connected = true;
@@ -414,7 +422,14 @@ function renderRoster() {
   const box = $('roster');
   const song = picker ? picker.song : null;
   let html = '';
-  for (let s = 1; s <= 4; s++) {
+  // 카드 수: 4장(예전과 같음). 4P 이상이 차면 다음 빈 자리 하나를 더 보여 주고, 5장이 넘으면 5장씩 두 줄로 놓습니다.
+  let top = 0;
+  for (const P of roster.values()) if (P.present && P.slot > top) top = P.slot;
+  const shown = clamp(top >= 4 ? top + 1 : 4, 4, MAX_SLOTS);
+  box.style.setProperty('--cols', String(Math.min(shown, 5)));
+  box.classList.toggle('many', shown >= 5);
+  box.classList.toggle('rows2', shown > 5);
+  for (let s = 1; s <= shown; s++) {
     const P = roster.get(s);
     const c = SLOT_INFO[s].color;
     if (!P || !P.present) {
@@ -702,6 +717,8 @@ function renderResults() {
   $('ovTitle').textContent = song ? songTitle(song) : t('결과');
   $('ovEyebrow').textContent = 'RESULT';
   const GC = { S: '#ffd23a', A: '#5ef0a0', B: '#7fd4ff', C: '#c9a6ff' };
+  // 5명부터는 카드를 작게 해서 5장씩 줄을 맞춥니다(1~4명은 예전 그대로)
+  $('ranks').classList.toggle('many', game.results.length >= 5);
   $('ranks').innerHTML = game.results.map((r, i) => {
     const s = r.s, p = r.p;
     const tags = [];

@@ -75,6 +75,8 @@ export function createScore(canvas, opts = {}) {
     const s = Math.max(6, Math.min(H * (o.compact ? 0.11 : 0.1), 22 * dpr)); // 줄 간격
     const midY = H * (pitched ? 0.5 : 0.52);
     const bottom = midY + s * 2; // E4 줄
+    const harp = kind === 'harp';
+    const harpY = (str) => midY + (2 - str) * s * 0.78; // 하프: 1번 줄(낮은 음)이 아래
     const yStep = (st) => bottom - st * (s / 2);
     const now = performance.now();
 
@@ -90,6 +92,7 @@ export function createScore(canvas, opts = {}) {
     g.strokeStyle = 'rgba(255,255,255,.26)';
     g.beginPath();
     if (pitched) for (let k = 0; k < 5; k++) { const y = bottom - k * s; g.moveTo(0, y); g.lineTo(W, y); }
+    else if (harp) for (let k = 0; k < 5; k++) { const y = harpY(k); g.moveTo(0, y); g.lineTo(W, y); }
     else { g.moveTo(0, midY); g.lineTo(W, midY); }
     g.stroke();
     if (pitched && shift) {
@@ -101,8 +104,8 @@ export function createScore(canvas, opts = {}) {
     // 마디 줄
     const b0 = beat - o.behind * (bpm / 60) - 1;
     const b1 = beat + o.ahead * (bpm / 60) + 1;
-    const top = pitched ? bottom - 4 * s : midY - s * 1.4;
-    const bot = pitched ? bottom : midY + s * 1.4;
+    const top = pitched ? bottom - 4 * s : harp ? harpY(4) - s * 0.4 : midY - s * 1.4;
+    const bot = pitched ? bottom : harp ? harpY(0) + s * 0.4 : midY + s * 1.4;
     g.strokeStyle = 'rgba(255,255,255,.2)';
     g.lineWidth = Math.max(1, dpr);
     g.beginPath();
@@ -149,6 +152,7 @@ export function createScore(canvas, opts = {}) {
       let y, acc = 0, step = 0;
       if (pitched) { const st = stepOf(n.m); step = st.step; acc = st.acc; y = yStep(step); }
       else if (kind === 'strike') y = n.m === 36 || n.m === 35 ? midY + s * 0.9 : n.m === 49 || n.m === 57 ? midY - s * 1.6 : [41, 43, 45, 47, 48, 50].includes(n.m) ? midY - s * 0.8 : midY;
+      else if (harp) y = harpY(n.str ?? 2);
       else y = midY;
       const isNext = !state && !nextShown && n.b >= beat - 0.25;
       if (isNext) nextShown = true;
@@ -280,7 +284,7 @@ export function createScore(canvas, opts = {}) {
         if (x - half < labRight + 3 * dpr && !isNext) { g.globalAlpha = 1; return; }
         labRight = x + half;
         g.textAlign = 'center';
-        const ty = pitched ? (lab.top ? Math.min(bottom - 4 * s - s * 1.2, y - s * 2) : Math.max(bottom + s * 1.9, y + s * 1.9)) : midY - s * 2.2;
+        const ty = pitched ? (lab.top ? Math.min(bottom - 4 * s - s * 1.2, y - s * 2) : Math.max(bottom + s * 1.9, y + s * 1.9)) : harp ? harpY(4) - s * 0.9 : midY - s * 2.2;
         if (lab.pill) {
           const tw = g.measureText(lab.text).width + fs * 0.9;
           g.fillStyle = state ? 'rgba(255,255,255,.12)' : hexA(color, 0.22);
@@ -307,6 +311,7 @@ export function createScore(canvas, opts = {}) {
     if (kind === 'bow' && diff === 'hard' && n.str != null) return { text: STRINGS[n.str], top: true, pill: true };
     if ((kind === 'keys' || kind === 'voice') && diff !== 'hard' && !n.chord && n.m) return { text: solfa(n.m), top: false };
     if (kind === 'tap' && n.roll) return { text: T('드르륵'), top: true, pill: true };
+    if (kind === 'harp' && n.str != null) return { text: String(n.str + 1), top: false };
     return null;
   }
 

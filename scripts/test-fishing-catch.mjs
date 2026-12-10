@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../public/fishing/logic.js', import.meta.url), 'utf8');
-const { SPECIES, MIX, rollWeight, bigness, farReel, fishInfo } = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
+const { SPECIES, MIX, rollWeight, bigness, farReel, fishInfo, laneFracs } = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
 
 test('every species in the mix exists and the mix adds up to 1', () => {
   for (const sp of Object.keys(MIX)) assert.ok(SPECIES[sp], sp);
@@ -34,4 +34,23 @@ test('a far line reels in faster, a near one as before', () => {
   assert.equal(farReel(10), 1);
   assert.ok(Math.abs(farReel(22) - 2) < 1e-9);
   assert.equal(farReel(40), 2.5);
+});
+
+test('10 anglers get 10 distinct lanes inside the screen, evenly spaced', () => {
+  for (const n of [8, 9, 10]) {
+    const fr = laneFracs(n);
+    assert.equal(fr.length, n);
+    assert.ok(fr[0] > 0.05 && fr[n - 1] < 0.95, `edges ${fr[0]} ${fr[n - 1]}`);
+    for (let i = 1; i < n; i++) assert.ok(Math.abs(fr[i] - fr[i - 1] - 1 / (n + 1)) < 1e-9);
+  }
+});
+
+test('the big screen, the rig pool and the server all allow 10 anglers', () => {
+  const game = readFileSync(new URL('../public/fishing/game.js', import.meta.url), 'utf8');
+  const scene = readFileSync(new URL('../public/fishing/scene.js', import.meta.url), 'utf8');
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(game, /const MAX_ANGLERS = 10;/);
+  assert.match(game, /10: \{ name: '10P', color: '#f4f6fa' \}/);
+  assert.match(scene, /\{ slot: 10, color: '#f4f6fa', name: '10P' \}/);
+  assert.match(server, /fishing: \{[^}]*max: 10,/);
 });

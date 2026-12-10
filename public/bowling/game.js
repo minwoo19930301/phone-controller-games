@@ -1,4 +1,4 @@
-// 볼링 큰 화면: 1~4명이 차례로 한 프레임씩 굴리는 열 핀 볼링(기본 5프레임, 설정으로 10프레임).
+// 볼링 큰 화면: 1~6명이 차례로 한 프레임씩 굴리는 열 핀 볼링(기본 5프레임, 설정으로 10프레임).
 // 폰이 aim{x}(서는 자리) 와 throw{speed, dir, spin, quality}(휘두름) 를 보내면, 이 화면이 물리(physics.mjs)로 굴림을 끝까지 계산해
 // 3D 로 재생합니다. 점수는 scoring.mjs. 판정은 전부 여기서 하고 서버는 중계만 합니다.
 // 난이도: 쉬움 = 방향 보정이 강하고 안내선·범퍼, 보통 = 약한 보정, 어려움 = 그대로.
@@ -18,10 +18,11 @@ const params = new URLSearchParams(location.search);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const lerp = (a, b, t) => a + (b - a) * t;
 const num = (v, d) => (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : d);
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
+const MAX_PLAYERS = 6; // server.js GAMES.bowling.max 와 같게
+const FRAMES10_MAX = 4; // 10프레임은 4명까지. 5명 이상이면 5프레임으로 해요(6명 10프레임은 약 25분이라 방 제한 15분을 넘김)
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_PLAYERS);
 const AUTOSTART = params.has('autostart');
 const FAST = clamp(num(params.get('fast'), 1), 1, 12);
-const MAX_PLAYERS = 4;
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const gauss = (rng) => { let s = 0; for (let i = 0; i < 6; i++) s += rng(); return (s - 3) / 0.7; };
 
@@ -46,7 +47,8 @@ const WARN_S = 10; // 시간 초과 몇 초 전에 폰에 알려 줄지
 let diff = 'easy';
 let D = DIFF.easy;
 const SLOT_INFO = {
-  1: { name: '1P', color: '#ff5a5f' }, 2: { name: '2P', color: '#3ab4ff' }, 3: { name: '3P', color: '#ffc93c' }, 4: { name: '4P', color: '#5ee07a' }
+  1: { name: '1P', color: '#ff5a5f' }, 2: { name: '2P', color: '#3ab4ff' }, 3: { name: '3P', color: '#ffc93c' }, 4: { name: '4P', color: '#5ee07a' },
+  5: { name: '5P', color: '#c77dff' }, 6: { name: '6P', color: '#ff8fd1' }
 };
 
 // 글꼴을 기다린 뒤(캔버스 글자) 장면을 만듭니다.
@@ -113,7 +115,7 @@ const settings = createSettings({
   keys: true,
   fields: [
     fields.difficulty(),
-    fields.choice('frames', '경기 길이', [{ value: '5', label: '5프레임' }, { value: '10', label: '10프레임' }], { default: '5', hotkey: 'f' }),
+    fields.choice('frames', '경기 길이', [{ value: '5', label: '5프레임' }, { value: '10', label: '10프레임', hint: '4명까지 · 5명부터는 5프레임' }], { default: '5', hotkey: 'f' }),
     fields.toggle('bumpers', '범퍼', { on: '켜기', off: '끄기', default: false, hint: '거터를 막아 줘요' })
   ],
   onChange: () => { applyDifficulty(); renderLobby(); pushState(true); }
@@ -176,8 +178,12 @@ function syncRoster() {
     P.present = true; P.bot = false; P.connected = Boolean(sp.connected);
     P.name = sp.name || P.name; P.color = sp.color || P.color;
     if (newcomer && sp.connected && game.phase === 'playing' && !P.play && !game.pending.includes(P)) {
-      game.pending.push(P);
-      toast(t('{name} 님은 다음 프레임부터 같이 해요', { name: P.name }));
+      if (game.frames > 5 && game.players.length + game.pending.length >= FRAMES10_MAX) {
+        toast(t('{name} 님은 다음 판부터 같이 해요', { name: P.name })); // 10프레임은 4명까지
+      } else {
+        game.pending.push(P);
+        toast(t('{name} 님은 다음 프레임부터 같이 해요', { name: P.name }));
+      }
     }
     seen.add(sp.slot);
   }
@@ -367,6 +373,7 @@ function onWrap() {
   const joined = [];
   for (const P of game.pending) {
     if (!P.present || game.frameNo >= game.frames) continue;
+    if (game.frames > 5 && game.players.length >= FRAMES10_MAX) continue; // 10프레임은 4명까지
     Object.assign(P, { play: true, rolls: [], startFrame: game.frameNo, pins: Array(10).fill(true), auto: false });
     game.players.push(P); joined.push(P.name);
   }
@@ -532,10 +539,14 @@ function startGame() {
   applyDifficulty();
   settings.lock(true);
   for (const b of boards) b.hide(true);
+  game.players = list.slice(0, MAX_PLAYERS);
   game.frames = framesSetting();
+  if (game.frames > 5 && game.players.length > FRAMES10_MAX) {
+    game.frames = 5;
+    toast(t('{n}명이라 5프레임으로 해요', { n: game.players.length }));
+  }
   game.bumpers = bumpersSetting();
   game.diff = diff;
-  game.players = list.slice(0, MAX_PLAYERS);
   for (const P of roster.values()) {
     P.play = game.players.includes(P);
     P.rolls = []; P.startFrame = 0; P.pins = Array(10).fill(true); P.auto = false;
@@ -567,6 +578,7 @@ function showResults() {
   rows.sort((a, b) => b.sheet.total - a.sheet.total);
   const box = $('podium');
   box.innerHTML = '';
+  box.classList.toggle('crowd', rows.length > 4);
   $('overEyebrow').textContent = `FINAL · ${game.frames}FRAMES`;
   $('diffOver').textContent = t(DIFF_LABEL[game.diff] || '보통');
   $('diffOver').dataset.d = game.diff;
@@ -683,7 +695,7 @@ function marksHtml(fr, last) {
 function renderSheets() {
   const box = $('sheets');
   const n = game.frames;
-  box.className = `sheets${n > 6 ? ' dense' : ''}${game.players.length > 2 ? ' many' : ''}`;
+  box.className = `sheets${n > 6 ? ' dense' : ''}${game.players.length > 2 ? ' many' : ''}${game.players.length > 4 ? ' crowd' : ''}`;
   const cur = curP();
   const activeP = game.stage === 'roll' || game.stage === 'result' || game.stage === 'sweep' || game.stage === 'rack' ? game.throwP : cur;
   box.innerHTML = '';

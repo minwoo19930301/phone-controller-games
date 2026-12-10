@@ -8,7 +8,7 @@
 //   board.practicing();                       // 지금 연습 중인 자리 번호들 (튜토리얼은 최대 2단계라 칸도 짧게 지나갑니다)
 //   board.hide(true);                         // 경기 중에는 숨기기
 
-const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d' };
+const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
 const STALE_MS = 120000; // 이만큼 소식이 없으면(폰을 내려놓음) 칸을 지웁니다
 // 번역: 번역 모듈이 있으면 그걸 쓰고, 없으면 {이름} 자리만 채운 원문을 씁니다.
 const T = (tpl, vars) => (window.PCG && typeof window.PCG.t === 'function' ? window.PCG.t(tpl, vars) : String(tpl).replace(/\{(\w+)\}/g, (all, k) => (vars && k in vars ? String(vars[k]) : all)));

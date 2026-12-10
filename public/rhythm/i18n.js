@@ -8,7 +8,7 @@ import { register } from '/common/i18n.js';
 // [한국어 원문, English, 日本語, 简体中文] — 표 하나로 적어 세 언어의 열쇠가 어긋나지 않게 합니다.
 const ROWS = [
   // ── 큰 화면: 대기실·안내
-  ['1~4인 · 패드 / 모션', '1–4 players · Pad / Motion', '1〜4人 · パッド / モーション', '1~4人 · 触屏 / 体感'],
+  ['1~10인 · 패드 / 모션', '1–10 players · Pad / Motion', '1〜10人 · パッド / モーション', '1~10人 · 触屏 / 体感'],
   ['화살표에 맞춰 폰을 눌러요.', 'Tap your phone in time with the arrows.', '矢印に合わせてスマホをタップ。', '跟着箭头点手机屏幕。'],
   ['참가 QR', 'Join QR code', '参加用QR', '加入二维码'],
   ['방 코드', 'Room code', 'ルームコード', '房间码'],
@@ -75,7 +75,7 @@ const ROWS = [
   ['잠시만 기다려 주세요.', 'Please wait a moment.', 'しばらくお待ちください。', '请稍等。'],
   ['방을 찾을 수 없어요', 'Room not found', 'ルームが見つかりません', '找不到房间'],
   ['큰 화면의 QR을 다시 찍어 주세요.', 'Scan the QR on the big screen again.', '大画面のQRをもう一度読み取ってください。', '请重新扫描大屏幕上的二维码。'],
-  ['4명이 꽉 찼어요', 'The room is full (4 players)', '4人でいっぱいです', '4人已满'],
+  ['10명이 꽉 찼어요', 'The room is full (10 players)', '10人でいっぱいです', '10人已满'],
   ['빈자리가 생기면 다시 찍어 주세요.', 'Scan again when a spot opens up.', '空きが出たらもう一度読み取ってください。', '有空位时请再扫一次。'],
   ['다른 탭에서 열었어요', 'Opened in another tab', '別のタブで開かれました', '已在其他标签页打开'],
   ['마지막으로 연 화면에서 조작해요.', 'Play on the tab opened last.', '最後に開いた画面で操作してください。', '请在最后打开的页面上操作。'],

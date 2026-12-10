@@ -1,4 +1,4 @@
-// 오케스트라 폰 악기 8가지: 화면·감지기·소리·튜토리얼 단계.
+// 오케스트라 폰 악기 10가지: 화면·감지기·소리·튜토리얼 단계(오르간은 피아노 건반을, 하프는 가로 화면 다섯 줄을 씁니다).
 // 모든 소리는 이 폰 스피커에서 납니다(공용 synth.js). 판정은 큰 화면이 하고, 폰은 동작을 잡자마자 소리·진동을 냅니다.
 //
 // createInstrument(inst, env) → { el, kind, frame(now), tutorial(), destroy(), test }
@@ -7,8 +7,10 @@
 //   clock() → { song: 곡 진행 중인지, beat, bpm, live: 판정 중인지 }
 import {
   INSTRUMENTS, ICONS, targetAt, valvesFor, pitchForValves, valveLabel, FREE_VALVE_NOTE, STRINGS, OPEN_STRING, stringFor,
-  solfa, noteName, patternOf, PATTERNS, DIR_ARROW, DIR_KO, VOICE_FIX, PITCH_TOL, T,
+  solfa, noteName, patternOf, PATTERNS, DIR_ARROW, DIR_KO, VOICE_FIX, PITCH_TOL, T, harpStrings, HARP_N,
 } from '/orchestra/parts.js';
+import { createFlick, createHarpTracker } from '/orchestra/gesture.js';
+import { warmHarp } from '/orchestra/sounds.js';
 import { createBreath, createPitch } from './audio-in.js';
 import { sensors } from './sensors.js';
 import { haptics } from '/common/haptics.js';
@@ -156,7 +158,9 @@ function createDrum(env) {
   };
 }
 
-// ═════════════════════ 캐스터네츠(톡 · 두 손가락 = 드르륵) ═════════════════════
+// ═════════════════════ 캐스터네츠(손목을 탁! 털기 · 빠르게 흔들면 드르륵) ═════════════════════
+// 폰을 쥐고 손목을 탁 털면(회전 속도가 확 튐) 딸깍. 빠르게 흔들면 드르륵. 감지는 /orchestra/gesture.js 의 createFlick.
+// 화면 톡톡은 동작 센서가 없거나 막힌 폰에서만 먹습니다(센서가 있으면 털어 달라고 알려 줌).
 function createCastanets(env) {
   const el = div('ins cast', `
     <div class="cast-stage">
@@ -164,10 +168,11 @@ function createCastanets(env) {
       <div class="shell top"><i></i></div><div class="shell bot"><i></i></div>
       <div class="cast-cord"></div>
     </div>
-    <div class="ins-hint"><b>톡톡!</b></div>`);
+    <div class="cast-flick" aria-hidden="true"><i class="cf-phone"></i><i class="cf-arc"></i></div>
+    <div class="ins-hint"><b id="castHow">손목을 탁! 털어요</b><span id="castSub">빠르게 흔들면 드르륵</span></div>`);
   const stage = el.querySelector('.cast-stage');
   const cast = env.voice('castanets');
-  let lastRoll = -1e9;
+  const nudge = createNudge(el);
   function anim(roll) {
     stage.classList.remove('clap', 'roll');
     void stage.offsetWidth;
@@ -181,24 +186,40 @@ function createCastanets(env) {
     env.action('hit', { vel });
     env.signal('tap', { vel });
   }
-  function roll(t = now()) {
-    lastRoll = t;
-    for (let k = 0; k < 6; k++) cast.play(85, { when: env.synth.now() + k * 0.032, vel: 0.85 - k * 0.07 });
+  function roll(t = now(), vel = 0.85) {
+    for (let k = 0; k < 6; k++) cast.play(85, { when: env.synth.now() + k * 0.032, vel: vel - k * 0.07 });
     anim(true);
     haptics.buzz([12, 18, 12, 18, 12], { silent: true });
-    env.send('play', stamp(env, t, { k: 'tap', vel: 0.8, roll: 1 }));
+    env.send('play', stamp(env, t, { k: 'tap', vel: r2(vel), roll: 1 }));
     env.action('roll', {});
     env.signal('roll', {});
+    env.signal('tap', { vel, roll: true });
   }
-  function bindPad(pad) {
+  // 자이로(회전 속도)가 없는 폰: 움직임 값은 오는데 회전이 1.5초 넘게 늘 0 이면 가속도만으로 보고, 화면 톡톡도 받습니다
+  let firstMotion = 0, sawRot = false;
+  const noGyro = () => !sawRot && firstMotion && now() - firstMotion > 1500;
+  const flick = createFlick({ diff: () => env.diff(), gyro: () => !noGyro() });
+  const off = sensors.onMotion((d) => {
+    if (!firstMotion) firstMotion = now();
+    if (!sawRot && (d.rot[0] || d.rot[1] || d.rot[2])) sawRot = true;
+    const e = flick.feed(d);
+    if (!e) return;
+    if (e.type === 'roll') roll(e.t, Math.max(0.6, e.vel));
+    else tap(e.vel, e.t);
+  });
+  // 화면 톡톡(센서 없는 폰만). 두 손가락을 거의 같이 대면 드르륵.
+  const tapsOk = () => env.noSensor() || DEBUG || noGyro();
+  function bindPad(pad, always = false) {
     const active = new Map();
+    let lastRoll = -1e9;
     const down = (e) => {
       e.preventDefault();
+      if (!always && !tapsOk()) { nudge('손목을 탁! 털어요', 1600); return; }
       const t = now();
       let two = false;
       for (const [id, t0] of active) if (id !== e.pointerId && t - t0 < 120) two = true;
       active.set(e.pointerId, t);
-      if (two && t - lastRoll > 200) roll(t);
+      if (two && t - lastRoll > 200) { lastRoll = t; roll(t); }
       else if (!two) {
         const r = pad.getBoundingClientRect();
         const dy = (e.clientY - r.top) / r.height;
@@ -212,22 +233,34 @@ function createCastanets(env) {
     return () => { pad.removeEventListener('pointerdown', down); pad.removeEventListener('pointerup', up); pad.removeEventListener('pointercancel', up); };
   }
   const unbind = bindPad(el);
-  const miniPad = (s) => {
-    const p = div('tut-pad', `<div class="cast-stage mini"><div class="shell top"><i></i></div><div class="shell bot"><i></i></div></div><span>톡!</span>`);
+  // 튜토리얼: 센서가 없으면 화면 톡 버튼, 있으면 털어 보라는 그림만. 센서 확인(1.5초)이 끝나기 전에 열릴 수 있어
+  // 톡을 받을지는 누를 때마다, 글자는 조금씩 다시 봅니다.
+  const tutStage = (label, tapLabel) => (s) => {
+    const p = div('tut-pad', `<div class="cast-stage mini"><div class="shell top"><i></i></div><div class="shell bot"><i></i></div></div><span></span>`);
     s.appendChild(p);
+    const sp = p.querySelector('span');
+    const relabel = () => { sp.textContent = T(tapsOk() ? tapLabel : label); };
+    relabel();
+    const tm = setInterval(relabel, 400);
     const u = bindPad(p);
-    return () => { u(); p.remove(); };
+    return () => { clearInterval(tm); u(); p.remove(); };
   };
   return {
     el, kind: 'tap',
-    frame() {},
+    frame() {
+      const fb = env.noSensor();
+      el.classList.toggle('taps', fb);
+      el.querySelector('#castHow').textContent = fb ? T('화면을 톡톡!') : T('손목을 탁! 털어요');
+      el.querySelector('#castSub').textContent = fb ? T('센서가 없어요 · 두 손가락 = 드르륵') : T('빠르게 흔들면 드르륵');
+    },
     tutorial() {
       return [
-        { title: '화면을 톡!', waitFor: 'tap', count: 3, hint: '세 번 두드려요', render: miniPad },
+        { title: '폰을 쥐고 손목을 탁!', waitFor: 'tap', count: 3, hint: '세 번 털어요', render: tutStage('탁!', '톡!') },
+        { title: '빠르게 흔들면 드르륵', waitFor: 'roll', okText: '드르륵!', render: tutStage('빠르게 흔들어요', '두 손가락 = 드르륵') },
       ];
     },
-    destroy() { unbind(); },
-    test: { tap, roll },
+    destroy() { off(); unbind(); },
+    test: { tap, roll, flick: (d) => sensors.inject(d) },
   };
 }
 
@@ -367,9 +400,11 @@ function mountKeyboard(host, { lo, hi, mini = false, vis: vis0 = 0, onDown, onUp
   };
 }
 
+// 오르간도 같은 건반을 씁니다. 다른 점: 누르고 있는 동안 소리가 이어지고(파이프 오르간), 묶인 빠른 음(fill)은 치지 않고 한 음을 길게 끕니다.
 function createPiano(env) {
-  const el = div('ins piano', `<canvas class="fall" id="fallCv"></canvas><div class="kb-host"></div><div class="ins-mini-hint" id="pianoHint"></div>`);
-  const piano = env.voice('piano');
+  const organ = env.inst === 'organ';
+  const el = div('ins piano' + (organ ? ' organ' : ''), `<canvas class="fall" id="fallCv"></canvas><div class="kb-host"></div><div class="ins-mini-hint" id="pianoHint"></div>`);
+  const piano = env.voice(organ ? 'organ' : 'piano');
   const nudge = createNudge(el);
   const voices = new Map(); // pointerId -> { v, m }
   const played = new Set();
@@ -413,9 +448,9 @@ function createPiano(env) {
       if (tgt && diff !== 'hard') {
         m = tgt.m; // 쉬움·보통은 아무 건반이나 눌러도 맞는 음
         played.add(tgt.i);
-        // 묶인 음을 이어서 칩니다(빠른 대목을 한 번에)
+        // 묶인 음을 이어서 칩니다(빠른 대목을 한 번에). 오르간은 한 음을 길게 끕니다.
         const spb = 60 / c.bpm;
-        for (const f of tgt.fill) piano.play(f[2], { when: env.synth.now() + f[0] * spb, dur: Math.max(0.12, f[1] * spb * 0.95), vel: vel * (f[3] || 0.8) });
+        if (!organ) for (const f of tgt.fill) piano.play(f[2], { when: env.synth.now() + f[0] * spb, dur: Math.max(0.12, f[1] * spb * 0.95), vel: vel * (f[3] || 0.8) });
       } else if (tgt && diff === 'hard') {
         const chord = env.part().notes.filter((n) => Math.abs(n.b - tgt.b) < 0.01 && n.m === key);
         if (chord.length) played.add(chord[0].i);
@@ -428,7 +463,7 @@ function createPiano(env) {
     voices.set(id, { v, m });
     if (m !== key && kb) kb.flash(m);
     haptics.play('tick', 1, { silent: true });
-    env.send('play', stamp(env, t, { k: 'key', m, km: key, vel: r2(vel), fi: tgt && m === tgt.m && diff !== 'hard' ? tgt.i : undefined }));
+    env.send('play', stamp(env, t, { k: 'key', m, km: key, vel: r2(vel), fi: !organ && tgt && m === tgt.m && diff !== 'hard' ? tgt.i : undefined }));
     env.action('key', { m });
     env.signal('key', { m, key });
     if (voices.size >= 2) env.signal('chord', { ms: [...voices.values()].map((x) => x.m) });
@@ -456,7 +491,7 @@ function createPiano(env) {
     fg.clearRect(0, 0, W, H);
     const showFall = c.song && p && diff !== 'hard';
     el.classList.toggle('hard', diff === 'hard' || !c.song);
-    el.querySelector('#pianoHint').textContent = c.song && diff !== 'hard' ? T('아무 건반이나 톡') : '';
+    el.querySelector('#pianoHint').textContent = c.song && diff !== 'hard' ? T(organ ? '아무 건반이나 꾹 누르고 있어요' : '아무 건반이나 톡') : organ && !c.song ? T('누르고 있는 동안 울려요') : '';
     if (showFall) {
       const ahead = 2.4;
       const col = env.color();
@@ -495,7 +530,7 @@ function createPiano(env) {
       const seq = [60, 64, 67];
       let k = 0;
       return [
-        { title: '빛나는 건반을 눌러요', waitFor: 'key', count: 3, hint: '도 · 미 · 솔',
+        { title: organ ? '빛나는 건반을 꾹 눌러요' : '빛나는 건반을 눌러요', waitFor: 'key', count: 3, hint: '도 · 미 · 솔',
           check: (d) => (d.key === seq[k] ? (k++, true) : `${solfa(seq[k])} 건반이 빛나요`),
           render: (s) => {
             k = 0;
@@ -1004,6 +1039,211 @@ function drawPitch(cv, g, trace, t, color) {
   g.fillRect(W * 0.8, 0, 2 * dpr, H);
 }
 
+// ═════════════════════ 하프(가로 화면 · 세로 줄 다섯 개) ═════════════════════
+// 줄 1~5 는 왼쪽(낮은 음) → 오른쪽(높은 음). 음은 곡의 지금 화음에서 저절로 고릅니다(parts.js harpStrings).
+// 줄을 톡 치거나, 손가락으로 여러 줄을 쓸면 지나간 줄이 하나씩 한 번만 울립니다(gesture.js createHarpTracker).
+const HARP_COL = ['#e0463c', '#f3efe4', '#f3efe4', '#3a7bd5', '#f3efe4']; // 진짜 하프처럼 도(빨강)·파(파랑) 줄 색을 섞어 둠(번호로 구분)
+function mountHarpPad(host, { onPluck, notes, color, next, mini = false }) {
+  const pad = div('harp-pad' + (mini ? ' mini' : ''), `<canvas class="harp-cv"></canvas><div class="harp-turn">${T('폰을 가로로 돌려요')}</div>`);
+  host.appendChild(pad);
+  const cv = pad.querySelector('canvas');
+  const g = cv.getContext('2d');
+  const amp = new Float32Array(HARP_N), at = new Float64Array(HARP_N);
+  let W = 0, H = 0, dpr = 1, xs = [];
+  const tr = createHarpTracker({ xs: [] });
+  function layout() {
+    const r = cv.getBoundingClientRect();
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = Math.round(r.width * dpr); H = Math.round(r.height * dpr);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    // 줄 x(화면 px): 양 끝에 반 칸씩 여유
+    xs = Array.from({ length: HARP_N }, (_, i) => r.left + ((i + 0.5) / HARP_N) * r.width);
+    tr.setLayout(xs);
+  }
+  const ro = new ResizeObserver(layout);
+  ro.observe(cv);
+  function pluck(list, vel, t) {
+    for (const i of list) { amp[i] = 1; at[i] = t; onPluck(i, vel, t); }
+  }
+  const down = (e) => {
+    e.preventDefault();
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    layout();
+    const t = e.timeStamp && Math.abs(now() - e.timeStamp) < 1000 ? e.timeStamp : now();
+    pluck(tr.down(e.pointerId, e.clientX), 0.8, t);
+  };
+  const move = (e) => {
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    const list = evs.length ? evs : [e];
+    let n = 0;
+    for (const ev of list) {
+      const got = tr.move(e.pointerId, ev.clientX);
+      n += got.length;
+      pluck(got, 0.72, now());
+    }
+    return n;
+  };
+  const up = (e) => tr.up(e.pointerId);
+  cv.addEventListener('pointerdown', down);
+  cv.addEventListener('pointermove', move);
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  layout();
+  function draw(t) {
+    if (!W || !H) { layout(); if (!W || !H) return; }
+    g.clearRect(0, 0, W, H);
+    const ns = notes();
+    const nx = next ? next() : null;
+    const top = (mini ? 26 : 34) * dpr, bot = H - (mini ? 34 : 46) * dpr;
+    // 위·아래 나무 틀
+    g.fillStyle = 'rgba(190,140,70,.22)';
+    g.fillRect(0, top - 10 * dpr, W, 6 * dpr);
+    g.fillRect(0, bot + 4 * dpr, W, 6 * dpr);
+    for (let i = 0; i < HARP_N; i++) {
+      const x = ((i + 0.5) / HARP_N) * W;
+      const age = (t - at[i]) / 1000;
+      const a = amp[i] * Math.exp(-age * 2.6);
+      if (a < 0.01) amp[i] = 0;
+      const hot = nx === i;
+      // 다음에 뜯을 줄: 내 색 빛
+      if (hot) {
+        const gr = g.createLinearGradient(x - 40 * dpr, 0, x + 40 * dpr, 0);
+        gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, hexA(color(), 0.28)); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr;
+        g.fillRect(x - 40 * dpr, top, 80 * dpr, bot - top);
+      }
+      // 떨리는 줄: 가운데가 가장 크게, 점점 잦아듦
+      const w = (3.4 - i * 0.45) * dpr;
+      const A = a * Math.min(26 * dpr, W / HARP_N * 0.28);
+      const ph = age * (13 + i * 2.2) * Math.PI * 2;
+      g.strokeStyle = a > 0.05 ? color() : HARP_COL[i];
+      g.lineWidth = w;
+      g.lineCap = 'round';
+      g.shadowColor = color();
+      g.shadowBlur = a > 0.05 ? 16 * dpr * a : 0;
+      g.beginPath();
+      const seg = 24;
+      for (let k = 0; k <= seg; k++) {
+        const u = k / seg;
+        const y = top + (bot - top) * u;
+        const dx = Math.sin(Math.PI * u) * A * Math.sin(ph) + Math.sin(Math.PI * 2 * u) * A * 0.25 * Math.sin(ph * 2.1);
+        if (k === 0) g.moveTo(x + dx, y); else g.lineTo(x + dx, y);
+      }
+      g.stroke();
+      g.shadowBlur = 0;
+      // 번호(아래)와 음 이름(위)
+      const R = (mini ? 13 : 17) * dpr;
+      g.fillStyle = hot || a > 0.3 ? color() : 'rgba(255,255,255,.14)';
+      g.beginPath(); g.arc(x, bot + R + 12 * dpr, R, 0, Math.PI * 2); g.fill();
+      g.fillStyle = hot || a > 0.3 ? '#0b1220' : '#fff';
+      g.font = `400 ${Math.round(R * 1.25)}px Anton, Impact, sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(i + 1), x, bot + R + 12 * dpr + dpr);
+      if (ns && ns[i] != null) {
+        g.fillStyle = a > 0.3 ? '#fff' : 'rgba(255,255,255,.6)';
+        g.font = `800 ${Math.round((mini ? 11 : 13) * dpr)}px Pretendard, system-ui, sans-serif`;
+        g.fillText(solfa(ns[i]), x, top - 22 * dpr);
+      }
+    }
+    g.textAlign = 'start'; g.textBaseline = 'alphabetic';
+  }
+  return { el: pad, draw, flash(i) { amp[i] = 1; at[i] = now(); }, destroy() { ro.disconnect(); pad.remove(); }, get xs() { return xs.slice(); } };
+}
+function hexA(hex, a) {
+  const h = String(hex).replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+function createHarp(env) {
+  const el = div('ins harp', `<div class="harp-host"></div><div class="ins-mini-hint" id="harpHint"></div>`);
+  const harp = env.voice('harp');
+  const nudge = createNudge(el);
+  const ringing = new Array(HARP_N).fill(null);
+  let lastStrings = '', glissN = 0, glissAt = 0;
+  const played = new Set();
+  function stringsNow() {
+    const c = env.clock();
+    const song = env.song ? env.song() : null;
+    return harpStrings(c.song && song ? song : null, c.song ? c.beat : 0);
+  }
+  // 다음에 뜯을 줄(곡 진행 중): 아직 안 친 가장 가까운 악보 음의 줄
+  function nextString() {
+    const c = env.clock(), p = env.part();
+    if (!c.song || !p) return null;
+    for (const n of p.notes) {
+      if (played.has(n.i)) continue;
+      const dt = (n.b - c.beat) * 60 / c.bpm;
+      if (dt < -0.25) continue;
+      return dt < 1.6 ? n.str : null;
+    }
+    return null;
+  }
+  function pluck(i, vel = 0.8, t = now()) {
+    const ms = stringsNow();
+    const m = ms[i];
+    // 같은 줄을 다시 뜯으면 앞 울림을 살짝 누르고 새로
+    if (ringing[i]) ringing[i].off(env.synth.now() + 0.005);
+    ringing[i] = harp.noteOn(m, { vel: vel * env.dyn() });
+    haptics.play('tick', 1, { silent: true, noFlash: true });
+    // 곡 중이면 가까운 악보 음을 친 것으로 표시(다음 줄 안내가 넘어가게)
+    const near = nearNote(env, 0.35);
+    if (near) played.add(near.i);
+    env.send('play', stamp(env, t, { k: 'pluck', m, str: i, vel: r2(vel) }));
+    env.action('pluck', { m });
+    env.signal('pluck', { str: i });
+    if (t - glissAt > 450) glissN = 0;
+    glissAt = t;
+    if (++glissN >= 3) env.signal('gliss', { n: glissN });
+  }
+  const pad = mountHarpPad(el.querySelector('.harp-host'), { onPluck: (i, v, t) => pluck(i, v, t), notes: stringsNow, color: env.color, next: nextString });
+  let partSeen = null;
+  function frame(t = now()) {
+    const ms = stringsNow();
+    const key = ms.join(',');
+    if (key !== lastStrings) { lastStrings = key; warmHarp(env.synth.ctx, ms); }
+    if (env.part() !== partSeen) { partSeen = env.part(); played.clear(); }
+    const c = env.clock();
+    const diff = env.diff();
+    el.querySelector('#harpHint').textContent = c.song ? (diff === 'hard' ? T('빛나는 줄을 뜯어요') : T('아무 줄이나 톡 · 쓸어도 돼요')) : T('줄을 톡 · 여러 줄을 쓸어요');
+    el.classList.toggle('portrait', window.innerHeight > window.innerWidth);
+    pad.draw(t);
+  }
+  return {
+    el, kind: 'harp', frame,
+    tutorial() {
+      const mini = (s) => {
+        const box = div('tut-harp');
+        s.appendChild(box);
+        const pp = mountHarpPad(box, { onPluck: (i, v, t) => pluck(i, v, t), notes: stringsNow, color: env.color, mini: true });
+        let raf = 0;
+        const loop = () => { pp.draw(now()); raf = requestAnimationFrame(loop); };
+        loop();
+        return () => { cancelAnimationFrame(raf); pp.destroy(); box.remove(); };
+      };
+      return [
+        { title: '줄을 톡 뜯어요', waitFor: 'pluck', count: 3, hint: '1~5번 줄 아무거나', render: mini },
+        { title: '손가락으로 여러 줄을 쓸어요', waitFor: 'gliss', okText: '아름다운 소리!', render: mini },
+      ];
+    },
+    destroy() { for (const v of ringing) if (v) v.off(); pad.destroy(); },
+    test: {
+      pluck: (i, vel = 0.8) => pluck(i, vel),
+      /** 손가락으로 x 비율(0~1) a → b 를 쓸기(가짜 포인터 이벤트) */
+      gliss(a = 0.02, b = 0.98, steps = 12) {
+        const cv = el.querySelector('.harp-cv');
+        const r = cv.getBoundingClientRect();
+        const y = r.top + r.height * 0.5;
+        const fire = (type, x) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 77, clientX: r.left + r.width * x, clientY: y, bubbles: true, cancelable: true }));
+        fire('pointerdown', a);
+        for (let k = 1; k <= steps; k++) fire('pointermove', a + (b - a) * (k / steps));
+        fire('pointerup', b);
+      },
+      get strings() { return stringsNow(); },
+      get xs() { return pad.xs; },
+    },
+  };
+}
+
 // ═════════════════════ 지휘자(폰 = 지휘봉) ═════════════════════
 // deviceorientation 으로 폰 윗부분(지휘봉 끝)이 가리키는 방향을 좌우·위아래 각도로 바꾸고, 빠르게 움직이다 멈칫하는 순간(박점)을 잡습니다.
 // 박점 직전 움직임 방향으로 아래(1)·왼쪽(2)·오른쪽(3)·위(4)를 가립니다.
@@ -1248,6 +1488,7 @@ export function createInstrument(inst, env) {
     case 'bow': return createViolin(env);
     case 'voice': return createVoice(env);
     case 'baton': return createBaton(env);
+    case 'harp': return createHarp(env);
     default: return createCastanets(env);
   }
 }

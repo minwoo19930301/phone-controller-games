@@ -171,3 +171,34 @@ test('round 4: a lower gain shrinks hand tremor in meters', () => {
   assert.ok(Math.abs(a.sx - metersPerDeg(easy.distance, easy.gain)) < 1e-9);
   assert.ok(metersPerDeg(30, 0.12) < metersPerDeg(30));
 });
+
+// ---------- 인원별 규칙(6명까지) ----------
+import { matchRules, estimateMinutes, MAX_PLAYERS as ARCHERY_MAX, CROWD_FROM, SHOT_CLOCK } from '../public/archery/crowd.mjs';
+import { readFileSync } from 'node:fs';
+
+test('archery seats: server max matches the big screen (6)', () => {
+  assert.equal(ARCHERY_MAX, 6);
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const m = src.match(/archery:\s*\{[^}]*?max:\s*(\d+)/);
+  assert.ok(m, 'GAMES.archery.max missing');
+  assert.equal(Number(m[1]), ARCHERY_MAX);
+});
+
+test('1-4 players keep the chosen ends and the 40 s clock; 5-6 get 3 ends and 25 s', () => {
+  for (let n = 1; n < CROWD_FROM; n++) {
+    assert.deepEqual(matchRules(n, 5), { crowd: false, ends: 5, shotClock: SHOT_CLOCK.normal });
+    assert.equal(matchRules(n, 3).ends, 3);
+  }
+  for (let n = CROWD_FROM; n <= ARCHERY_MAX; n++) {
+    assert.deepEqual(matchRules(n, 5), { crowd: true, ends: 3, shotClock: SHOT_CLOCK.crowd });
+  }
+  assert.equal(SHOT_CLOCK.normal, 40);
+  assert.equal(SHOT_CLOCK.crowd, 25);
+});
+
+test('a full 6-player match fits inside the 15-minute room limit', () => {
+  const r = matchRules(ARCHERY_MAX, 5);
+  assert.ok(estimateMinutes(ARCHERY_MAX, r.ends) < 12, `6P ${estimateMinutes(ARCHERY_MAX, r.ends).toFixed(1)} min`);
+  // 10명이면 3엔드여도 15분을 넘음: 그래서 6명에서 막음
+  assert.ok(estimateMinutes(10, 3) > 15);
+});

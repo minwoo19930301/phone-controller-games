@@ -66,8 +66,11 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
   padding-left: 0.22em; }
 .qr-k { margin-top: 6px; font-size: 13px; font-weight: 800; color: #31474f; letter-spacing: -0.01em; }
 .qr-full { margin-top: 6px; font-size: 13px; font-weight: 900; color: #b5321f; }
-.seats { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
-.seats i { width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid var(--c); background: transparent; }
+/* 10자리가 카드 안쪽 폭(158px)에 들어가게: 13px × 10 + 3px × 9 = 157px */
+.seats { display: flex; justify-content: center; gap: 3px; margin-top: 8px; }
+.seats i { flex: none; box-sizing: border-box; width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid var(--c); background: transparent; }
+/* 흰색에 가까운 자리 색(10P)은 밝은 카드 위에서 안 보이므로 얇은 테두리를 더합니다 */
+.seats i.light { box-shadow: 0 0 0 1px rgba(20, 35, 42, 0.45); }
 .seats i.on { background: var(--c); }
 .seats i.on.bot { background: var(--c); opacity: 0.45; }
 .qr-warn { margin-top: 9px; padding: 7px 8px; border-radius: 10px; background: #fff1c7; color: #6a4b00; font-size: 11px; line-height: 1.4; font-weight: 700; text-align: left; }

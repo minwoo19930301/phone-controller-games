@@ -42,6 +42,38 @@ test('팀 자동 균형: 1명이면 CPU 가 채움, 홀수여도 크기가 같�
   assert.ok(e.blue.length <= 5 && e.white.length >= 2);
 });
 
+test('10명 방: 5 대 5, 9명이면 5 대 4 + CPU 1, 한쪽만 골라도 넘친 사람은 반대편으로', () => {
+  const auto = (n, pref = 'auto') => assignTeams(Array.from({ length: n }, (_, i) => ({ slot: i + 1, pref })));
+  const ten = auto(10);
+  assert.deepEqual([ten.blue.length, ten.white.length, ten.size], [5, 5, 5]);
+  assert.deepEqual(ten.cpu, { blue: 0, white: 0 });
+  assert.deepEqual([...ten.blue, ...ten.white].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  const nine = auto(9);
+  assert.deepEqual([nine.blue.length, nine.white.length, nine.size], [5, 4, 5]);
+  assert.deepEqual(nine.cpu, { blue: 0, white: 1 });
+  const allBlue = auto(10, 'blue');
+  assert.deepEqual(allBlue.blue, [1, 2, 3, 4, 5]);
+  assert.deepEqual(allBlue.white, [6, 7, 8, 9, 10]);
+  assert.deepEqual(allBlue.cpu, { blue: 0, white: 0 });
+  const allWhite = auto(10, 'white');
+  assert.deepEqual([allWhite.blue.length, allWhite.white.length], [5, 5]);
+});
+
+test('5 대 5 사람 판도 끝까지 돌고 같은 실력이면 크게 기울지 않음', () => {
+  const r = new Round({ seed: 11, difficulty: 'normal', teams: { blue: [1, 2, 3, 4, 5], white: [6, 7, 8, 9, 10], size: 5, cpu: { blue: 0, white: 0 } } });
+  assert.equal(r.members.length, 10);
+  const ids = r.members.map((m) => m.id);
+  run(r, perfect(ids), 62);
+  assert.equal(r.phase, 'done');
+  assert.notEqual(r.reason, 'line', `같은 실력인데 선을 넘음(rope ${r.rope})`);
+});
+
+test('5 대 5: 한 팀이 박을 맞추고 상대가 어설프면 맞춘 팀이 이김', () => {
+  const r = new Round({ seed: 5, difficulty: 'normal', teams: { blue: [1, 2, 3, 4, 5], white: [6, 7, 8, 9, 10], size: 5, cpu: { blue: 0, white: 0 } } });
+  run(r, (rr, c) => { perfect(['p1', 'p2', 'p3', 'p4', 'p5'])(rr, c); sloppy(['p6', 'p7', 'p8', 'p9', 'p10'], mulberry32(c.id + 3))(rr, c); }, 62);
+  assert.equal(r.winner, 'blue');
+});
+
 test('박자표: 4박 구령, 스퍼트에는 두 배 빠른 2박, 템포가 오름', () => {
   const r = sixHumans();
   const first = r.cycles[0];

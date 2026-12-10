@@ -296,3 +296,51 @@ body[data-phase="playing"] .keys { display: none; }
 
 /* 언어 고르기(대기실 QR 카드 아래 · 연주 중에는 대기실이 숨겨져 안 보임) */
 .langbox { align-self: center; }
+
+/* ───────── 5~10명 ───────── */
+/* 악기 10가지는 다섯 칸씩 두 줄 */
+.insts { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.insts .inst { min-height: 68px; padding: 10px; grid-template-columns: 38px 1fr; column-gap: 8px; }
+.insts .inst i { width: 38px; height: 38px; }
+.insts .inst b { font-size: 15.5px; }
+.insts .inst span { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+/* 대기실 자리: 5명부터는 다섯 칸씩, 칸을 작게 */
+.slots[data-n="5"], .slots[data-n="6"], .slots[data-n="7"], .slots[data-n="8"], .slots[data-n="9"], .slots[data-n="10"] { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.slots:not([data-n="4"]):not([data-n="1"]):not([data-n="2"]):not([data-n="3"]) .slot { grid-template-columns: 40px 34px minmax(0, 1fr); min-height: 66px; padding: 9px 10px; gap: 8px; border-radius: 16px; }
+.slots:not([data-n="4"]):not([data-n="1"]):not([data-n="2"]):not([data-n="3"]) .slot > b { width: 40px; height: 40px; border-radius: 12px; font-size: 20px; }
+.slots:not([data-n="4"]):not([data-n="1"]):not([data-n="2"]):not([data-n="3"]) .slot > i { width: 34px; height: 34px; }
+.slots:not([data-n="4"]):not([data-n="1"]):not([data-n="2"]):not([data-n="3"]) .slot strong { font-size: 16px; }
+.slots:not([data-n="4"]):not([data-n="1"]):not([data-n="2"]):not([data-n="3"]) .slot > em { display: none; }
+.slots:not([data-n="4"]):not([data-n="1"]):not([data-n="2"]):not([data-n="3"]) .slot.empty { grid-template-columns: 40px 1fr; }
+/* 연습 칸 */
+.tiles[data-n="5"], .tiles[data-n="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tiles[data-n="7"], .tiles[data-n="8"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tiles[data-n="9"], .tiles[data-n="10"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tiles[data-n="7"] .tile-head, .tiles[data-n="8"] .tile-head, .tiles[data-n="9"] .tile-head, .tiles[data-n="10"] .tile-head { grid-template-columns: 40px 34px 1fr auto; gap: 8px; padding: 10px 12px 4px; }
+.tiles[data-n="7"] .tile-head .tb, .tiles[data-n="8"] .tile-head .tb, .tiles[data-n="9"] .tile-head .tb, .tiles[data-n="10"] .tile-head .tb { width: 40px; height: 40px; font-size: 19px; border-radius: 12px; }
+.tiles[data-n="7"] .tile-head .ti, .tiles[data-n="8"] .tile-head .ti, .tiles[data-n="9"] .tile-head .ti, .tiles[data-n="10"] .tile-head .ti { width: 34px; height: 34px; }
+.tiles[data-n="7"] .tile-head .tn, .tiles[data-n="8"] .tile-head .tn, .tiles[data-n="9"] .tile-head .tn, .tiles[data-n="10"] .tile-head .tn { font-size: 17px; }
+/* 연주 중 악보 칸: 5명부터 두 줄(위 줄이 무대를 가리지 않게 낮게) */
+.panels[data-n="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); height: 22vh; }
+.panels[data-n="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); height: 34vh; }
+.panels[data-n="7"], .panels[data-n="8"] { grid-template-columns: repeat(4, minmax(0, 1fr)); height: 34vh; }
+.panels[data-n="9"], .panels[data-n="10"] { grid-template-columns: repeat(5, minmax(0, 1fr)); height: 34vh; gap: 8px; }
+.panels[data-n="6"] .panel, .panels[data-n="7"] .panel, .panels[data-n="8"] .panel, .panels[data-n="9"] .panel, .panels[data-n="10"] .panel { border-radius: 14px; }
+.panels[data-n="6"] .ph, .panels[data-n="7"] .ph, .panels[data-n="8"] .ph, .panels[data-n="9"] .ph, .panels[data-n="10"] .ph { grid-template-columns: auto 24px minmax(0, 1fr) auto; gap: 6px; padding: 5px 8px 2px 12px; }
+.panels[data-n="9"] .ph > b, .panels[data-n="10"] .ph > b { font-size: 16px; padding: 3px 7px; }
+.panels[data-n="9"] .ph > i, .panels[data-n="10"] .ph > i { width: 24px; height: 24px; }
+.panels[data-n="9"] .pn strong, .panels[data-n="10"] .pn strong { font-size: 14px; }
+.panels[data-n="9"] .pn span, .panels[data-n="10"] .pn span { display: none; }
+.panels[data-n="9"] .pacc b, .panels[data-n="10"] .pacc b { font-size: 19px; }
+.panels[data-n="9"] .pacc span, .panels[data-n="10"] .pacc span { display: none; }
+.panels[data-n="9"] .pop, .panels[data-n="10"] .pop { font-size: 22px; }
+body[data-phase="playing"][data-n="5"] .join { bottom: calc(22vh + 30px); }
+body[data-phase="playing"][data-n="6"] .join, body[data-phase="playing"][data-n="7"] .join, body[data-phase="playing"][data-n="8"] .join,
+body[data-phase="playing"][data-n="9"] .join, body[data-phase="playing"][data-n="10"] .join { bottom: calc(34vh + 30px); }
+/* 결과 카드: 6명부터 작게 다섯 칸 */
+.ov-cards:has(.oc:nth-child(6)) { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.ov-cards:has(.oc:nth-child(6)) .oc { padding: 10px 12px; gap: 6px; border-radius: 16px; }
+.ov-cards:has(.oc:nth-child(6)) .oc-g { font-size: 44px; }
+.ov-cards:has(.oc:nth-child(6)) .oc-h strong { font-size: 14px; }
+.ov-cards:has(.oc:nth-child(6)) .oc-h em { display: none; }
+.ov-cards:has(.oc:nth-child(6)) .oc-s span { font-size: 11px; padding: 3px 6px; }

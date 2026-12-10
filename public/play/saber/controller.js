@@ -845,7 +845,7 @@ import { t as tr, mountSwitcher } from '/common/i18n.js';
     haptics.tick();
     if (mode === 'wait') paintReady();
   }
-  const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a' };
+  const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' }; // 공통 팔레트(1~10P)
   // 준비 버튼과 그 위 '누가 아직 준비 전인지' 줄
   function paintReady() {
     const btn = $('btnGo');
@@ -1204,7 +1204,7 @@ import { t as tr, mountSwitcher } from '/common/i18n.js';
     }
     message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
   });
-  socket.on('room_full', () => message('4명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+  socket.on('room_full', (d) => message(tr('{n}명이 꽉 찼어요', { n: (d && d.max) || 10 }), '빈자리가 생기면 다시 찍어 주세요.'));
   socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
   socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 

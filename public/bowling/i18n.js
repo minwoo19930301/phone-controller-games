@@ -7,7 +7,7 @@ import { register } from '/common/i18n.js';
 const ROWS = [
   // ----- 큰 화면: 대기실 -----
   ['볼링', 'Bowling', 'ボウリング', '保龄球'],
-  ['1~4인 · 차례로 한 프레임씩', '1-4 players · one frame each, in turn', '1〜4人 · 順番に1フレームずつ', '1~4人 · 轮流打一局'],
+  ['1~6인 · 차례로 한 프레임씩', '1-6 players · one frame each, in turn', '1〜6人 · 順番に1フレームずつ', '1~6人 · 轮流打一局'],
   ['폰을 휙 휘둘러 굴려요', 'Swing your phone to roll', 'スマホを振って投げよう', '挥动手机把球扔出去'],
   ['5 / 10프레임', '5 / 10 frames', '5 / 10フレーム', '5 / 10局'],
   ['화면을 한 번 눌러 소리 켜기', 'Click once to turn on sound', '画面を一度タップして音を出す', '点一下屏幕开启声音'],
@@ -25,6 +25,9 @@ const ROWS = [
   ['범퍼', 'Bumpers', 'バンパー', '护栏'],
   ['거터를 막아 줘요', 'Blocks the gutters', 'ガターをふさぎます', '堵住球沟'],
   ['폰을 먼저 연결해 주세요. QR을 찍고 준비를 누르면 자리가 생겨요.', 'Connect a phone first. Scan the QR and tap Ready to get a spot.', 'まずスマホをつないでください。QRを読み取って準備を押すと席ができます。', '请先连接手机。扫描二维码并点“准备”就会有位置。'],
+  ['{name} 님은 다음 판부터 같이 해요', '{name} joins from the next game', '{name}さんは次のゲームから参加します', '{name} 从下一场开始加入'],
+  ['{n}명이라 5프레임으로 해요', '{n} players, so it is 5 frames', '{n}人なので5フレームで遊びます', '{n}人，所以打5局'],
+  ['4명까지 · 5명부터는 5프레임', 'Up to 4 · 5+ players get 5 frames', '4人まで · 5人以上は5フレーム', '最多4人 · 5人以上打5局'],
   ['{name} 님은 다음 프레임부터 같이 해요', '{name} joins from the next frame', '{name}さんは次のフレームから参加します', '{name} 从下一局开始加入'],
   ['{name} 님이 이번 프레임부터 들어왔어요', '{name} joined from this frame', '{name}さんがこのフレームから参加しました', '{name} 从这一局开始加入了'],
   ['서버가 다시 시작돼서 대기실로 돌아왔어요', 'The server restarted, so we are back in the lobby', 'サーバーが再起動したのでロビーに戻りました', '服务器重启了，已回到大厅'],
@@ -73,7 +76,7 @@ const ROWS = [
   ['잠시만 기다려 주세요.', 'Please wait a moment.', 'しばらくお待ちください。', '请稍等。'],
   ['방을 찾을 수 없어요', 'Room not found', 'ルームが見つかりません', '找不到房间'],
   ['큰 화면의 QR을 다시 찍어 주세요.', 'Scan the QR on the big screen again.', '大画面のQRをもう一度読み取ってください。', '请重新扫描大屏幕上的二维码。'],
-  ['4명이 꽉 찼어요', 'All 4 spots are taken', '4人で満員です', '4个位置已满'],
+  ['{n}명이 꽉 찼어요', 'All {n} spots are taken', '{n}人で満員です', '{n}个位置已满'],
   ['빈자리가 생기면 다시 찍어 주세요.', 'Scan again when a spot opens up.', '空きができたらもう一度読み取ってください。', '有空位时请再扫一次。'],
   ['다른 탭에서 열었어요', 'Opened in another tab', '別のタブで開かれました', '已在其他标签页打开'],
   ['마지막으로 연 화면에서 조작해요.', 'Play from the screen opened last.', '最後に開いた画面で操作します。', '请在最后打开的页面操作。'],

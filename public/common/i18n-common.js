@@ -100,6 +100,16 @@ const ROWS = [
   ['다른 사람이 준비했어요 · 준비를 누르세요', 'Others are ready · tap Ready', '他の人が準備しました · 準備を押してね', '其他人已准备 · 请点准备'],
   ['모두 준비해야 시작해요 · 준비 {a}/{b}', 'Everyone must be ready · Ready {a}/{b}', '全員の準備が必要です · 準備 {a}/{b}', '需要所有人准备 · 准备 {a}/{b}'],
   ['준비 {a}/{b} · 폰에서 모두 준비를 누르면 시작', 'Ready {a}/{b} · starts when every phone taps Ready', '準備 {a}/{b} · 全員がスマホで準備を押すと開始', '准备 {a}/{b} · 所有手机都点准备后开始'],
+  ['{n}초 뒤 시작 · 더 들어올 사람 기다리는 중', 'Starting in {n}s · waiting for anyone else to join', '{n}秒後に開始 · 参加する人を待っています', '{n}秒后开始 · 等待其他人加入'],
+  // 방 시간 제한
+  ['{m}분이 지났어요 · 이번 판이 끝나면 방이 닫혀요', '{m} minutes are up · the room closes after this round', '{m}分たちました · この回が終わると部屋が閉じます', '已过{m}分钟 · 本局结束后房间将关闭'],
+  ['{n}초 뒤 이 방이 닫혀요', 'This room closes in {n}s', '{n}秒後にこの部屋は閉じます', '{n}秒后此房间关闭'],
+  ['{m}분이 지나 이 방은 닫혀요', 'This room closes after {m} minutes', '{m}分たったのでこの部屋は閉じます', '已过{m}分钟,此房间关闭'],
+  ['새 방으로 다시 시작해 주세요', 'Please start again in a new room', '新しい部屋で始め直してください', '请在新房间重新开始'],
+  ['게임 고르는 화면으로', 'Back to game select', 'ゲーム選択へ', '返回游戏选择'],
+  ['이 서버에서 새 방 열기', 'Open a new room on this server', 'このサーバーで新しい部屋を開く', '在此服务器开新房间'],
+  ['{m}분이 지나 방이 닫혔어요', 'The room closed after {m} minutes', '{m}分たったので部屋が閉じました', '已过{m}分钟,房间已关闭'],
+  ['큰 화면을 봐 주세요', 'Look at the big screen', '大きな画面を見てください', '请看大屏幕'],
   // 진동·손전등
   ['손전등 번쩍', 'Flashlight flash', 'ライト点滅', '手电筒闪光'],
   ['총 쏠 때 손전등 번쩍', 'Flash the light when shooting', '撃つときライトを光らせる', '开枪时闪手电筒'],

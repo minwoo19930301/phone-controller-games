@@ -10,7 +10,7 @@ import { mountSwitcher, lang } from '/common/i18n.js';
 import { drawCover } from '/common/disc-picker.js';
 import { INSTRUMENTS, INST_ORDER, ICONS, buildPart, GRADE_WORD, JUDGE_LABEL, DIFF_LABEL, isSustain, T } from '/orchestra/parts.js';
 import { createScore } from '/orchestra/score.js';
-import { sampleKit, PHONE_NAMES } from '/orchestra/sounds.js';
+import { sampleKit, PHONE_NAMES, orchVoice } from '/orchestra/sounds.js';
 import { createInstrument } from './instruments.js';
 import { sensors } from './sensors.js';
 import { openMic, MIC_SIM } from './audio-in.js';
@@ -81,7 +81,8 @@ function voice(name) {
   const sampled = name === 'drums' || name === 'castanets';
   const key = sampled ? `${name}:${myInst}` : name;
   if (!voices.has(key)) {
-    const v = synth.instrument(name, { gain: name === 'drums' ? 1.25 : name === 'castanets' ? 1.2 : 1 });
+    // 오르간·하프는 공용 합성기에 없는 음색이라 orchVoice 로 만듭니다(나머지는 그대로 synth.instrument)
+    const v = orchVoice(synth, name, { gain: name === 'drums' ? 1.25 : name === 'castanets' ? 1.2 : name === 'harp' ? 1.15 : 1 });
     const names = sampled ? PHONE_NAMES[myInst === 'castanets' ? 'castanets' : myInst === 'conductor' ? 'conductor' : 'drum'] : null;
     voices.set(key, names ? sampleKit(v, names) : v);
   }
@@ -212,6 +213,7 @@ function ensureInstrument() {
   instKey = myInst;
   ensureSynth();
   inst = createInstrument(myInst, env);
+  document.body.dataset.inst = myInst; // 하프는 가로 화면에 맞춰 위 악보 칸을 줄임(style.css)
   // 탭 없이 센서 악기가 정해진 경우(큰 화면이 정해 줌): 권한 창은 못 띄우지만 센서가 열려 있으면 바로 씁니다
   if (INSTRUMENTS[myInst].motion && !motionAsked) { motionAsked = true; sensors.start(); probeMotion(); }
   $('instArea').textContent = '';
@@ -295,6 +297,7 @@ function previewSound(k) {
     if (k === 'drum') { voice('drums').play(38, { vel: 0.8 }); voice('drums').play(36, { vel: 0.7, when: synth.now() + 0.18 }); }
     else if (k === 'castanets') { for (let i = 0; i < 3; i++) voice('castanets').play(85, { when: synth.now() + i * 0.12, vel: 0.8 }); }
     else if (k === 'conductor') voice('drums').play(76, { vel: 0.6 });
+    else if (k === 'harp') { const v = voice('harp'); [60, 64, 67, 72, 76].forEach((m, i) => v.play(m, { when: synth.now() + i * 0.07, vel: 0.7 })); }
     else { const v = voice(I.synth); [67, 71, 74].forEach((m, i) => v.play(m - (k === 'horn' ? 12 : 0), { when: synth.now() + i * 0.16, dur: 0.3, vel: 0.6 })); }
   } catch (e) {}
 }
@@ -561,7 +564,7 @@ socket.on('no_room', () => {
   }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', () => message('4명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', (d) => message(T('{n}명이 꽉 찼어요', { n: (d && d.max) || 10 }), '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 
@@ -606,7 +609,7 @@ socket.on('judge', (d) => {
   $('combo').textContent = combo >= 3 ? `${combo} COMBO` : '';
   // 타악기는 칠 때 이미 진동했으니, 나머지만 판정 진동
   const k = INSTRUMENTS[myInst] ? INSTRUMENTS[myInst].kind : '';
-  if (d.j !== 'miss' && !['strike', 'tap'].includes(k)) haptics.play(d.j === 'perfect' ? 'perfect' : 'good', 1, { silent: true, remote: true, noFlash: isSustain(myInst) });
+  if (d.j !== 'miss' && !['strike', 'tap', 'harp'].includes(k)) haptics.play(d.j === 'perfect' ? 'perfect' : 'good', 1, { silent: true, remote: true, noFlash: isSustain(myInst) });
 });
 socket.on('result', (r) => { result = r || null; if (r && r.grade === 'S') haptics.play('success'); if (mode === 'app') render(); });
 socket.on('clip', (c) => { clip = c && c.url ? c : null; if (mode === 'app' && state.phase === 'over') renderOver(); if (clip) haptics.play('success', 0.6); });

@@ -42,6 +42,36 @@
 | `bowling/pins-strike-1.mp3` | Bowling.wav | Rehanjo | https://freesound.org/people/Rehanjo/sounds/593593/ | CC0 |
 | `bowling/pins-strike-2.mp3` | SPRTInd-Int_BowlingStrike_Zus_OwSfx_Hard | ZusIsKing | https://freesound.org/people/ZusIsKing/sounds/766871/ | CC0 |
 | `bowling/roll-loop.mp3` | Bowling Ball Rolling FX.wav | Santi171 | https://freesound.org/people/Santi171/sounds/655945/ | CC0 |
+| `burger/bills-1.mp3` | dollar bills flipping counting.wav | hopflog | https://freesound.org/people/hopflog/sounds/40952/ | CC0 |
+| `burger/bills-2.mp3` | Counting Money (Bills).wav | contadordehistoriascast | https://freesound.org/people/contadordehistoriascast/sounds/407138/ | CC0 |
+| `burger/bills-3.mp3` | Drop Stack of Paper-whoomp.wav | DAVESTALKER | https://freesound.org/people/DAVESTALKER/sounds/416416/ | CC0 |
+| `burger/car-roll.mp3` | Car by slow DonFX.wav | Donmann | https://freesound.org/people/Donmann/sounds/237337/ | CC0 |
+| `burger/clock-tick.mp3` | Loopable Ticking Clock | OwlStorm | https://freesound.org/people/OwlStorm/sounds/212181/ | CC0 |
+| `burger/closing-bell.mp3` | handbell.wav | dikt | https://freesound.org/people/dikt/sounds/352242/ | CC0 |
+| `burger/coins-1.mp3` | coins-falling-022.wav | Gerent | https://freesound.org/people/Gerent/sounds/558991/ | CC0 |
+| `burger/coins-2.mp3` | Coins Falling Into Pile | AKkingStudio | https://freesound.org/people/AKkingStudio/sounds/684167/ | CC0 |
+| `burger/door-bell-1.mp3` | shop_door_bell.wav | 3bagbrew | https://freesound.org/people/3bagbrew/sounds/57743/ | CC0 |
+| `burger/door-bell-2.mp3` | Shop door bell.wav | 775noise | https://freesound.org/people/775noise/sounds/494565/ | CC0 |
+| `burger/grill-loop.mp3` | Sizzling Steaks on a Gas Grill | Urkki69 | https://freesound.org/people/Urkki69/sounds/587177/ | CC0 |
+| `burger/horn.mp3` | car_horn.wav | KRAFTWERK2K1 | https://freesound.org/people/KRAFTWERK2K1/sounds/32417/ | CC0 |
+| `burger/paper-1.mp3` | baking paper folding .aif | frosthardr | https://freesound.org/people/frosthardr/sounds/346630/ | CC0 |
+| `burger/paper-2.mp3` | baking paper folding .aif | frosthardr | https://freesound.org/people/frosthardr/sounds/346630/ | CC0 |
+| `burger/paper-3.mp3` | baking paper folding .aif | frosthardr | https://freesound.org/people/frosthardr/sounds/346630/ | CC0 |
+| `burger/register.mp3` | Cha Ching.wav | deleted_user_96253 | https://freesound.org/people/deleted_user_96253/sounds/351304/ | CC0 |
+| `burger/service-bell.mp3` | service bell ring | AlaskaRobotics | https://freesound.org/people/AlaskaRobotics/sounds/221515/ | CC0 |
+| `burger/sizzle-burst-1.mp3` | Sizzler | magnuswaker | https://freesound.org/people/magnuswaker/sounds/540080/ | CC0 |
+| `burger/sizzle-burst-2.mp3` | Sizzle | roboroo | https://freesound.org/people/roboroo/sounds/436791/ | CC0 |
+| `burger/sizzle-burst-3.mp3` | Skillet sizzle.wav | beansqueso31 | https://freesound.org/people/beansqueso31/sounds/234469/ | CC0 |
+| `burger/spatula-1.mp3` | pan scraping.wav | lolamadeus | https://freesound.org/people/lolamadeus/sounds/144184/ | CC0 |
+| `burger/spatula-2.mp3` | pan scraping.wav | lolamadeus | https://freesound.org/people/lolamadeus/sounds/144184/ | CC0 |
+| `burger/stack-1.mp3` | 4 Pop in a row | lem120 | https://freesound.org/people/lem120/sounds/567087/ | CC0 |
+| `burger/stack-2.mp3` | 4 Pop in a row | lem120 | https://freesound.org/people/lem120/sounds/567087/ | CC0 |
+| `burger/stack-3.mp3` | 4 Pop in a row | lem120 | https://freesound.org/people/lem120/sounds/567087/ | CC0 |
+| `burger/stack-4.mp3` | Plop! | Breviceps | https://freesound.org/people/Breviceps/sounds/447910/ | CC0 |
+| `burger/step-1.mp3` | Footsteps on Tiles.wav | RutgerMuller | https://freesound.org/people/RutgerMuller/sounds/50725/ | CC0 |
+| `burger/step-2.mp3` | Footsteps on Tiles.wav | RutgerMuller | https://freesound.org/people/RutgerMuller/sounds/50725/ | CC0 |
+| `burger/step-3.mp3` | Footsteps on Tiles.wav | RutgerMuller | https://freesound.org/people/RutgerMuller/sounds/50725/ | CC0 |
+| `burger/upgrade-chime.mp3` | Mark Tree Fast Down Scale | mbthetd | https://freesound.org/people/mbthetd/sounds/796546/ | CC0 |
 | `crowd/applause-long.mp3` | Applause 1.WAV | Sandermotions | https://freesound.org/people/Sandermotions/sounds/277022/ | CC0 |
 | `crowd/applause-short.mp3` | Small applause | Breviceps | https://freesound.org/people/Breviceps/sounds/462362/ | CC0 |
 | `crowd/aww.mp3` | aww.wav | phmiller42 | https://freesound.org/people/phmiller42/sounds/124996/ | CC0 |

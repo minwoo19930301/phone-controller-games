@@ -1,4 +1,4 @@
-// 양궁 큰 화면: 1~4명이 차례로 한 발씩 쏘는 과녁 양궁. 판정(탄도·점수)은 전부 여기서 하고 서버는 중계만 합니다.
+// 양궁 큰 화면: 1~6명이 차례로 한 발씩 쏘는 과녁 양궁. 판정(탄도·점수)은 전부 여기서 하고 서버는 중계만 합니다.
 // 폰: aim(도, 중앙 기준) 계속, draw(당김 0..1) 계속, release(놓음 {x,y,pull,steady}).
 // 시험: ?bots=N&autostart (폰 없이 끝까지), ?speed=N (시뮬레이션 배속), ?room=CODE (방 코드 고정), window.__archery
 import * as THREE from 'three';
@@ -8,6 +8,7 @@ import {
   shoot, pathAt, initialWind, nextWind, tremble, beatIndex, diffOf, FULL_PULL, metersPerDeg, driftAt, V_FULL, launchSpeed, assistAim,
   DIFFICULTY, BREATH_WINDOW, mulberry32
 } from './ballistics.mjs';
+import { MAX_PLAYERS, CROWD_FROM, SHOT_CLOCK, matchRules } from './crowd.mjs';
 import { sfx, audio } from './sfx.js';
 import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
@@ -22,17 +23,17 @@ const num = (v, d) => (v !== null && v !== '' && v !== undefined && Number.isFin
 const rnd = (a, b) => a + Math.random() * (b - a);
 // 언어 고르기: 대기실에서만 보임(바꾸면 새로 고침)
 mountSwitcher($('langBox'), { reload: true, compact: true });
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_PLAYERS);
 const AUTOSTART = params.has('autostart');
 let TS = clamp(num(params.get('speed'), 1), 0.1, 20); // 시뮬레이션 배속(시험용)
 
 // ---------- 규칙과 조정 값 ----------
 const ARROWS_PER_END = 3;
-const MAX_PLAYERS = 4;
+// MAX_PLAYERS(6)·인원별 규칙은 crowd.mjs: 5명 이상이면 3엔드 고정, 한 발 제한 40초 → 25초
 const INTRO_S = 2.6;
 const RESULT_S = 2.0; // 꽂힌 뒤 클로즈업·점수 보여 주는 시간
 const ENDBREAK_S = 3.4;
-const SHOT_CLOCK_S = 40; // 이 시간 안에 당기지 않으면 한 발 포기
+const SHOT_CLOCK_S = SHOT_CLOCK.normal; // 이 시간 안에 당기지 않으면 한 발 포기(5명 이상은 game.shotClock = 25초)
 const AWAY_FORFEIT_S = 7; // 폰이 끊긴 채 이만큼 지나면 한 발 포기
 const DRAW_IDLE_S = 5; // 당기는 중 폰 소식이 이만큼 없으면 취소
 const MIN_PULL = 0.15; // 이보다 약하게 당기고 놓으면 쏜 것으로 치지 않음(폰 컨트롤러에도 같은 값이 있음)
@@ -42,7 +43,8 @@ const T_FLIGHT = [0.75, 1.5]; // 비행(빠른 구간) 시간 범위(초)
 const T_SLOW = 1.9; // 마지막 몇 미터 슬로모션(초)
 const AIM_LIMIT = 30; // 폰 조준 한계(도)
 const SLOT_INFO = {
-  1: { name: '1P', color: '#ff5a5f' }, 2: { name: '2P', color: '#3ab4ff' }, 3: { name: '3P', color: '#ffc93c' }, 4: { name: '4P', color: '#5ee07a' }
+  1: { name: '1P', color: '#ff5a5f' }, 2: { name: '2P', color: '#3ab4ff' }, 3: { name: '3P', color: '#ffc93c' }, 4: { name: '4P', color: '#5ee07a' },
+  5: { name: '5P', color: '#c77dff' }, 6: { name: '6P', color: '#ff8fd1' }
 };
 
 await Promise.race([
@@ -139,7 +141,7 @@ function applyDifficulty() {
 // 상태
 // ================================================================
 const game = {
-  phase: 'lobby', stage: 'idle', t: 0, stageT: 0, seed: 1, level: 'easy', D: 20, ends: 3, endIdx: 0,
+  phase: 'lobby', stage: 'idle', t: 0, stageT: 0, seed: 1, level: 'easy', D: 20, ends: 3, endIdx: 0, shotClock: SHOT_CLOCK_S,
   seq: [], seqIdx: 0, cur: null, wind: { speed: 0, dir: 0 }, windShown: { speed: 0, dir: 0 }, flight: null, results: []
 };
 const roster = new Map();
@@ -236,7 +238,9 @@ function startGame() {
   game.level = level;
   game.D = DIFFICULTY[level].distance;
   view.state.gain = DIFFICULTY[level].gain;
-  game.ends = parseInt(settings.get('ends'), 10) === 5 ? 5 : 3;
+  const rules = matchRules(list.length, parseInt(settings.get('ends'), 10));
+  game.ends = rules.ends;
+  game.shotClock = rules.shotClock;
   game.seed = (Math.random() * 1e9) >>> 0;
   view.setDistance(game.D);
   view.clearStuck();
@@ -266,6 +270,10 @@ function beginEnd(e) {
   }
   for (const P of players()) while (P.ends.length < e + 1) P.ends.push([]);
   const list = players().filter((p) => p.present);
+  // 중간에 들어와 5명이 넘으면 이 엔드부터 큰 모임 규칙(한 발 25초, 아직 3엔드 전이면 3엔드에서 끝)
+  const rules = matchRules(list.length, game.ends);
+  game.shotClock = rules.shotClock;
+  if (rules.crowd && game.ends > 3 && e < 3) game.ends = 3;
   game.seq = [];
   for (let r = 0; r < ARROWS_PER_END; r++) for (const P of list) game.seq.push({ slot: P.slot, arrowIdx: r });
   game.seqIdx = 0;
@@ -594,8 +602,8 @@ function updateTurn(dt) {
     view.setMarker({ x: px, y: py });
   } else view.setMarker(null);
   // 타임아웃
-  if (c.state === 'wait' && !P.bot && !c.warned && game.t - c.turnAt > SHOT_CLOCK_S - SHOT_WARN_S) { c.warned = true; cue(c.slot, '곧 시간이 끝나요'); sendHaptic(socket, c.slot, 'strong', 0.6); }
-  if (c.state === 'wait' && game.t - c.turnAt > SHOT_CLOCK_S && !P.bot) { forfeit('시간이 지났어요'); return; }
+  if (c.state === 'wait' && !P.bot && !c.warned && game.t - c.turnAt > game.shotClock - SHOT_WARN_S) { c.warned = true; cue(c.slot, '곧 시간이 끝나요'); sendHaptic(socket, c.slot, 'strong', 0.6); }
+  if (c.state === 'wait' && game.t - c.turnAt > game.shotClock && !P.bot) { forfeit('시간이 지났어요'); return; }
   if (c.state !== 'wait' && !P.bot && game.t - c.lastMsgAt > DRAW_IDLE_S) { c.state = 'wait'; c.pullIn = 0; c.fullAt = null; sfx.creakStop(); }
   if (c.fullAt != null && holdSec > dif.steadySec + OVERHOLD_S) { fire(P, c.aim.x, c.aim.y, 1, 0.25); return; }
   // 게이지
@@ -751,6 +759,18 @@ function renderLobby() {
     d.classList.toggle('prac', Boolean(P && !P.bot && practicing.has(s)));
     if (sm.textContent !== txt) sm.textContent = txt;
   }
+  // 5명 이상이면 엔드 수 설정과 상관없이 3엔드·한 발 25초(15분 방 제한 안에 끝나게)
+  let note = $('crowdNote');
+  if (!note) {
+    note = document.createElement('div');
+    note.id = 'crowdNote';
+    note.className = 'crowd-note';
+    box.after(note);
+  }
+  const crowd = list.length >= CROWD_FROM;
+  note.classList.toggle('on', crowd);
+  const nt = crowd ? t('{n}명 이상은 3엔드 · 한 발 {s}초', { n: CROWD_FROM, s: SHOT_CLOCK.crowd }) : '';
+  if (note.textContent !== nt) note.textContent = nt;
 }
 
 // ---------- 폰으로 보내는 상태 ----------
@@ -886,6 +906,6 @@ window.__archery = {
   game, roster, view, settings, startGame, backToLobby, finishMatch, onAim, onDraw, onRelease, fire,
   setSpeed(v) { TS = clamp(Number(v) || 1, 0.1, 30); }, get speed() { return TS; },
   forceStage(s) { game.stage = s; game.stageT = 0; },
-  constants: { ARROWS_PER_END, MIN_PULL, OVERHOLD_S, SHOT_CLOCK_S, FULL_PULL, DIFFICULTY },
+  constants: { ARROWS_PER_END, MIN_PULL, OVERHOLD_S, SHOT_CLOCK_S, FULL_PULL, DIFFICULTY, MAX_PLAYERS, CROWD_FROM },
   totals, players
 };

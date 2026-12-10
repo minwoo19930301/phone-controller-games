@@ -8,6 +8,7 @@ const ROWS = [
   // ----- 큰 화면: 제목·대기실 -----
   ['광선검', 'Beam Blade', 'ビームブレード', '光束剑'],
   ['PHONE CONTROLLER GAMES · 1~4인 · 화면 분할', 'PHONE CONTROLLER GAMES · 1-4 players · split screen', 'PHONE CONTROLLER GAMES · 1〜4人 · 画面分割', 'PHONE CONTROLLER GAMES · 1~4人 · 分屏'],
+  ['PHONE CONTROLLER GAMES · 1~10인 · 4인까지 화면 분할', 'PHONE CONTROLLER GAMES · 1-10 players · split screen up to 4', 'PHONE CONTROLLER GAMES · 1〜10人 · 4人まで画面分割', 'PHONE CONTROLLER GAMES · 1~10人 · 4人以内分屏'],
   ['폰을 칼자루처럼 쥐고, 예고된 쪽으로 기울여 막고 비틀거리면 휘두르세요.', 'Hold your phone like a hilt. Tilt toward the warned side to block, then swing when the robot staggers.', 'スマホを柄のように握り、予告された側へ傾けて防ぎ、ひるんだら振ろう。', '把手机当剑柄握住,向预告的方向倾斜格挡,对方踉跄时挥剑。'],
   ['날아오는 광탄을 칼로 쳐내세요.', 'Knock the incoming bolts away with your blade.', '飛んでくる光弾を剣で打ち返そう。', '用光剑把飞来的光弹打回去。'],
   ['폰에서 모두 준비를 누르면 시작', 'Starts when everyone taps Ready on their phone', '全員がスマホで「準備」を押すとスタート', '所有人在手机上点“准备”后开始'],
@@ -118,6 +119,7 @@ const ROWS = [
   ['방을 찾을 수 없어요', 'Room not found', 'ルームが見つかりません', '找不到房间'],
   ['큰 화면의 QR을 다시 찍어 주세요.', 'Please scan the big screen QR again.', '大画面のQRをもう一度読み取ってください。', '请重新扫描大屏幕上的二维码。'],
   ['4명이 꽉 찼어요', 'The room is full (4 players)', '4人で満員です', '4人已满'],
+  ['{n}명이 꽉 찼어요', 'All {n} spots are taken', '{n}人で満員です', '{n}个位置已满'],
   ['빈자리가 생기면 다시 찍어 주세요.', 'Scan again when a spot opens up.', '空きができたらもう一度読み取ってください。', '有空位时请再扫一次。'],
   ['다른 탭에서 열었어요', 'Opened in another tab', '別のタブで開かれました', '已在另一个标签页打开'],
   ['마지막으로 연 화면에서 조작해요.', 'Play from the screen opened last.', '最後に開いた画面で操作します。', '请在最后打开的页面操作。'],

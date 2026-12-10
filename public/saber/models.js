@@ -1731,7 +1731,9 @@ export function makeHall() {
     bay.position.set(0, 4.2, -24.4);
     g.add(bay);
     group.add(g);
-    return { g, x, i, ringM, arcsM, arcs, topM, markM, sign, signC, signT, active: false };
+    // 한 공간(5~10명)에서 숨길 바닥 것들(발판·고리·거리 표시). 간판과 격납구는 남깁니다.
+    const floorParts = g.children.filter((o) => o !== sign && o !== bay);
+    return { g, x, i, ringM, arcsM, arcs, topM, markM, sign, signC, signT, active: false, floorParts };
   });
   // 격납구 틀(네 스테이션을 재질별로 하나씩 합침): 벽에서 0.35m 나온 두꺼운 테 + 안쪽 벽(깊이감) + 아래 경고 줄무늬 + 위 모서리 경고등
   {
@@ -1753,11 +1755,13 @@ export function makeHall() {
   const railLight = new THREE.MeshBasicMaterial({ color: hdr('#6fc4ff', 2.4) });
   const railG = [];
   const railL = [];
+  const bars = [];
   for (const x of [-12, 0, 12]) {
     const b = new THREE.Mesh(new THREE.PlaneGeometry(13, 3.4), barM);
     b.rotation.y = Math.PI / 2;
     b.position.set(x, 1.7, -7.6);
     group.add(b);
+    bars.push(b);
     // 칸막이 받침: 둥근 레일 + 1.3m 마다 투사기 + 양 끝 기둥(경고 줄무늬 띠)
     const rg = [rbx(0.24, 0.1, 13, 0.035, x, 0.05, -7.6)];
     for (let k = 0; k <= 10; k++) rg.push(rbx(0.14, 0.15, 0.16, 0.03, x, 0.075, -1.1 - k * 1.3));
@@ -1770,7 +1774,41 @@ export function makeHall() {
   }
   const rail = new THREE.Mesh(mergeAll(railG), railM);
   rail.castShadow = true;
-  group.add(rail, new THREE.Mesh(mergeAll(railL), railLight));
+  const railLit = new THREE.Mesh(mergeAll(railL), railLight);
+  group.add(rail, railLit);
+  bars.push(rail, railLit);
+
+  // 한 공간 바닥: 사람마다 자기 색 고리 + 줄 뒤의 빛 띠(처음 쓸 때 만듭니다)
+  let shared = null;
+  function makeShared() {
+    const sg = new THREE.Group();
+    const stripM = new THREE.MeshBasicMaterial({ color: hdr('#6fc4ff', 1.4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.05), stripM);
+    strip.rotation.x = -Math.PI / 2;
+    strip.position.set(0, 0.012, 0.75);
+    const strip2 = strip.clone();
+    strip2.position.z = -0.9;
+    strip2.material = stripM;
+    sg.add(strip, strip2);
+    const pads = [];
+    for (let k = 0; k < 10; k++) {
+      const ringM = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.56, 64), ringM);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.014;
+      const discM = new THREE.MeshBasicMaterial({ map: padTex, color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.5, 48), discM);
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = 0.013;
+      const p = new THREE.Group();
+      p.add(ring, disc);
+      p.visible = false;
+      sg.add(p);
+      pads.push({ p, ringM, discM });
+    }
+    group.add(sg);
+    return { g: sg, strip, strip2, pads };
+  }
   anim.push(barM);
 
   function drawSign(st, label, color, sub) {
@@ -1816,6 +1854,33 @@ export function makeHall() {
         st.topM.color.set(on ? col : '#5aa8ff').multiplyScalar(on ? 0.5 : 0.25);
         drawSign(st, on ? on.label : 'STANDBY', on ? on.color : '#5a7aa8', on ? on.sub || '' : '');
       }
+    },
+    // list: [{ x, color }] 이면 한 공간(칸막이·스테이션 바닥을 숨기고 사람 자리마다 색 고리), null 이면 원래대로
+    setShared(list) {
+      const on = Array.isArray(list) && list.length > 0;
+      for (const b of bars) b.visible = !on;
+      for (const st of stations) for (const o of st.floorParts) o.visible = !on;
+      if (!on) {
+        if (shared) shared.g.visible = false;
+        return;
+      }
+      if (!shared) shared = makeShared();
+      shared.g.visible = true;
+      const xs = list.map((x) => x.x);
+      const lo = Math.min(...xs) - 1.2;
+      const hi = Math.max(...xs) + 1.2;
+      for (const s of [shared.strip, shared.strip2]) {
+        s.scale.x = hi - lo;
+        s.position.x = (lo + hi) / 2;
+      }
+      shared.pads.forEach((pd, k) => {
+        const it = list[k];
+        pd.p.visible = Boolean(it);
+        if (!it) return;
+        pd.p.position.x = it.x;
+        pd.ringM.color.set(it.color).multiplyScalar(2.4);
+        pd.discM.color.set(it.color).multiplyScalar(0.45);
+      });
     },
     update(t) {
       for (const m of anim) m.uniforms.uTime.value = t;

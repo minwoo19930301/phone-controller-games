@@ -35,7 +35,7 @@ const SOFT_RATIO = 0.55; // 문턱의 이 비율을 넘었는데 문턱은 못 �
 const SOFT_HOLD_MS = 160; // 그 움직임이 이만큼 지나도 당김이 안 되면 안내
 const HINT_GAP_MS = 1800; // 안내 사이 최소 간격
 const BEAT_SHIFT_MS = 12; // 박 알림 보정(폰 화면이 늦게 켜지는 정도)
-const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d' };
+const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
 const TEAM = { blue: '청팀', white: '백팀' };
 const PLAY_URL = (g) => (g === 'baseball' ? '/play/' : `/play/${g}/`);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -658,7 +658,7 @@ socket.on('no_room', () => {
   }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', () => message('8명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', () => message('10명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 socket.on('game_state', (s) => {

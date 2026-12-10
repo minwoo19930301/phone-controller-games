@@ -139,6 +139,7 @@ const gate = (key, ms) => {
   return true;
 };
 let skidTurn = 0;
+let engineMix = 1; // engineCount() 가 정함
 
 export const sfx = {
   /** 엔진 소리 갱신. i: 칸 번호, speed: 0..1, gas: 0..1 */
@@ -150,7 +151,7 @@ export const sfx = {
       if (loops[i]) { synthEngineOff(); stat.played['kart/engine-loop'] = (stat.played['kart/engine-loop'] || 0) + 1; }
     }
     if (loops[i]) {
-      loops[i].set({ gain: ENGINE_GAIN * (0.45 + gas * 0.3 + speed * 0.4), rate: Math.min(1.8, 0.7 + speed * 0.85 + (boost ? 0.2 : 0)), glide: 0.1 });
+      loops[i].set({ gain: ENGINE_GAIN * engineMix * (0.45 + gas * 0.3 + speed * 0.4), rate: Math.min(1.8, 0.7 + speed * 0.85 + (boost ? 0.2 : 0)), glide: 0.1 });
       return;
     }
     const e = engineVoice(i);
@@ -160,7 +161,11 @@ export const sfx = {
     e.o1.frequency.setTargetAtTime(base, t, 0.05);
     e.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);
     e.f.frequency.setTargetAtTime(380 + speed * 900 + gas * 300, t, 0.08);
-    e.g.gain.setTargetAtTime(0.012 + gas * 0.014 + speed * 0.012, t, 0.08);
+    e.g.gain.setTargetAtTime((0.012 + gas * 0.014 + speed * 0.012) * engineMix, t, 0.08);
+  },
+  /** 동시에 도는 엔진(화면 칸) 수. 4대까지는 그대로, 그보다 많으면 합친 소리가 터지지 않게 한 대씩 줄입니다 */
+  engineCount(n) {
+    engineMix = n > 4 ? Math.sqrt(4 / n) : 1;
   },
   /** 엔진·관중 바탕을 모두 멈춥니다(경기 끝·대기실로·화면 숨김) */
   engineOff() {

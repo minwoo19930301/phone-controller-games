@@ -1,6 +1,6 @@
 // 3D 공연장: 나무 무대·반원 단(라이저)·뒤 음향판과 파이프 오르간·붉은 막·객석 실루엣, 절차적으로 만든 단원과 악기.
 // 연주를 시작하면 지휘자가 걸어 들어와 관객에게 인사하고, 카메라가 줌아웃하며 관현악단 전체가 드러납니다.
-// 1~4P 가 맡은 단원은 그 사람 색 조명·바닥 고리·이름표로 표시되고, 폰 동작에 맞춰 움직입니다.
+// 1~10P 가 맡은 단원은 그 사람 색 조명·바닥 고리·이름표로 표시되고, 폰 동작에 맞춰 움직입니다.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -9,7 +9,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { INSTRUMENTS, patternOf, T } from './parts.js';
+import { INSTRUMENTS, patternOf, T, MAX_PLAYERS } from './parts.js';
+const PSLOTS = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1);
 import { props } from './props.js';
 import { makeHuman } from '/common/human.js';
 
@@ -881,7 +882,10 @@ export function createHall(canvas) {
   S.timp = [seat('timpani', polar(10.0, 4, 0.84), { section: 'drums', noChair: true, stand: true })];
   S.kit = [seat('kit', polar(10.0, 22, 0.84), { section: 'drums' })];
   S.bass = [seat('kit', polar(10.0, -16, 0.84), { section: 'drums', variant: 'bassdrum', stand: true, woman: false })];
-  S.cast = [seat('castanets', polar(9.6, 36, 0.84), { section: 'perc', stand: true }), seat('castanets', polar(9.6, -30, 0.84), { section: 'perc', stand: true })];
+  S.cast = [seat('castanets', polar(9.6, 36, 0.84), { section: 'perc', stand: true }), seat('castanets', polar(9.6, -30, 0.84), { section: 'perc', stand: true }),
+    seat('castanets', polar(9.6, 46, 0.84), { section: 'perc', stand: true }), seat('castanets', polar(9.6, -40, 0.84), { section: 'perc', stand: true })];
+  // 3·4번째 캐스터네츠는 사람이 맡을 때만 보입니다
+  S.cast.forEach((m, i) => { if (i > 1) m.g.visible = false; });
   // 그랜드 피아노(왼쪽 앞): 뚜껑이 객석 쪽으로 열리고 연주자 옆모습이 보이게 놓습니다
   const GRAND = { x: -7.6, z: 0.0, rot: -Math.PI / 2 - 0.5 };
   const grand = props.grand();
@@ -896,6 +900,13 @@ export function createHall(canvas) {
   upright.rotation.y = UPR.rot;
   scene.add(upright);
   S.piano.push(seat('piano', { x: UPR.x + Math.sin(UPR.rot) * 0.66, y: STAGE_Y + 0.84, z: UPR.z + Math.cos(UPR.rot) * 0.66 }, { rotY: UPR.rot + Math.PI, noChair: true, stand2: false, section: 'chords', seatH: BENCH_SEAT, keys: { y: 0.725, z: 0.66 - 0.18 } }));
+  // 오르간 연주대(왼쪽 뒤 맨 윗단): 연주자가 뒤 벽 파이프 쪽을 비스듬히 보고 앉아, 객석에서 옆·뒷모습과 건반이 보입니다
+  const ORG = { x: -8.4, z: -4.6, rot: -0.6 };
+  const organ = props.organ();
+  organ.position.set(ORG.x, STAGE_Y + 0.84, ORG.z);
+  organ.rotation.y = ORG.rot;
+  scene.add(organ);
+  S.organ = [seat('piano', { x: ORG.x + Math.sin(ORG.rot) * 0.66, y: STAGE_Y + 0.84, z: ORG.z + Math.cos(ORG.rot) * 0.66 }, { rotY: ORG.rot + Math.PI, noChair: true, stand2: false, section: 'harmony', seatH: 0.63, keys: { y: 0.74, z: 0.66 - 0.2 } })];
   // 하프(오른쪽 앞): 현이 객석에서 옆으로 보이게, 연주자는 울림통 뒤에 앉아 지휘자 쪽을 봅니다
   const harp = props.harp();
   harp.position.set(6.4, STAGE_Y, 0.9);
@@ -935,9 +946,14 @@ export function createHall(canvas) {
     trumpet: [S.trumpet[1], S.trumpet[0], S.trumpet[2], S.trombone[0]],
     horn: [S.horn[1], S.horn[0], S.horn[2], S.trombone[1]],
     drum: [S.kit[0], S.timp[0], S.bass[0]],
-    castanets: [S.cast[0], S.cast[1]],
+    castanets: S.cast,
     conductor: [conductor, conductor2],
+    organ: S.organ,
+    harp: S.harpist,
   };
+  // 같은 악기를 고른 사람이 자리보다 많으면(10명까지) 남은 단원 자리를 빌립니다: 2열·1열 현악, 관악, 저음 순
+  const SPARE = [...S.vio2, ...S.viola, ...S.vio1, ...S.cello, ...S.flute, ...S.horn, ...S.trumpet, ...S.trombone, ...S.dbass];
+  S.organ[0].organ = true;
 
   // ───────── 조명 ─────────
   const hemi = new THREE.HemisphereLight(0x8090b0, 0x1a0c0c, 0.35);
@@ -974,13 +990,13 @@ export function createHall(canvas) {
   const organGlow = new THREE.PointLight(0xffa860, 0, 18, 1.6);
   organGlow.position.set(0, STAGE_Y + 9, CZ - 10.5);
   scene.add(organGlow);
-  // 사람 자리 조명(미리 4개 만들어 두고 세기만 바꿈 → 셰이더 다시 만들지 않음)
-  const pSpots = [1, 2, 3, 4].map(() => {
+  // 사람 자리 조명(미리 10개 만들어 두고 세기만 바꿈 → 셰이더 다시 만들지 않음)
+  const pSpots = PSLOTS.map(() => {
     const s = new THREE.SpotLight(0xffffff, 0, 16, 0.3, 0.55, 1.1);
     scene.add(s, s.target);
     return s;
   });
-  const rings = [1, 2, 3, 4].map(() => {
+  const rings = PSLOTS.map(() => {
     const r = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.7, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     r.rotation.x = -Math.PI / 2;
     scene.add(r);
@@ -1002,7 +1018,7 @@ export function createHall(canvas) {
     return t;
   })();
   const BEAM_H = 6.5;
-  const beams = [1, 2, 3, 4].map(() => {
+  const beams = PSLOTS.map(() => {
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.85, BEAM_H, 32, 1, true),
       new THREE.MeshBasicMaterial({ color: 0xffffff, map: beamTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     b.visible = false;
@@ -1010,7 +1026,7 @@ export function createHall(canvas) {
     scene.add(b);
     return b;
   });
-  const tags = [1, 2, 3, 4].map(() => {
+  const tags = PSLOTS.map(() => {
     const cv = document.createElement('canvas');
     cv.width = 256; cv.height = 96;
     const tex = new THREE.CanvasTexture(cv);
@@ -1023,7 +1039,7 @@ export function createHall(canvas) {
     return { sp, cv, tex, key: '' };
   });
   // 반짝(PERFECT)
-  const sparks = [1, 2, 3, 4].map(() => {
+  const sparks = PSLOTS.map(() => {
     const n = 40;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
@@ -1067,14 +1083,22 @@ export function createHall(canvas) {
     // 이전 표시 지우기
     for (const m of musicians) m.slot = null;
     playersBySlot = new Map();
-    const used = new Map();
+    // 먼저 제 악기 자리를 모두 채우고, 넘친 사람만 남은 단원 자리(SPARE)로 보냅니다
+    const seatOf = new Map();
     for (const p of list) {
       if (!p.inst || !SEATS[p.inst]) continue;
-      const k = used.get(p.inst) || 0;
-      used.set(p.inst, k + 1);
-      const m = SEATS[p.inst][k];
+      const m = SEATS[p.inst].find((x) => x.slot == null);
+      if (m) { m.slot = p.slot; seatOf.set(p.slot, m); }
+    }
+    for (const p of list) {
+      if (!p.inst || !SEATS[p.inst] || seatOf.has(p.slot)) continue;
+      const m = SPARE.find((x) => x.slot == null);
+      if (m) { m.slot = p.slot; seatOf.set(p.slot, m); }
+    }
+    for (const p of list) {
+      const m = seatOf.get(p.slot);
       if (!m) continue;
-      m.slot = p.slot;
+      m.held = 0;
       m.color = p.color;
       playersBySlot.set(p.slot, m);
       if (p.inst === 'voice') m.g.visible = true;
@@ -1084,9 +1108,10 @@ export function createHall(canvas) {
     for (const m of musicians) m.p.setTier(m.kind === 'conductor' || m.slot != null ? 'hero' : 'mid');
     // 독창자는 맡은 사람이 없으면 첫 사람만 보입니다
     S.voice.forEach((m, i) => { m.g.visible = i === 0 || m.slot != null; });
+    S.cast.forEach((m, i) => { m.g.visible = i < 2 || m.slot != null; });
     conductor2.g.visible = conductor2.slot != null && (mode === 'perform' || mode === 'over');
     assistantPodium.visible = conductor2.g.visible;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < PSLOTS.length; i++) {
       const slot = i + 1;
       const m = playersBySlot.get(slot);
       const p = list.find((x) => x.slot === slot);
@@ -1304,7 +1329,7 @@ export function createHall(canvas) {
   function animMusician(m, t, dt) {
     const p = m.p, X = m.extra;
     const isP = m.slot != null;
-    const target = isP ? (performance.now() - m.lvT < 450 ? m.level : m.level * 0.94) : sect[m.section] || 0;
+    const target = isP ? (m.held > 0 || performance.now() - m.lvT < 450 ? m.level : m.level * 0.94) : sect[m.section] || 0;
     m.act = lerp(m.act || 0, target, clamp(dt * 10, 0, 1));
     const a = m.act * m.ready;
     const hitAge = (performance.now() - m.hitT) / 1000;
@@ -1492,7 +1517,8 @@ export function createHall(canvas) {
     rim.intensity = 34 * lightMix.rim;
     soloFills.forEach((l, k) => { l.intensity = S.voice.some((m) => m.g.visible && (m.g.position.x > 0) === (k === 0)) ? 26 * lightMix.key : 0; });
     hemi.intensity = 0.12 + 0.3 * lightMix.house;
-    organGlow.intensity = 10 + 30 * lightMix.key;
+    // 사람이 오르간을 치면 뒤 벽 파이프가 그 세기만큼 더 밝아집니다
+    organGlow.intensity = 10 + 30 * lightMix.key + (S.organ[0].slot != null ? 60 * clamp(S.organ[0].act || 0, 0, 1) : 0);
     for (const c of chandeliers) c.material.color.setRGB(1, 0.886, 0.69).multiplyScalar(0.8 + 2.2 * lightMix.house); // 1 넘는 밝기라 빛 번짐
     for (const cm of crowdMats) cm.color.setScalar(0.06 + 0.84 * Math.pow(lightMix.house, 1.5)); // 연주 중엔 객석 조명을 내려 관객은 무대 빛에 비친 윤곽만
     // 입장 때 따라가는 조명
@@ -1537,7 +1563,7 @@ export function createHall(canvas) {
     }
     // 사람 자리 조명·고리
     const closePlayer = closePlayerFor(t);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < PSLOTS.length; i++) {
       const m = playersBySlot.get(i + 1);
       const sp = pSpots[i], ring = rings[i];
       if (!m) continue;
@@ -1580,7 +1606,9 @@ export function createHall(canvas) {
   function playerAct(slot, kind, d) {
     const m = playersBySlot.get(slot);
     if (!m) return;
-    if (kind === 'release') { m.level = 0; m.lvT = 0; return; }
+    // 오르간은 건반을 누르고 있는 동안 계속 연주하는 모습(뒤 벽 파이프도 밝게)
+    if (kind === 'release') { if (m.organ && m.held > 0 && --m.held > 0) return; m.level = 0; m.lvT = 0; return; }
+    if (kind === 'key' && m.organ) m.held = (m.held || 0) + 1;
     if (kind === 'beat') { m.level = Math.min(1, (d && d.size ? d.size / 40 : 0.6)); m.lvT = performance.now(); return; }
     m.hitT = performance.now();
     m.hitArm = kind === 'key' ? (d && d.m >= 60 ? 1 : -1) : -m.hitArm;
@@ -1599,7 +1627,7 @@ export function createHall(canvas) {
     const m = playersBySlot.get(slot);
     if (!m) return;
     const s = sparks[slot - 1];
-    if (s.t < 0.15) return;
+    if (!s || s.t < 0.15) return;
     s.t = 0;
     const wp = new THREE.Vector3();
     m.g.getWorldPosition(wp);
@@ -1617,6 +1645,7 @@ export function createHall(canvas) {
     // 북 소리에 맞춰 타악기 단원 팔
     if (track === 'drums' || track === 'perc') for (const m of musicians) if (m.section === track && m.slot == null && rand() < 0.6) { m.hitT = performance.now(); m.hitArm = -m.hitArm; }
     if (track === 'chords') for (const m of S.piano) if (m.slot == null) { m.hitT = performance.now(); m.hitArm = -m.hitArm; }
+    if (track === 'harmony') for (const m of S.organ) if (m.slot == null && rand() < 0.5) { m.hitT = performance.now(); m.hitArm = -m.hitArm; }
     if (track === 'melody' || track === 'harmony' || track === 'bass') for (const m of musicians) if (m.section === track && m.slot == null && rand() < 0.3) m.bowDir = -m.bowDir;
   }
 

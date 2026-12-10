@@ -9,24 +9,26 @@ import { createSynth, createTransport, playPreview, defaultOrch } from '/common/
 import { createDiscPicker, drawCover } from '/common/disc-picker.js';
 import {
   INSTRUMENTS, INST_ORDER, ICONS, buildPart, windowFor, POINTS, gradeOf, GRADE_WORD, PITCH_TOL, dirOk, patternOf, DIFF_LABEL,
-  chartStats, isSustain, solfa, noteName, DIR_ARROW, JUDGE_LABEL, T,
+  chartStats, isSustain, solfa, noteName, DIR_ARROW, JUDGE_LABEL, T, MAX_PLAYERS,
 } from './parts.js';
 import { createScore } from './score.js';
 import { createHall } from './hall.js';
 import { createRecorder } from './recorder.js';
-import { makeSfx, sampleKit, BIG_NAMES, registerChipText } from './sounds.js';
+import { makeSfx, sampleKit, BIG_NAMES, registerChipText, orchVoice } from './sounds.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_PLAYERS);
 const AUTOSTART = params.has('autostart');
 const BOT_INST = (params.get('botinst') || '').split(',').filter((k) => INSTRUMENTS[k]);
 const SKIP_INTRO = params.get('intro') === '0';
 const LIMIT_SEC = Number(params.get('seconds')) || 0;
 const REC_ON = params.get('rec') !== '0';
-const SLOT_INFO = { 1: { name: '1P', color: '#ff5a5f' }, 2: { name: '2P', color: '#3ab4ff' }, 3: { name: '3P', color: '#ffc93c' }, 4: { name: '4P', color: '#5ee07a' } };
-const BOT_PREF = ['violin', 'drum', 'trumpet', 'piano', 'castanets', 'horn', 'voice', 'conductor'];
+// 봇 자리 색(server.js PLAYER_SLOTS 와 같게)
+const SLOT_COLORS = ['#ff5a5f', '#3ab4ff', '#ffc93c', '#5ee07a', '#c77dff', '#ff8fd1', '#3ee6d6', '#ff9b3d', '#b6f03c', '#f4f6fa'];
+const SLOT_INFO = Object.fromEntries(SLOT_COLORS.map((color, i) => [i + 1, { name: `${i + 1}P`, color }]));
+const BOT_PREF = ['violin', 'drum', 'trumpet', 'piano', 'harp', 'castanets', 'organ', 'horn', 'voice', 'conductor'];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 /** 곡 제목 아래 줄: 한국어는 '작곡가 · 영어 제목', 다른 언어는 그 언어 작곡가 이름만 */
 const songSub = (song) => (window.PCG && window.PCG.i18n && window.PCG.i18n.lang() !== 'ko' ? songComposer(song) : `${song.composer} · ${song.en}`);
@@ -188,7 +190,7 @@ function syncPlayers() {
   }
   // 봇: 빈자리를 채웁니다(사람이 들어오면 비켜 줌)
   let need = BOTS;
-  for (let s = 1; s <= 4; s++) {
+  for (let s = 1; s <= MAX_PLAYERS; s++) {
     if (seen.has(s)) continue;
     if (need > 0) {
       need -= 1;
@@ -376,7 +378,10 @@ function renderLobby() {
     return `<div class="inst${taken[k] ? ' on' : ''}" style="${taken[k] ? `--pc:${taken[k][0].color}` : ''}"><i>${ICONS[k]}</i><b>${I.label}</b><span>${I.role}</span><em>${who}</em></div>`;
   }).join('');
   const ready = readySt && readySt.ready ? readySt.ready : [];
-  $('slots').innerHTML = [1, 2, 3, 4].map((s) => {
+  // 4명까지는 네 칸, 그 위로는 들어온 사람 + 빈칸 하나(10명까지)
+  const shown = Math.min(MAX_PLAYERS, Math.max(4, Math.max(0, ...list.map((p) => p.slot)) + 1));
+  $('slots').dataset.n = String(shown);
+  $('slots').innerHTML = Array.from({ length: shown }, (_, i) => i + 1).map((s) => {
     const p = players.get(s);
     if (!p) return `<div class="slot empty"><b>${s}P</b><span>${T('QR로 들어와요')}</span></div>`;
     const I = p.inst ? INSTRUMENTS[p.inst] : null;
@@ -495,6 +500,24 @@ function drawTiles(now) {
           g.fillRect(wi * ww - ww * 0.3, H * 0.25, ww * 0.6, H * 0.36);
         } else wi++;
       }
+    } else if (k === 'harp') {
+      // 줄 다섯 개: 뜯은 줄이 떨리다 잦아듦
+      const pl = a.plucks || [];
+      while (pl.length && now - pl[0].t > 1500) pl.shift();
+      for (let i = 0; i < 5; i++) {
+        const x = W * (0.2 + i * 0.15);
+        let amp = 0, age = 0;
+        for (const q of pl) if (q.str === i && q.t <= now) { age = (now - q.t) / 1000; amp = Math.max(amp, Math.exp(-age * 2.6)); }
+        g.strokeStyle = amp > 0.05 ? col : 'rgba(243,239,228,.7)';
+        g.lineWidth = (3.2 - i * 0.4) * dpr;
+        g.beginPath();
+        for (let s2 = 0; s2 <= 16; s2++) {
+          const u = s2 / 16, y = H * (0.15 + 0.7 * u);
+          const dx = Math.sin(Math.PI * u) * amp * W * 0.03 * Math.sin(age * 80);
+          if (s2 === 0) g.moveTo(x + dx, y); else g.lineTo(x + dx, y);
+        }
+        g.stroke();
+      }
     } else if (k === 'baton') {
       const cx = W / 2, cy = H / 2;
       g.strokeStyle = col;
@@ -523,6 +546,7 @@ function botPractice(p, now) {
   if (k === 'keys') { const m = 60 + [0, 4, 7, 12][Math.floor(Math.random() * 4)]; a.keys.set(m, now); a.hits.push({ t: now, vel: 0.6 }); }
   else if (k === 'wind' || k === 'bow' || k === 'voice') { a.sounding = Math.random() > 0.3; a.level = 0.4 + Math.random() * 0.5; a.m = 67 + Math.floor(Math.random() * 5); }
   else if (k === 'baton') { const dirs = ['down', 'left', 'right', 'up']; a.beats.push({ t: now, dir: dirs[a.beats.length % 4] }); }
+  else if (k === 'harp') { a.plucks = a.plucks || []; const s0 = Math.floor(Math.random() * 3); for (let i = 0; i < 3; i++) a.plucks.push({ t: now + i * 70, str: s0 + i }); a.hits.push({ t: now, vel: 0.6 }); }
   else a.hits.push({ t: now, vel: 0.5 + Math.random() * 0.5, x: (Math.random() - 0.5) * 0.5 });
 }
 
@@ -845,6 +869,7 @@ function noteMatch(P, n, d) {
     if (P.diff !== 'hard') return !n.chord || false; // 쉬움·보통은 아무 건반이나
     return n.m === d.m;
   }
+  if (k === 'harp') return P.diff !== 'hard' || d.str == null || n.str === d.str; // 하프: 어려움만 그 줄이어야 함
   return true; // 캐스터네츠: 굴리기 음도 톡 한 번이면 인정(두 손가락은 덤)
 }
 function judgeTap(P, d, tm) {
@@ -928,7 +953,7 @@ function expireTaps(P, tmNow) {
 // ─── 폰 이벤트 ───
 function recInst(P) {
   if (!recSynth) return null;
-  if (!P.recInst) P.recInst = sampleKit(recSynth.instrument(INSTRUMENTS[P.inst].synth || 'drums'));
+  if (!P.recInst) P.recInst = sampleKit(orchVoice(recSynth, INSTRUMENTS[P.inst].synth || 'drums'));
   return P.recInst;
 }
 function onPlay(d) {
@@ -938,6 +963,7 @@ function onPlay(d) {
   const now = performance.now();
   const a = p.act;
   a.last = now;
+  if (d.k === 'pluck') { a.plucks = a.plucks || []; a.plucks.push({ t: now, str: d.str ?? 0 }); a.hits.push({ t: now, vel: d.vel || 0.7, x: ((d.str ?? 2) - 2) * 0.25 }); }
   if (d.k === 'hit' || d.k === 'tap') a.hits.push({ t: now, vel: d.vel || 0.7, x: d.tom ? (d.tom === 1 ? 0.6 : -0.6) : (Math.random() - 0.5) * 0.3 });
   if (d.k === 'key') { a.keys.set(d.m, now); a.hits.push({ t: now, vel: d.vel || 0.7 }); }
   if (['blow', 'bow', 'sing', 'slur'].includes(d.k)) { a.sounding = true; a.m = d.m; a.level = Math.max(a.level, d.vel || 0.6); if (d.k !== 'slur') a.hits.push({ t: now, vel: 0.5 }); }
@@ -960,7 +986,8 @@ function onPlay(d) {
         const spb = 60 / (tr ? tr.bpm : game.song.bpm);
         for (const f of P.part.notes[d.fi].fill) ri.play(f[2], { when: recSynth.now() + f[0] * spb, dur: f[1] * spb * 0.95, vel: (d.vel || 0.75) * (f[3] || 0.8) });
       }
-    } else if (d.k === 'slur') { if (P.recVoice) P.recVoice.setPitch(d.m, 0.03); }
+    } else if (d.k === 'pluck') { if (d.m != null) ri.noteOn(d.m, { vel: d.vel || 0.75 }); }
+    else if (d.k === 'slur') { if (P.recVoice) P.recVoice.setPitch(d.m, 0.03); }
     else if (['blow', 'bow', 'sing'].includes(d.k)) {
       if (P.recVoice) P.recVoice.off();
       P.recVoice = ri.noteOn(d.m, { vel: 0.5 + (d.vel || 0.5) * 0.4 });
@@ -968,7 +995,7 @@ function onPlay(d) {
   }
   if (game.stage !== 'live' && game.stage !== 'count') return;
   const k = INSTRUMENTS[P.inst].kind;
-  if (k === 'strike' || k === 'tap' || k === 'keys') { if (game.stage === 'live') judgeTap(P, d, tm); return; }
+  if (k === 'strike' || k === 'tap' || k === 'keys' || k === 'harp') { if (game.stage === 'live') judgeTap(P, d, tm); return; }
   if (isSustain(P.inst)) {
     const art = d.k !== 'slur' || Boolean(d.art);
     P.onsets.push({ t: tm, m: d.m, art });
@@ -1108,7 +1135,7 @@ function runBots(tmNow) {
       judge(P, n, j);
       if (j !== 'miss') {
         const k = INSTRUMENTS[P.inst].kind;
-        const kind = k === 'strike' ? 'hit' : k === 'tap' ? 'tap' : k === 'keys' ? 'key' : k === 'baton' ? 'beat' : k === 'bow' ? 'bow' : k === 'voice' ? 'sing' : 'blow';
+        const kind = k === 'strike' ? 'hit' : k === 'tap' ? 'tap' : k === 'keys' ? 'key' : k === 'harp' ? 'pluck' : k === 'baton' ? 'beat' : k === 'bow' ? 'bow' : k === 'voice' ? 'sing' : 'blow';
         hall.playerAct(P.slot, kind, { vel: 0.8, dir: n.dir, m: n.m, tom: 0 });
         if (isSustain(P.inst)) hall.playerLevel(P.slot, 0.75);
       }
@@ -1137,9 +1164,12 @@ function buildPanels(song) {
   }
   requestAnimationFrame(() => { for (const pn of panels.values()) pn.score.resize(); });
 }
+let panelTick = 0;
 function drawPanels() {
   const perf = game.perf;
   if (!perf) return;
+  // 7명 넘으면 악보 칸은 두 프레임에 한 번(칸이 작아 눈에 안 띄고, 큰 화면 프레임을 지킴)
+  if (panels.size > 6 && (panelTick++ & 1)) return;
   const b = heardBeat();
   const bpm = tr ? tr.bpm : game.song.bpm;
   for (const [slot, pn] of panels) {

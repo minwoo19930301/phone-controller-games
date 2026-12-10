@@ -12,7 +12,8 @@ import { createScene } from './scene.js';
 import { createHud } from './hud.js';
 import { sfx, audio } from './sfx.js';
 import { createItems, behindness, ITEM_KINDS } from './items.js';
-import { createSettings, fields } from '/common/settings.js';
+import { createSettings, fields, PLAYER_COLORS } from '/common/settings.js';
+import { splitCells, gridSpot, MAX_VIEWS } from './layout.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { sendHaptic } from '/common/haptics.js';
 import { t, mountSwitcher } from '/common/i18n.js';
@@ -20,28 +21,28 @@ import './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
+const MAX_RACERS = MAX_VIEWS; // 사람(폰) 최대 9명: 사람마다 화면 칸이 하나라 3x3 분할까지. 서버 GAMES.kart.max 와 같은 값
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_RACERS - 1);
 const LAPS = clamp(parseInt(params.get('laps'), 10) || 3, 1, 9);
 const AUTOSTART = params.has('autostart');
 // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 첫 칸의 카메라를 고정합니다(모델 확대 촬영용). 없으면 아무것도 바꾸지 않습니다.
 const CAM_PARAM = (params.get('cam') || '').split(',').map(Number);
 const DEBUG_CAM = params.has('cam') && CAM_PARAM.length >= 6 && CAM_PARAM.every(Number.isFinite) ? CAM_PARAM : null;
 const ROOM_PARAM = (params.get('room') || '').toUpperCase(); // 시험용: 이 방 코드로 엽니다(폰 흉내 스크립트가 같은 코드로 붙음)
-const GRID_SIZE = 4; // 사람이 모자라면 CPU 카트로 4대를 채웁니다
+const GRID_SIZE = 4; // 사람이 4명보다 적으면 CPU 카트로 4대를 채웁니다(5명 이상이면 CPU 없이 사람끼리)
 const COUNT_MS = 3000; // 카운트다운(3-2-1)
 const FINISH_WAIT_MS = 35000; // 첫 사람이 들어온 뒤 이 시간이 지나면 남은 사람은 미완주로 끝냅니다
-const SLOT_INFO = {
-  1: { name: '1P', color: '#ff5a5f' },
-  2: { name: '2P', color: '#3ab4ff' },
-  3: { name: '3P', color: '#ffc93c' },
-  4: { name: '4P', color: '#5ee07a' }
-};
+// 자리 색은 공용 팔레트(서버가 주는 색과 같음)를 그대로 씁니다.
+const SLOT_INFO = Object.fromEntries(Array.from({ length: MAX_RACERS }, (_, i) => [i + 1, { name: `${i + 1}P`, color: PLAYER_COLORS[i + 1] }]));
+// 경기 CPU: 사람 자리 색(1~10P)과 헷갈리지 않게 회색·갈색 계열로 칠합니다.
 const CPU_INFO = [
-  { name: 'CPU 한별', color: '#e7ebf3' },
-  { name: 'CPU 보라', color: '#c77dff' },
-  { name: 'CPU 단풍', color: '#ff9b3d' },
-  { name: 'CPU 나루', color: '#3ee6d6' }
+  { name: 'CPU 한별', color: '#8f98a8' },
+  { name: 'CPU 보라', color: '#a07a5a' },
+  { name: 'CPU 단풍', color: '#5f6b7c' },
+  { name: 'CPU 나루', color: '#c4a882' }
 ];
+// 대기실·결과 화면 배경에서만 달리는 카트는 예전처럼 알록달록하게 둡니다(경기에는 나오지 않음).
+const DEMO_COLORS = ['#e7ebf3', '#c77dff', '#ff9b3d', '#3ee6d6'];
 
 // ---------- 난이도별 값 ----------
 // 추격 보정: max = 크게 뒤처졌을 때 최고 속도 +비율, full = 그만큼 주는 거리(m), lead = 선두 감속, rb = 아이템 보정 세기
@@ -173,7 +174,7 @@ function connected(slot) {
 function lobbyPlayers() {
   const list = serverPlayers.map((p) => ({ ...p, bot: false }));
   let need = BOTS;
-  for (let s = 1; s <= 4 && need > 0; s++) {
+  for (let s = 1; s <= MAX_RACERS && need > 0; s++) {
     if (list.some((p) => p.slot === s)) continue;
     list.push({ slot: s, name: SLOT_INFO[s].name, color: SLOT_INFO[s].color, connected: true, bot: true });
     need -= 1;
@@ -246,13 +247,18 @@ function joinRace(players) {
     send('cue', { type:'item', state:k.item ? 'have' : 'none', kind:k.item || undefined }, k.slot);
     changed = true;
   }
-  if (changed) pushState();
+  if (changed) { updateJoin(); pushState(); }
+}
+// 중간 참가 QR: 이어받을 CPU 카트가 남아 있을 때만 보여 줍니다(사람이 4명 이상이면 CPU 가 없어 다음 판부터 같이 달림).
+function updateJoin() {
+  const open = game.phase === 'playing' && !game.endAt && game.karts.some((k) => k.kind === 'cpu' && !k.finished);
+  $('join').classList.toggle('hidden', !open);
 }
 
 // 대기실·결과 화면 배경: CPU 카트 네 대가 계속 달립니다(아이템전이면 상자도 먹고 아이템도 씁니다).
 function buildDemo() {
   game.karts = CPU_INFO.map((c, i) => {
-    const k = makeRacer(i, { ...c, kind: 'cpu', num: i + 1 });
+    const k = makeRacer(i, { ...c, color: DEMO_COLORS[i], kind: 'cpu', num: i + 1 });
     placeKart(k, track, (track.L * i) / 4, (i % 2 ? 3 : -3), 18);
     k.dist = k.s;
     k.finishLaps = Infinity;
@@ -283,17 +289,23 @@ function startGame() {
   }
   game.diff = diff();
   game.items = itemMode();
-  // 로스터: 사람(또는 시험용 봇) + 모자란 만큼 CPU
-  const racers = list.map((p, i) => makeRacer(i, { slot: p.slot, name: p.name, color: p.color, kind: p.bot ? 'bot' : 'human', num: p.slot }));
+  // 로스터: 사람(또는 시험용 봇, 최대 9) + 4대가 안 되면 모자란 만큼 CPU. 출발 자리는 layout.js gridSpot(9대면 5줄, 맨 뒤 42.5m).
+  const racers = list.slice(0, MAX_RACERS).map((p, i) => makeRacer(i, { slot: p.slot, name: p.name, color: p.color, kind: p.bot ? 'bot' : 'human', num: p.slot }));
   const humans = racers.slice();
   const cpuNeed = Math.max(0, GRID_SIZE - racers.length);
-  for (let i = 0; i < cpuNeed; i++) racers.push(makeRacer(racers.length, { ...CPU_INFO[i], kind: 'cpu', num: 5 + i }));
+  // CPU 번호판은 사람 자리 번호와 겹치지 않는 번호(5부터)로 붙입니다.
+  const usedNums = new Set(racers.map((k) => k.num));
+  let nextNum = 5;
+  for (let i = 0; i < cpuNeed; i++) {
+    while (usedNums.has(nextNum)) nextNum++;
+    usedNums.add(nextNum);
+    racers.push(makeRacer(racers.length, { ...CPU_INFO[i], kind: 'cpu', num: nextNum }));
+  }
   const gridOrder = shuffle(racers.slice());
   gridOrder.forEach((k, g) => {
-    const row = g >> 1;
-    const col = g & 1;
-    placeKart(k, track, -7 - row * 8 - (col ? 0 : 3.5), col ? 3.4 : -3.4, 0);
-    k.dist = -7 - row * 8 - (col ? 0 : 3.5);
+    const spot = gridSpot(g);
+    placeKart(k, track, spot.s, spot.d, 0);
+    k.dist = spot.s;
     k.lapStart = 0;
   });
   game.karts = racers;
@@ -314,7 +326,7 @@ function startGame() {
   board.hide(true);
   $('lobby').classList.add('hidden');
   $('over').classList.add('hidden');
-  $('join').classList.remove('hidden');
+  updateJoin();
   for (const k of humans) if (k.kind === 'human') send('cue', { type: 'item', state: 'none' }, k.slot);
   pushState();
 }
@@ -737,12 +749,11 @@ function layoutViews() {
   const W = window.innerWidth;
   const H = window.innerHeight;
   if (game.phase !== 'playing') return [{ kind: 'spectator', x: 0, y: 0, w: W, h: H }];
-  const n = game.humans.length;
-  const hw = Math.floor(W / 2);
-  const hh = Math.floor(H / 2);
-  const cells = n === 1 ? [[0, 0, W, H]] : n === 2 ? [[0, 0, hw, H], [hw, 0, W - hw, H]] : [[0, 0, hw, hh], [hw, 0, W - hw, hh], [0, hh, hw, H - hh], [hw, hh, W - hw, H - hh]];
-  const out = game.humans.map((k, i) => ({ kind: 'player', slot: k.slot, id: k.id, color: k.color, name: k.name, x: cells[i][0], y: cells[i][1], w: cells[i][2], h: cells[i][3] }));
-  if (n === 3) out.push({ kind: 'board', x: cells[3][0], y: cells[3][1], w: cells[3][2], h: cells[3][3] });
+  // 1명 전체, 2명 좌우, 3~4명 2x2, 5~6명 3x2, 7~9명 3x3. 남는 칸(3·5·7·8명)은 순위판으로 씁니다.
+  const humans = game.humans.slice(0, MAX_RACERS);
+  const { players: cells, board } = splitCells(humans.length, W, H);
+  const out = humans.map((k, i) => ({ kind: 'player', slot: k.slot, id: k.id, color: k.color, name: k.name, x: cells[i][0], y: cells[i][1], w: cells[i][2], h: cells[i][3] }));
+  if (board) out.push({ kind: 'board', x: board[0], y: board[1], w: board[2], h: board[3] });
   return out;
 }
 
@@ -834,7 +845,12 @@ function renderLobby() {
   if (!box) return;
   box.innerHTML = '';
   const list = lobbyPlayers();
-  for (let s = 1; s <= 4; s++) {
+  // 자리는 기본 4칸, 사람이 늘면 빈칸 하나를 더 보여 주며 9칸까지 늘립니다(5칸 넘으면 두 줄).
+  const top = list.reduce((m, p) => Math.max(m, p.slot), 0);
+  const shown = clamp(Math.max(4, top + 1), 4, MAX_RACERS);
+  box.style.gridTemplateColumns = `repeat(${Math.min(shown, 5)}, 1fr)`;
+  box.classList.toggle('many', shown > 5);
+  for (let s = 1; s <= shown; s++) {
     const p = list.find((x) => x.slot === s);
     const e = document.createElement('div');
     e.className = 'slot' + (p ? ' on' : '') + (p && !p.connected ? ' away' : '') + (p && (p.bot || game.ready.has(s)) ? ' ready' : '') + (p && p.bot ? ' bot' : '');
@@ -858,6 +874,7 @@ function lobbyMessage(t) {
 function renderOver() {
   const box = $('podium');
   box.innerHTML = '';
+  box.classList.toggle('many', game.results.length > 5); // 6~9대면 줄을 낮춰 한 화면에 들어가게
   game.results.forEach((r, i) => {
     const e = document.createElement('div');
     e.className = 'r';
@@ -937,6 +954,7 @@ function tick() {
         item, chase: isRacing && !k.finished ? k.chase : 0, star: k.starT > 0, hitKey: k.hitKey, boltKey: k.boltKey
       });
       if (isRacing) {
+        sfx.engineCount(game.humans.length);
         const sp = clamp(Math.abs(k.vf) / K.VMAX, 0, 1.2);
         sfx.engine(i, sp, k.finished ? 0 : (k.inp.gas || 0) * 0.6 + 0.2, k.boostT > 0 || k.starT > 0);
       }

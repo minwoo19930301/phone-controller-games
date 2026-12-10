@@ -120,7 +120,7 @@ const ROWS = [
   ['한 번 더 누르면 처음으로 돌아가요', 'Press again to go back to the start', 'もう一度押すと最初に戻ります', '再按一次回到开头'],
   ['화면을 한 번 눌러 소리 켜기', 'Click the screen once to turn sound on', '画面を一度クリックして音を出す', '点一下屏幕即可开启声音'],
   // ── 큰 화면 HTML ──
-  ['PHONE CONTROLLER GAMES · 1~4인 · 셀카 네컷', 'PHONE CONTROLLER GAMES · 1–4 players · Selfie 4-cut', 'PHONE CONTROLLER GAMES · 1〜4人 · 自撮り4カット', 'PHONE CONTROLLER GAMES · 1~4人 · 自拍四格'],
+  ['PHONE CONTROLLER GAMES · 1~10인 · 셀카 네컷', 'PHONE CONTROLLER GAMES · 1–10 players · Selfie 4-cut', 'PHONE CONTROLLER GAMES · 1〜10人 · 自撮り4カット', 'PHONE CONTROLLER GAMES · 1~10人 · 自拍四格'],
   ['폰으로 셀카 찍고, 네 컷 만들고, 같이 꾸며요.', 'Take selfies on your phone, make a 4-cut, decorate together.', 'スマホで自撮りして、4カットを作って、みんなでデコろう。', '用手机自拍，做成四格，一起装饰。'],
   ['참가 QR', 'Join QR code', '参加用QR', '加入二维码'],
   ['폰 카메라로 찍어 들어와요', 'Scan with your phone camera to join', 'スマホのカメラで読み取って参加', '用手机相机扫码加入'],
@@ -213,7 +213,7 @@ const ROWS = [
   ['잠시만 기다려 주세요.', 'Please wait a moment.', '少しお待ちください。', '请稍等。'],
   ['방을 찾을 수 없어요', 'Room not found', 'ルームが見つかりません', '找不到房间'],
   ['큰 화면의 QR을 다시 찍어 주세요.', 'Scan the QR code on the big screen again.', '大画面のQRをもう一度読み取ってください。', '请重新扫描大屏幕上的二维码。'],
-  ['4명이 꽉 찼어요', 'The room is full (4 players)', '4人で満員です', '4个人已满'],
+  ['{n}명이 꽉 찼어요', 'The room is full ({n} players)', '{n}人で満員です', '{n}个人已满'],
   ['빈자리가 생기면 다시 찍어 주세요.', 'Scan again when a spot opens up.', '空きができたらもう一度読み取ってください。', '有空位时请再扫一次。'],
   ['다른 탭에서 열었어요', 'Opened in another tab', '別のタブで開きました', '已在其他标签页打开'],
   ['마지막으로 연 화면에서 조작해요.', 'Use the one you opened last.', '最後に開いた画面で操作してください。', '请在最后打开的页面操作。'],

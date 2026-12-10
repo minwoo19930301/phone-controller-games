@@ -134,7 +134,9 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .wordmark { margin: 0; font-family: var(--display); font-weight: 400; font-size: clamp(64px, 8.4vw, 136px); line-height: .9; letter-spacing: .03em; text-shadow: 0 0 50px rgba(244,197,66,.35); }
 .wordmark.sm { font-family: var(--sans); font-weight: 900; font-size: 56px; letter-spacing: -.03em; }
 .lede { margin: 16px 0 22px; font-size: 20px; color: #dbe6dc; line-height: 1.55; max-width: 56ch; }
-.slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+.slots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 16px; } /* 6명까지 한 줄 */
+.slots + .crowd-note { display: none; margin: -8px 0 14px; font-size: 12.5px; font-weight: 800; color: var(--gold); letter-spacing: .02em; }
+.slots + .crowd-note.on { display: block; }
 .slot { position: relative; height: 62px; border-radius: 12px; border: 2px dashed rgba(255,255,255,.2); display: flex; flex-direction: column; align-items: center; justify-content: center; color: rgba(255,255,255,.4); font-weight: 700; font-size: 15px; transition: all .3s; }
 .slot b { font-family: var(--display); font-weight: 400; font-size: 24px; line-height: 1; }
 .slot small { font-size: 10.5px; font-weight: 800; color: var(--dim); margin-top: 4px; white-space: nowrap; }

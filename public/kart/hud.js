@@ -9,7 +9,7 @@ function el(tag, cls, html) {
   return e;
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const ORD = ['', '1등', '2등', '3등', '4등'];
+const ORD = ['', '1등', '2등', '3등', '4등', '5등', '6등', '7등', '8등', '9등'];
 
 export function createHud(root, track) {
   let key = '';
@@ -115,7 +115,7 @@ export function createHud(root, track) {
     c.style.setProperty('--c', v.color);
     c.innerHTML =
       '<div class="speedfx"></div>' +
-      '<div class="rank"><b class="rk">1</b><span class="of">/ 4</span></div>' +
+      '<div class="rank"><b class="rk">1</b><span class="of"></span></div>' + // '/ 전체 대수'는 매 프레임 player() 가 채웁니다
       `<div class="who">${esc(v.name)}</div>` +
       '<div class="lap"><span>랩</span><b class="lp">1</b><i>/ 3</i></div>' +
       '<div class="time">0:00.0</div>' +
@@ -246,13 +246,14 @@ export function createHud(root, track) {
     clearTimeout(c.toastTimer);
     c.toastTimer = setTimeout(() => c.toast.classList.remove('on'), ms);
   }
-  /** 4번째 칸(3인일 때): 순위 목록 + 큰 미니맵 */
+  /** 남는 칸(3·5·7·8인일 때): 순위 목록 + 큰 미니맵. 줄이 많으면(6대 이상) 글자를 줄입니다 */
   function board(i, rows, karts) {
     const c = cells[i];
     if (!c || c.kind !== 'board') return;
     const k = rows.map((r) => `${r.id}${r.lap}${r.fin ? 1 : 0}`).join(',');
     if (c.cache.rows !== k) {
       c.cache.rows = k;
+      c.root.classList.toggle('many', rows.length > 5);
       c.list.innerHTML = rows.map((r, n) =>
         `<div class="bd-r${r.fin ? ' fin' : ''}" style="--c:${r.color}"><i>${n + 1}</i><b>${esc(r.name)}</b><span>${r.fin ? '완주' : `랩 ${r.lap}/${r.laps}`}</span></div>`).join('');
     }

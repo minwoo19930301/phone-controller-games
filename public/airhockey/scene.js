@@ -6,7 +6,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RINK } from './physics.js';
+import { RINK, seatToWorld } from './physics.js';
+import { makePolyTable } from './polytable.js';
 import { makePlayfield, makeRails, makeCabinet, makeScoreConsole, makeMallet, makePuck, makeTrail, makeTrailBuffer, pushTrail, clearTrail, layoutTrail, makeRings, makeSparks, makeRoom, RW } from './models.js';
 
 const { W, L, TOP, GOAL } = RINK;
@@ -81,6 +82,19 @@ export function createScene(cv) {
   const trail = makeTrail(30);
   scene.add(trail);
   const trailBuf = makeTrailBuffer(30, 200); // 꼬리 = 최근 0.2초(프레임 수가 아니라 시간)
+  // 퍽 여러 개(N각형 판 개인전). 0번은 위의 퍽을 그대로 씁니다.
+  const pucks = [{ mesh: puck, trail, buf: trailBuf, speed: 0 }];
+  function puckSlot(i) {
+    while (pucks.length <= i) {
+      const mesh = makePuck();
+      const tr = makeTrail(30);
+      mesh.visible = false;
+      tr.visible = false;
+      scene.add(mesh, tr);
+      pucks.push({ mesh, trail: tr, buf: makeTrailBuffer(30, 200), speed: 0 });
+    }
+    return pucks[i];
+  }
   const rings = makeRings();
   scene.add(rings.group);
   const sparks = makeSparks();
@@ -128,21 +142,31 @@ export function createScene(cv) {
   const deep = new THREE.Color('#0fb4ff');
   const deepHot = new THREE.Color('#ff1fb0');
   const trailInk = new THREE.Color();
-  let puckSpeed = 0;
-  function setPuck(p) {
+  function setPuckAt(i, p) {
+    if (i > 0 && (!p || !p.visible) && i >= pucks.length) return;
+    const P = puckSlot(i);
     if (!p || !p.visible) {
-      puck.visible = false;
-      clearTrail(trailBuf);
-      trail.visible = false;
+      P.mesh.visible = false;
+      clearTrail(P.buf);
+      P.trail.visible = false;
+      P.speed = 0;
       return;
     }
-    puck.visible = true;
-    puck.position.set(p.x, TOP + (p.y || 0), p.z);
-    puck.rotation.y = -(p.angle || 0);
-    puck.scale.setScalar(p.scale == null ? 1 : p.scale);
-    puckSpeed = p.speed || 0;
-    if (p.jump || p.y) clearTrail(trailBuf);
-    if (!p.y) pushTrail(trailBuf, p.x, p.z, performance.now()); // game.js 가 frame 에 넘기는 now 와 같은 시계
+    P.mesh.visible = true;
+    P.mesh.position.set(p.x, TOP + (p.y || 0), p.z);
+    P.mesh.rotation.y = -(p.angle || 0);
+    P.mesh.scale.setScalar(p.scale == null ? 1 : p.scale);
+    P.speed = p.speed || 0;
+    if (p.jump || p.y) clearTrail(P.buf);
+    if (!p.y) pushTrail(P.buf, p.x, p.z, performance.now()); // game.js 가 frame 에 넘기는 now 와 같은 시계
+  }
+  function setPuck(p) {
+    setPuckAt(0, p);
+  }
+  /** 퍽 여러 개: list[i] 가 없으면 그 퍽은 숨깁니다. */
+  function setPucks(list) {
+    const n = Math.max(list.length, pucks.length);
+    for (let i = 0; i < n; i++) setPuckAt(i, list[i] || null);
   }
 
   // ---------- 효과 ----------
@@ -174,6 +198,7 @@ export function createScene(cv) {
     rails.dispose();
     rails = makeRails(w);
     rails.setColors(teamCol[0], teamCol[1]);
+    rails.group.visible = !poly;
     scene.add(rails.group);
     cabinet.setGoal(w);
   }
@@ -190,19 +215,79 @@ export function createScene(cv) {
     for (const c of consoles) c.draw(a, b, cA, cB, nA, nB, hl);
   }
 
+  // ---------- N각형 판(3명 이상 개인전) ----------
+  // 켜면 직사각형 판·캐비닛·점수판·테이블 위 조명 갓을 숨기고 N각형 테이블을 놓습니다. 카메라는 판 전체가 들어오게 더 높이 갑니다.
+  let poly = null;
+  const rectParts = [field.mesh, cabinet.group, ...consoles.map((c) => c.group)];
+  // 방의 테이블 위 조명 갓·줄(높이 3.8m 위, 가운데)은 높아진 경기 카메라와 판 사이를 가리므로 N각형 판일 때 숨깁니다.
+  const overhead = room.children.filter((o) => o.position && o.position.y > 3.8 && Math.abs(o.position.x) < 0.5 && Math.abs(o.position.z) < 1.2);
+  const keyAngle = key.angle;
+  function setPoly(G, colors) {
+    if (poly) {
+      scene.remove(poly.table.group);
+      poly.table.dispose();
+      poly = null;
+    }
+    const on = Boolean(G);
+    for (const o of rectParts) o.visible = !on;
+    rails.group.visible = !on;
+    for (const o of overhead) o.visible = !on;
+    rimL.visible = rimR.visible = !on;
+    if (on) {
+      const table = makePolyTable(G, colors);
+      scene.add(table.group);
+      poly = { G, table, colors: colors.slice() };
+      key.angle = Math.min(0.85, Math.max(keyAngle, Math.atan((G.circ + 0.4) / (3.95 - TOP))));
+      scene.fog.near = 14;
+      scene.fog.far = 30;
+    } else {
+      key.angle = keyAngle;
+      scene.fog.near = 7;
+      scene.fog.far = 17;
+    }
+    setBounds(G);
+  }
+  function goalFxPoly(seat, color) {
+    if (!poly) return;
+    const G = poly.G;
+    const [x, z] = seatToWorld(G, seat, 0, G.apo + RW / 2);
+    sparks.burst(x, TOP + 0.02, z, color, 120, 2.0, 1.3);
+    sparks.burst(x, TOP + 0.02, z, '#ffffff', 30, 1.5, 1.1);
+    poly.table.flash(seat);
+    shake = Math.max(shake, 0.5);
+  }
+
   // ---------- 카메라 ----------
   const cam = new THREE.PerspectiveCamera(34, 1, 0.05, 60);
   const camPos = new THREE.Vector3(0, 3, 4);
   const camLook = new THREE.Vector3(0, TOP, 0);
   const fit = { pos: new THREE.Vector3(), look: new THREE.Vector3(), aspect: 0 };
   const bounds = [];
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      bounds.push(new THREE.Vector3(sx * (W / 2 + RW + 0.16), TOP + 0.07, sz * 0.25)); // 옆 점수판
-      bounds.push(new THREE.Vector3(sx * (W / 2 + RW), TOP + 0.05, sz * (L / 2 + RW + 0.02)));
+  const EL_RECT = (47 * Math.PI) / 180; // 내려다보는 각
+  const EL_POLY = (62 * Math.PI) / 180; // N각형 판은 더 위에서(먼 쪽 자리도 작아지지 않게)
+  let EL = EL_RECT;
+  function setBounds(G) {
+    bounds.length = 0;
+    if (G) {
+      const grow = (G.apo + RW + 0.02) / G.apo;
+      for (const [x, z] of G.outline) bounds.push(new THREE.Vector3(x * grow, TOP + 0.05, z * grow));
+      // 골문 밖의 이름표(실점 수)도 화면 안에 들어오게
+      for (let i = 0; i < G.n; i++) {
+        const [x, z] = seatToWorld(G, i, 0, G.apo + 0.3);
+        bounds.push(new THREE.Vector3(x, TOP + 0.05, z));
+      }
+      EL = EL_POLY;
+    } else {
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          bounds.push(new THREE.Vector3(sx * (W / 2 + RW + 0.16), TOP + 0.07, sz * 0.25)); // 옆 점수판
+          bounds.push(new THREE.Vector3(sx * (W / 2 + RW), TOP + 0.05, sz * (L / 2 + RW + 0.02)));
+        }
+      }
+      EL = EL_RECT;
     }
+    if (fit.aspect) computeFit(fit.aspect);
   }
-  const EL = (47 * Math.PI) / 180; // 내려다보는 각
   const _p = new THREE.Vector3();
   function placeFit(d, tz) {
     fit.look.set(0, TOP, tz);
@@ -235,7 +320,7 @@ export function createScene(cv) {
     let d = 3;
     for (let iter = 0; iter < 6; iter++) {
       let lo = 1;
-      let hi = 14;
+      let hi = 30;
       for (let i = 0; i < 28; i++) {
         d = (lo + hi) / 2;
         const r = placeFit(d, tz);
@@ -279,6 +364,7 @@ export function createScene(cv) {
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   window.addEventListener('resize', resize);
+  setBounds(null);
   resize();
 
   const tPos = new THREE.Vector3();
@@ -328,21 +414,24 @@ export function createScene(cv) {
     const settled = mode === 'play' && camPos.distanceTo(tPos) < 0.12;
     room.userData.update(dt, dbgCam ? 'lobby' : mode, settled); // ?cam 고정 보기에서는 경기 중에도 게임기·손님을 보여 줍니다(비교 캡처용)
     rails.update(dt, now);
+    if (poly) poly.table.update(dt, now);
     rings.update(dt);
     sparks.update(dt);
     for (const team of ['A', 'B']) endPulse[team] = Math.max(0, endPulse[team] - dt * 0.9);
     endA.intensity = endPulse.A * 3 * (0.6 + 0.4 * Math.sin(now * 0.03));
     endB.intensity = endPulse.B * 3 * (0.6 + 0.4 * Math.sin(now * 0.03));
     // 퍽: 빠를수록 꼬리와 빛이 강하고 분홍으로
-    const sp = Math.min(1, puckSpeed / 6);
-    trailCol.copy(cyan).lerp(hot, Math.max(0, (sp - 0.55) / 0.45));
-    puck.userData.band.emissive.copy(trailCol);
-    puck.userData.band.emissiveIntensity = 2.2 + sp * 3;
-    puck.userData.topMat.emissive.copy(trailCol);
-    puck.userData.puddle.material.color.copy(trailCol);
-    puck.userData.puddle.material.opacity = 0.3 + sp * 0.45;
-    trailInk.copy(deep).lerp(deepHot, Math.max(0, (sp - 0.55) / 0.45));
-    layoutTrail(trail, trailBuf, trailInk, puck.visible ? Math.min(1, puckSpeed / 1.4) : 0, now);
+    for (const P of pucks) {
+      const sp = Math.min(1, P.speed / 6);
+      trailCol.copy(cyan).lerp(hot, Math.max(0, (sp - 0.55) / 0.45));
+      P.mesh.userData.band.emissive.copy(trailCol);
+      P.mesh.userData.band.emissiveIntensity = 2.2 + sp * 3;
+      P.mesh.userData.topMat.emissive.copy(trailCol);
+      P.mesh.userData.puddle.material.color.copy(trailCol);
+      P.mesh.userData.puddle.material.opacity = 0.3 + sp * 0.45;
+      trailInk.copy(deep).lerp(deepHot, Math.max(0, (sp - 0.55) / 0.45));
+      layoutTrail(P.trail, P.buf, trailInk, P.mesh.visible ? Math.min(1, P.speed / 1.4) : 0, now);
+    }
     composer.render(dt);
   }
 
@@ -362,5 +451,5 @@ export function createScene(cv) {
     return { x: hit.x, z: hit.z };
   }
 
-  return { frame, setMallets, poseMallet, setPuck, hitFx, wallFx, goalFx, setTeams, setScore, setGoal, project, pickTable, renderer, scene, camera: cam, bloom, get goal() { return goalW; } };
+  return { frame, setMallets, poseMallet, setPuck, setPucks, setPoly, goalFxPoly, get poly() { return poly ? poly.G : null; }, hitFx, wallFx, goalFx, setTeams, setScore, setGoal, project, pickTable, renderer, scene, camera: cam, bloom, get goal() { return goalW; } };
 }

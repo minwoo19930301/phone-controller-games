@@ -42,7 +42,7 @@ const CAL_BACK_MS = 120; // 맞추는 순간의 흔들림을 피해 이만큼 �
 const CAL_SPAN_MS = 280;
 const SENSOR_WAIT_MS = 3000; // 이 시간 안에 동작 센서 값이 없으면 버튼 모드
 const MAG = 12;
-const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d' };
+const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
 const DIFF_LABEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const PLAY_URL = (g) => (g === 'baseball' ? '/play/' : `/play/${g}/`);
 
@@ -797,7 +797,7 @@ socket.on('no_room', () => {
   }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', () => message('8명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', (d) => message(tr('{n}명이 꽉 찼어요', { n: (d && d.max) || 10 }), '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 

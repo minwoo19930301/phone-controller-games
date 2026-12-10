@@ -1,4 +1,4 @@
-// 좀비 건 아케이드 큰 화면: 최대 8명이 한 화면(1인칭, 레일 위)에서 같이 쏘는 라이트건 슈터.
+// 좀비 건 아케이드 큰 화면: 최대 10명이 한 화면(1인칭, 레일 위)에서 같이 쏘는 라이트건 슈터.
 // 폰을 겨누면(aim) 자기 색 조준점이 움직이고, 방아쇠(shoot)를 누르면 그 순간의 조준점에서 광선을 쏴 좀비를 맞힙니다.
 // 판정은 전부 여기서 하고, 서버는 중계만 합니다. 카메라는 구역(거리 → 쇼핑몰 → 주차장)을 따라 정해진 길로 앞으로 가고,
 // 멈춰 설 때마다 웨이브가 몰려옵니다. 마지막 웨이브는 보스입니다.
@@ -12,6 +12,7 @@ import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { t as tr, lang, mountSwitcher } from '/common/i18n.js';
 import './i18n.js';
+import { scaleFor, pickBiteTargets, MAX_N } from './scale.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 점수 표기: 지금 언어의 자릿점
@@ -22,7 +23,7 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const num = (v, d) => (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : d);
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 8);
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_N);
 const AUTOSTART = params.has('autostart');
 const MOUSE = params.has('mouse'); // 센서 없는 PC 시험: 마우스가 1P(사람)를 움직임
 
@@ -69,7 +70,8 @@ let diff = 'easy';
 let D = DIFF.easy;
 const SLOT_INFO = {
   1: { name: '1P', color: '#ff5a5f' }, 2: { name: '2P', color: '#3ab4ff' }, 3: { name: '3P', color: '#ffc93c' }, 4: { name: '4P', color: '#5ee07a' },
-  5: { name: '5P', color: '#c77dff' }, 6: { name: '6P', color: '#ff8fd1' }, 7: { name: '7P', color: '#3ee6d6' }, 8: { name: '8P', color: '#ff9b3d' }
+  5: { name: '5P', color: '#c77dff' }, 6: { name: '6P', color: '#ff8fd1' }, 7: { name: '7P', color: '#3ee6d6' }, 8: { name: '8P', color: '#ff9b3d' },
+  9: { name: '9P', color: '#b6f03c' }, 10: { name: '10P', color: '#f4f6fa' }
 };
 const STAGE_NAMES = ['폐허가 된 거리', '버려진 쇼핑몰', '지하 주차장'];
 // 멈춰 서는 곳(웨이브). 마릿수는 인원에 맞춰 늘고 줄어요.
@@ -275,7 +277,7 @@ function syncRoster() {
     seen.add(1);
     need = Math.max(0, need - 1);
   }
-  for (let s = 1; s <= 8 && need > 0; s++) {
+  for (let s = 1; s <= MAX_N && need > 0; s++) {
     if (seen.has(s)) continue;
     const P = ensureP(s);
     P.present = true; P.bot = true; P.connected = true; P.local = false;
@@ -300,6 +302,8 @@ function syncRoster() {
 const lobbyList = () => [...roster.values()].filter((p) => p.present).sort((a, b) => a.slot - b.slot);
 const players = () => [...roster.values()].filter((p) => p.play).sort((a, b) => a.slot - b.slot);
 const aliveTargets = () => players().filter((p) => !p.down && p.connected);
+// 지금 판의 인원 값(scale.mjs). 대기실·연습·결과 화면은 1명 값(조준 보조를 줄이지 않음)으로 둡니다.
+const scaleNow = () => scaleFor(game.phase === 'playing' ? players().length : 1);
 const mult = (P) => clamp(1 + Math.floor(P.streak / COMBO_STEP), 1, COMBO_MAX);
 
 // ================================================================
@@ -374,8 +378,8 @@ const el = (tag, cls, html) => {
 function buildXh(P) {
   const e = el('div', `xh${P.slot > 4 ? ' dash' : ''}`);
   e.style.setProperty('--c', P.color);
-  // 번호표는 자리마다 링 둘레의 다른 곳에 붙어서, 8개가 겹쳐도 읽을 수 있습니다.
-  const ang = ((-90 + (P.slot - 1) * 45) * Math.PI) / 180;
+  // 번호표는 자리마다 링 둘레의 다른 곳(36도씩)에 붙어서, 10개가 겹쳐도 읽을 수 있습니다.
+  const ang = ((-90 + (P.slot - 1) * 36) * Math.PI) / 180;
   const tx = Math.cos(ang) * 40;
   const ty = Math.sin(ang) * 40;
   const ticks = [[36, 3, 36, 13], [36, 59, 36, 69], [3, 36, 13, 36], [59, 36, 69, 36]]
@@ -456,6 +460,9 @@ function buildCards() {
       pipEls: [...c.querySelectorAll('.pips i')], st: c.querySelector('.st'), cb: c.querySelector('.cb'), last: {}
     };
   }
+  // 7명 이상이면 카드를 줄이고, 좁은 화면에서는 두 줄로 놓습니다(style.css 의 .cards.many).
+  box.classList.toggle('many', box.childElementCount > 6);
+  renderNTag();
 }
 function updateCards() {
   for (const P of players()) {
@@ -546,7 +553,7 @@ function renderLobby() {
   const box = $('slots');
   if (!box) return;
   if (!slotEls.length) {
-    for (let s = 1; s <= 8; s++) {
+    for (let s = 1; s <= MAX_N; s++) {
       const d = el('div', 'slot', `<b>${SLOT_INFO[s].name}</b><small>${tr('비어 있음')}</small>`);
       d.style.setProperty('--c', SLOT_INFO[s].color);
       box.appendChild(d);
@@ -554,7 +561,7 @@ function renderLobby() {
     }
   }
   const list = lobbyList();
-  for (let s = 1; s <= 8; s++) {
+  for (let s = 1; s <= MAX_N; s++) {
     const { d, sm } = slotEls[s - 1];
     const P = list.find((p) => p.slot === s);
     let txt = tr('비어 있음');
@@ -577,6 +584,16 @@ function renderLobby() {
   const t = $('diffTag');
   t.textContent = DIFF_LABEL[diff] || '보통';
   t.dataset.d = diff;
+  renderNTag();
+}
+// 2명 이상이 하는 판이면 난이도 옆에 'n명 난이도' 를 붙입니다(인원에 맞춰 좀비가 늘고 세짐).
+function renderNTag() {
+  const e = $('nTag');
+  if (!e) return;
+  const n = game.phase === 'playing' ? scaleNow().n : 1;
+  const txt = n >= 2 ? tr('{n}명 난이도', { n }) : '';
+  if (e.textContent !== txt) e.textContent = txt;
+  e.classList.toggle('hidden', !txt);
 }
 
 // ================================================================
@@ -602,10 +619,11 @@ function castRay(x, y) {
   const o = raycaster.ray.origin;
   const d = raycaster.ray.direction;
   let best = null;
+  const hitbox = D.hitbox * scaleNow().aim;
   for (const zb of game.zombies) {
     if (zb.state === 'dying' || zb.state === 'dead') continue;
     for (const sp of zb.spheres) {
-      const t = raySphere(o, d, sp.p, sp.r * (1 + D.hitbox) + 0.03);
+      const t = raySphere(o, d, sp.p, sp.r * (1 + hitbox) + 0.03);
       if (t < 0) continue;
       // 머리·코어는 몸통과 겹칠 때 우선합니다.
       const eff = sp.part === 'body' ? t : t - 0.45;
@@ -654,10 +672,13 @@ function nearestTarget(x, y, radius, prefer) {
 // 조준점을 과녁 쪽으로 끌어당긴 위치. 가까울수록 세게(난이도의 pull 까지) 끌립니다. w = 이번에 끌린 정도.
 // 끌린 위치 = 과녁 + (폰 조준 − 과녁) × (1 − w) 이라, 과녁 위에서는 조준점이 덜 움직여 '달라붙는' 느낌이 납니다.
 function assistAim(x, y, P) {
-  const t = D.magnet > 0 ? nearestTarget(x, y, D.magnet, P ? P.lockKey : null) : null;
+  // 여럿이 하는 판은 조준 보조를 줄입니다(scale.mjs 의 aim). 대기실 연습은 그대로.
+  const aimK = scaleNow().aim;
+  const magnet = D.magnet * aimK;
+  const t = magnet > 0 ? nearestTarget(x, y, magnet, P ? P.lockKey : null) : null;
   if (P) P.lockKey = t ? t.key : null;
   if (!t) return { x, y, lock: null, w: 0 };
-  const w = D.pull * clamp((1 - t.d / D.magnet) * 1.4, 0, 1);
+  const w = D.pull * aimK * clamp((1 - t.d / magnet) * 1.4, 0, 1);
   return { x: x + (t.sx - x) * w, y: y + (t.sy - y) * w, lock: t, w };
 }
 
@@ -696,8 +717,9 @@ function fire(P, x, y, now) {
   // 조준 자석으로 끌린 곳을 쏘고, 그래도 빗나갔는데 아주 가까이에 과녁이 있으면(쉬움·보통) 그 과녁을 맞힙니다.
   const a = assistAim(x, y, P);
   let hit = castRay(a.x, a.y);
-  if (!hit && D.snap > 0) {
-    const t = nearestTarget(a.x, a.y, D.snap);
+  const snap = D.snap * scaleNow().aim;
+  if (!hit && snap > 0) {
+    const t = nearestTarget(a.x, a.y, snap);
     if (t) hit = castRay(t.sx, t.sy);
   }
   const playing = game.phase === 'playing';
@@ -785,10 +807,11 @@ function spawnZombie(kind, o = {}) {
   const cfg = KINDS[kind];
   const stageI = stageIndexAt(cam.z);
   const half = HALF_W[stageI];
-  const n = Math.max(1, players().length || BOTS || 1);
+  const S = scaleNow();
   const x = o.x ?? clamp(cam.x + rnd(-half, half), -half, half);
   const z = o.z ?? cam.z - rnd(16, 26);
-  const hpScale = Math.round((kind === 'boss' ? (700 + 220 * n) * D.bossHp : cfg.hp * D.hp));
+  // 일반 좀비 체력은 인원에 따라 늘립니다(10명이면 약 2.1배). 대기실 연습 좀비는 그대로.
+  const hpScale = Math.round(kind === 'boss' ? S.bossHp * D.bossHp : cfg.hp * D.hp * (o.practice ? 1 : S.hp));
   const waveBoost = (1 + 0.03 * Math.max(0, game.stopIdx)) * D.speed;
   const zb = {
     id: ++zid, kind, cfg, model, state: 'walk', hp: hpScale, maxHp: hpScale,
@@ -837,16 +860,20 @@ function killZombie(zb, P, part, point) {
   if (zb.kind === 'boss') bossDown(zb, P);
 }
 
+// 무는 사람: 가장 오래전에 맞은 사람부터(아무나 고르면 인원이 많을수록 한 사람이 받는 피해가 1/n 로 줄어 너무 쉬웠습니다).
+// 6명 이상이면 덩치는 한 번에 두 사람을 칩니다.
 function bite(zb) {
   const targets = aliveTargets();
   if (!targets.length) return;
-  const P = pick(targets);
+  const count = zb.kind === 'brute' ? scaleNow().bruteHits : 1;
   const dmg = Math.max(1, Math.round(zb.cfg.dmg * D.dmg));
-  damagePlayer(P, dmg);
+  for (const P of pickBiteTargets(targets, count)) damagePlayer(P, dmg);
   sfx.bite();
 }
 function damagePlayer(P, dmg) {
   if (P.down || game.phase !== 'playing') return;
+  P.lastHurt = game.gt;
+  P.taken = (P.taken || 0) + Math.min(P.hp, dmg); // 받은 피해(인원별 난이도 확인용)
   P.hp = Math.max(0, P.hp - dmg);
   P.streak = 0;
   cam.shake = Math.min(1, cam.shake + 0.5);
@@ -989,7 +1016,7 @@ function bossAttack(zb, dt) {
   }
   zb.chargeT -= dt;
   zb.charge = clamp(1 - zb.chargeT / D.charge, 0, 1);
-  const need = Math.round((120 + 20 * Math.max(1, players().length)) * D.coreNeed);
+  const need = Math.round(scaleNow().coreNeed * D.coreNeed);
   if (zb.coreDmg >= need) {
     zb.chargeT = 0;
     zb.charge = 0;
@@ -1033,13 +1060,10 @@ function bossDown(zb, P) {
 // ================================================================
 // 웨이브 · 레일
 // ================================================================
-function scaleFor() {
-  const n = clamp(players().length, 1, 8);
-  return { n, k: 0.6 + 0.16 * n, max: clamp(5 + n * 2, 6, 22), interval: clamp(1.15 - 0.08 * n, 0.45, 1.15) };
-}
+// 인원에 따른 마릿수·체력 같은 값은 scale.mjs 의 scaleFor 에 모았습니다.
 function startWave(i) {
   const st = STOPS[i];
-  const { k, max, interval } = scaleFor();
+  const { k, max, interval } = scaleNow();
   const queue = [];
   for (const [kind, c] of Object.entries(st.wave)) {
     const cnt = st.boss ? c : Math.max(1, Math.round(c * k * D.count));
@@ -1092,7 +1116,7 @@ function waveClear() {
   for (const P of players()) {
     if (P.down) {
       P.down = false;
-      P.hp = D.revive;
+      P.hp = Math.round(D.revive * scaleNow().revive);
       revived.push(P.name);
     } else if (P.connected) {
       P.hp = Math.min(MAX_HP, P.hp + 10);
@@ -1139,9 +1163,12 @@ function updateWave(dt) {
     w.nextSpawn = game.gt + w.interval * rnd(0.6, 1.3);
   }
   // 보스전: 졸개가 계속 나옴
-  if (st.boss && game.gt >= game.nextAdd && alive.length < 9 && alive.some((z) => z.kind === 'boss')) {
-    game.nextAdd = game.gt + D.adds;
-    for (let i = 0; i < 2; i++) spawnZombie(i ? 'runner' : 'walker');
+  if (st.boss && game.gt >= game.nextAdd && alive.some((z) => z.kind === 'boss')) {
+    const S = scaleNow();
+    if (alive.length < S.addsCap) {
+      game.nextAdd = game.gt + D.adds * S.addsEvery;
+      for (let i = 0; i < S.addsPer; i++) spawnZombie(i % 2 ? 'runner' : 'walker');
+    }
   }
   if (!w.queue.length && !alive.length && game.stageT > 1) waveClear();
   if (!aliveTargets().length && players().length && game.stage === 'fight') defeat();
@@ -1288,6 +1315,8 @@ function startGame() {
     P.bestStreak = 0;
     P.down = false;
     P.downs = 0;
+    P.lastHurt = undefined;
+    P.taken = 0;
     P.ammo = MAG;
     P.reloading = false;
     P.botTarget = null;

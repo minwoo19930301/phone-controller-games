@@ -119,6 +119,7 @@ export function createScene(cv) {
     }
     for (const x of list) {
       const cur = sabers.get(x.key);
+      if (cur) cur.blade.light.visible = x.light !== false;
       if (cur && cur.color === x.color) continue;
       if (cur) {
         scene.remove(cur.hilt, cur.blade.group, cur.blade.refl, cur.blade.reflCore, cur.trail.mesh);
@@ -129,6 +130,8 @@ export function createScene(cv) {
       const hilt = makeHilt(x.color);
       const blade = makeBlade(x.color);
       const trail = makeTrail(x.color);
+      // light: false 면 칼에 붙은 점광원을 끕니다(한 공간에 칼이 많을 때 조명 수를 줄임)
+      blade.light.visible = x.light !== false;
       scene.add(hilt, blade.group, blade.refl, blade.reflCore, trail.mesh);
       sabers.set(x.key, { key: x.key, color: x.color, hilt, blade, trail });
     }
@@ -312,6 +315,7 @@ export function createScene(cv) {
   return {
     renderer, scene, hall, render, project, update, cams, composer, bloom,
     setStations: (l) => hall.setStations(l),
+    setShared: (l) => hall.setShared(l),
     setSabers, poseSaber, newDrone, freeDrone, newBolt, freeBolt,
     sparks, flash: (p, color, size, life, kind, k) => flashes.fire(p, color, size, life, kind, k), burstDebris,
     quality: () => pr

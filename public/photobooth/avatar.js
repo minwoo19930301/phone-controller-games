@@ -20,7 +20,10 @@ export const GROUP_HEART = { k: 'heart', text: '단체 손하트', e: '💞', ti
 export const POSE = Object.fromEntries([...POSES, GROUP_HEART].map((p) => [p.k, p]));
 
 // 자리마다 커튼 색(3D 가 준비되기 전 빈 배경도 같은 색)
-const TINT = { 1: ['#d98e9c', '#9c5a68'], 2: ['#8db2d0', '#4f6f8c'], 3: ['#a98abf', '#6a4f80'], 4: ['#86bca2', '#4a7a62'] };
+const TINT = {
+  1: ['#d98e9c', '#9c5a68'], 2: ['#8db2d0', '#4f6f8c'], 3: ['#a98abf', '#6a4f80'], 4: ['#86bca2', '#4a7a62'], 5: ['#a98fd0', '#6a5490'],
+  6: ['#e3a0c4', '#a0607f'], 7: ['#78c4c0', '#467e7a'], 8: ['#e0a878', '#9c6c44'], 9: ['#a6c87a', '#66823e'], 10: ['#a8b0c0', '#646c7c']
+};
 
 let mod = null;
 let loading = null;
@@ -37,7 +40,7 @@ function load() {
 }
 
 function placeholder(ctx, w, h, o) {
-  const c = TINT[((o.slot || 1) - 1) % 4 + 1];
+  const c = TINT[((o.slot || 1) - 1) % 10 + 1];
   const g = ctx.createRadialGradient(w / 2, h * 0.42, 0, w / 2, h * 0.42, Math.max(w, h) * 0.75);
   g.addColorStop(0, c[0]);
   g.addColorStop(1, c[1]);

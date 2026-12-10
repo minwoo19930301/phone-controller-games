@@ -190,7 +190,7 @@ const ROWS = [
   ['잠시만 기다려 주십시오.', 'Please wait a moment.', 'しばらくお待ちください。', '请稍候。'],
   ['방을 찾을 수 없습니다', 'Room not found', 'ルームが見つかりません', '找不到房间'],
   ['큰 화면의 QR을 다시 찍어 주십시오.', 'Scan the QR code on the big screen again.', '大画面のQRをもう一度読み取ってください。', '请重新扫描大屏幕上的二维码。'],
-  ['4명이 꽉 찼습니다', 'All 4 spots are taken', '4人で満席です', '4个位置已满'],
+  ['{n}명이 꽉 찼습니다', 'All {n} spots are taken', '{n}人で満席です', '{n}个位置已满'],
   ['빈자리가 생기면 다시 찍어 주십시오.', 'Scan again when a spot opens up.', '空きができたらもう一度読み取ってください。', '有空位时请再扫描一次。'],
   ['다른 탭에서 열었습니다', 'Opened in another tab', '別のタブで開きました', '已在其他标签页打开'],
   ['마지막으로 연 화면에서 조작합니다.', 'You play on the screen opened last.', '最後に開いた画面で操作します。', '将在最后打开的页面上操作。'],

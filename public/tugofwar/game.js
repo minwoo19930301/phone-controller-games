@@ -17,7 +17,7 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const num = (v, d) => (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : d);
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 8);
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 10);
 const AUTOSTART = params.has('autostart');
 const FAST = clamp(num(params.get('fast'), 1), 1, 8); // 시험용: 판 시계를 이만큼 빠르게
 const DUR = params.get('dur') ? clamp(num(params.get('dur'), CFG.ROUND_SEC), 10, 120) : CFG.ROUND_SEC; // 시험용: 한 판 길이(초)
@@ -33,7 +33,8 @@ const SLOW_SEC = 1.7; // 선을 넘은 순간 느린 화면
 const SLOW_RATE = 0.28;
 const SLOT = {
   1: { name: '1P', color: '#ff5a5f' }, 2: { name: '2P', color: '#3ab4ff' }, 3: { name: '3P', color: '#ffc93c' }, 4: { name: '4P', color: '#5ee07a' },
-  5: { name: '5P', color: '#c77dff' }, 6: { name: '6P', color: '#ff8fd1' }, 7: { name: '7P', color: '#3ee6d6' }, 8: { name: '8P', color: '#ff9b3d' }
+  5: { name: '5P', color: '#c77dff' }, 6: { name: '6P', color: '#ff8fd1' }, 7: { name: '7P', color: '#3ee6d6' }, 8: { name: '8P', color: '#ff9b3d' },
+  9: { name: '9P', color: '#b6f03c' }, 10: { name: '10P', color: '#f4f6fa' }
 };
 const JLABEL = { perfect: 'PERFECT', good: 'GOOD', early: '너무 빨라', late: '너무 늦어', off: '엇박', miss: 'MISS', spam: '헛손질' };
 const DIFF_LABEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
@@ -211,7 +212,7 @@ function planFor(list, lock) {
 function teamDef(plan) {
   const mk = (team) => {
     const arr = plan[team].map((slot) => ({ id: `p${slot}`, slot, name: roster.get(slot).name, color: roster.get(slot).color, cpu: false }));
-    for (let i = 0; i < plan.cpu[team]; i++) arr.push({ id: `c${team[0]}${i + 1}`, slot: null, name: `CPU${i + 1}`, color: '#aab1c4', cpu: true });
+    for (let i = 0; i < plan.cpu[team]; i++) arr.push({ id: `c${team[0]}${i + 1}`, slot: null, name: `CPU${i + 1}`, color: '#6b7285', cpu: true });
     return arr;
   };
   return { blue: mk('blue'), white: mk('white') };
@@ -616,6 +617,7 @@ function showResults() {
     const avg = r.perfect + r.good + r.off ? Math.round((r.powerSum / Math.max(1, r.perfect + r.good + r.off)) * 100) : 0;
     return `<tr class="${i === 0 && r.pulls ? 'mvp' : ''}"><td><span class="tn" style="--pc:${P.color}">${P.name}</span><span class="tt" style="background:${TEAM_COLOR[r.team]}"></span></td><td>${r.perfect}</td><td>${r.good}</td><td>${r.off}</td><td>${r.miss + r.spam}</td><td>${r.bestCombo}</td><td>${avg}%</td></tr>`;
   }).join('');
+  $('ovTable').classList.toggle('many', rows.length > 8);
   $('ovTable').innerHTML = `<table><thead><tr><th>${T('선수')}</th><th>PERFECT</th><th>GOOD</th><th>${T('엇박')}</th><th>MISS</th><th>${T('최고 콤보')}</th><th>${T('평균 힘')}</th></tr></thead><tbody>${body}</tbody></table>`;
   // 폰에 개인 결과
   rows.forEach((r, i) => {

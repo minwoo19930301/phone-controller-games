@@ -22,6 +22,22 @@ export const SFX = {
   'bowling/pins-hit': { files: ['bowling/pins-hit-1.mp3', 'bowling/pins-hit-2.mp3'], gain: 0.9 }, // Two different events cut from one real recording (freesound 441856, titled as a bowling ball striking pins, i.
   'bowling/pins-strike': { files: ['bowling/pins-strike-1.mp3', 'bowling/pins-strike-2.mp3'], gain: 1 }, // Two different real ten-pin crashes of a ball hitting a full rack: loud broadband crash with pins scattering an
   'bowling/roll-loop': { file: 'bowling/roll-loop.mp3', gain: 0.6, loop: true }, // Real recording of a bowling ball rolling down a lane (steady low rumble with small ticks from the wood), 3.1 s
+  'burger/bills': { files: ['burger/bills-1.mp3', 'burger/bills-2.mp3', 'burger/bills-3.mp3'], gain: 0.6 }, // Paper money. 1: a few flicks of a stack of bills (0.45 s, quiet source, raised noise floor). 2: one bill flick
+  'burger/car-roll': { file: 'burger/car-roll.mp3', gain: 0.6 }, // Car passing slowly on a road: low tyre and engine roll that swells and fades, 3.0 s with 0.5 s fade-in and 0.9
+  'burger/clock-tick': { file: 'burger/clock-tick.mp3', gain: 0.6, loop: true }, // Wall clock ticking, one tick about every second (4 ticks), 3.99 s loop. The source is cut to loop; the seam fa
+  'burger/closing-bell': { file: 'burger/closing-bell.mp3', gain: 0.7 }, // Old hand bell rung about ten times, 3.0 s with a 0.9 s fade.
+  'burger/coins': { files: ['burger/coins-1.mp3', 'burger/coins-2.mp3'], gain: 0.7 }, // A few coins falling onto a pile of coins. 1: a palmful of coins onto a pile (0.55 s). 2: coins dropping into a
+  'burger/door-bell': { files: ['burger/door-bell-1.mp3', 'burger/door-bell-2.mp3'], gain: 0.6 }, // Small bell on a shop door as it opens. 1: one swing with a long ring (1.4 s). 2: a quicker bell cluster from a
+  'burger/grill-loop': { file: 'burger/grill-loop.mp3', gain: 0.5, loop: true }, // Steady sizzle of steaks on a hot gas grill (no voices, no music), 8 s mono loop cut from the steady middle of 
+  'burger/horn': { file: 'burger/horn.mp3', gain: 0.6 }, // One short car horn honk (single tap, about 0.15 s tone plus tail), 0.45 s. No brand jingle.
+  'burger/paper': { files: ['burger/paper-1.mp3', 'burger/paper-2.mp3', 'burger/paper-3.mp3'], gain: 0.7 }, // Baking (greaseproof) paper handled and folded, three different moments of one take, 0.5-0.55 s each: 1 a crink
+  'burger/register': { file: 'burger/register.mp3', gain: 0.8 }, // Antique mechanical cash register: key click, crank and drawer rattle, then the bell ring, 1.6 s with a 0.5 s f
+  'burger/service-bell': { file: 'burger/service-bell.mp3', gain: 0.7 }, // One strike of a metal counter service bell, bright ding with a ring-out, 1.5 s with a 0.7 s fade.
+  'burger/sizzle-burst': { files: ['burger/sizzle-burst-1.mp3', 'burger/sizzle-burst-2.mp3', 'burger/sizzle-burst-3.mp3'], gain: 0.8 }, // Burst of sizzle when something hits a hot pan. 1: oil dropped onto a heated frying pan, sharp start then decay
+  'burger/spatula': { files: ['burger/spatula-1.mp3', 'burger/spatula-2.mp3'], gain: 0.8 }, // Metal on a pan from one kitchen recording. 1: short scrape ending in a knock (0.36 s). 2: single dull metal kn
+  'burger/stack': { files: ['burger/stack-1.mp3', 'burger/stack-2.mp3', 'burger/stack-3.mp3', 'burger/stack-4.mp3'], gain: 0.6 }, // Soft short pops for stacking items. 1-3: three different wordless mouth pops from one take (0.14 s each, low r
+  'burger/step': { files: ['burger/step-1.mp3', 'burger/step-2.mp3', 'burger/step-3.mp3'], gain: 0.4 }, // Single soft shoe steps on a tiled floor (heel and toe), three different steps from one walk, 0.16-0.18 s.
+  'burger/upgrade-chime': { file: 'burger/upgrade-chime.mp3', gain: 0.6 }, // Real mark tree (bar chimes) swept quickly from high to low, then a shimmering decay, 1.8 s with a 0.7 s fade (
   'crowd/applause-long': { file: 'crowd/applause-long.mp3', gain: 0.9 }, // Full concert-hall audience applauding (De Doelen, Rotterdam), swells in and fades out naturally over 6.5 s. Wh
   'crowd/applause-short': { file: 'crowd/applause-short.mp3', gain: 1 }, // Polite applause from roughly 30 people in a room, dry clapping with a soft fade-out. Cut from the first 2.8 s 
   'crowd/aww': { file: 'crowd/aww.mp3', gain: 1 }, // Small audience 'aww' pity moan, about 1.75 s, soft and sympathetic. Source tags include 'sitcom' and 'reaction

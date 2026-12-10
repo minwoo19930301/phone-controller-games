@@ -123,7 +123,6 @@ const ROWS = [
   ['잠시만 기다려 주세요.', 'Please wait a moment.', 'しばらくお待ちください。', '请稍等。'],
   ['방을 찾을 수 없어요', 'Room not found', 'ルームが見つかりません', '找不到房间'],
   ['큰 화면의 QR을 다시 찍어 주세요.', 'Scan the QR on the big screen again.', '大画面のQRをもう一度読み取ってください。', '请重新扫描大屏幕上的二维码。'],
-  ['4명이 꽉 찼어요', 'All 4 spots are full', '4人で満席です', '4 人已满'],
   ['빈자리가 생기면 다시 찍어 주세요.', 'Scan again when a spot opens up.', '空きができたらもう一度読み取ってください。', '有空位时请再扫一次。'],
   ['다른 탭에서 열었어요', 'Opened in another tab', '別のタブで開きました', '已在其他标签页打开'],
   ['마지막으로 연 화면에서 조작해요.', 'Play from the screen you opened last.', '最後に開いた画面で操作してください。', '请在最后打开的页面操作。'],
@@ -171,7 +170,7 @@ const ROWS = [
   ['꽝! 물에 빠진 장화가 올라왔어요', 'Junk! An old boot came up', 'ハズレ! 長靴が釣れました', '空军! 钓上来一只旧雨靴'],
   ['꽝! 누가 버린 깡통이에요', 'Junk! Someone dumped a can', 'ハズレ! 誰かが捨てた空き缶です', '空军! 是别人扔的空罐头'],
   ['거북이가 올라왔어요! 살살 놓아 줄게요', 'A turtle! Letting it go gently', 'カメが釣れました! そっと逃がします', '钓到乌龟了! 轻轻放回去'],
-  ['8명이 꽉 찼어요', 'All 8 spots are taken', '8人で満員です', '8人已满']
+  ['{n}명이 꽉 찼어요', 'All {n} spots are taken', '{n}人で満員です', '{n}人已满']
 ];
 
 const dicts = { en: {}, ja: {}, zh: {} };
