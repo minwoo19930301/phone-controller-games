@@ -69,6 +69,7 @@ const GAMES = {
   airhockey: {
     title: '에어하키',
     play: '/play/airhockey/',
+    max: 10, // 3명부터 정N각형 판(10명이면 십각형), public/airhockey/polytable.js
     fromController: ['move', 'start_game'],
     fromDisplay: ['game_state', 'goal', 'hit'],
     volatile: ['move']

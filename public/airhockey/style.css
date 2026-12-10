@@ -199,3 +199,30 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 
 /* 언어 고르기: 대기실 오른쪽 위(QR 카드와 겹치지 않게 맨 구석). 경기 중에는 대기실이 숨어 같이 사라집니다. */
 .lang-box { position: absolute; top: 16px; right: 20px; z-index: 5; }
+
+/* 3명 이상 N각형 개인전: 위쪽 1:1 점수판 대신 시간 + 사람별 칩 띠 */
+.ffa-bar { display: none; }
+.hud.ffa .sb { display: none; }
+.hud.ffa .ffa-bar { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 10px 16px 12px; border-radius: 18px; background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border: 1px solid var(--line); box-shadow: 0 14px 44px rgba(0, 0, 0, 0.4); max-width: calc(100vw - 420px); }
+.ffa-top { display: flex; align-items: center; gap: 14px; }
+.ffa-clock { font-family: var(--display); font-weight: 400; font-size: 32px; line-height: 1; letter-spacing: 0.04em; }
+.ffa-clock.low { color: var(--gold); animation: blink 0.6s infinite alternate; }
+.ffa-clock.sd { color: #ff5a5f; }
+.ffa-top .lv { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 800; letter-spacing: 0.04em; color: var(--lv, #8fd8ff); white-space: nowrap; }
+.ffa-top .lv i { width: 6px; height: 6px; border-radius: 50%; background: var(--lv, #8fd8ff); box-shadow: 0 0 8px var(--lv, #8fd8ff); }
+.ffa-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.ffa-chips .fc { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid color-mix(in srgb, var(--c) 70%, transparent); white-space: nowrap; }
+.ffa-chips .fc i { font-style: normal; font-size: 11px; font-weight: 900; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--c); color: #0b0f17; }
+.ffa-chips .fc span { font-family: var(--display); font-size: 16px; color: var(--c); }
+.ffa-chips .fc b { font-family: var(--display); font-weight: 400; font-size: 18px; min-width: 1.4ch; text-align: right; }
+.ffa-chips .fc.lead { background: color-mix(in srgb, var(--c) 22%, transparent); }
+.ffa-chips .fc.on { animation: bump 0.8s cubic-bezier(.2, 1.6, .4, 1); }
+/* 골문마다 주인 이름과 실점 */
+.gtags .gtag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; will-change: transform; }
+.gtags .gtag b { font-family: var(--display); font-weight: 400; font-size: 15px; line-height: 1; padding: 3px 9px 4px; border-radius: 999px;
+  background: var(--c); color: #0b0f17; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+.gtags .gtag span { font-size: 11px; font-weight: 800; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); }
