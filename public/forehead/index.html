@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2a1850">
+<link rel="icon" href="data:,">
+<script src="/common/i18n-wait.js"></script>
+<title>이마에 뭐게</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="/common/i18n-common.js"></script>
+</head>
+<body>
+<div class="bg"></div>
+
+<section id="lobby" class="screen">
+  <div class="lobby">
+    <div class="lobby-copy">
+      <div class="eyebrow">2~10인 · 이마에 붙인 낱말 맞히기</div>
+      <h1 class="wordmark"><span class="note">?</span>이마에<br>뭐게</h1>
+      <p class="lede">폰을 이마에 대면 남들만 낱말을 봐요. 예·아니오로 답을 모아 맞혀 보세요.</p>
+      <div class="slots" id="slots"></div>
+      <div class="setbox" id="setBox"></div>
+    </div>
+    <div class="lang-box" id="langBox"></div>
+    <div class="sound-chip hidden" id="soundChip">화면을 한 번 눌러 소리 켜기</div>
+    <div class="qr-card">
+      <img id="qr" alt="참가 QR">
+      <div class="qr-code"><span>방 코드</span><b id="code">----</b></div>
+      <div class="qr-url" id="url"></div>
+      <div class="qr-warn hidden" id="warn">이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.</div>
+    </div>
+  </div>
+</section>
+
+<section id="hud" class="hud hidden">
+  <div class="topbar">
+    <div class="pill" id="roundPill">라운드 1/5</div>
+    <div class="pill soft" id="modePill">이마에 뭐게</div>
+    <div class="grow"></div>
+    <div class="join"><img id="qrMini" alt=""><div><span class="join-k">참가</span><b id="codeMini">----</b></div></div>
+  </div>
+  <div class="main">
+    <div class="centercol">
+      <div class="turn" id="turn">
+        <div class="ring" id="ring"><div class="ring-in"><b id="timer">0</b></div></div>
+        <div class="turn-av" id="turnAv"></div>
+        <div class="turn-txt"><div class="turn-name" id="turnName"></div><div class="turn-sub" id="turnSub"></div></div>
+        <div class="verdict hidden" id="verdict"></div>
+      </div>
+      <div class="qbox" id="qbox"><span class="q-k">질문</span><span id="qtext"></span></div>
+      <div class="tally" id="tally">
+        <div class="tb yes"><b>예</b><i><u id="barYes"></u></i><em id="cntYes">0</em></div>
+        <div class="tb no"><b>아니오</b><i><u id="barNo"></u></i><em id="cntNo">0</em></div>
+        <div class="tb maybe"><b>애매</b><i><u id="barMaybe"></u></i><em id="cntMaybe">0</em></div>
+      </div>
+      <div class="relay hidden" id="relay"></div>
+    </div>
+    <div class="side">
+      <div class="side-h">채팅</div>
+      <div id="feed" class="feedbox"></div>
+    </div>
+  </div>
+  <div class="grid" id="grid"></div>
+</section>
+
+<section id="over" class="screen over-screen hidden">
+  <div class="over">
+    <h1 class="wordmark sm">결과</h1>
+    <div class="over-sub" id="overSub"></div>
+    <div id="podium" class="podium"></div>
+    <div class="over-foot">다시 하려면 준비를 눌러요</div>
+    <div class="setbox" id="setBoxOver"></div>
+  </div>
+</section>
+
+<section id="replaced" class="screen hidden"><div class="over"><h1 class="wordmark sm">다른 화면에서 열었어요</h1><p class="lede">이 방은 마지막으로 연 화면에서 이어져요.</p></div></section>
+<div id="toast" class="toast hidden"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="/forehead/i18n.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+// 그려서 맞혀요 단위 시험: node --test scripts/test-draw.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { judgeGuess, normalize, hintCells, hintStage, guessScore, drawerScore, rankScores, pickChoices, nextDrawer, everyoneGuessed, mulberry32, chosungOf, editDistance } from '../public/draw/logic.mjs';
+import { newDrawing, applyStroke, applyUndo, applyClear, resendMessages, botDrawing, COLORS } from '../public/draw/strokes.mjs';
+import { WORDS, CATEGORIES, wordsOf } from '../public/draw/words.mjs';
+
+test('제시어: 300개 이상, 중복 없음, 한글 낱말에 띄어쓰기 없음, 영어 있음', () => {
+  assert.ok(WORDS.length >= 300, `낱말 ${WORDS.length}개`);
+  assert.equal(new Set(WORDS.map((w) => w.ko)).size, WORDS.length);
+  assert.equal(new Set(WORDS.map((w) => w.en)).size, WORDS.length, '영어 중복');
+  for (const w of WORDS) {
+    assert.ok(/^[가-힣]+$/.test(w.ko), w.ko);
+    assert.ok(w.en && /^[A-Za-z][A-Za-z -]*$/.test(w.en), `${w.ko} ${w.en}`);
+    assert.ok(w.ko.length <= 6, w.ko);
+  }
+  assert.ok(CATEGORIES.length >= 6);
+  for (const c of CATEGORIES) assert.ok(wordsOf(c.id).length >= 25, c.id);
+  assert.equal(wordsOf('all').length, WORDS.length);
+  assert.equal(wordsOf('없는범주').length, WORDS.length);
+});
+
+test('정규화: 띄어쓰기·기호·대소문자 무시', () => {
+  assert.equal(normalize(' 사 과! '), '사과'.replace(/\s/g, ''));
+  assert.equal(normalize('Ice  Cream!', 'en'), 'icecream');
+  assert.equal(normalize('Ice  Cream!', 'ko'), 'icecream');
+});
+
+test('정답 판정(한국어)', () => {
+  assert.equal(judgeGuess('사과', '사과'), 'correct');
+  assert.equal(judgeGuess(' 사 과 ', '사과'), 'correct');
+  assert.equal(judgeGuess('사과요', '사과'), 'correct');
+  assert.equal(judgeGuess('혹시 사과?', '사과'), 'correct');
+  assert.equal(judgeGuess('소요', '소'), 'correct');
+  assert.equal(judgeGuess('소방차', '소'), 'wrong', '한 글자 정답은 낱말 안에 든 것만으로 맞히지 않음');
+  assert.equal(judgeGuess('바나나', '바나나'), 'correct');
+  assert.equal(judgeGuess('바나다', '바나나'), 'close');
+  assert.equal(judgeGuess('바나', '바나나'), 'close');
+  assert.equal(judgeGuess('사괘', '사과'), 'close');
+  assert.equal(judgeGuess('포도', '사과'), 'wrong');
+  assert.equal(judgeGuess('', '사과'), 'wrong');
+  assert.equal(judgeGuess('아', '사과'), 'wrong');
+  assert.equal(judgeGuess('아이스크림 먹고 싶다 정말정말정말', '사과'), 'wrong');
+});
+
+test('정답 판정(영어)', () => {
+  assert.equal(judgeGuess('Apple', 'apple', 'en'), 'correct');
+  assert.equal(judgeGuess('apples', 'apple', 'en'), 'correct');
+  assert.equal(judgeGuess('is it an apple?', 'apple', 'en'), 'correct');
+  assert.equal(judgeGuess('ice cream', 'ice cream', 'en'), 'correct');
+  assert.equal(judgeGuess('aple', 'apple', 'en'), 'close');
+  assert.equal(judgeGuess('cat', 'car', 'en'), 'wrong', '짧은 낱말은 아깝다 안 함');
+  assert.equal(judgeGuess('banana', 'apple', 'en'), 'wrong');
+});
+
+test('힌트: 처음엔 글자 수만, 이어서 초성, 한 글자씩 공개하되 통째로는 안 보여줌', () => {
+  assert.equal(chosungOf('사'), 'ㅅ');
+  assert.deepEqual(hintCells('아이스크림', 0), ['_', '_', '_', '_', '_']);
+  assert.deepEqual(hintCells('아이스크림', 0.4), ['ㅇ', 'ㅇ', 'ㅅ', 'ㅋ', 'ㄹ']);
+  const s2 = hintCells('아이스크림', 0.7);
+  assert.equal(s2.filter((c, i) => c === [...'아이스크림'][i]).length, 1);
+  const s3 = hintCells('아이스크림', 0.95);
+  assert.equal(s3.filter((c, i) => c === [...'아이스크림'][i]).length, 2);
+  assert.equal(hintCells('아이스크림', 0.7).join(''), hintCells('아이스크림', 0.7).join(''), '같은 낱말은 같은 순서');
+  assert.deepEqual(hintCells('해', 0.99), ['ㅎ'], '한 글자 낱말은 초성까지만');
+  assert.deepEqual(hintCells('hot dog', 0, 'en'), ['_', '_', '_', ' ', '_', '_', '_']);
+  const e = hintCells('hot dog', 0.95, 'en');
+  assert.equal(e[0], 'h');
+  assert.ok(e.includes('_'));
+  assert.equal(hintStage(0), 0); assert.equal(hintStage(0.5), 1); assert.equal(hintStage(0.7), 2); assert.equal(hintStage(0.9), 3);
+  // 어떤 낱말도 끝까지 가도 통째로 드러나지 않는다
+  for (const w of WORDS.slice(0, 80)) assert.notEqual(hintCells(w.ko, 1).join(''), w.ko);
+});
+
+test('점수: 일찍 맞힐수록 높고, 먼저 맞힐수록 덤, 그린 사람은 맞힌 사람마다', () => {
+  const early = guessScore({ left: 80, total: 80, order: 0 });
+  const late = guessScore({ left: 5, total: 80, order: 0 });
+  assert.ok(early > late);
+  assert.ok(guessScore({ left: 40, total: 80, order: 0 }) > guessScore({ left: 40, total: 80, order: 1 }));
+  assert.ok(guessScore({ left: 40, total: 80, order: 1 }) > guessScore({ left: 40, total: 80, order: 4 }));
+  assert.equal(guessScore({ left: -5, total: 80, order: 9 }), 100);
+  assert.equal(guessScore({ left: 5, total: 0, order: 9 }), 100);
+  assert.equal(drawerScore(400), 160);
+  const d = [0, 1, 2].map((o) => drawerScore(guessScore({ left: 50, total: 80, order: o }))).reduce((a, b) => a + b, 0);
+  assert.ok(d > 0);
+});
+
+test('순위: 동점은 같은 순위', () => {
+  const r = rankScores({ 1: 300, 2: 500, 3: 300, 4: 0 });
+  assert.deepEqual(r.map((e) => [e.slot, e.rank]), [[2, 1], [1, 2], [3, 2], [4, 4]]);
+});
+
+test('제시어 고르기: 후보 3개, 이미 쓴 낱말 피함, 다 쓰면 처음부터', () => {
+  const rng = mulberry32(5);
+  const used = new Set();
+  const seen = new Set();
+  for (let i = 0; i < 100; i++) {
+    const c = pickChoices(WORDS, used, 3, rng);
+    assert.equal(c.length, 3);
+    assert.equal(new Set(c.map((w) => w.ko)).size, 3);
+    for (const w of c) assert.ok(!used.has(w.ko) || false);
+    used.add(c[0].ko); seen.add(c[0].ko);
+  }
+  const small = WORDS.slice(0, 4);
+  const u2 = new Set(small.map((w) => w.ko));
+  assert.equal(pickChoices(small, u2, 3, rng).length, 3, '다 쓰면 다시 채움');
+  const again = pickChoices(WORDS, new Set(), 3, mulberry32(9)).map((w) => w.ko).join();
+  assert.equal(again, pickChoices(WORDS, new Set(), 3, mulberry32(9)).map((w) => w.ko).join(), '씨앗이 같으면 같은 후보');
+});
+
+test('그리는 순서: 모두 한 번씩, 바퀴 수만큼, 늦게 들어온 사람도 끼움', () => {
+  const drawn = {}; let last = 0; const order = [];
+  for (;;) {
+    const d = nextDrawer([1, 2, 3], drawn, last, 2);
+    if (d == null) break;
+    order.push(d); drawn[d] = (drawn[d] || 0) + 1; last = d;
+  }
+  assert.deepEqual(order, [1, 2, 3, 1, 2, 3]);
+  const d2 = { 1: 1, 2: 1 }; // 3번이 늦게 들어옴
+  assert.equal(nextDrawer([1, 2, 3], d2, 2, 1), 3);
+  assert.equal(nextDrawer([1, 2], { 1: 1, 2: 1 }, 2, 1), null);
+  assert.equal(nextDrawer([4, 9], {}, 0, 1), 4);
+  assert.equal(nextDrawer([1, 2, 3], { 1: 1 }, 1, 2), 2);
+});
+
+test('모두 맞힘 판정', () => {
+  assert.equal(everyoneGuessed([2, 3], new Set([2, 3])), true);
+  assert.equal(everyoneGuessed([2, 3], new Set([2])), false);
+  assert.equal(everyoneGuessed([], new Set()), false);
+});
+
+test('획 묶음: 순서대로·겹쳐 받아도 같은 그림, 다른 턴은 무시', () => {
+  const dr = newDrawing(3);
+  assert.equal(applyStroke(dr, { r: 3, i: 0, o: 0, c: 1, w: 2, e: 0, p: [10, 10, 20, 20] }), true);
+  assert.equal(applyStroke(dr, { r: 3, i: 0, o: 2, p: [30], d: 0 }), true);
+  assert.equal(dr.strokes[0].p.length, 4, '쌍이 아닌 좌표는 버림');
+  assert.equal(applyStroke(dr, { r: 3, i: 0, o: 2, p: [30, 30, 40, 40], d: 1 }), true);
+  assert.deepEqual(dr.strokes[0].p, [10, 10, 20, 20, 30, 30, 40, 40]);
+  assert.equal(dr.strokes[0].d, 1);
+  // 같은 묶음을 또 받아도 그대로
+  applyStroke(dr, { r: 3, i: 0, o: 2, p: [30, 30, 40, 40], d: 1 });
+  assert.equal(dr.strokes[0].p.length, 8);
+  assert.equal(applyStroke(dr, { r: 2, i: 1, o: 0, p: [1, 1] }), false);
+  assert.equal(applyStroke(dr, { r: 3, i: 5, o: 0, p: [1, 1] }), false, '중간 획이 비면 건너뜀');
+  assert.equal(applyStroke(dr, { r: 3, i: 1, o: 4, p: [1, 1] }), false, '점이 비면 건너뜀');
+  applyStroke(dr, { r: 3, i: 1, o: 0, c: 99, w: 9, e: 1, p: [-5, 2000] });
+  assert.deepEqual(dr.strokes[1].p, [0, 1000]);
+  assert.equal(dr.strokes[1].c, COLORS.length - 1);
+  assert.equal(dr.strokes[1].e, 1);
+  assert.equal(applyUndo(dr, { r: 3, n: 1 }), true);
+  assert.equal(dr.strokes.length, 1);
+  assert.equal(applyUndo(dr, { r: 4, n: 0 }), false);
+  assert.equal(applyClear(dr, { r: 3 }), true);
+  assert.equal(dr.strokes.length, 0);
+});
+
+test('다시 붙으면 전부 재전송: 새 화면이 같은 그림을 만든다', () => {
+  const src = [{ c: 2, w: 1, e: 0, p: Array.from({ length: 1400 }, (_, i) => i % 1000), d: 1 }, { c: 0, w: 0, e: 1, p: [1, 2, 3, 4], d: 0 }, { c: 3, w: 2, e: 0, p: [9, 9], d: 1 }];
+  const msgs = resendMessages(7, src);
+  assert.ok(msgs.length >= 5);
+  assert.ok(msgs.every((m) => m.d.p === undefined || m.d.p.length <= 600));
+  const stale = newDrawing(7);
+  stale.strokes.push({ c: 0, w: 0, e: 0, p: [5, 5], d: 0 }, { c: 0, w: 0, e: 0, p: [6, 6], d: 0 }, { c: 0, w: 0, e: 0, p: [7, 7], d: 0 }, { c: 0, w: 0, e: 0, p: [8, 8], d: 0 });
+  for (const m of msgs) { if (m.ev === 'stroke') applyStroke(stale, m.d); else applyUndo(stale, m.d); }
+  assert.equal(stale.strokes.length, 3, '남는 획 수를 맞춤');
+  assert.deepEqual(stale.strokes[0].p, src[0].p);
+  assert.deepEqual(stale.strokes[1].p, src[1].p);
+  assert.equal(stale.strokes[1].e, 1);
+  assert.equal(stale.strokes[0].d, 1);
+});
+
+test('봇 그림: 좌표가 판 안에 있고 획이 있음', () => {
+  for (let seed = 1; seed < 30; seed++) {
+    const strokes = botDrawing(mulberry32(seed));
+    assert.ok(strokes.length >= 1);
+    for (const s of strokes) for (const v of s.p) assert.ok(v >= 0 && v <= 1000, `${seed}:${v}`);
+  }
+});
+
+test('편집 거리', () => {
+  assert.equal(editDistance([...'kitten'], [...'sitting']), 3);
+  assert.equal(editDistance([...'abc'], [...'abc']), 0);
+  assert.equal(editDistance([...'a'], [...'abcd'], 1), 2);
+});

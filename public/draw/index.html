@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14172b">
+<link rel="icon" href="data:,">
+<script src="/common/i18n-wait.js"></script>
+<title>그려서 맞혀요</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="style.css">
+<!-- 사전을 공통 사전과 같은 모듈 묶음에서 먼저 등록해, 첫 번역(부팅)이 사전이 다 들어온 뒤에 돌게 합니다 -->
+<script type="module" src="/draw/i18n.js"></script>
+</head>
+<body>
+<!-- 놀이 중 화면 -->
+<div id="hud" class="hud hidden">
+  <header class="top">
+    <div class="round"><span id="roundK">턴</span><b id="roundN">1/1</b></div>
+    <div class="mid">
+      <div class="who" id="who"></div>
+      <div class="hint" id="hint"></div>
+    </div>
+    <div class="timer" id="timer"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="trk" cx="50" cy="50" r="44"/><circle class="arc" id="timerArc" cx="50" cy="50" r="44" pathLength="100"/></svg><b id="timerN">0</b></div>
+  </header>
+  <aside class="score" id="score"></aside>
+  <main class="stage">
+    <div class="paper" id="paperBox">
+      <canvas id="paper"></canvas>
+      <div class="fog hidden" id="fog"><div class="fog-in"><div class="fog-ico" id="fogIco"></div><div class="fog-t" id="fogT"></div><div class="fog-s" id="fogS"></div></div></div>
+      <div class="reveal hidden" id="reveal">
+        <div class="rv-w" id="rvW"></div>
+        <div class="rv-gain" id="rvGain"></div>
+      </div>
+    </div>
+  </main>
+  <aside class="side">
+    <div class="feed-box" id="feed"></div>
+    <div class="join"><img id="qrMini" alt=""><div><span class="join-k">방 코드</span><b id="codeMini">----</b></div></div>
+  </aside>
+</div>
+<div id="toast" class="toast"></div>
+<div id="banner" class="banner"><b></b><span></span></div>
+
+<section id="lobby" class="screen">
+  <div class="lobby">
+    <div class="lobby-copy">
+      <div class="eyebrow">2~10인 · 그리고 맞히기</div>
+      <h1 class="wordmark">DRAW<br>&amp; GUESS</h1>
+      <p class="lede">폰으로 그리고, 말하거나 써서 맞혀요</p>
+      <div class="slots" id="slots"></div>
+      <div class="setbox" id="setBox"></div>
+      <div class="hint-keys"><kbd>T</kbd><span>그리는 시간</span><span class="dot"></span><kbd>R</kbd><span>바퀴 수</span><span class="dot"></span><kbd>C</kbd><span>범주</span></div>
+    </div>
+    <div class="lobby-art" aria-hidden="true">
+      <svg viewBox="0 0 400 400" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="40" y="50" width="320" height="300" rx="22" fill="#fffdf6" stroke="#fff" stroke-width="6" transform="rotate(-4 200 200)"/>
+        <g transform="rotate(-4 200 200)" stroke-width="12">
+          <path d="M90 270c40-110 70-110 100-20s60 40 110-90" stroke="#ef3b36"/>
+          <circle cx="130" cy="130" r="36" stroke="#2f80ed"/>
+          <path d="M240 120l12 26 28 4-20 20 5 28-25-14-25 14 5-28-20-20 28-4z" stroke="#ffb02e" fill="#ffd23f"/>
+        </g>
+        <g transform="translate(250 270) rotate(40)"><rect x="-10" y="-90" width="20" height="150" rx="6" fill="#2bb673" stroke="#fff" stroke-width="5"/><path d="M-10 60L0 84 10 60z" fill="#f1c9a0" stroke="#fff" stroke-width="5"/></g>
+      </svg>
+    </div>
+    <div class="lang-box" id="langBox"></div>
+    <div class="sound-chip hidden" id="soundChip">화면을 한 번 눌러 소리 켜기</div>
+    <div class="qr-card">
+      <img id="qr" alt="">
+      <div class="qr-code"><span>방 코드</span><b id="code">----</b></div>
+      <div class="qr-url" id="url"></div>
+    </div>
+  </div>
+</section>
+
+<section id="over" class="screen over-screen hidden">
+  <div class="over">
+    <h1 class="wordmark sm" id="overTitle">최종 순위</h1>
+    <div class="podium" id="podium"></div>
+    <div class="gallery-k" id="galleryK">우리가 그린 그림</div>
+    <div class="gallery" id="gallery"></div>
+    <div class="over-foot">
+      <div class="setbox" id="setBoxOver"></div>
+      <div class="again" id="again">모두 준비하면 다시 시작해요</div>
+    </div>
+  </div>
+</section>
+
+<section id="replaced" class="screen hidden"><div class="over"><h1 class="wordmark sm">다른 화면에서 열었어요</h1><p class="lede">이 방은 마지막으로 연 화면에서 이어져요.</p></div></section>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>

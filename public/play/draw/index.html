@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14172b">
+<link rel="icon" href="data:,">
+<script src="/common/i18n-wait.js"></script>
+<title>그려서 맞혀요 컨트롤러</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<style>
+  :root { --c: #ffd23f; --bg: #14172b; --fg: #f6f4ff; --dim: #b5b9d9; --line: rgba(255,255,255,.14); --paper: #fffdf6; --vh: 100dvh;
+    --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  body { display: flex; flex-direction: column; height: var(--vh);
+    padding: calc(var(--sat) + 8px) calc(var(--sar) + 14px) calc(var(--sab) + 10px) calc(var(--sal) + 14px);
+    background: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--c) 20%, transparent), transparent 70%), var(--bg); }
+  header { display: flex; align-items: center; gap: 10px; height: 40px; flex: none; }
+  .me { font-family: Anton, Impact, sans-serif; font-size: 24px; padding: 2px 14px; border-radius: 999px; background: var(--c); color: #141428; }
+  .room { flex: 1; color: var(--dim); font-size: 13px; letter-spacing: .1em; }
+  .score { font: 400 22px/1 Anton, Impact, sans-serif; letter-spacing: .03em; color: var(--c); }
+  .hidden { display: none !important; }
+  .banner { position: fixed; z-index: 8; left: 14px; right: 14px; top: calc(var(--sat) + 52px); padding: 9px 12px; border-radius: 12px; background: rgba(60,30,40,.94); color: #ffc3b0; font-size: 13px; text-align: center; pointer-events: none; }
+  main { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  .view { flex: 1; display: none; flex-direction: column; min-height: 0; }
+  .view.on { display: flex; }
+  .center { align-items: center; justify-content: center; text-align: center; gap: 14px; }
+  h1 { margin: 0; font-size: 26px; line-height: 1.25; letter-spacing: -.02em; }
+  p { margin: 0; color: var(--dim); font-size: 16px; line-height: 1.55; white-space: pre-line; }
+  button { font: inherit; border: 0; cursor: pointer; color: inherit; touch-action: manipulation; }
+  button:disabled { opacity: .55; }
+  .primary { width: 100%; padding: 18px; border-radius: 18px; background: var(--c); color: #141428; font-size: 21px; font-weight: 800; box-shadow: 0 0 30px color-mix(in srgb, var(--c) 35%, transparent); }
+  .ghost { width: 100%; padding: 14px; border-radius: 16px; background: transparent; color: var(--fg); border: 1.5px solid var(--line); font-size: 16px; font-weight: 700; }
+  .art { width: 170px; height: 170px; overflow: visible; }
+
+  /* 대기실 */
+  .wait { gap: 10px; overflow-y: auto; justify-content: flex-start; padding-top: 6px; touch-action: pan-y; }
+  .wait > * { flex: none; }
+  .wait .big { margin-top: auto; }
+  .wait #btnGo { margin-bottom: auto; }
+  .big { font-size: 36px; font-weight: 900; letter-spacing: -.03em; }
+  .chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .chip { padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: 14px; color: var(--dim); }
+  .chip b { color: var(--fg); font-size: 16px; margin-left: 4px; }
+  .setbox { width: 100%; }
+  .pcgp-seg:has([data-key="cat"]) { flex-wrap: wrap; }
+  .pcgp-pill[data-key="cat"] { flex: 1 1 22%; min-height: 36px; font-size: 14px; }
+  .readyrow { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; }
+  .readyrow .rr-h { width: 100%; color: var(--dim); font-size: 12.5px; }
+  .readyrow .rr { padding: 3px 10px; border-radius: 999px; color: var(--pc); box-shadow: inset 0 0 0 1.5px var(--pc); font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 14px; letter-spacing: .03em; }
+  .readyrow .rr.on { background: var(--pc); color: #141428; box-shadow: none; }
+  .readyrow .rr.away { opacity: .45; }
+  .readyrow .rr.mine { outline: 2px solid rgba(255,255,255,.75); outline-offset: 2px; }
+  .wait #btnGo { position: sticky; bottom: 0; z-index: 2; }
+  .primary.go { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; }
+  .primary.go small { font-size: 13px; font-weight: 700; color: var(--dim); }
+  .primary.go.ready { background: color-mix(in srgb, #5ee07a 18%, rgba(255,255,255,.04)); border: 2px solid #5ee07a; color: #c9ffd8; box-shadow: none; opacity: 1; }
+  .res { width: 100%; padding: 14px; border-radius: 18px; background: rgba(255,255,255,.06); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .res .rk { font: 400 54px/1 Anton, Impact, sans-serif; color: var(--c); }
+  .res .rs { font-size: 18px; font-weight: 800; }
+
+  /* 놀이 */
+  #vPlay { gap: 8px; }
+  .pane { display: none; flex: 1; flex-direction: column; min-height: 0; gap: 8px; }
+  .pane.on { display: flex; }
+  .bar { display: flex; align-items: center; gap: 10px; flex: none; }
+  .bar .t1 { flex: 1; min-width: 0; font-size: 16px; font-weight: 800; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .t1 b { color: var(--c); font-size: 1.05em; }
+  .tm { flex: none; min-width: 64px; text-align: center; font: 400 30px/1 Anton, Impact, sans-serif; letter-spacing: .03em; padding: 6px 12px 7px; border-radius: 14px; background: rgba(255,255,255,.09); }
+  .tm.low { background: #ff6b57; color: #fff; animation: tk 1s ease-in-out infinite; }
+  @keyframes tk { 50% { transform: scale(1.08); } }
+  .tbar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; flex: none; }
+  .tbar i { display: block; height: 100%; width: 100%; background: var(--c); transform-origin: left; }
+  /* 제시어 고르기 */
+  .picks { flex: none; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+  #pPick .bar { margin-bottom: auto; } #pPick .pk-s { margin-bottom: auto; }
+  .pk { padding: 22px 12px; border-radius: 20px; background: rgba(255,255,255,.08); border: 2px solid var(--line); font-size: 30px; font-weight: 900; letter-spacing: -.02em; }
+  .pk:active, .pk.on { background: var(--c); color: #141428; border-color: var(--c); }
+  .pk-h { text-align: center; font-size: 19px; font-weight: 800; }
+  .pk-s { text-align: center; font-size: 14px; color: var(--dim); }
+  /* 그리기 */
+  .word { flex: none; text-align: center; font-size: 15px; font-weight: 700; color: var(--dim); }
+  .word b { display: inline-block; margin-left: 6px; font-size: 28px; font-weight: 900; color: var(--c); letter-spacing: -.02em; vertical-align: -3px; }
+  .cvwrap { flex: 1; min-height: 0; display: grid; place-items: center; }
+  #cv { background: var(--paper); border-radius: 14px; touch-action: none; box-shadow: 0 0 0 3px rgba(255,255,255,.85); cursor: crosshair; }
+  .tools { flex: none; display: flex; flex-direction: column; gap: 8px; padding-bottom: 2px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .sw { flex: 1; height: 38px; max-width: 52px; border-radius: 12px; border: 3px solid rgba(255,255,255,.25); }
+  .sw.on { border-color: #fff; box-shadow: 0 0 0 2px var(--c); transform: translateY(-2px); }
+  .tb { flex: 1; height: 46px; border-radius: 14px; background: rgba(255,255,255,.09); display: grid; place-items: center; font-size: 14px; font-weight: 800; }
+  .tb.on { background: var(--c); color: #141428; }
+  .tb i { display: block; border-radius: 50%; background: currentColor; }
+  .tb svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .tb:disabled { opacity: .35; }
+  .sep { width: 1px; height: 28px; background: var(--line); flex: none; }
+  /* 맞히기 */
+  .hintrow { flex: none; display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; min-height: 58px; align-items: flex-end; padding: 4px 0; }
+  .hc { display: grid; place-items: center; width: 40px; height: 52px; border-bottom: 4px solid rgba(255,255,255,.7); font-size: 32px; font-weight: 800; }
+  .hc.cho { color: #9fb2ff; } .hc.show { color: var(--c); } .hc.gap { width: 14px; border-bottom-color: transparent; }
+  .gbody { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 10px; }
+  .gbody .gh { font-size: 20px; font-weight: 800; }
+  .gbody .gs { font-size: 15px; color: var(--dim); }
+  .log { width: 100%; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+  .log .ln { padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: 15px; font-weight: 700; text-align: left; animation: lnin .25s ease-out; }
+  .log .ln.close { background: #ffe9a8; color: #3b2d00; } .log .ln.good { background: #5ee07a; color: #0e2a16; } .log .ln.warn { background: rgba(255,170,120,.2); }
+  @keyframes lnin { from { opacity: 0; transform: translateY(6px); } }
+  .chatbox { flex: none; padding-top: 2px; }
+  .rv-w { font-size: 54px; font-weight: 900; color: var(--c); letter-spacing: -.02em; }
+  .rv-p { font: 400 40px/1 Anton, Impact, sans-serif; color: #5ee07a; }
+  .okbadge { padding: 10px 16px; border-radius: 14px; background: #5ee07a; color: #0e2a16; font-weight: 900; font-size: 20px; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; }
+  #flash.go { animation: flash .4s ease-out; }
+  @keyframes flash { from { opacity: .8; } to { opacity: 0; } }
+  .debug { position: fixed; left: 8px; right: 8px; bottom: calc(var(--sab) + 2px); font: 11px ui-monospace, monospace; color: rgba(255,255,255,.5); pointer-events: none; z-index: 10200; }
+</style>
+<script type="module" src="/common/i18n-common.js"></script>
+</head>
+<body>
+<header>
+  <span class="me" id="me">…</span>
+  <span class="room" id="room"></span>
+  <span class="score hidden" id="myScore"></span>
+</header>
+<div class="banner hidden" id="banner"></div>
+<main>
+  <section class="view center on" id="vStart">
+    <svg class="art" viewBox="0 0 170 170" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="18" y="26" width="110" height="110" rx="14" fill="#fffdf6" stroke="#fff" stroke-width="4" transform="rotate(-6 73 81)"/>
+      <g transform="rotate(-6 73 81)" stroke-width="7"><path d="M36 108c16-44 30-44 42-8s24 14 40-34" stroke="#ef3b36"/><circle cx="52" cy="54" r="14" stroke="#2f80ed"/></g>
+      <g transform="translate(120 112) rotate(38)"><rect x="-8" y="-56" width="16" height="90" rx="5" fill="var(--c)" stroke="#fff" stroke-width="4"/><path d="M-8 34L0 54 8 34z" fill="#f1c9a0" stroke="#fff" stroke-width="4"/></g>
+    </svg>
+    <h1>그리고 맞히는 파티</h1>
+    <p>한 명이 그리면 나머지가 맞혀요</p>
+    <button class="primary" id="btnStart">시작하기</button>
+    <div id="langBox" style="margin-top:10px"></div>
+  </section>
+  <section class="view center" id="vMsg"><h1 id="msgT"></h1><p id="msgB"></p></section>
+
+  <section class="view center wait" id="vWait">
+    <div class="big" id="waitT">대기실</div>
+    <p id="waitB"></p>
+    <div class="res hidden" id="res"><div class="rk" id="resRank"></div><div class="rs" id="resText"></div></div>
+    <div class="chips" id="waitChips"></div>
+    <div class="setbox" id="setBox"></div>
+    <div class="readyrow hidden" id="readyRow"></div>
+    <button class="primary go" id="btnGo">준비</button>
+  </section>
+
+  <section class="view" id="vPlay">
+    <!-- 그리는 사람: 제시어 고르기 -->
+    <div class="pane" id="pPick">
+      <div class="bar"><div class="t1" id="pickWho"></div><div class="tm" id="pickTm">12</div></div>
+      <div class="pk-h">그릴 제시어를 골라요</div>
+      <div class="picks" id="picks"></div>
+      <div class="pk-s" id="pickS">시간이 지나면 저절로 정해져요</div>
+    </div>
+    <!-- 그리는 사람: 그림판 -->
+    <div class="pane" id="pDraw">
+      <div class="bar"><div class="word" id="drawWord" style="flex:1;text-align:left"></div><div class="tm" id="drawTm">80</div></div>
+      <div class="tbar"><i id="drawBar"></i></div>
+      <div class="cvwrap" id="cvWrap"><canvas id="cv"></canvas></div>
+      <div class="tools">
+        <div class="row" id="swatches"></div>
+        <div class="row">
+          <button class="tb" data-w="0" aria-label="가늘게"><i style="width:6px;height:6px"></i></button>
+          <button class="tb" data-w="1" aria-label="보통"><i style="width:12px;height:12px"></i></button>
+          <button class="tb" data-w="2" aria-label="굵게"><i style="width:20px;height:20px"></i></button>
+          <span class="sep"></span>
+          <button class="tb" id="tbEraser" aria-label="지우개"><svg viewBox="0 0 24 24"><path d="M4 16l9-10 7 6-6 8H8z"/><path d="M8 20h12"/></svg></button>
+          <button class="tb" id="tbUndo" aria-label="되돌리기"><svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12"/></svg></button>
+          <button class="tb" id="tbClear" aria-label="모두 지우기"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <!-- 맞히는 사람 -->
+    <div class="pane" id="pGuess">
+      <div class="bar"><div class="t1" id="gWho"></div><div class="tm" id="gTm">80</div></div>
+      <div class="tbar"><i id="gBar"></i></div>
+      <div class="hintrow" id="gHint"></div>
+      <div class="gbody"><div class="gh" id="gH"></div><div class="gs" id="gS"></div><div class="log" id="log"></div></div>
+    </div>
+    <!-- 정답 공개(모두) -->
+    <div class="pane" id="pReveal">
+      <div class="gbody"><div class="gs">정답은</div><div class="rv-w" id="rvW"></div><div class="rv-p" id="rvP"></div><div class="gs" id="rvS"></div></div>
+    </div>
+    <div class="chatbox" id="chatBox"></div>
+  </section>
+</main>
+<div id="flash"></div>
+<div class="debug" id="debug"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="/draw/i18n.js"></script>
+<script type="module" src="controller.js"></script>
+</body>
+</html>
