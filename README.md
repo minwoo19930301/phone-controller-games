@@ -25,7 +25,7 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
 
 ---
 
-## Games (17 Titles)
+## Games (18 Titles)
 
 <table>
   <tr>
@@ -129,6 +129,11 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
       <img src="public/previews/burger.gif" alt="Burger Crew" width="100%"><br>
       <strong>Burger Crew</strong> (<code>/burger/</code>) • 1–8P<br>
       Co-op burger shop: drag your thumb to haul patties and burgers, serve customers, and spend the cash on upgrades.
+    </td>
+    <td width="50%" valign="top">
+      <img src="public/previews/mafia.gif" alt="Moonlit Village" width="100%"><br>
+      <strong>Moonlit Village</strong> (<code>/mafia/</code>) • 4–10P<br>
+      Mafia-style social deduction: secret roles on phones, night actions, then talk out loud or type or speak into the chat and vote.
     </td>
   </tr>
 </table>

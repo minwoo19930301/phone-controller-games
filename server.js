@@ -157,6 +157,44 @@ const GAMES = {
     fromController: ['move', 'stop', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'result'],
     volatile: ['move']
+  },
+  // 달밤 마을(마피아): 4~10명이 폰으로 역할을 몰래 받고, 밤엔 몰래 행동하고 낮엔 말하거나 채팅해서 마피아를 찾습니다.
+  // 사람별 비밀(역할·조사 결과·마피아 채팅)은 화면이 d2c 에 slot 을 붙여 그 폰에만 보냅니다.
+  mafia: {
+    title: '달밤 마을',
+    play: '/play/mafia/',
+    max: 10,
+    fromController: ['act', 'vote', 'verdict', 'chat', 'seen', 'calibrate', 'start_game'],
+    fromDisplay: ['game_state', 'you', 'chat', 'check', 'result', 'cue'],
+    volatile: []
+  },
+  // 그려서 맞혀요: 한 명이 폰으로 제시어를 그리면 나머지가 채팅(글·말)으로 맞힙니다. 2~10명.
+  // 획(stroke·undo·clear)은 하나라도 잃으면 그림이 어긋나므로 volatile 이 아닙니다(폰이 30 Hz 로 점 묶음을 보냄, 다시 붙으면 통째로 재전송).
+  draw: {
+    title: '그려서 맞혀요',
+    play: '/play/draw/',
+    max: 10,
+    fromController: ['stroke', 'undo', 'clear', 'pick', 'chat', 'calibrate', 'start_game'],
+    fromDisplay: ['game_state', 'cue', 'result', 'word'],
+    volatile: []
+  },
+  // 이마에 뭐게: 폰을 이마에 대고 내 낱말을 맞히는 파티 게임(2~10명, 큰 화면이 진행). 낱말은 'word' 로 그 폰에만 보냅니다(game_state 에는 싣지 않음).
+  forehead: {
+    title: '이마에 뭐게',
+    play: '/play/forehead/',
+    max: 10,
+    fromController: ['chat', 'vote', 'pass', 'guess_now', 'flip', 'calibrate', 'start_game'],
+    fromDisplay: ['game_state', 'word', 'cue', 'result'],
+    volatile: []
+  },
+  // 동네 축구: 5 대 5 축구. 폰 10대까지(두 팀, 자리 고르기), 모자란 자리는 CPU. 스틱은 move(volatile), 놓는 건 stop 으로 따로 보냅니다.
+  soccer: {
+    title: '동네 축구',
+    play: '/play/soccer/',
+    max: 10,
+    fromController: ['move', 'stop', 'pass', 'charge', 'shoot', 'sprint', 'pick', 'calibrate', 'start_game'],
+    fromDisplay: ['game_state', 'result'],
+    volatile: ['move']
   }
 };
 
