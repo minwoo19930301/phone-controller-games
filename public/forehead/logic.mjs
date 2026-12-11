@@ -1,4 +1,4 @@
-// 이마에 뭐게: 순수 규칙 모음(DOM 없음). 큰 화면(game.js)과 node 시험이 같이 씁니다.
+// 마르코폴로 게임: 순수 규칙 모음(DOM 없음). 큰 화면(game.js)과 node 시험이 같이 씁니다.
 // 낱말 나눠주기, 정답 판정(한국어 정리), 차례 돌리기, 투표 집계, 순위, 폰 기울기 판정, 빨리 맞히기 일정.
 import { WORDS, CATEGORY_IDS, CATEGORY_LABEL } from './words.mjs';
 export { WORDS, CATEGORY_IDS, CATEGORY_LABEL };

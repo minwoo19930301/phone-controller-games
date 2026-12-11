@@ -1,17 +1,17 @@
-// 이마에 뭐게(큰 화면 + 폰) 번역 사전. 한국어 원문이 열쇠입니다. 공통 문구는 /common/i18n-common.js 에 있습니다.
+// 마르코폴로 게임(큰 화면 + 폰) 번역 사전. 한국어 원문이 열쇠입니다. 공통 문구는 /common/i18n-common.js 에 있습니다.
 // 여기는 영어만 채웠습니다(ja·zh 는 한국어 원문으로 보입니다).
 import '/common/i18n-common.js';
 import { register } from '/common/i18n.js';
 // [원문, en]
 const ROWS = [
-  ['이마에 뭐게', 'What\'s on My Forehead'],
+  ['마르코폴로 게임', 'Marco Polo Game'],
   ['2~10인 · 이마에 붙인 낱말 맞히기', '2-10 players · guess the word on your forehead'],
   ['폰을 이마에 대면 남들만 낱말을 봐요. 예·아니오로 답을 모아 맞혀 보세요.', 'Hold your phone to your forehead. Only others see your word. Ask yes/no questions and guess.'],
   ['방 {code}', 'Room {code}'],
   ['참가 QR', 'Join QR code'],
   ['방 코드', 'Room code'],
   ['화면을 한 번 눌러 소리 켜기', 'Click once to turn on sound'],
-  ['방식', 'Mode'], ['이마에 뭐게', 'Forehead Guess'], ['빨리 맞히기', 'Quick Guess'],
+  ['방식', 'Mode'], ['마르코폴로 게임', 'Marco Polo Game'], ['빨리 맞히기', 'Quick Guess'],
   ['차례로 질문하고 맞히기', 'Take turns asking, then guess'], ['숙이면 정답, 젖히면 패스', 'Tilt down = correct, up = pass'],
   ['분류', 'Category'], ['전체', 'All'], ['동물', 'Animals'], ['음식', 'Food'], ['직업', 'Jobs'], ['물건', 'Things'], ['장소', 'Places'], ['인물·캐릭터', 'People & characters'],
   ['질문 시간', 'Question time'], ['{n}초', '{n}s'], ['라운드', 'Rounds'], ['{n}라운드', '{n} rounds'], ['한 번 숙임 시간', 'Turn time'],

@@ -1,4 +1,4 @@
-// 이마에 뭐게 소리: 전부 합성음(WebAudio). 녹음 파일을 새로 들이지 않습니다.
+// 마르코폴로 게임 소리: 전부 합성음(WebAudio). 녹음 파일을 새로 들이지 않습니다.
 let actx = null;
 let master = null;
 const chip = document.getElementById('soundChip');

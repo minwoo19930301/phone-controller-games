@@ -1,9 +1,9 @@
-// 달밤 마을(큰 화면 + 폰) 번역 사전. 한국어 원문이 열쇠입니다. 공통 문구는 /common/i18n-common.js 에 있습니다.
+// 마피아 게임(큰 화면 + 폰) 번역 사전. 한국어 원문이 열쇠입니다. 공통 문구는 /common/i18n-common.js 에 있습니다.
 import '/common/i18n-common.js';
 import { register } from '/common/i18n.js';
 // [원문, en, ja, zh]
 const ROWS = [
-  ['달밤 마을', 'Moonlit Village', '月夜の村', '月夜村'],
+  ['마피아 게임', 'Mafia Game', 'マフィアゲーム', '黑手党游戏'],
   ['4~10인 · 마피아 찾기', '4-10 players · Find the mafia', '4~10人 · マフィア探し', '4~10人 · 找出黑手党'],
   ['밤엔 몰래 움직이고, 낮엔 이야기해서 마피아를 찾아요', 'Move in secret at night, talk by day, and find the mafia', '夜はこっそり動き、昼は話し合ってマフィアを探そう', '夜里暗中行动,白天讨论找出黑手党'],
   ['이 주소는 http라서 일부 폰 기능이 꺼져 있어요. https 주소에서 열어 주세요.', 'This address is http, so some phone features are off. Please open the https address.', 'このアドレスはhttpなので一部の機能が使えません。httpsで開いてください。', '此地址为http,部分手机功能已关闭。请使用https地址打开。'],

@@ -1,4 +1,4 @@
-// 달밤 마을(마피아) 규칙 시험: node --test scripts/test-mafia.mjs
+// 마피아 게임(마피아) 규칙 시험: node --test scripts/test-mafia.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { roleCounts, assignRoles, resolveNight, tallyVotes, tallyVerdict, checkWin, mafiaConsensus, botNightPick, botVotePick, MIN_PLAYERS, MAX_PLAYERS } from '../public/mafia/logic.mjs';

@@ -1,4 +1,4 @@
-// 이마에 뭐게 큰 화면: 폰을 이마에 대고 내 낱말을 맞히는 파티 게임. 2~10인.
+// 마르코폴로 게임 큰 화면: 폰을 이마에 대고 내 낱말을 맞히는 파티 게임. 2~10인.
 // 큰 화면이 판을 진행합니다(서버는 전달만). 낱말은 폰마다 따로(d2c slot) 보내고 game_state 에는 절대 싣지 않습니다. 끝나면 results 에서 공개.
 // 방식 classic: 차례마다 ask(질문) -> vote(예/아니오/애매) -> reveal -> guess(맞히기). 맞히면 순위 확정, 틀리면 차례 넘김.
 // 방식 relay(빨리 맞히기): 팀이 번갈아 한 명이 이마에 대고 숙이면 정답·젖히면 패스, 제한 시간 안에 많이.
@@ -73,7 +73,7 @@ setInterval(() => { if (socket.connected) socket.timeout(2000).emit('ping_rtt', 
 const settings = createSettings({
   game: 'forehead', keys: true,
   fields: [
-    fields.choice('mode', '방식', [{ value: 'classic', label: '이마에 뭐게', hint: '차례로 질문하고 맞히기' }, { value: 'relay', label: '빨리 맞히기', hint: '숙이면 정답, 젖히면 패스' }], { default: 'classic', hotkey: 'm' }),
+    fields.choice('mode', '방식', [{ value: 'classic', label: '마르코폴로 게임', hint: '차례로 질문하고 맞히기' }, { value: 'relay', label: '빨리 맞히기', hint: '숙이면 정답, 젖히면 패스' }], { default: 'classic', hotkey: 'm' }),
     fields.choice('cat', '분류', [{ value: 'all', label: '전체' }, ...CATEGORY_IDS.map((c) => ({ value: c, label: CATEGORY_LABEL[c] }))], { default: 'all', hotkey: 'c' }),
     fields.choice('qtime', '질문 시간', [{ value: '20', label: '20초' }, { value: '30', label: '30초' }, { value: '45', label: '45초' }, { value: '60', label: '60초' }], { default: '30', hotkey: 'q' }),
     fields.choice('rounds', '라운드', [{ value: '3', label: '3라운드' }, { value: '5', label: '5라운드' }, { value: '8', label: '8라운드' }], { default: '5', hotkey: 'r' }),
@@ -431,7 +431,7 @@ function renderStage() {
   const relay = game.mode === 'relay';
   const cur = P(game.turn);
   $('roundPill').textContent = relay ? t('{a}번째 / {b}', { a: game.relay.idx + 1, b: game.relay.turns.length }) : t('라운드 {a}/{b}', { a: Math.min(game.round, game.maxRounds), b: game.maxRounds });
-  $('modePill').textContent = t(relay ? '빨리 맞히기' : '이마에 뭐게');
+  $('modePill').textContent = t(relay ? '빨리 맞히기' : '마르코폴로 게임');
   // 차례 카드
   const mood = game.stage === 'between' && game.guessInfo ? (game.guessInfo.right ? 'happy' : 'sad') : 'idle';
   const note = relay ? '?' : '?';

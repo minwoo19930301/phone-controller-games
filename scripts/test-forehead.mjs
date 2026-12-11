@@ -1,4 +1,4 @@
-// 이마에 뭐게 단위 시험: node --test scripts/test-forehead.mjs
+// 마르코폴로 게임 단위 시험: node --test scripts/test-forehead.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

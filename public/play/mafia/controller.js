@@ -1,4 +1,4 @@
-// 달밤 마을 폰: 역할을 몰래 받고(꾹 눌러야 보임), 밤엔 몰래 고르고, 낮엔 말하거나 채팅해서 투표합니다.
+// 마피아 게임 폰: 역할을 몰래 받고(꾹 눌러야 보임), 밤엔 몰래 고르고, 낮엔 말하거나 채팅해서 투표합니다.
 // 화면 → 폰: game_state(공개) you(나만 아는 정보) chat(채팅 줄) check(경찰 결과) result cue
 // 폰 → 화면: act vote verdict chat seen calibrate start_game
 import { haptics } from '/common/haptics.js';

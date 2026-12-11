@@ -19,7 +19,7 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
 
 1. **Open on a Big Screen** — Visit [**phone-controller-games.pages.dev**](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
 2. **Scan the QR Code** — Point your phone camera at the screen QR code to join the room instantly in your mobile browser.
-3. **Play with Motion & Touch** — Your phone streams gyroscope/accelerometer & touch input at ~60Hz while the big screen renders the 3D action for **1–4 players** (up to **8 players** in Fishing, Zombie Gun, Tug of War, and Burger Crew; up to **10** in Forehead Guess and Soccer).
+3. **Play with Motion & Touch** — Your phone streams gyroscope/accelerometer & touch input at ~60Hz while the big screen renders the 3D action for **1–4 players** (up to **8 players** in Fishing, Zombie Gun, Tug of War, and Burger Crew; up to **10** in Marco Polo Game and Soccer).
 
 > **Note:** Game servers run on free Render instances and sleep when idle; first load may take ~30–60 seconds to wake up.
 
@@ -131,8 +131,8 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
       Co-op burger shop: drag your thumb to haul patties and burgers, serve customers, and spend the cash on upgrades.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/mafia.gif" alt="Moonlit Village" width="100%"><br>
-      <strong>Moonlit Village</strong> (<code>/mafia/</code>) • 4–10P<br>
+      <img src="public/previews/mafia.gif" alt="Mafia Game" width="100%"><br>
+      <strong>Mafia Game</strong> (<code>/mafia/</code>) • 4–10P<br>
       Mafia-style social deduction: secret roles on phones, night actions, then talk out loud or type or speak into the chat and vote.
     </td>
   </tr>
@@ -143,8 +143,8 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
       One player draws a secret word on their phone while everyone else types or speaks guesses; faster guesses score more and correct answers stay hidden in the chat.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/forehead.gif" alt="Forehead Guess" width="100%"><br>
-      <strong>Forehead Guess</strong> (<code>/forehead/</code>) • 2–10P<br>
+      <img src="public/previews/forehead.gif" alt="Marco Polo Game" width="100%"><br>
+      <strong>Marco Polo Game</strong> (<code>/forehead/</code>) • 2–10P<br>
       Sticky-note-on-the-forehead guessing: hold your phone up so only the others see your word, ask yes/no questions by typing or voice, then guess it; a quick team relay mode flips the phone down for correct and up for pass.
     </td>
   </tr>

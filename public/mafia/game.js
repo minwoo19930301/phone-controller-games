@@ -1,4 +1,4 @@
-// 달밤 마을(마피아) 큰 화면: 진행자 역할을 합니다. 규칙은 logic.mjs, 장면은 scene.js.
+// 마피아 게임(마피아) 큰 화면: 진행자 역할을 합니다. 규칙은 logic.mjs, 장면은 scene.js.
 // 폰 → 화면: act(밤 행동) vote(투표) verdict(찬반) chat(채팅) seen(역할 확인) calibrate(접속 알림) start_game(준비)
 // 화면 → 폰: game_state(공개 상태) you(그 사람만 아는 정보) chat(채팅 줄) check(경찰 조사 결과) result(최종 결과) cue(짧은 안내)
 // 시험: ?bots=N&autostart=1 (봇이 알아서 행동) &fast=4(진행 빠르게), window.__mafia
@@ -310,7 +310,7 @@ function setStage(name, dur) {
   void night;
   switch (name) {
     case 'roles':
-      cap(t('달밤 마을'));
+      cap(t('마피아 게임'));
       narrate('각자 폰에서 역할을 확인하세요.', null, '옆 사람이 보지 않게 꾹 눌러서 보세요.');
       view.focus(null);
       for (const s of game.order) if (game.players[s].bot) game.seen.add(s);

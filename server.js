@@ -158,10 +158,10 @@ const GAMES = {
     fromDisplay: ['game_state', 'cue', 'result'],
     volatile: ['move']
   },
-  // 달밤 마을(마피아): 4~10명이 폰으로 역할을 몰래 받고, 밤엔 몰래 행동하고 낮엔 말하거나 채팅해서 마피아를 찾습니다.
+  // 마피아 게임(마피아): 4~10명이 폰으로 역할을 몰래 받고, 밤엔 몰래 행동하고 낮엔 말하거나 채팅해서 마피아를 찾습니다.
   // 사람별 비밀(역할·조사 결과·마피아 채팅)은 화면이 d2c 에 slot 을 붙여 그 폰에만 보냅니다.
   mafia: {
-    title: '달밤 마을',
+    title: '마피아 게임',
     play: '/play/mafia/',
     max: 10,
     fromController: ['act', 'vote', 'verdict', 'chat', 'seen', 'calibrate', 'start_game'],
@@ -178,9 +178,9 @@ const GAMES = {
     fromDisplay: ['game_state', 'cue', 'result', 'word'],
     volatile: []
   },
-  // 이마에 뭐게: 폰을 이마에 대고 내 낱말을 맞히는 파티 게임(2~10명, 큰 화면이 진행). 낱말은 'word' 로 그 폰에만 보냅니다(game_state 에는 싣지 않음).
+  // 마르코폴로 게임: 폰을 이마에 대고 내 낱말을 맞히는 파티 게임(2~10명, 큰 화면이 진행). 낱말은 'word' 로 그 폰에만 보냅니다(game_state 에는 싣지 않음).
   forehead: {
-    title: '이마에 뭐게',
+    title: '마르코폴로 게임',
     play: '/play/forehead/',
     max: 10,
     fromController: ['chat', 'vote', 'pass', 'guess_now', 'flip', 'calibrate', 'start_game'],
