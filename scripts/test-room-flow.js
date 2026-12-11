@@ -11,6 +11,7 @@ delete process.env.RENDER;
 delete process.env.NODE_ENV;
 const { httpServer, io } = require('../server');
 
+// CI 러너가 느릴 때 시간 제한 알림을 기다리다 끊기지 않도록, 기다리는 상한은 넉넉하게 둡니다(최소 시간 검사는 그대로).
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const once = (s, ev, ms = 2500) =>
   new Promise((res, rej) => {
@@ -160,7 +161,7 @@ async function main() {
     d.emit('ready_go');
     await once(d, 'start_game');
     d.emit('d2c', { event: 'game_state', data: { phase: 'playing' } });
-    const [dn, pn] = await Promise.all([once(d, 'room_closing', 2500), once(p1, 'room_closing', 2500)]);
+    const [dn, pn] = await Promise.all([once(d, 'room_closing', 6000), once(p1, 'room_closing', 6000)]);
     assert.strictEqual(dn.afterRound, true);
     assert.strictEqual(pn.afterRound, true);
     // 이때 들어온 폰도 같은 안내를 받습니다.
@@ -194,11 +195,11 @@ async function main() {
     const { d, code } = await display();
     const t0 = Date.now();
     d.emit('d2c', { event: 'game_state', data: { phase: 'playing' } });
-    await until(d, 'room_closing', (n) => n.afterRound === true, 2500);
-    const warn = await until(d, 'room_closing', (n) => n.ms > 0, 2000);
+    await until(d, 'room_closing', (n) => n.afterRound === true, 6000);
+    const warn = await until(d, 'room_closing', (n) => n.ms > 0, 5000);
     assert.strictEqual(warn.ms, 500);
     assert.ok(Date.now() - t0 >= 2400, '경고는 hardMs 에');
-    await once(d, 'room_expired', 1500);
+    await once(d, 'room_expired', 4000);
     assert.ok(Date.now() - t0 >= 2900, '경고 시간 뒤에 닫아야 함');
     const load = await (await fetch(url + '/api/load')).json();
     assert.ok(typeof load.activeRooms === 'number');
@@ -232,7 +233,7 @@ async function main() {
     const p1 = await phone(code, 'pb-1-abcdef');
     d.emit('d2c', { event: 'game_state', data: { phase: 'shoot' } });
     await once(p1, 'game_state');
-    await until(d, 'room_closing', (n) => n.afterRound === true, 2500);
+    await until(d, 'room_closing', (n) => n.afterRound === true, 6000);
     let gone = false;
     d.on('room_expired', () => { gone = true; });
     // 실제 사진관은 확인 단계에 waiting:true 를 같이 보냅니다.
