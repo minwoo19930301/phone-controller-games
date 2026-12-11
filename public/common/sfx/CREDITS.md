@@ -142,6 +142,8 @@
 | `scifi/swing-1.mp3` | sword slash energy wave | greyfeather | https://freesound.org/people/greyfeather/sounds/724716/ | CC0 |
 | `scifi/swing-2.mp3` | Laser Sword (Ignition/Waving/Putting Away) | Za-Games | https://freesound.org/people/Za-Games/sounds/540214/ | CC0 |
 | `scifi/swing-3.mp3` | Laser Sword (Ignition/Waving/Putting Away) | Za-Games | https://freesound.org/people/Za-Games/sounds/540214/ | CC0 |
+| `soccer/kick-1.mp3` | Soccer Kick.wav | musita182 | https://freesound.org/people/musita182/sounds/261267/ | CC0 |
+| `soccer/kick-2.mp3` | Soccer Ball Kick | bittermelonheart | https://freesound.org/people/bittermelonheart/sounds/555042/ | CC0 |
 | `swing/arrow-fly.mp3` | Arrow Whoosh 2 .R.wav | saturdaysoundguy | https://freesound.org/people/saturdaysoundguy/sounds/391444/ | CC0 |
 | `swing/arrow-thud-1.mp3` | Arrow Release and Hit.wav | calvarychurchatlanta | https://freesound.org/people/calvarychurchatlanta/sounds/179996/ | CC0 |
 | `swing/arrow-thud-2.mp3` | ARROW_WOOD_IMPACT_SINGLE_ARCHERY_01.wav | JoeDinesSound | https://freesound.org/people/JoeDinesSound/sounds/534956/ | CC0 |

@@ -19,13 +19,13 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
 
 1. **Open on a Big Screen** — Visit [**phone-controller-games.pages.dev**](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
 2. **Scan the QR Code** — Point your phone camera at the screen QR code to join the room instantly in your mobile browser.
-3. **Play with Motion & Touch** — Your phone streams gyroscope/accelerometer & touch input at ~60Hz while the big screen renders the 3D action for **1–4 players** (up to **8 players** in Fishing, Zombie Gun, Tug of War, and Burger Crew; up to **10** in Forehead Guess).
+3. **Play with Motion & Touch** — Your phone streams gyroscope/accelerometer & touch input at ~60Hz while the big screen renders the 3D action for **1–4 players** (up to **8 players** in Fishing, Zombie Gun, Tug of War, and Burger Crew; up to **10** in Forehead Guess and Soccer).
 
 > **Note:** Game servers run on free Render instances and sleep when idle; first load may take ~30–60 seconds to wake up.
 
 ---
 
-## Games (20 Titles)
+## Games (21 Titles)
 
 <table>
   <tr>
@@ -146,6 +146,13 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
       <img src="public/previews/forehead.gif" alt="Forehead Guess" width="100%"><br>
       <strong>Forehead Guess</strong> (<code>/forehead/</code>) • 2–10P<br>
       Sticky-note-on-the-forehead guessing: hold your phone up so only the others see your word, ask yes/no questions by typing or voice, then guess it; a quick team relay mode flips the phone down for correct and up for pass.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="public/previews/soccer.gif" alt="Neighborhood Soccer" width="100%"><br>
+      <strong>Neighborhood Soccer</strong> (<code>/soccer/</code>) • 1–10P<br>
+      5-v-5 football in a 3D stadium: pick a team and a position, steer with a virtual stick, tap to pass and hold to shoot harder; CPU teammates fill the empty places and slow-motion goal replays play on the big screen.
     </td>
   </tr>
 </table>

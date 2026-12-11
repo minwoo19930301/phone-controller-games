@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<script src="/common/i18n-wait.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c1a12">
+<link rel="icon" href="data:,">
+<title>동네 축구</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
+</script>
+<script type="module" src="/common/i18n-common.js"></script>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div class="vig"></div>
+<div id="flash" class="flash"></div>
+
+<!-- 경기 중 화면 -->
+<div id="hud" class="hud hidden">
+  <div class="board">
+    <div class="tm" id="tmA"><i class="dir" id="dirA">▶</i><b id="nameA">새벽별</b><em id="scA">0</em></div>
+    <div class="clock"><b id="clock">0:00</b><small id="halfTag">전반</small></div>
+    <div class="tm r" id="tmB"><em id="scB">0</em><b id="nameB">노을</b><i class="dir" id="dirB">◀</i></div>
+  </div>
+  <div class="banner" id="banner"><b id="bnBig"></b><span id="bnSub"></span></div>
+  <div class="replay hidden" id="replayTag"><i></i>REPLAY</div>
+  <div class="count hidden" id="count"></div>
+  <div class="join" id="join">
+    <img id="qrMini" alt="">
+    <div><span class="join-k">참가</span><b id="codeMini">----</b></div>
+  </div>
+</div>
+
+<!-- 대기실 -->
+<section id="lobby" class="screen">
+  <div class="lobby">
+    <header class="lb-head">
+      <div class="lb-title">
+        <div class="eyebrow">1~10인 · 5 대 5 · 자리 고르기</div>
+        <h1 class="wordmark">동네 축구</h1>
+        <p class="lede">포지션만 고르면 나머지는 동료 CPU가 같이 뛰어요</p>
+        <div class="lang-box" id="langBox"></div>
+        <div class="setbox" id="setBox"></div>
+      </div>
+      <div class="teams" id="teams"></div>
+      <div class="qr-card">
+        <img id="qr" alt="참가 QR">
+        <div class="qr-code"><span>방 코드</span><b id="code">----</b></div>
+        <div class="qr-url" id="url"></div>
+        <div class="qr-warn hidden" id="warn">이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.</div>
+      </div>
+    </header>
+    <footer class="lb-foot">
+      <div class="hint"><span id="hintGo"></span></div>
+    </footer>
+  </div>
+  <div class="msg" id="msg"></div>
+  <div class="sound-chip hidden" id="soundChip">화면을 한 번 눌러 소리 켜기</div>
+</section>
+
+<!-- 결과 -->
+<section id="over" class="screen over-screen hidden">
+  <div class="over">
+    <div class="ov-top">
+      <div class="eyebrow"><span>경기 끝</span><i class="diff" id="diffOver" data-d="easy">쉬움</i></div>
+      <h1 class="wordmark sm" id="ovTitle">새벽별 승리!</h1>
+      <div class="ov-score" id="ovScore"></div>
+    </div>
+    <div class="ov-cards" id="ovCards"></div>
+    <div class="ov-table" id="ovTable"></div>
+    <div class="over-foot">
+      <div class="setbox" id="setBoxOver"></div>
+      <div class="hint"><span id="hintAgain"></span></div>
+    </div>
+  </div>
+</section>
+
+<section id="replaced" class="screen hidden">
+  <div class="over"><h1 class="wordmark sm">다른 화면에서 열었어요</h1><p class="lede">이 방은 마지막으로 연 화면에서 이어져요.</p></div>
+</section>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="/soccer/i18n.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>

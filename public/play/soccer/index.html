@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<script src="/common/i18n-wait.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0c1a12">
+<link rel="icon" href="data:,">
+<title>동네 축구 컨트롤러</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<style>
+  :root { --c: #5ee07a; --team: #2f6fe8; --bg: #0c1a12; --fg: #f3f7f0; --dim: #9fb3a6; --line: rgba(255,255,255,.14); --gold: #ffd23a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; overscroll-behavior: none;
+    font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 14px);
+    background: radial-gradient(120% 50% at 50% 0%, color-mix(in srgb, var(--team) 34%, transparent), transparent 70%), var(--bg); }
+  header { position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; height: 44px; }
+  .me { font-family: Anton, Impact, sans-serif; font-size: 24px; padding: 2px 13px; border-radius: 999px; background: var(--slot, #fff); color: #0b0f17; }
+  .team { padding: 4px 12px; border-radius: 999px; background: var(--team); color: #fff; font-weight: 900; font-size: 15px; border: 2px solid rgba(255,255,255,.7); }
+  .room { flex: 1; color: var(--dim); font-size: 12px; letter-spacing: .1em; text-align: right; }
+  .hidden { display: none !important; }
+  .banner { position: relative; z-index: 2; margin: 6px 0 0; padding: 9px 12px; border-radius: 12px; background: rgba(255,90,95,.14); color: #ffb3b5; font-size: 13px; text-align: center; }
+  main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .view { flex: 1; display: none; flex-direction: column; min-height: 0; }
+  .view.on { display: flex; }
+  .center { align-items: center; justify-content: center; text-align: center; gap: 14px; }
+  h1 { margin: 0; font-size: 28px; line-height: 1.25; letter-spacing: -.02em; }
+  p { margin: 0; color: var(--dim); font-size: 16px; line-height: 1.55; white-space: pre-line; }
+  button { font: inherit; border: 0; cursor: pointer; color: inherit; }
+  button:disabled { opacity: .55; }
+  .primary { width: 100%; padding: 19px; border-radius: 18px; background: var(--c); color: #0b0f17; font-size: 21px; font-weight: 800; box-shadow: 0 0 30px color-mix(in srgb, var(--c) 35%, transparent); }
+  .primary.waiting { background: rgba(255,255,255,.1); color: var(--fg); box-shadow: none; border: 1.5px solid var(--c); }
+  .ghost { width: 100%; padding: 14px; border-radius: 16px; background: transparent; color: var(--fg); border: 1.5px solid var(--line); font-size: 16px; font-weight: 700; }
+  .art { width: 150px; height: 130px; overflow: visible; }
+  .big { font-size: 34px; font-weight: 900; letter-spacing: -.03em; }
+  .chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .chip { padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: 14px; color: var(--dim); }
+  .chip b { color: var(--fg); font-size: 16px; margin-left: 4px; }
+  .setbox { width: 100%; }
+  .wait { gap: 10px; overflow-y: auto; justify-content: flex-start; padding-top: 6px; }
+  .wait > * { flex: none; }
+  .wait .big { margin-top: auto; }
+  .wait #bottomSpace { margin-bottom: auto; }
+  .pk-h { width: 100%; text-align: left; font-size: 13px; font-weight: 800; color: var(--dim); margin: 2px 2px -2px; }
+  .picker { width: 100%; display: grid; gap: 7px; }
+  .picker.t { grid-template-columns: 1fr .8fr 1fr; }
+  .picker.p { grid-template-columns: repeat(5, 1fr); }
+  .pk { padding: 11px 4px; border-radius: 15px; background: rgba(255,255,255,.07); border: 2px solid var(--line); font-size: 16px; font-weight: 900; display: flex; flex-direction: column; gap: 1px; align-items: center; color: var(--fg); }
+  .pk small { font-size: 11.5px; font-weight: 700; color: var(--dim); }
+  .picker.p .pk { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 20px; letter-spacing: .03em; }
+  .picker.p .pk small { font-family: "Pretendard Variable", Pretendard, sans-serif; letter-spacing: 0; }
+  .pk[data-t="A"] { border-color: rgba(47,111,232,.7); }
+  .pk[data-t="B"] { border-color: rgba(255,122,46,.7); }
+  .pk.on[data-t="A"] { background: #2f6fe8; border-color: #fff; color: #fff; }
+  .pk.on[data-t="B"] { background: #ff7a2e; border-color: #fff; color: #fff; }
+  .pk.on { background: rgba(255,255,255,.22); border-color: #fff; }
+  .pk.on small { color: inherit; opacity: .85; }
+  .pick-note { font-size: 14px; color: var(--dim); text-align: center; }
+  .pick-note b { color: var(--fg); }
+  .readyrow { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; }
+  .readyrow .rr-h { width: 100%; color: var(--dim); font-size: 12.5px; }
+  .readyrow .rr { padding: 3px 10px; border-radius: 999px; color: var(--pc); box-shadow: inset 0 0 0 1.5px var(--pc); font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 14px; letter-spacing: .03em; }
+  .readyrow .rr.on { background: var(--pc); color: #0b0f17; box-shadow: none; }
+  .readyrow .rr.away { opacity: .45; }
+  .readyrow .rr.mine { outline: 2px solid rgba(255,255,255,.75); outline-offset: 2px; }
+  .wait .primary.go { position: sticky; bottom: 0; z-index: 3; }
+  .primary.go { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 66px; }
+  .primary.go small { font-size: 13px; font-weight: 700; color: var(--dim); }
+  .primary.go.ready { background: color-mix(in srgb, #5ee07a 18%, rgba(255,255,255,.04)); border: 2px solid #5ee07a; color: #c9ffd8; opacity: 1; }
+
+  /* 경기 중 */
+  .hudrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 6px; padding: 8px 14px; border-radius: 16px; background: rgba(0,0,0,.35); border: 1px solid var(--line); }
+  .hudrow .tm { font-size: 13px; font-weight: 800; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+  .hudrow .tm i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; border: 2px solid #fff; }
+  .hudrow .tm b { color: var(--fg); font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 26px; }
+  .hudrow .tt { font-family: Anton, Impact, sans-serif; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; text-align: center; }
+  .hudrow .tt small { display: block; font-family: "Pretendard Variable", sans-serif; font-size: 11px; color: var(--dim); font-weight: 800; }
+  .role { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 2px 0 4px; font-size: 15px; font-weight: 800; color: var(--dim); }
+  .role b { padding: 3px 12px; border-radius: 999px; background: var(--team); color: #fff; font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 18px; letter-spacing: .04em; border: 2px solid rgba(255,255,255,.7); }
+  .role .arrow { font-size: 22px; color: var(--fg); }
+  .status { min-height: 26px; text-align: center; font-size: 17px; font-weight: 900; color: var(--gold); }
+  .controls { position: relative; flex: 1; min-height: 0; display: flex; }
+  #pad { position: relative; flex: 1; border-radius: 26px; background: radial-gradient(circle at 50% 60%, rgba(255,255,255,.06), rgba(255,255,255,.02)); border: 1.5px dashed rgba(255,255,255,.18); touch-action: none; }
+  #pad .hint { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255,255,255,.35); font-size: 15px; font-weight: 800; pointer-events: none; text-align: center; padding: 20px; }
+  #stickBase { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 3px solid rgba(255,255,255,.4); background: rgba(255,255,255,.08); display: none; pointer-events: none; }
+  #stickKnob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: var(--c); box-shadow: 0 0 22px color-mix(in srgb, var(--c) 60%, transparent); }
+  .btns { position: relative; flex: none; width: 178px; margin-left: 10px; }
+  .bt { position: absolute; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; color: #0b0f17; touch-action: none; box-shadow: inset 0 -8px 0 rgba(0,0,0,.2); }
+  .bt small { font-size: 12px; font-weight: 800; opacity: .75; }
+  .bt:active, .bt.on { transform: scale(.94); filter: brightness(1.2); }
+  #btShoot { width: 114px; height: 114px; right: 0; bottom: 10px; background: radial-gradient(circle at 50% 40%, #ff8a4c, #e8412c); font-size: 24px; color: #fff; box-shadow: 0 0 34px rgba(232,65,44,.45), inset 0 -10px 0 rgba(0,0,0,.2); overflow: hidden; }
+  #btShoot .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(255,255,255,.4); pointer-events: none; }
+  #btShoot span { position: relative; }
+  #btPass { width: 92px; height: 92px; right: 70px; bottom: 138px; background: radial-gradient(circle at 50% 40%, #8ff0ff, #35b6e6); font-size: 22px; box-shadow: 0 0 26px rgba(53,182,230,.4), inset 0 -8px 0 rgba(0,0,0,.2); }
+  #btRun { width: 80px; height: 80px; right: 4px; bottom: 258px; background: radial-gradient(circle at 50% 40%, #ffe27a, #f0a81a); font-size: 19px; box-shadow: 0 0 22px rgba(240,168,26,.4), inset 0 -6px 0 rgba(0,0,0,.2); }
+  .watch { gap: 8px; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; background: radial-gradient(circle, transparent 40%, color-mix(in srgb, var(--c) 80%, transparent)); }
+  #flash.go { animation: flash .35s ease-out; }
+  @keyframes flash { from { opacity: .9; } to { opacity: 0; } }
+  .debug { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 2px); font: 11px ui-monospace, monospace; color: rgba(255,255,255,.5); white-space: pre-wrap; pointer-events: none; z-index: 6; }
+</style>
+<script type="module" src="/common/i18n-common.js"></script>
+</head>
+<body data-team="0">
+<header>
+  <span class="me" id="me">…</span>
+  <span class="team hidden" id="teamTag"></span>
+  <span class="room" id="room"></span>
+</header>
+<div class="banner hidden" id="banner"></div>
+<main>
+  <!-- 처음 -->
+  <section class="view center on" id="vStart">
+    <svg class="art" viewBox="0 0 200 160" aria-hidden="true">
+      <g stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 128h172" opacity=".4"/>
+        <circle cx="132" cy="104" r="22" fill="#f6f7f4"/>
+        <path d="M132 92l9 7-3 11h-12l-3-11z" fill="#20232b" stroke="none"/>
+        <g><animateTransform attributeName="transform" type="translate" values="0 0;10 -4;0 0" dur="1.2s" repeatCount="indefinite"/>
+          <circle cx="70" cy="48" r="11" fill="#0c1a12"/><path d="M70 60v34M70 70l-20 14M70 70l22 10M70 94l-16 32M70 94l26 14" stroke="#5ee07a"/>
+        </g>
+      </g>
+    </svg>
+    <h1>포지션을 고르고 달려요</h1>
+    <p>스틱으로 뛰고 패스와 슛!</p>
+    <button class="primary" id="btnStart" style="margin-top:4px">시작하기</button>
+    <div id="langBox"></div>
+  </section>
+
+  <section class="view center" id="vMsg"><h1 id="msgT"></h1><p id="msgB"></p><button class="ghost hidden" id="btnMsg" style="max-width:280px"></button></section>
+
+  <!-- 대기실 · 경기 끝 · 관전 -->
+  <section class="view center wait" id="vWait">
+    <div class="big" id="waitT">대기실</div>
+    <p id="waitB"></p>
+    <div class="chips" id="waitChips"></div>
+    <div id="pickBox" style="width:100%;display:grid;gap:10px">
+      <div class="pk-h">팀</div>
+      <div class="picker t" id="pickTeam">
+        <button class="pk" data-t="A">새벽별<small id="pkA">0명</small></button>
+        <button class="pk" data-t="auto">자동<small>알아서</small></button>
+        <button class="pk" data-t="B">노을<small id="pkB">0명</small></button>
+      </div>
+      <div class="pk-h">포지션</div>
+      <div class="picker p" id="pickPos">
+        <button class="pk" data-p="GK">GK<small>골키퍼</small></button>
+        <button class="pk" data-p="DF">DF<small>수비</small></button>
+        <button class="pk" data-p="MF">MF<small>중원</small></button>
+        <button class="pk" data-p="FW">FW<small>공격</small></button>
+        <button class="pk" data-p="auto">자동<small>알아서</small></button>
+      </div>
+      <div class="pick-note" id="pickNote"></div>
+    </div>
+    <div class="setbox" id="setBox"></div>
+    <div class="readyrow hidden" id="readyRow"></div>
+    <button class="primary go" id="btnGo">준비</button>
+    <div id="bottomSpace"></div>
+  </section>
+
+  <!-- 경기 중 -->
+  <section class="view" id="vPlay">
+    <div class="hudrow">
+      <div class="tm"><i id="dotA" style="background:#2f6fe8"></i><b id="scA">0</b></div>
+      <div class="tt" id="timeT">0:00<small id="halfT">전반</small></div>
+      <div class="tm"><b id="scB">0</b><i id="dotB" style="background:#ff7a2e"></i></div>
+    </div>
+    <div class="role"><b id="roleB">DF</b><span>#<span id="numT">0</span></span><span class="arrow" id="arrow">▶</span></div>
+    <div class="status" id="status"></div>
+    <div class="controls">
+      <div id="pad"><div class="hint" id="padHint">여기를 눌러 끌어요</div><div id="stickBase"><div id="stickKnob"></div></div></div>
+      <div class="btns">
+        <button class="bt" id="btRun"><span>대시</span></button>
+        <button class="bt" id="btPass"><span>패스</span></button>
+        <button class="bt" id="btShoot"><i class="fill" id="shootFill"></i><span>슛</span><small>꾹 눌러 세게</small></button>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="flash"></div>
+<div class="debug" id="debug"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="/soccer/i18n.js"></script>
+<script type="module" src="controller.js"></script>
+</body>
+</html>

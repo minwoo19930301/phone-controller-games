@@ -96,6 +96,7 @@ export const SFX = {
   'scifi/swing': { files: ['scifi/swing-1.mp3', 'scifi/swing-2.mp3', 'scifi/swing-3.mp3'], gain: 0.9 }, // Three energy-blade swings. swing-1 is a clean airy whoosh (0.34 s, noise-based, with a metallic edge); swing-2
   'swing/arrow-fly': { file: 'swing/arrow-fly.mp3', gain: 0.7 }, // Short fast whoosh with about 15 ms of lead-in, described by the author as a bamboo or arrow type whoosh (bambo
   'swing/arrow-thud': { files: ['swing/arrow-thud-1.mp3', 'swing/arrow-thud-2.mp3'], gain: 0.9 }, // Arrow hits: 1 = real compound-bow arrow (aluminium shaft, blunt tip) striking a plastic and foam target, short
+  'soccer/kick': { files: ['soccer/kick-1.mp3', 'soccer/kick-2.mp3'], gain: 0.9 }, // Two different real soccer ball kicks (one-person recordings), each trimmed to 0.45 s starting at the strike.
   'swing/bow-draw': { file: 'swing/bow-draw.mp3', gain: 0.7 }, // A real bow being slowly drawn: series of creaks and tension ticks, light noise reduction applied.
   'swing/bow-release': { files: ['swing/bow-release-1.mp3', 'swing/bow-release-2.mp3'], gain: 0.9 }, // Bow release: 1 = longbow string loose, short thwack; 2 = foley twang (horse whip + ruler) with decaying low to
   'swing/cast': { file: 'swing/cast.mp3', gain: 0.8 }, // Fishing cast: initial whoosh followed by ratcheting of line running off the reel, slowing down. Author states 
