@@ -19,9 +19,9 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
 
 The display and each phone start muted. The speaker button enables sound only for the current tab. Turning sound off does not remove the audio track from an orchestra recording.
 
-1. **Open on a Big Screen** — Visit [**phone-controller-games.pages.dev**](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
+1. **Open on a Big Screen** — Visit the [updated game menu](https://phone-controller-games.onrender.com/) or [server selector](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
 2. **Scan the QR Code** — Point your phone camera at the screen QR code to join the room instantly in your mobile browser.
-3. **Play with Motion & Touch** — Your phone streams gyroscope/accelerometer & touch input at ~60Hz while the big screen renders the 3D action for **1–4 players** (up to **8 players** in Fishing, Zombie Gun, Tug of War, and Burger Crew; up to **10** in Marco Polo Game and Soccer).
+3. **Play with Motion & Touch** — Your phone sends motion and touch input to the display. Each game card shows its player limit. Up to nine drivers can race together and up to ten musicians can join an orchestra.
 
 > **Note:** Game servers run on free Render instances and sleep when idle; first load may take ~30–60 seconds to wake up.
 
@@ -62,26 +62,26 @@ The display and each phone start muted. The speaker button enables sound only fo
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/archery.jpg" alt="Archery" width="100%"><br>
-      <strong>Archery</strong> (<code>/archery/</code>) • 1–4P<br>
+      <strong>Archery</strong> (<code>/archery/</code>) • 1–6P<br>
       Aim with your phone gyro, pull back the bowstring on-screen, and compensate for wind & heartbeat sway.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="public/previews/saber.jpg" alt="Beam Blade" width="100%"><br>
-      <strong>Beam Blade</strong> (<code>/saber/</code>) • 1–4P<br>
+      <strong>Beam Blade</strong> (<code>/saber/</code>) • 1–10P<br>
       Deflect and reflect incoming drone blaster bolts with a 1:1 gyro-tracked lightsaber and phone audio.
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/gun.jpg" alt="Zombie Gun Arcade" width="100%"><br>
-      <strong>Zombie Gun Arcade</strong> (<code>/gun/</code>) • 1–8P<br>
+      <strong>Zombie Gun Arcade</strong> (<code>/gun/</code>) • 1–10P<br>
       Point-and-shoot gyro light-gun co-op against waves of zombies; shake or tap to reload.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="public/previews/fishing.jpg" alt="Bass Fishing" width="100%"><br>
-      <strong>Bass Fishing</strong> (<code>/fishing/</code>) • 1–8P<br>
+      <strong>Bass Fishing</strong> (<code>/fishing/</code>) • 1–10P<br>
       Drop-in lake fishing with no lobby timer — cast, wait for the bite haptic, hookset, and reel in.
     </td>
     <td width="50%" valign="top">
@@ -93,24 +93,24 @@ The display and each phone start muted. The speaker button enables sound only fo
   <tr>
     <td width="50%" valign="top">
       <img src="public/previews/airhockey.jpg" alt="Air Hockey" width="100%"><br>
-      <strong>Air Hockey</strong> (<code>/airhockey/</code>) • 1–4P<br>
+      <strong>Air Hockey</strong> (<code>/airhockey/</code>) • 1–10P<br>
       Drag your phone screen as a low-latency touch mallet in 1v1 or 2v2 arcade matches.
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/tugofwar.jpg" alt="Tug of War" width="100%"><br>
-      <strong>Tug of War</strong> (<code>/tugofwar/</code>) • 1–8P<br>
+      <strong>Tug of War</strong> (<code>/tugofwar/</code>) • 1–10P<br>
       Team rhythm-pulling battle — yank in sync with the chant for team combo bonuses.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="public/previews/rhythm.jpg" alt="Rhythm Step" width="100%"><br>
-      <strong>Rhythm Step</strong> (<code>/rhythm/</code>) • 1–4P<br>
+      <strong>Rhythm Step</strong> (<code>/rhythm/</code>) • 1–10P<br>
       Motion & tap rhythm action synced to BPM tracks with real-time judgment feedback.
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/orchestra.jpg" alt="Orchestra" width="100%"><br>
-      <strong>Orchestra</strong> (<code>/orchestra/</code>) • 1–4P<br>
+      <strong>Orchestra</strong> (<code>/orchestra/</code>) • 1–10P<br>
       Perform different instruments together in a 3D concert hall following the conductor's tempo.
     </td>
   </tr>
