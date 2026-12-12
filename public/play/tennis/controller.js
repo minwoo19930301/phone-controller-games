@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 테니스 컨트롤러. 폰이 라켓입니다.
 // 폰 방향(pose)을 경기 중에 큰 화면으로 흘려보내고(라켓이 폰을 따라 움직임), 스윙은 폰에서 직접 잡아 swing 으로 보냅니다.
 // 좌표는 '준비' 때 정한 기준축으로 보냅니다: r = 내 오른쪽, u = 위, f = 화면이 TV 를 보던 방향.
@@ -435,7 +436,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
         actx = new AC();
         const master = actx.createGain();
         master.gain.value = 0.9;
-        master.connect(actx.destination);
+        master.connect(speaker(actx));
         sfx = createSamples(actx, master);
         sfx.preload(['ball/tennis-hit', 'swing/swoosh-light', 'ui/countdown-tick']);
         (window.__tennisPhoneSfx ||= { played: {}, fallback: {} }).has = (n) => sfx.has(n); // 시험용
@@ -461,7 +462,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     if (glide) o.frequency.exponentialRampToValueAtTime(freq * glide, a.currentTime + dur);
     g.gain.setValueAtTime(gain, a.currentTime);
     g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
-    o.connect(g).connect(a.destination);
+    o.connect(g).connect(speaker(a));
     o.start();
     o.stop(a.currentTime + dur + 0.02);
   }
@@ -480,7 +481,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     f.Q.value = q;
     const g = a.createGain();
     g.gain.value = gain;
-    src.connect(f).connect(g).connect(a.destination);
+    src.connect(f).connect(g).connect(speaker(a));
     src.start();
   }
   const tick = () => { if (!playSample('ui/countdown-tick', { gain: 0.6, rate: 1.2 })) tone(1700, 0.06, 0.3); };

@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 홈런 더비 폰 컨트롤러: 타자 스윙 감지, 투타 대결 투구(조준·구질), 대기실(난이도·모드·준비), 처음 하는 사람 연습.
 // 공통 모듈: 진동·번쩍임(haptics), 난이도 알약(phone-settings), 연습(tutorial). ready.js 는 이 파일보다 먼저 일반 스크립트로 붙습니다.
 import { haptics } from '/common/haptics.js';
@@ -108,7 +109,7 @@ function crack(strength) {
   f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.8;
   const g = a.createGain();
   g.gain.value = 0.5 + strength;
-  src.connect(f).connect(g).connect(a.destination);
+  src.connect(f).connect(g).connect(speaker(a));
   src.start();
 }
 // 화면 전체를 내 색으로 한 번 번쩍(맞았을 때). 진동은 큰 화면이 판정해서 보내는 haptic 으로 옵니다.

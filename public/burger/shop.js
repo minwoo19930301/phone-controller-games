@@ -2,7 +2,7 @@
 // 같은 재질은 Builder 로 합쳐 그리기 호출을 줄입니다. 시설은 지을 수 있어야 해서 시설마다 따로 묶습니다.
 // 좌표는 layout.mjs 와 명세 1장 그대로(미터, +x 오른쪽, +z 카메라 쪽, 바닥 y 0).
 import * as THREE from 'three';
-import { Builder, RB, lathe, roundCyl, place, tint, rng, prep, foliageBlob } from './models.js';
+import { Builder, RB, lathe, roundCyl, place, tint, rng, prep } from './models.js';
 import { STATIONS, QUEUE_Z, PADS } from './layout.mjs';
 
 const PI = Math.PI;
@@ -109,7 +109,7 @@ export function buildRoom(T, MAT) {
     if (x1 - x0 < 1e-3) continue;
     const hole = holes.find((h) => h.x0 <= x0 + 1e-6 && h.x1 >= x1 - 1e-6);
     const segs = hole ? [[0, hole.y0], [hole.y1, H]] : [[0, H]];
-    for (const [y0, y1] of segs) if (y1 - y0 > 1e-3) B.add('plaster', worldUV(boxAt(x0, x1, y0, y1, wallZ0, wallZ1, 0.004, 1), 'z', 2.0), '#F4E9D8', { vary: 0.03, scale: 2 });
+    for (const [y0, y1] of segs) if (y1 - y0 > 1e-3) B.add(x0 >= 2.1 ? 'brick' : 'plaster', worldUV(boxAt(x0, x1, y0, y1, wallZ0, wallZ1, 0.004, 1), 'z', 2.0), '#F4E9D8', { vary: 0.03, scale: 2 });
   }
   // 벽 윗면 마감 띠
   B.add('paint', boxAt(-11.3, 11.3, H, H + 0.05, wallZ0 - 0.03, wallZ1 + 0.03, 0.02, 2), '#fbf4e8');
@@ -485,6 +485,24 @@ export function buildRoom(T, MAT) {
     // 작은 경고 띠 + 빛 새는 곳(아래쪽 따뜻한 띠)
     B.add('emis', boxAt(x0 + 0.1, x1 - 0.1, 2.196, 2.2, -5.36, -5.3, 0.002, 1), '#9a6a3a');
   }
+  // Steel prep rails, saucepans and turners below the extractor.
+  for (const center of [-8.6, -6.0, -3.4]) {
+    B.add('steel', boxAt(center - 1.06, center + 1.06, 1.96, 2.01, -6.44, -6.35, .012, 1), '#cfd4d3');
+    for (let i = 0; i < 5; i++) {
+      const x = center - .78 + i * .39;
+      B.add('brass', place(new THREE.TorusGeometry(.048, .009, 6, 15), x, 1.943, -6.338), '#dea76a');
+      B.add('woodDark', boxAt(x-.023,x+.023,1.68,1.93,-6.325,-6.29,.013,2), '#7c4932');
+      if (i % 2 === 0) {
+        const radius = .126 + i * .009;
+        B.add('iron', place(cyl(radius, radius*.87, .083, 24), x, 1.56, -6.29, PI/2), '#37322f');
+        B.add('brass', place(new THREE.TorusGeometry(radius,.012,6,28),x,1.56,-6.25), '#b57548');
+        B.add('steel', place(new THREE.CircleGeometry(radius*.79,24),x,1.56,-6.246), '#8c8781');
+      } else {
+        B.add('steel', boxAt(x-.071,x+.071,1.50,1.70,-6.32,-6.29,.014,2), '#c9ccca');
+        for (const dx of [-.033, 0, .033]) B.add('dark', boxAt(x+dx-.006,x+dx+.006,1.53,1.64,-6.29,-6.285,.003,1), '#323334');
+      }
+    }
+  }
   // --- 문 위 열림 표시판 받침 ---
   B.add('dark', boxAt(11.05, 11.12, 2.46, 2.9, 4.95, 5.45, 0.02, 2), '#1c1a1a');
   return B.build(MAT, { noCast: ['floorK', 'floorOak', 'rubber', 'tile', 'sky', 'menu', 'slab', 'slabEdge', 'glass', 'emis', 'paper', 'chrome', 'dark', 'gloss'] }); // 작은 소품(컵·봉투·냅킨·손잡이)은 그림자 지도에서 빼서 그림자 패스를 가볍게(바닥 얼룩이 대신)
@@ -516,42 +534,6 @@ export function buildOutside(T, MAT) {
   // 보도(오른쪽 벽 밖 x 11.3..15) + 판석
   const sw = new THREE.PlaneGeometry(4.0, 16); sw.rotateX(-PI / 2); sw.translate(13.3, -0.47, 0); worldUV(sw, 'y', 1.2); B.add('paving', sw);
   B.add('paving', worldUV(boxAt(11.3, 15.3, -0.52, -0.47, -8, 8, 0.02, 1), 'y', 1.2));
-  // 생울타리(둥근 덩어리) — 앞 자른 면 밑과 왼쪽 차선 옆
-  const r = rng(77);
-  const hedge = (x0, x1, z0, z1, y = -0.5) => {
-    const n = Math.max(2, Math.round(Math.hypot(x1 - x0, z1 - z0) / 0.45));
-    for (let k = 0; k <= n; k++) {
-      const tt = k / n;
-      const s = foliageBlob(0.36 + r() * 0.12, r() < 0.5 ? '#5e8c3e' : '#6f9e4a', k * 7.3 + x0, 2, 0.82);
-      place(s, x0 + (x1 - x0) * tt + (r() - 0.5) * 0.12, y + 0.3, z0 + (z1 - z0) * tt + (r() - 0.5) * 0.12, 0, r() * PI);
-      B.add('leaf', s);
-    }
-  };
-  hedge(-11.4, -11.4, 7.2, 12); hedge(-16.9, -16.9, -16, 12); hedge(11.4, 11.4, 8.2, 12); hedge(15.6, 15.6, -8, 8);
-  // 나무(줄기 + 가지 셋 + 작은 잎 덩어리 여럿으로 둥근 수관). 잎 덩어리는 작게 여러 개라 각진 면이 안 보임
-  const tree = (tx, tz, s) => {
-    const y0 = -0.5;
-    B.add('woodDark', place(cyl(0.1 * s, 0.17 * s, 2.4 * s, 12), tx, y0 + 1.2 * s, tz), '#6b4a30', { vary: 0.08, scale: 0.3 });
-    B.add('woodDark', place(lathe([[0.3 * s, 0], [0.2 * s, 0.05 * s], [0.17 * s, 0.2 * s], [0, 0.22 * s]], 12), tx, y0, tz), '#5e4029');
-    const crown = [];
-    for (let k = 0; k < 3; k++) {
-      const a = k * 2.1 + tx, L = (0.9 + r() * 0.3) * s, tilt = 0.75;
-      const br = cyl(0.04 * s, 0.075 * s, L, 8); br.translate(0, L / 2, 0);
-      place(br, tx, y0 + (1.7 + k * 0.25) * s, tz, Math.sin(a) * tilt, 0, Math.cos(a) * tilt);
-      B.add('woodDark', br, '#6b4a30');
-    }
-    for (let k = 0; k < 13; k++) {
-      const u = r() * PI * 2, v = r() * 0.85, R = (0.5 + 0.75 * Math.sin(v * PI * 0.62 + 0.4)) * s;
-      crown.push([tx + Math.cos(u) * R, y0 + (2.7 + (v - 0.35) * 1.9) * s, tz + Math.sin(u) * R]);
-    }
-    crown.push([tx, y0 + 3.75 * s, tz]);
-    crown.forEach(([bx, by, bz], k) => {
-      const b = foliageBlob((0.62 + r() * 0.24) * s, ['#6b9c45', '#5e8c3e', '#7dad52', '#669a41'][k % 4], tx * 3 + k * 1.7, 3, 0.86);
-      place(b, bx, by, bz, 0, r() * PI);
-      B.add('leaf', b);
-    });
-  };
-  tree(14.2, -6.5, 1.0); tree(-17.8, 6.5, 1.1); tree(14.0, 9.5, 0.9);
   // 벤치(보도, 길 쪽을 봄): 나무 살 5 + 등받이 살 3, 양 끝 무쇠 옆틀(둥근 막대 다리·팔걸이), 볼트. d 는 앞(0)→뒤(0.6), 앞이 +x
   {
     const X = (d) => 13.1 - d, y0 = -0.5, zA = -3.35, zB = -1.65, len = zB - zA, zc = (zA + zB) / 2;

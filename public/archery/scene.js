@@ -4,7 +4,8 @@ import {
   makeMats, makeBow, makeArrow, makeFaceTexture, makeTarget, makeTargetRow, makeStuckArrow, makeWindsock, makeFlag,
   makeGrassTexture, makeLaneTexture, makeLineTexture, makeSky, ARROW_LEN
 } from './models.js';
-import { makeStandsPair, makeHedge, makeTrees, CROWD_LAYER, TREE_LAYER } from './field.js';
+import { panorama, enhanceTurf } from '/golf/nature.js';
+import { makeStandsPair, makeHedge, makePark, makeTrees, CROWD_LAYER, TREE_LAYER } from './field.js';
 import { FACE_R } from './scoring.mjs';
 import { pathAt, SIGHT_GAIN } from './ballistics.mjs';
 
@@ -34,8 +35,11 @@ export function createScene(canvas) {
   scene.background = new THREE.Color('#9fc3e6');
 
   // 하늘 + 환경맵
-  const sky = makeSky(SUN_DIR);
-  scene.add(sky);
+  const sky = panorama(scene, 'alpine');
+  // 정면 경도 경계를 건너는 미분값이 너무 큰 밉을 택하지 않게 한다.
+  sky.material.uniforms.pano.value.minFilter = THREE.LinearFilter;
+  const park = makePark();
+  scene.add(park);
   const envScene = new THREE.Scene();
   envScene.add(makeSky(SUN_DIR));
   const envGround = new THREE.Mesh(new THREE.CircleGeometry(800, 24), new THREE.MeshBasicMaterial({ color: '#9aa588' }));
@@ -146,6 +150,8 @@ export function createScene(canvas) {
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, 0, -D * 0.4);
     ground.receiveShadow = true;
+    ground.material.color.set('#edece4');
+    enhanceTurf(ground.material);
     world.add(ground);
     // 사로(레인) 흙길 + 선들
     const laneTex = makeLaneTexture();
@@ -208,15 +214,9 @@ export function createScene(canvas) {
       world.add(s.group);
       socks.push(s);
     }
-    // 나무(멀리 숲)
-    world.add(makeTrees(90, (r) => {
-      const side = r() < 0.5 ? -1 : 1;
-      return r() < 0.5 ? [side * (34 + r() * 70), 20 - r() * (D + 130)] : [(r() - 0.5) * 260, -D - 40 - r() * 100];
-    }, 13, { detail: 2, shadow: false }));
-    // 가까운 나무 몇 그루(구도용)
-    world.add(makeTrees(10, (r) => [(r() < 0.5 ? -1 : 1) * (26 + r() * 10), -D * (0.1 + r() * 0.9)], 5));
-    // 언덕 두 겹
-    world.add(makeHills(D));
+    park.position.z = -D;
+    // 가까운 나무와 멀리 보이는 혼합림을 겹쳐 놓는다.
+    world.add(makeTrees(8, (r) => [(r() < .5 ? -1 : 1) * (27 + r() * 9), -D * (.1 + r() * .9)], 5));
     // 그림자 범위
     sun.position.set(SUN_DIR.x * 70, SUN_DIR.y * 70, -D / 2 + SUN_DIR.z * 70);
     sun.target.position.set(0, 0, -D / 2);
@@ -239,41 +239,7 @@ export function createScene(canvas) {
     lensCam.fov = THREE.MathUtils.radToDeg(fovRad);
     lensCam.updateProjectionMatrix();
     // 닿는 거리: 하늘이 멀리서 잘리지 않게
-    sky.position.set(0, 0, -D / 2);
   }
-  function makeHills(distance) {
-    const g = new THREE.Group();
-    const layers = [{ z: -distance - 150, h: 34, col: '#4d7d52', w: 900, seed: 1 }, { z: -distance - 280, h: 60, col: '#7396a8', w: 1300, seed: 2 }];
-    for (const L of layers) {
-      const N = 90;
-      const sh = new THREE.Shape();
-      sh.moveTo(-L.w / 2, -2);
-      for (let i = 0; i <= N; i++) {
-        const x = -L.w / 2 + (i / N) * L.w;
-        const y = 8 + L.h * (0.5 + 0.3 * Math.sin(x * 0.011 + L.seed) + 0.2 * Math.sin(x * 0.027 + L.seed * 3) + 0.1 * Math.sin(x * 0.07 + L.seed));
-        sh.lineTo(x, y);
-      }
-      sh.lineTo(L.w / 2, -2);
-      sh.closePath();
-      // 언덕: 능선 쪽은 진하고 아래(멀리 깔린 안개 쪽)로 갈수록 하늘색에 섞임(대기 원근)
-      const geo = new THREE.ShapeGeometry(sh);
-      const pp = geo.attributes.position;
-      const cc = new Float32Array(pp.count * 3);
-      const top = new THREE.Color(L.col), haze = new THREE.Color('#b9cfe0');
-      const tmpc = new THREE.Color();
-      for (let i = 0; i < pp.count; i++) {
-        const k = THREE.MathUtils.clamp(pp.getY(i) / (8 + L.h), 0, 1);
-        tmpc.copy(haze).lerp(top, 0.35 + 0.65 * k);
-        cc[i * 3] = tmpc.r; cc[i * 3 + 1] = tmpc.g; cc[i * 3 + 2] = tmpc.b;
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(cc, 3));
-      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, fog: true }));
-      m.position.set(0, 0, L.z);
-      g.add(m);
-    }
-    return g;
-  }
-
   // ---------- 카메라 상태 ----------
   const state = {
     mode: 'fp', // fp(1인칭) | flight | idle(전경)

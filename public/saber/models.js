@@ -2,6 +2,7 @@
 // 휘두를 때 남는 잔상 리본, 훈련용 드론, 드론이 쏘는 광탄, 불꽃·섬광·파편, 훈련장(광택 바닥·벽·천장 조명·홀로그램 표시).
 // 빛나는 것은 모두 HDR 값(1 보다 큼)으로 그려 블룸이 그 부분만 번지게 합니다.
 import * as THREE from 'three';
+import { Structure, surface, pool as softLight } from '/common/sport-venues.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -1446,6 +1447,13 @@ export function makeHall() {
     clearcoat: 1, clearcoatRoughness: 0.05, emissive: '#ffffff', emissiveMap: FT.emis, emissiveIntensity: 0.55,
     transparent: true, opacity: 0.86, envMapIntensity: 0.7
   });
+  surface(floorM, `
+    float fleck = dot(grain,vec3(.19,.12,.07)) + dot(weather,vec3(.16,.17,.08));
+    float strip = pow(max(0.,cos(p.x * 2.094)), 26.);
+    float bay = smoothstep(3.,16.,-p.y);
+    diffuseColor.rgb *= 1. + fleck + .25*strip;
+    diffuseColor.rgb += vec3(.008,.025,.037) * strip * (.42+.58*bay) * (1.+fleck);
+  `);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(FW, FD), floorM);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, 0, -FD / 2 + 9);
@@ -1457,6 +1465,44 @@ export function makeHall() {
   under.rotation.x = -Math.PI / 2;
   under.position.set(0, -6, -FD / 2 + 9);
   group.add(under);
+
+  // 후면 갤러리의 알루미늄 창틀, 점검 통로와 천장 바플. 상단 중앙은 전광판을 위해 비운다.
+  const gallery = new Structure();
+  for (let bay = -3; bay < 3; ++bay) {
+    const x = bay * 12 + 6;
+    for (const sign of [-1, 1]) {
+      const side = x + sign * 4.48;
+      gallery.beam(0x2d3c4a, side, 3.94, -24.17, 1.39, 4.02, .42);
+      for (let i = 0; i < 13; ++i) {
+        gallery.beam(0x7e8b92, side, 2.15 + i * .288, -23.88, 1.21, .11, .24, 0, -.41);
+      }
+      gallery.lamp(0xb29261, side, 5.91, -23.91, .91, .054, .12);
+      gallery.lamp(0x5384a0, side, 1.93, -23.93, .91, .042, .11);
+      gallery.beam(0x3b4a5f, side, .143, -22.3, .38, .28, .68);
+      gallery.lamp(0x6f9ec0, side, .245, -22.24, .28, .112, .58);
+    }
+    if (Math.abs(x) > 12) {
+      gallery.box(0x202937, x, 9.19, -24.36, 10.33, 2.88, .13);
+      for (let i = -3; i <= 3; ++i) {
+        const gx = x + i * 1.41;
+        gallery.beam(0x4d637b, gx, 9.12, -24.24, 1.3, 2.46, .12);
+        gallery.lamp(i % 3 ? 0x28445a : 0x664f3b, gx, 9.1, -24.16, 1.24, 2.28, .03);
+        gallery.lamp(i % 3 ? 0x7ba2b8 : 0xd9bf97, gx, 10.11, -24.12, .74, .047, .03);
+        gallery.beam(0x1f2b38, gx, 8.72, -24.07, 1.42, .077, .068);
+      }
+    }
+    for (let i = 0; i < 14; ++i) {
+      gallery.beam(0x222d3d, x + (i - 6.5)*.81, 11.95, -10.2, .175, .23, 26.4);
+    }
+    softLight(group, x, .007, -20.65, 7, 12, 0x4783bc, .18, true);
+  }
+  for (const z of [-3.5, -10, -16.5, -22.6]) {
+    for (let i = -26; i < 26; ++i) {
+      gallery.beam(0x485567, i * 1.5 + .75, 11.25, z, 1.7, .07, .094, 0, 0, i % 2 ? .49 : -.49);
+    }
+    gallery.lamp(0x415a76, 0, 10.78, z, 78, .025, .05);
+  }
+  gallery.build(group, 'Upper gallery');
 
   // ---------- 벽 ----------
   const WT = wallModuleTex();

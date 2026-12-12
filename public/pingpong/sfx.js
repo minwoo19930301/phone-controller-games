@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 탁구 소리: 실제 녹음(/common/sfx/)을 먼저 틀고, 아직 못 받았거나 맞는 녹음이 없는 소리만 WebAudio 합성음으로 냅니다.
 // 합성음으로 남는 것: 네트에 맞는 소리(맞는 녹음 없음). 샘플이 안 받아졌을 때의 대체음도 아래 합성 코드입니다.
 import { modal, grit, organ, marimba, bell, chip, pluck, brass, phrase } from '/common/voice.js';
@@ -20,7 +21,7 @@ export function audio() {
       const comp = actx.createDynamicsCompressor();
       comp.threshold.value = -14;
       comp.ratio.value = 4;
-      master.connect(comp).connect((master || actx.destination));
+      master.connect(comp).connect(speaker(actx));
       samples = createSamples(actx, master);
       actx.addEventListener('statechange', syncChip);
     }
@@ -88,7 +89,7 @@ function noise(sec, freq, q, gain, attack, type = 'bandpass', rate = 1) {
   f.Q.value = q;
   const g = a.createGain();
   g.gain.value = gain;
-  src.connect(f).connect(g).connect((master || a.destination));
+  src.connect(f).connect(g).connect((master || speaker(a)));
   src.start();
 }
 function tone(freq, sec, gain, type = 'sine', glide = 0) {
@@ -101,7 +102,7 @@ function tone(freq, sec, gain, type = 'sine', glide = 0) {
   if (glide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * glide), a.currentTime + sec);
   g.gain.setValueAtTime(gain, a.currentTime);
   g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + sec);
-  o.connect(g).connect((master || a.destination));
+  o.connect(g).connect((master || speaker(a)));
   o.start();
   o.stop(a.currentTime + sec + 0.02);
 }
@@ -119,9 +120,9 @@ export const sfx = {
     if (sample('ball/pingpong-paddle', { gain: (0.55 + 0.45 * q) * (smash ? 1.2 : 1), rate: (smash ? 0.86 : 0.96 + 0.08 * q) * (slow ? 0.7 : 1) })) return;
     fb('hit');
     // 속이 빈 셀룰로이드 공: 높고 짧은 '틱' + 라켓 나무판 '톡'
-    modal(actx, (master || actx.destination), [[3900, 1, 0.025], [6100, 0.5, 0.018], [1450, 0.6, 0.05]], { gain: 0.35 + q * 0.25, pitch: r });
-    grit(actx, (master || actx.destination), { sec: 0.012, freq: 7000, q: 0.7, gain: 0.25 });
-    if (smash) modal(actx, (master || actx.destination), [[520, 1, 0.09]], { gain: 0.4, drop: 0.3 });
+    modal(actx, (master || speaker(actx)), [[3900, 1, 0.025], [6100, 0.5, 0.018], [1450, 0.6, 0.05]], { gain: 0.35 + q * 0.25, pitch: r });
+    grit(actx, (master || speaker(actx)), { sec: 0.012, freq: 7000, q: 0.7, gain: 0.25 });
+    if (smash) modal(actx, (master || speaker(actx)), [[520, 1, 0.09]], { gain: 0.4, drop: 0.3 });
   },
   bounce(vol = 1) {
     if (sample('ball/pingpong-table', { gain: 0.8 * vol })) return;
@@ -160,7 +161,7 @@ export const sfx = {
       if (sample('ui/success', { gain: 0.7 })) { sample('crowd/cheer-small', { gain: 0.4, when: 0.08 }); return true; }
     } else if (sample('crowd/aww', { gain: 0.5 })) return true;
     fb('point');
-    const m = (f, d, w) => marimba(actx, (master || actx.destination), f, { when: w });
+    const m = (f, d, w) => marimba(actx, (master || speaker(actx)), f, { when: w });
     if (good) phrase(587, [[0, 0.5], [4, 0.5], [7, 1]], 220, m);
     else phrase(440, [[3, 0.5], [0, 1]], 200, m);
   },
@@ -175,7 +176,7 @@ export const sfx = {
     if (!ready()) return;
     if (sample('ui/fanfare-win', { gain: 0.7 })) return;
     fb('win');
-    phrase(587, [[0, 0.5], [2, 0.5], [4, 0.5], [7, 0.5], [9, 0.5], [12, 0.5], [9, 0.5], [12, 1.5]], 260, (f, d, w) => marimba(actx, (master || actx.destination), f, { when: w }));
+    phrase(587, [[0, 0.5], [2, 0.5], [4, 0.5], [7, 0.5], [9, 0.5], [12, 0.5], [9, 0.5], [12, 1.5]], 260, (f, d, w) => marimba(actx, (master || speaker(actx)), f, { when: w }));
   },
   start() {
     if (!ready()) return;
@@ -190,8 +191,8 @@ export const sfx = {
     if (!ready()) return;
     if (sample('ui/pop', { gain: 0.5 })) return;
     fb('join');
-    marimba(actx, (master || actx.destination), 1175);
-    marimba(actx, (master || actx.destination), 1568, { when: 0.09 });
+    marimba(actx, (master || speaker(actx)), 1175);
+    marimba(actx, (master || speaker(actx)), 1568, { when: 0.09 });
   }
 };
 

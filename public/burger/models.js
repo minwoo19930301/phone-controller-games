@@ -687,7 +687,7 @@ export function bunBottomGeometry(D = 0.46, H = 0.07, segs = 24, lite = false) {
   const R = D / 2;
   // lite: 위 뚜껑(패티에 가려짐)을 빼고 둘레만
   const g = lathe(lite ? [[0, 0], [R - 0.03, 0], [R - 0.008, 0.012], [R, H * 0.55], [R - 0.01, H - 0.008], [R - 0.05, H]] : [[0, 0], [R - 0.03, 0], [R - 0.008, 0.012], [R, H * 0.55], [R - 0.01, H - 0.008], [R - 0.03, H], [0, H]], segs);
-  return tint(g, '#F0C27F', { vary: 0.08, scale: 0.08, dark: (x, y) => (y < H * 0.4 ? 0.82 : 1) });
+  return tint(g, '#E1AB62', { vary: 0.12, scale: 0.044, dark: (x, y) => (y < H * 0.4 ? 0.82 : 1) });
 }
 export function bunTopGeometry(D = 0.47, H = 0.115, seeds = 22, seed = 5, segs = 24) {
   const R = D / 2;
@@ -701,7 +701,7 @@ export function bunTopGeometry(D = 0.47, H = 0.115, seeds = 22, seed = 5, segs =
     pos.setY(i, y * (1 + 0.06 * Math.sin(x * 9 + 1) + 0.04 * Math.cos(z * 11)));
   }
   g.computeVertexNormals();
-  tint(g, '#E0A458', { vary: 0.06, scale: 0.06, dark: (x, y) => (y < 0.02 ? 1.12 : 0.92 + 0.18 * (y / H)) });
+  tint(g, '#CE7C36', { vary: 0.16, scale: 0.04, dark: (x, y) => (y < 0.02 ? 1.36 : 1.1 - 0.21 * (y / H)) });
   const parts = [g];
   const r = rng(seed);
   for (let k = 0; k < seeds; k++) {

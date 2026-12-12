@@ -1,3 +1,4 @@
+import { Structure, surface } from '/common/sport-venues.js';
 // 탁구 3D 모델: 라켓(블레이드·러버·손잡이·엣지 테이프·배지), 공, 테이블·네트, 넘김식 점수판, 경기장.
 // 라켓은 모든 화면에서 가까이 보이는 주인공 소품이라 겹판 나무 옆면, 러버 돌기 결, 스펀지 단면까지 만듭니다.
 import * as THREE from 'three';
@@ -701,7 +702,7 @@ function tableTopMaterial() {
   const W = TABLE.halfW * 2;
   // 윗면: 파란 바탕 + 2cm 흰 선(가장자리) + 3mm 가운데 선. 캔버스 가로 = x(폭), 세로 = z(길이)
   const topTex = tex(canvas(1024, 1840, (c, w, h) => {
-    c.fillStyle = '#1f4fa3';
+    c.fillStyle = '#1c4a85';
     c.fillRect(0, 0, w, h);
     const img = c.getImageData(0, 0, w, h);
     const d = img.data;
@@ -729,7 +730,11 @@ function tableTopMaterial() {
   }));
   topTex.anisotropy = 16;
   tableTopMat = new THREE.MeshPhysicalMaterial({ map: topTex, roughness: 0.48, clearcoat: 0.18, clearcoatRoughness: 0.32 });
-  return tableTopMat;
+  return surface(tableTopMat, `
+    float chalk = dot(grain,vec3(.10,.04,.04));
+    float edge = smoothstep(.9,1.37,abs(p.y));
+    diffuseColor.rgb *= 1. + chalk - .09*edge;
+  `);
 }
 
 // 기하 조각 도우미: 둥근 상자·원기둥을 만들어 돌리고 옮긴 뒤 같은 재질끼리 mergeAll 로 합칩니다.
@@ -1213,7 +1218,13 @@ export function makeArena(tableXs) {
     c[3] = 255;
   }), true, true);
   courtTex.repeat.set(4, 8);
-  const courtMat = new THREE.MeshPhysicalMaterial({ map: courtTex, roughness: 0.62, clearcoat: 0.3, clearcoatRoughness: 0.38 });
+  const courtMat = new THREE.MeshPhysicalMaterial({ map: courtTex, roughness: .66, clearcoat: .24, clearcoatRoughness: .41 });
+  surface(courtMat, `
+    float scuff = dot(grain, vec3(.23,.11,.04)) + dot(weather, vec3(.12,.06,.06));
+    float spill = smoothstep(1.6,5.8,abs(p.y));
+    float seam = smoothstep(.486,.5,abs(fract(p.x/1.5)-.5));
+    diffuseColor.rgb *= 1. + scuff - .19*spill - seam*.051;
+  `);
   for (const tx of tableXs) {
     const court = new THREE.Mesh(new THREE.PlaneGeometry(courtW, courtL), courtMat);
     court.rotation.x = -Math.PI / 2;
@@ -1278,6 +1289,17 @@ export function makeArena(tableXs) {
   const nosing = [];
   // 통로(의자 없는 세로 길): 관중석을 몇 덩어리로 나눕니다
   const aisles = [xMin + 5.2, (xMin + xMax) / 2, xMax - 5.2];
+  const rails = new Structure();
+  for (const side of [-1, 1]) for (const x of aisles) {
+    for (let i = 0; i < tiers; ++i) {
+      const z = side * (8.9 + i * .85);
+      const y = .45 + i * .42;
+      rails.lamp(0xffcb82, x, y - .09, z - side * .44, .31, .034, .03);
+      if (i % 2 === 0) rails.pole(0x8f9eac, x, y + .47, z, .022, .94);
+      rails.beam(0xb8c8d7, x, y + .94, z, .044, .055, .96, 0, -side * Math.atan(.42 / .85));
+    }
+  }
+  rails.build(g, 'Aisle lighting');
   const inAisle = (x) => aisles.some((ax) => Math.abs(x - ax) < 0.5);
   for (const sz of [-1, 1]) {
     for (let i = 0; i < tiers; i++) {

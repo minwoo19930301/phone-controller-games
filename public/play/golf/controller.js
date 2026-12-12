@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 import { CLUBS as BAG } from '/golf/clubs.js';
 import { createSwingCapture, synthSwing, feedSwing } from './swing-capture.js';
 import { resolveSwingSpeed } from './swing-speed.mjs';
@@ -313,7 +314,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     o.frequency.value = 2400;
     g.gain.setValueAtTime(0.4, a.currentTime);
     g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.25);
-    o.connect(g).connect(a.destination);
+    o.connect(g).connect(speaker(a));
     o.start();
     o.stop(a.currentTime + 0.3);
   }

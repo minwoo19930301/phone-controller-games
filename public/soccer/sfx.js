@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 동네 축구 소리: 실제 녹음(/common/sfx, createSamples)을 먼저 틀고, 못 받았으면 조용한 합성음으로 대신합니다.
 // 호루라기(perc/whistle-*), 킥(soccer/kick), 바운스(ball/tennis-bounce), 관중 함성·탄식(crowd/*)과 경기장 웅성거림 고리(crowd/murmur-loop, 실제 축구장 녹음).
 import { createSamples } from '/common/samples.js';
@@ -18,7 +19,7 @@ export function audio() {
       master = actx.createDynamicsCompressor();
       master.threshold.value = -14; master.ratio.value = 5;
       const g = actx.createGain(); g.gain.value = 0.9;
-      master.connect(g); g.connect(actx.destination);
+      master.connect(g); g.connect(speaker(actx));
       smp = createSamples(actx, master);
       actx.addEventListener('statechange', chipUpdate);
       smp.preload(PRELOAD);

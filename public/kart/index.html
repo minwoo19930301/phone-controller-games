@@ -1,66 +1,40 @@
 <!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0a0d18">
-<title>카트 레이스</title>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07101a"><link rel="icon" href="data:,"><title>SECTOR ZERO · Spielberg</title>
 <script src="/common/i18n-wait.js"></script>
 <link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
-<link rel="stylesheet" href="/vendor/anton/index.css">
 <link rel="stylesheet" href="style.css">
-<script type="importmap">
-{ "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
-</script>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js","three/addons/":"/vendor/three-addons/"}}</script>
 </head>
 <body>
 <canvas id="cv"></canvas>
-<div id="views" class="views"></div>
-<div id="join" class="join hidden"><img id="qrMini" alt="중간 참가 QR"><div><span>중간 참가</span><b id="codeMini">----</b></div></div>
-
-<section id="lobby" class="screen">
-  <div class="lang-box" id="langBox"></div>
-  <div class="lobby">
-    <div class="lobby-copy">
-      <h1 class="wordmark">KART<br>RACE</h1>
-      <p class="lede">폰을 가로로 들고 핸들처럼 기울여요.</p>
-      <div class="slots" id="slots"></div>
-      <div class="set-wrap">
-        <div id="setBox"></div>
-      </div>
-      <div class="tut-box" id="tutBox"></div>
-      <div class="hint keys"><span id="hintReady" data-i18n="off">폰에서 <b>준비</b>를 누르면 출발해요</span><span class="dev-hint hidden" id="devHint"> <span class="dot"></span> <kbd>Enter</kbd></span></div>
+<div id="views"></div><div id="lights" hidden><i></i><i></i><i></i><i></i><i></i></div>
+<section id="lobby">
+  <div id="langBox"></div>
+  <div class="intro">
+    <div class="brand"><i></i> SECTOR ZERO</div>
+    <h1>SPIELBERG</h1>
+    <div class="meta"><i></i> AUSTRIA &nbsp; / &nbsp; 4.318 KM &nbsp; / &nbsp; 10 TURNS</div>
+    <p>폰을 가로로 들고 핸들처럼 기울여요.</p>
+    <div class="entry"><div id="ticket"><img id="qr" alt="QR"><b id="code">----</b></div>
+     <div class="options"><div id="slots"></div><div id="setBox"></div><div id="tutBox"></div></div>
     </div>
-    <div class="qr-card">
-      <img id="qr" alt="참가 QR">
-      <div class="qr-code"><span>방 코드</span><b id="code">----</b></div>
-      <div class="qr-url" id="url"></div>
-      <div class="qr-warn hidden" id="warn">https 주소로 열어 주세요</div>
-    </div>
+    <div id="url"></div>
+    <div id="hint">폰에서 <b>준비</b>를 누르면 출발해요</div>
+    <div id="buttons"><button id="keyboard">키보드로 시작</button><button id="demo">시범 주행</button></div>
   </div>
-  <div class="msg" id="msg"></div>
-<div class="sound-chip hidden" id="soundChip">화면을 한 번 눌러 소리 켜기</div>
+  <div id="loading"><b id="loadLabel">주행 준비 중</b> <span id="pct"></span><progress value="0" max="1"></progress></div>
 </section>
-
-<section id="over" class="screen hidden">
-  <div class="over">
-    <div class="eyebrow">FINAL</div>
-    <h1 class="wordmark sm">레이스 결과</h1>
-    <div class="over-meta" id="overMeta"></div>
-    <div class="podium" id="podium"></div>
-    <div class="over-set" id="overSet"></div>
-    <div class="hint"><span id="hintAgain" data-i18n="off">폰에서 <b>다시 하기</b>를 누르면 출발해요</span></div>
-  </div>
-</section>
-
-<section id="replaced" class="screen hidden">
-  <div class="over"><h1 class="wordmark sm">다른 화면에서 열었어요</h1></div>
-</section>
-
+<div id="join" hidden><img id="qrMini" alt="QR"><span>중간 참가</span><b id="codeMini"></b></div>
+<section id="over" hidden><div class="report">
+ <div class="brand"><i></i> SECTOR ZERO</div><h2>레이스 결과</h2>
+ <div id="podium"></div><p id="again">폰에서 다시 하기를 누르면 출발해요</p><button id="againBtn">다시 주행</button><button id="home">처음으로</button>
+</div></section>
+<button id="return" hidden>돌아가기</button>
+<div id="replaced" hidden>다른 화면에서 열었어요</div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common/ready.js"></script>
 <script type="module" src="/kart/i18n.js"></script>
-<script type="module" src="/common/i18n-common.js"></script>
 <script type="module" src="game.js"></script>
-</body>
-</html>
+</body></html>

@@ -1,7 +1,9 @@
 // 퍼팅 챌린지 3D 장면: 맑은 하늘, 조각한 그린(잔디 줄무늬·프린지·벙커), 컵과 깃대, 퍼팅하는 골퍼, 공, 경사 보기.
 import * as THREE from 'three';
+import { clubhouse, clubhouseSite } from './lodge.js';
+import { addGrove, enhanceTurf, panorama } from '/golf/nature.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -77,18 +79,6 @@ const blobTex = tex(canvas(128, 128, (g, w, h) => {
   r.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = r;
   g.fillRect(0, 0, w, h);
-}));
-const cloudTex = tex(canvas(512, 256, (g, w, h) => {
-  for (let i = 0; i < 28; i++) {
-    const x = w * (0.16 + Math.random() * 0.68);
-    const y = h * (0.42 + Math.random() * 0.28);
-    const r = 36 + Math.random() * 72;
-    const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, 'rgba(255,255,255,.55)');
-    gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr;
-    g.fillRect(0, 0, w, h);
-  }
 }));
 // 잔디 결(가까이서 보이는 잔결). 범프로만 씁니다.
 const grainTex = (() => {
@@ -386,7 +376,7 @@ function paintGround(hole, trees, sunDir) {
 }
 
 // 나무 자리(홀마다 씨앗이 달라 모양이 바뀝니다)
-function treeSpots(hole) {
+function treeSpots(hole, lodge) {
   const r = rng(hole.seed * 97 + 5);
   const out = [];
   const cx = hole.center.x;
@@ -402,207 +392,17 @@ function treeSpots(hole) {
     const back = -(bx * Math.sin(hole.axis) + bz * Math.cos(hole.axis));
     const side = Math.abs(bx * Math.cos(hole.axis) - bz * Math.sin(hole.axis));
     if (back > 0 && side < 9 && back < 40) continue;
+    // Leave a sight line to the terrace and a gap behind the flag.
+    if (Math.hypot(x - lodge.x, z - lodge.z) < 12) continue;
+    const forward = -back;
+    const right = -bx * Math.cos(hole.axis) + bz * Math.sin(hole.axis);
+    if (forward > 0 && right > -.17 * forward && right < .56 * forward && forward < 70) continue;
     if (hole.greenValue(x, z) < 2.4) continue;
     out.push({ x, z, y: hole.height(x, z), pine: r() < 0.42, s: 0.85 + r() * 0.65, rot: r() * Math.PI * 2, tint: r() });
   }
   return out;
 }
 
-// 잔디 포기(러프 가까이에서 낮은 카메라에 보이는 풀잎)
-function tuftGeometry() {
-  const pos = [];
-  const col = [];
-  const blades = 6;
-  for (let i = 0; i < blades; i++) {
-    const a = (i / blades) * Math.PI * 2 + i * 0.7;
-    const lean = 0.25 + (i % 3) * 0.12;
-    const h = 0.07 + (i % 4) * 0.022;
-    const w = 0.008;
-    const ox = Math.cos(a) * 0.012;
-    const oz = Math.sin(a) * 0.012;
-    const tx = ox + Math.cos(a) * lean * h;
-    const tz = oz + Math.sin(a) * lean * h;
-    const px = -Math.sin(a) * w;
-    const pz = Math.cos(a) * w;
-    pos.push(ox - px, 0, oz - pz, ox + px, 0, oz + pz, tx, h, tz);
-    col.push(0.45, 0.55, 0.45, 0.45, 0.55, 0.45, 1.15, 1.2, 1.05);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
-// ---------- 나무 ----------
-// 소나무: 가지 층마다 끝이 들쭉날쭉하게 처진 치마(위·가지 끝은 밝고 안쪽·아랫면은 어둡게, 꼭짓점 색).
-// 인스턴스 색(나무마다 다른 초록)이 꼭짓점 색에 곱해집니다.
-function pineGeometry(tiers = 6, seg = 18, seed = 7, simple = false) {
-  const r = rng(seed);
-  const pos = [];
-  const col = [];
-  const idx = [];
-  for (let k = 0; k < tiers; k++) {
-    const t = k / (tiers - 1);
-    const R = 2.75 - t * 2.05;
-    const y0 = 2.0 + t * 6.1;
-    const hh = 2.5 - t * 0.85;
-    const base = pos.length / 3;
-    // 고리: 0 꼭대기, 1 가운데, 2 가지 끝(처짐), 3 아랫면 안쪽
-    const rings = [
-      { r: 0.0, y: hh, c: 0.95 },
-      { r: 0.5, y: hh * 0.5, c: 0.85 },
-      { r: 1.0, y: 0.0, c: 1.15 },
-      { r: 0.42, y: 0.32, c: 0.32 }
-    ];
-    if (simple) rings.splice(1, 1); // 먼 숲: 가운데 고리 없이
-    const phase = r() * 6.28;
-    for (const ring of rings) {
-      for (let i = 0; i <= seg; i++) {
-        const a = (i / seg) * Math.PI * 2 + phase;
-        const tip = ring.r === 1.0 ? (i % 2 ? 1 : 0.78) * (0.92 + 0.16 * r()) : 1;
-        const rr = ring.r * R * tip;
-        const droop = ring.r === 1.0 ? (i % 2 ? -0.22 : 0.06) * R * 0.35 : 0;
-        pos.push(Math.cos(a) * rr, y0 + ring.y + droop + (ring.r ? (r() - 0.5) * 0.12 : 0), Math.sin(a) * rr);
-        const c = ring.c * (ring.r === 1.0 && i % 2 ? 1.08 : 1) * (0.94 + r() * 0.12);
-        col.push(c * 0.96, c, c * 0.9);
-      }
-    }
-    const row = seg + 1;
-    for (let j = 0; j < rings.length - 1; j++) {
-      for (let i = 0; i < seg; i++) {
-        const a = base + j * row + i;
-        const b = a + row;
-        idx.push(a, a + 1, b, a + 1, b + 1, b);
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  // 층 꼭대기 쪽 법선을 위로 조금 모아 빛을 부드럽게(가지 덩어리처럼)
-  const n = g.attributes.normal;
-  for (let i = 0; i < n.count; i++) {
-    const ny = n.getY(i);
-    n.setY(i, ny * 0.7 + 0.3);
-  }
-  for (let i = 0; i < n.count; i++) {
-    const l = Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) || 1;
-    n.setXYZ(i, n.getX(i) / l, n.getY(i) / l, n.getZ(i) / l);
-  }
-  return g;
-}
-// 활엽수 수관: 겹친 공 셋을 잎 덩어리처럼 울퉁불퉁하게(여러 겹 노이즈) 부풀리고, 아래·안쪽은 어둡게
-function canopyGeometry(detail = 3, seed = 5) {
-  const blobs = [[0, 5.9, 0, 2.95], [1.4, 5.25, 0.55, 2.05], [-1.15, 5.5, -0.75, 2.15]];
-  const geos = blobs.map(([x, y, z, rad], bi) => {
-    const g = new THREE.IcosahedronGeometry(rad, detail);
-    const p = g.attributes.position;
-    const c = [];
-    for (let i = 0; i < p.count; i++) {
-      const v = V(p.getX(i), p.getY(i), p.getZ(i));
-      const d = v.clone().normalize();
-      const nz = Math.sin(d.x * 7.1 + bi) * Math.cos(d.y * 6.3) * Math.sin(d.z * 7.7 + bi * 2) * 0.09 +
-        Math.sin(d.x * 17 + d.z * 13) * Math.cos(d.y * 15 + d.x * 5) * 0.045 +
-        (vnoise(d.x * 3 + 10 + bi, d.z * 3 + d.y * 2, seed) - 0.5) * 0.22;
-      v.multiplyScalar(1 + nz);
-      v.y *= 0.86;
-      p.setXYZ(i, v.x + x, v.y + y, v.z + z);
-      // 밝기: 위·바깥 밝게, 아래 어둡게, 파인 곳 어둡게(잎 덩어리 사이 그늘)
-      const up = d.y * 0.5 + 0.5;
-      const k = (0.42 + up * 0.62) * (0.8 + nz * 2.2);
-      c.push(k * 0.95, k, k * 0.88);
-    }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    g.deleteAttribute('uv');
-    g.deleteAttribute('normal');
-    return mergeVertices(g, 1e-4);
-  });
-  const g = mergeGeometries(geos);
-  g.computeVertexNormals();
-  return g;
-}
-// 줄기: 뿌리 쪽이 넓게 퍼지고 살짝 휜 원기둥(껍질 결 텍스처)
-function trunkGeometry(seg = 12, rows = 6) {
-  const g = new THREE.CylinderGeometry(0.15, 0.3, 3.6, seg, rows, true).translate(0, 1.8, 0);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i);
-    const flare = 1 + Math.max(0, 0.5 - y) * 0.9;
-    const a = Math.atan2(p.getZ(i), p.getX(i));
-    const lump = 1 + Math.sin(a * 5) * 0.06 * Math.max(0, 0.6 - y);
-    p.setX(i, p.getX(i) * flare * lump + Math.sin(y * 0.9) * 0.05);
-    p.setZ(i, p.getZ(i) * flare * lump);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-let barkTexC = null;
-function barkTexture() {
-  if (barkTexC) return barkTexC;
-  const c = canvas(128, 256, (g, w, h) => {
-    g.fillStyle = '#5b4231';
-    g.fillRect(0, 0, w, h);
-    const r = rng(77);
-    for (let i = 0; i < 260; i++) {
-      const x = r() * w;
-      const y = r() * h;
-      const l = 20 + r() * 60;
-      g.strokeStyle = r() < 0.5 ? `rgba(30,20,14,${0.25 + r() * 0.35})` : `rgba(150,120,95,${0.12 + r() * 0.18})`;
-      g.lineWidth = 1 + r() * 3;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.bezierCurveTo(x + (r() - 0.5) * 6, y + l * 0.3, x + (r() - 0.5) * 6, y + l * 0.6, x + (r() - 0.5) * 4, y + l);
-      g.stroke();
-    }
-  });
-  barkTexC = tex(c);
-  barkTexC.wrapS = barkTexC.wrapT = THREE.RepeatWrapping;
-  barkTexC.repeat.set(2, 2);
-  return barkTexC;
-}
-// 잎 결(수관·소나무 겉에 작은 얼룩과 범프)
-let leafTexC = null;
-function leafTexture() {
-  if (leafTexC) return leafTexC;
-  const c = canvas(256, 256, (g, w, h) => {
-    g.fillStyle = '#c8c8c8';
-    g.fillRect(0, 0, w, h);
-    const r = rng(31);
-    for (let i = 0; i < 1400; i++) {
-      const x = r() * w;
-      const y = r() * h;
-      const s = 2 + r() * 6;
-      const v = Math.floor(120 + r() * 135);
-      g.fillStyle = `rgb(${v},${v},${v})`;
-      g.beginPath();
-      g.ellipse(x, y, s, s * 0.55, r() * 3.14, 0, Math.PI * 2);
-      g.fill();
-    }
-  });
-  leafTexC = tex(c, false);
-  leafTexC.wrapS = leafTexC.wrapT = THREE.RepeatWrapping;
-  return leafTexC;
-}
-// 세계 좌표로 잎 결을 입히는 셰이더 조각(수관은 uv 가 없어서 삼면 투영)
-function leafy(mat, scale = 1.3) {
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.leafMap = { value: leafTexture() };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeafP;\nvarying vec3 vLeafN;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n{ vec4 lp = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nlp = instanceMatrix * lp;\n#endif\nvec3 ln = objectNormal;\n#ifdef USE_INSTANCING\nln = mat3(instanceMatrix) * ln;\n#endif\nvLeafP = (modelMatrix * lp).xyz; vLeafN = normalize(mat3(modelMatrix) * ln); }');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D leafMap;\nvarying vec3 vLeafP;\nvarying vec3 vLeafN;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-{ vec3 bw = pow(abs(vLeafN), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
-  float lf = texture2D(leafMap, vLeafP.zy * ${scale.toFixed(2)}).r * bw.x + texture2D(leafMap, vLeafP.xz * ${scale.toFixed(2)}).r * bw.y + texture2D(leafMap, vLeafP.xy * ${scale.toFixed(2)}).r * bw.z;
-  diffuseColor.rgb *= 0.55 + lf * 0.7; }`);
-  };
-  mat.customProgramCacheKey = () => 'leafy' + scale;
-  return mat;
-}
-
-// 경사 보기 화살표(꺾쇠)
 function chevronGeometry() {
   const s = new THREE.Shape();
   s.moveTo(-0.075, -0.025);
@@ -883,20 +683,21 @@ export function createScene(cv) {
   su.mieCoefficient.value = 0.004;
   su.mieDirectionalG.value = 0.82;
   su.sunPosition.value.copy(sun);
-  scene.add(sky);
+  panorama(scene, 'putting');
   {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
-    const sky2 = new Sky();
-    sky2.scale.setScalar(5000);
-    for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) sky2.material.uniforms[k].value = su[k].value;
-    sky2.material.uniforms.sunPosition.value.copy(sun);
-    envScene.add(sky2);
+    envScene.add(sky);
     const ground = new THREE.Mesh(new THREE.CircleGeometry(4000, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#3f6b33' }));
     ground.position.y = -5;
     envScene.add(ground);
     scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-    scene.environmentIntensity = 0.7;
+    scene.environmentIntensity = 0.43;
+    ground.geometry.dispose();
+    ground.material.dispose();
+    sky.geometry.dispose();
+    sky.material.dispose();
+    pmrem.dispose();
   }
   const hemi = new THREE.HemisphereLight('#d8ecff', '#4d6b35', 0.85);
   scene.add(hemi);
@@ -923,34 +724,6 @@ export function createScene(cv) {
     c.near = 1;
     c.far = 140;
     c.updateProjectionMatrix();
-  }
-
-  // 구름
-  for (let i = 0; i < 16; i++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.7 + Math.random() * 0.25, depthWrite: false, fog: false }));
-    const a = Math.random() * Math.PI * 2;
-    const r = 900 + Math.random() * 900;
-    s.position.set(Math.sin(a) * r, 200 + Math.random() * 260, Math.cos(a) * r);
-    const w = 500 + Math.random() * 700;
-    s.scale.set(w, w * 0.45, 1);
-    scene.add(s);
-  }
-  // 먼 산
-  {
-    const mats = [std('#7393a4', 1, { flatShading: true }), std('#809dab', 1, { flatShading: true }), std('#62849a', 1, { flatShading: true })];
-    for (let i = 0; i < 22; i++) {
-      const a = (i / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
-      const r = 800 + Math.random() * 500;
-      const geo = new THREE.ConeGeometry(150 + Math.random() * 220, 80 + Math.random() * 160, 7, 3);
-      const pos = geo.attributes.position;
-      for (let k = 0; k < pos.count; k++) {
-        if (pos.getY(k) > -geo.parameters.height / 2 + 1) pos.setX(k, pos.getX(k) * (0.85 + Math.random() * 0.3));
-      }
-      geo.computeVertexNormals();
-      const m = new THREE.Mesh(geo, mats[i % 3]);
-      m.position.set(Math.sin(a) * r, geo.parameters.height / 2 - 12, Math.cos(a) * r);
-      scene.add(m);
-    }
   }
 
   // 홀마다 다시 만드는 것들
@@ -1238,8 +1011,9 @@ export function createScene(cv) {
     for (const g of disposeList) g.dispose();
     disposeList.length = 0;
     holeGroup.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
       if (o.material && o.material !== heatMat && o.material !== chevMat) {
-        if (o.material.map && o.material.map !== roughTile) o.material.map.dispose();
+        if (o.material.map && !o.material.map.userData.sharedLandscape && o.material.map !== roughTile) o.material.map.dispose();
         o.material.dispose();
       }
     });
@@ -1250,7 +1024,22 @@ export function createScene(cv) {
     const gcx = h.center.x;
     const gcz = h.center.z;
 
-    const trees = treeSpots(h);
+    const site = clubhouseSite(h);
+    const lodge = clubhouse(site);
+    holeGroup.add(lodge);
+    for (const mesh of lodge.children) disposeList.push(mesh.geometry);
+    const trees = treeSpots(h, site);
+    // Low planting follows the terrace, with a break at the entrance.
+    const borders = [];
+    const rnd = rng(h.seed * 29);
+    for (let i = 0; i < 38; i++) {
+      const side = (i % 2 ? -1 : 1) * (1.8 + i * .21);
+      const front = 5.86 + rnd() * 1.82;
+      const x = site.x + side * Math.cos(site.turn) - front * Math.sin(site.turn);
+      const z = site.z - side * Math.sin(site.turn) - front * Math.cos(site.turn);
+      borders.push({ x, z, y: h.height(x, z), r: rnd() * 6, s: .98 + rnd() * 1.12, tint: rnd() });
+    }
+    disposeList.push(addGrove(holeGroup, 'shrub', borders).geometry);
     // 안쪽 바닥(그린 둘레 48m)
     {
       const groundTex = paintGround(h, trees, sun);
@@ -1269,7 +1058,7 @@ export function createScene(cv) {
       grain.repeat.set(2 * IN_HALF * 1.6, 2 * IN_HALF * 1.6);
       grain.needsUpdate = true;
       const mat = patch(new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.9, bumpMap: grain, bumpScale: 1.2 }), false);
-      const ground = new THREE.Mesh(geo, mat);
+      const ground = new THREE.Mesh(geo, enhanceTurf(mat));
       ground.receiveShadow = true;
       holeGroup.add(ground);
       disposeList.push(geo, grain);
@@ -1304,74 +1093,14 @@ export function createScene(cv) {
       geo.computeVertexNormals();
       const outer = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: roughTile, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
       outer.receiveShadow = true;
+      enhanceTurf(outer.material);
       holeGroup.add(outer);
       disposeList.push(geo);
     }
-    // 나무
-    {
-      // 거리 단계: 그린 가운데에서 가까운 나무(약 4분의 1)는 촘촘하게, 먼 나무는 면을 줄인 모양으로(실루엣은 같음)
-      const nearR = 44;
-      const isNear = (t) => Math.hypot(t.x - gcx, t.z - gcz) < nearR;
-      const near = trees.filter(isNear);
-      const farT = trees.filter((t) => !isNear(t));
-      const pineGeo = pineGeometry(6, 14, 7);
-      const pineGeoFar = pineGeometry(4, 10, 7);
-      const leafGeo = canopyGeometry(2, 5);
-      const leafGeoFar = canopyGeometry(1, 5);
-      const trunkGeo = trunkGeometry(12, 6);
-      const trunkGeoFar = trunkGeometry(8, 3);
-      const mk = (geo, mat, list, colorFn) => {
-        const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
-        m.count = list.length;
-        const o = new THREE.Object3D();
-        const c = new THREE.Color();
-        list.forEach((t, i) => {
-          o.position.set(t.x, t.y - 0.2, t.z);
-          o.rotation.set(0, t.rot, 0);
-          o.scale.setScalar(t.s);
-          o.updateMatrix();
-          m.setMatrixAt(i, o.matrix);
-          if (colorFn) m.setColorAt(i, colorFn(t, c));
-        });
-        // 나무 그림자는 바닥 텍스처에 그려 두었고 그림자 상자도 골퍼 둘레라 그림자 패스에서 뺍니다(삼각형 절약)
-        m.castShadow = false;
-        m.receiveShadow = true;
-        holeGroup.add(m);
-        disposeList.push(geo);
-        return m;
-      };
-      const leafMat = leafy(std('#ffffff', 0.85, { vertexColors: true }), 1.6);
-      const canopyMat = leafy(std('#ffffff', 0.82, { vertexColors: true }), 1.1);
-      const barkMat = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 0.95, bumpMap: barkTexture(), bumpScale: 2.5 });
-      const pineCol = (t, c) => c.setHSL(0.33 + t.tint * 0.04, 0.48, 0.13 + t.tint * 0.06);
-      const leafCol = (t, c) => c.setHSL(0.22 + t.tint * 0.07, 0.5, 0.19 + t.tint * 0.08);
-      for (const [list, pg, lg, tg] of [[near, pineGeo, leafGeo, trunkGeo], [farT, pineGeoFar, leafGeoFar, trunkGeoFar]]) {
-        mk(pg, leafMat, list.filter((t) => t.pine), pineCol);
-        mk(lg, canopyMat, list.filter((t) => !t.pine), leafCol);
-        mk(tg, barkMat, list, null);
-      }
-      // 지평선까지 이어지는 숲 띠
-      const n = 1100;
-      const farGeo = pineGeometry(2, 7, 13, true);
-      farGeo.scale(1.45, 1.4, 1.45).translate(0, -2.2, 0);
-      const far = new THREE.InstancedMesh(farGeo, std('#ffffff', 0.95, { vertexColors: true }), n);
-      const o = new THREE.Object3D();
-      const c = new THREE.Color();
-      const r = rng(h.seed + 101);
-      for (let i = 0; i < n; i++) {
-        const a = r() * Math.PI * 2;
-        const d = 95 + Math.pow(r(), 0.7) * 260;
-        const x = gcx + Math.sin(a) * d;
-        const z = gcz + Math.cos(a) * d;
-        o.position.set(x, h.base(x, z) + Math.max(0, d - 90) * 0.12 - 0.5, z);
-        o.scale.setScalar(0.8 + r() * 1.1);
-        o.rotation.y = r() * 6;
-        o.updateMatrix();
-        far.setMatrixAt(i, o.matrix);
-        far.setColorAt(i, c.setHSL(0.3 + r() * 0.06, 0.45, 0.1 + r() * 0.07));
-      }
-      holeGroup.add(far);
-      disposeList.push(far.geometry);
+    for (const kind of ['pine', 'oak', 'canopy']) {
+      const grove = addGrove(holeGroup, kind, trees.filter(t =>
+        kind === (t.pine ? 'pine' : t.tint < .45 ? 'oak' : 'canopy')));
+      if (grove) disposeList.push(grove.geometry);
     }
     // 잔디 포기
     {
@@ -1384,22 +1113,10 @@ export function createScene(cv) {
         if (v < FRINGE + 0.08 || v > 2.6) continue;
         if (h.surface(x, z) === 'bunker') continue;
         if (r() > 1.25 - (v - FRINGE) * 0.4) continue;
-        list.push({ x, z, s: 0.7 + r() * 0.8, rot: r() * 6.28, tint: r() });
+        list.push({ x, z, y: h.heightAt(x, z), s: .63 + r() * .91, rot: r() * 6.28, tint: r() });
       }
-      const m = new THREE.InstancedMesh(tuftGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, color: '#ffffff' }), list.length);
-      const o = new THREE.Object3D();
-      const c = new THREE.Color();
-      list.forEach((t, i) => {
-        o.position.set(t.x, h.heightAt(t.x, t.z) - 0.005, t.z);
-        o.rotation.set(0, t.rot, 0);
-        o.scale.set(t.s, t.s * (0.8 + t.tint * 0.5), t.s);
-        o.updateMatrix();
-        m.setMatrixAt(i, o.matrix);
-        m.setColorAt(i, c.setRGB(0.28 + t.tint * 0.08, 0.46 + t.tint * 0.1, 0.18));
-      });
-      m.receiveShadow = true;
-      holeGroup.add(m);
-      disposeList.push(m.geometry);
+      const grass = addGrove(holeGroup, 'grass', list);
+      if (grass) disposeList.push(grass.geometry);
     }
     // 벙커 갈퀴
     if (h.bunkerInfo.length) {
@@ -1636,10 +1353,10 @@ export function createScene(cv) {
       } else {
         // 공 뒤에서 라인을 따라 홀을 봅니다. 골퍼(왼쪽)를 피해 살짝 오른쪽으로.
         const back = 3.7 + dist * 0.12;
-        const up = 1.4 + dist * 0.065;
+        const up = 1.32 + dist * 0.046;
         tPos.set(b.x - dx * back - dz * 0.45, by + up, b.z - dz * back + dx * 0.45);
         const ahead = Math.min(dist * 0.62, 8);
-        tLook.set(b.x + dx * ahead, by - 0.15, b.z + dz * ahead);
+        tLook.set(b.x + dx * ahead, by + 0.34, b.z + dz * ahead);
         tFov = 40;
         k = 2.6;
       }

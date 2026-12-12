@@ -1,3 +1,4 @@
+import { Structure, surface, pool as softShadow, firTrees, seeded as venueRand } from '/common/sport-venues.js';
 // 줄다리기 장면: 렌더러(ACES·PCF 그림자·환경 맵), 운동회 운동장, 밧줄과 양 팀 사람들의 몸짓, 먼지, 카메라 연출.
 // game.js 가 매 프레임 update(dt, view) 로 지금 상태(깃발 위치·박자·모드)를 알려 주면 여기서 그립니다.
 import * as THREE from 'three';
@@ -48,10 +49,22 @@ export function createScene(canvas) {
   scene.add(hemi);
 
   // ---------- 운동장 ----------
-  scene.add(makeGround(), makeChalk(LINE_X), makeClouds());
+  const yard = makeGround();
+  surface(yard.children[0].material, `
+    float scuff = dot(grain,vec3(.25,.21,.085)) + dot(weather,vec3(.15,.12,.06));
+    float trodden = 1. - smoothstep(.15,1.4,abs(p.y)+grain.b*.38);
+    diffuseColor.rgb *= 1. + scuff - .15*trodden;
+    diffuseColor.rgb *= vec3(.99,.94,.86);
+  `);
+  surface(yard.children[1].material, `
+    float flecks = dot(grain,vec3(.27,.37,.18)) + dot(weather,vec3(.19,.34,.19));
+    float canopy = smoothstep(13.,36.,abs(p.x)+5.*weather.b);
+    diffuseColor.rgb *= vec3(.73,.69,.8) * (1.+flecks-.25*canopy);
+  `);
+  scene.add(yard, makeChalk(LINE_X), makeClouds());
   const school = makeSchool();
   school.position.set(0, 0, -58);
-school.scale.setScalar(1.35);
+  school.scale.setScalar(1.35);
   scene.add(school);
   const gym = makeGym();
   gym.position.set(38, 0, -30);
@@ -67,6 +80,39 @@ school.scale.setScalar(1.35);
   scene.add(crowd.root);
   const trees = [[-30, -18, 1.2], [-24, -14, 1], [-19.5, -20, 1.3], [20, -16, 1.1], [26, -12, 0.95], [-36, -10, 1.3], [38, -8, 1.2], [-12, -24, 1.4], [14, -26, 1.3], [-44, -22, 1.5], [46, -20, 1.4]];
   scene.add(makeTrees(trees));
+  for (const [x, z, s] of trees) {
+    softShadow(scene, x + s, z < -12 ? -.004 : .008, z -.65*s, s*8, s*5, 0x181e0f, .77);
+  }
+  const landscape = new Structure();
+  const gardenRand = venueRand(399);
+  // 현관으로 이어지는 포석과 측면 화단. 경기는 정면 흙바닥에서만 진행한다.
+  for (let row = 0; row < 34; ++row) for (let col = -2; col <= 2; ++col) {
+    landscape.box([0xada99e, 0xbeb7a9, 0x9b9990][Math.floor(gardenRand()*3)],
+      col * 1.1, .01, -12.6 - row * 1.2, 1.085, .04, 1.18);
+  }
+  const grove = [];
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < 10; ++i) {
+      const x = sign * (6.8 + i * 4.5);
+      landscape.box(0x786e62, x, .27, -34, 4.47, .54, 2.6);
+      landscape.box(0xbab3a3, x, .55, -34, 4.48, .12, 2.72);
+      landscape.box(0x3b4c24, x, .62, -34, 4.36, .06, 2.28);
+      grove.push([x, .61, -34, 4.3 + 3.8*gardenRand()]);
+      grove.push([x + 1.6, .61, -34.15, 3.25 + 1.96*gardenRand()]);
+      if (i % 2 === 0) {
+        landscape.pole(0x3a464e, x, 2.68, -41, .083, 5.36);
+        landscape.beam(0x50595e, x, 5.42, -40.61, .15, .15, .95);
+        landscape.box(0xfaf7e5, x, 5.31, -40.29, .26, .16, .56);
+      }
+    }
+    for (let i = 0; i < 8; ++i) {
+      const x = sign * 3.24, z = -14 - 4.7 * i;
+      landscape.pole(0x424442, x, .42, z, .14, .85);
+      landscape.pole(0xdcd1ae, x, .72, z, .145, .12);
+    }
+  }
+  firTrees(scene, grove, 175);
+  landscape.build(scene, 'School courtyard');
   // 관중석 앞 울타리(앉은 아이들 뒤, 서 있는 어른들 앞)
   for (const x of [-14.3, 14.3]) {
     const f = makeFence(11.2);

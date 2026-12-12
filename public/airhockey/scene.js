@@ -1,3 +1,4 @@
+import { Structure, surface, pool } from '/common/sport-venues.js';
 // 에어하키 장면: 오락실 방 + 테이블 + 말렛·퍽. 조명(위 갓 스포트라이트·색 테두리 조명), 블룸, 카메라.
 // 경기 중 카메라는 1P 쪽 뒤 위에서 비스듬히 내려다보고, 화면 비율에 맞춰 테이블이 꽉 차게 거리를 잡습니다.
 import * as THREE from 'three';
@@ -30,7 +31,7 @@ export function createScene(cv) {
   // ---------- 조명 ----------
   scene.add(new THREE.HemisphereLight('#8f7cff', '#1a0f20', 0.35));
   // 위 갓 조명: 반사광(광택 판에 비친 램프)이 판 바깥 앞쪽에 떨어지게 조금 앞에서 비춥니다.
-  const key = new THREE.SpotLight('#fff1dc', 11, 0, 0.5, 0.75, 2);
+  const key = new THREE.SpotLight('#fff1dc', 9.6, 0, 0.5, 0.75, 2);
   key.position.set(0, 3.95, 0.85);
   key.target.position.set(0, TOP, -0.15);
   key.castShadow = true;
@@ -70,7 +71,33 @@ export function createScene(cv) {
   const cabinet = makeCabinet();
   scene.add(cabinet.group);
   const field = makePlayfield();
+  surface(field.mesh.material, `
+    float perimeter = max(smoothstep(.31,.5,abs(p.x)), smoothstep(.79,1.,abs(p.y)));
+    diffuseColor.rgb *= 1. + dot(grain,vec3(.063,.042,.015)) - .19*perimeter;
+  `);
   scene.add(field.mesh);
+  // 캐비닛 양쪽의 미끄럼 방지 발판, 금속 몰딩과 매립 조명.
+  const deck = new Structure();
+  const trim = new THREE.Group();
+  scene.add(trim);
+  pool(trim, 0, .004, 0, 2.66, 3.72, 0x050409, .92);
+  for (const side of [-1, 1]) {
+    const x = side * 1.24;
+    const color = side < 0 ? 0xe96292 : 0x5ac0db;
+    deck.beam(0x626c77, x, .015, 0, .66, .03, 3.88);
+    deck.box(0x1a2028, x, .03, 0, .613, .022, 3.82);
+    for (let i = 0; i < 58; ++i) {
+      deck.box(0x2a303c, x, .043, (i - 28.5) * .064, .49, .009, .022);
+    }
+    for (let i = 0; i < 6; i++) {
+      const z = (i - 2.5) * .63;
+      deck.lamp(color, side * 1.52, .052, z, .013, .008, .55);
+      deck.beam(0x788397, side * .965, .046, z, .032, .009, .51);
+    }
+    pool(trim, x, .054, 0, .86, 3.45, color, .14, true);
+    pool(trim, side * 1.58, .006, 0, .9, 4.3, color, .25, true);
+  }
+  deck.build(trim, 'Rubber decking');
   let rails = makeRails(GOAL);
   scene.add(rails.group);
   let goalW = GOAL;
@@ -218,7 +245,7 @@ export function createScene(cv) {
   // ---------- N각형 판(3명 이상 개인전) ----------
   // 켜면 직사각형 판·캐비닛·점수판·테이블 위 조명 갓을 숨기고 N각형 테이블을 놓습니다. 카메라는 판 전체가 들어오게 더 높이 갑니다.
   let poly = null;
-  const rectParts = [field.mesh, cabinet.group, ...consoles.map((c) => c.group)];
+  const rectParts = [trim, field.mesh, cabinet.group, ...consoles.map((c) => c.group)];
   // 방의 테이블 위 조명 갓·줄(높이 3.8m 위, 가운데)은 높아진 경기 카메라와 판 사이를 가리므로 N각형 판일 때 숨깁니다.
   const overhead = room.children.filter((o) => o.position && o.position.y > 3.8 && Math.abs(o.position.x) < 0.5 && Math.abs(o.position.z) < 1.2);
   const keyAngle = key.angle;

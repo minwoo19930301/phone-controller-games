@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 실제 악기 녹음 샘플과 WebAudio 대체 음색을 사용하는 악기 모음과 박자 스케줄러(Transport)입니다.
 // 큰 화면(자동 반주·녹화 믹스)과 폰(내 악기 소리) 모두에서 씁니다. 필요한 악기 샘플만 불러옵니다.
 //
@@ -889,7 +890,7 @@ export function createSynth({ ctx, destination, volume = 0.85, reverb = 0.9, sil
   };
   const main = mkChain();
   main.out.gain.value = volume;
-  if (!silent) main.out.connect(destination || ctx.destination);
+  if (!silent) main.out.connect(destination || speaker(ctx));
   let rec = null;
   const recChain = () => { if (!rec) { rec = mkChain(); rec.out.gain.value = volume; for (const d of taps) rec.out.connect(d); } return rec; };
   const taps = new Set();
@@ -907,7 +908,7 @@ export function createSynth({ ctx, destination, volume = 0.85, reverb = 0.9, sil
         const b = ctx.createBuffer(1, 1, ctx.sampleRate);
         const s = ctx.createBufferSource();
         s.buffer = b;
-        s.connect(ctx.destination);
+        s.connect(speaker(ctx));
         s.start();
       } catch (e) {}
       return ctx.state;

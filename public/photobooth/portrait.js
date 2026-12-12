@@ -130,13 +130,15 @@ function makeCurtain() {
     const f = Math.sin(ph);
     const z = (0.05 * f + 0.018 * Math.sin(x * 9.1 + 1.3)) * deep;
     pos.setZ(i, z);
-    const shade = 0.6 + 0.4 * (0.5 + 0.5 * f) ** 0.8;
+    const shade = 0.31 + 0.51 * (0.5 + 0.5 * f) ** 0.8;
     colors[i * 3] = colors[i * 3 + 1] = colors[i * 3 + 2] = shade;
   }
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.computeVertexNormals();
-  const m = new THREE.MeshPhysicalMaterial({ color: '#e98fa0', map: fabricTexture(), vertexColors: true, roughness: 0.82, sheen: 1, sheenRoughness: 0.42, sheenColor: new THREE.Color('#ffffff'), envMapIntensity: 0.6 });
+  const m = new THREE.MeshPhysicalMaterial({ color: '#e98fa0', map: fabricTexture(), vertexColors: true, roughness: 0.96, sheen: 0.58, sheenRoughness: 0.5, sheenColor: new THREE.Color('#e1adc3'), envMapIntensity: 0.4 });
   const mesh = new THREE.Mesh(g, m);
+  m.bumpMap = m.map;
+  m.bumpScale = 0.0015;
   mesh.receiveShadow = true;
   mesh.position.set(0, 1.45, -0.78);
   return mesh;
@@ -153,7 +155,7 @@ function init() {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Neutral 톤: ACES 는 살색을 회색빛으로 빼서(채도↓) 사람이 석고상처럼 보였습니다. 색을 지키는 쪽으로.
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = 0.935;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.info.autoReset = false;
@@ -165,8 +167,8 @@ function init() {
   pmrem.dispose();
   // 사진관 조명: 앞 위 큰 소프트박스(키) + 반대편 채움 + 뒤 테두리 빛 + 아래 반사판
   scene.add(new THREE.HemisphereLight('#fff3ea', '#4a3038', 0.16));
-  const key = new THREE.DirectionalLight('#fff1e6', 3.1); // 얼굴에 입체감이 생기게 키:채움 비를 크게
-  key.position.set(-1.9, 2.0, 1.7);
+  const key = new THREE.DirectionalLight('#ffe7d9', 2.32); // 얼굴에 입체감이 생기게 키:채움 비를 크게
+  key.position.set(-1.55, 2.52, 2.03);
   key.target.position.set(0, 1.35, 0);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
@@ -175,18 +177,36 @@ function init() {
   key.shadow.normalBias = 0.015;
   key.shadow.radius = 6;
   scene.add(key, key.target);
-  const fill = new THREE.DirectionalLight('#e4eeff', 0.14);
+  const fill = new THREE.DirectionalLight('#c4dcff', 0.49);
   fill.position.set(2.2, 1.5, 1.6);
   scene.add(fill);
-  const rim = new THREE.DirectionalLight('#ffe6f0', 1.6);
+  const rim = new THREE.DirectionalLight('#ffbc9e', 2.4);
   rim.position.set(0.9, 2.5, -2.2);
   rim.target.position.set(0, 1.4, 0);
   scene.add(rim, rim.target);
-  const bounce = new THREE.DirectionalLight('#fff2e6', 0.35);
+  const bounce = new THREE.DirectionalLight('#fff2e6', 0.20);
   bounce.position.set(0, -1, 2);
   scene.add(bounce);
   const curtain = makeCurtain();
   scene.add(curtain);
+  // 카메라 초점 뒤 커튼 가장자리에 맺힌 작은 전구의 빛망울.
+  const lens = document.createElement('canvas'); lens.width = lens.height = 96;
+  const pen = lens.getContext('2d');
+  const glow = pen.createRadialGradient(48, 48, 0, 48, 48, 48);
+  for (const [offset, opacity] of [[0, .7], [.3, .61], [.38, .88], [.45, .2], [1, 0]])
+    glow.addColorStop(offset, 'rgba(255,238,193,' + opacity + ')');
+  pen.fillStyle = glow; pen.fillRect(0, 0, 96, 96);
+  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(lens), transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, color: 0xffc79e, opacity: .87,
+  }), 40);
+  const noise = rng(423), transform = new THREE.Matrix4();
+  for (let i = 0; i < pools.count; i++) {
+    const x = (i % 2 ? 1 : -1) * (.27 + noise() * .38), size = .032 + noise() * .089;
+    transform.makeScale(size, size, 1).setPosition(x, 1.06 + noise() * 1.08, -.69);
+    pools.setMatrixAt(i, transform);
+  }
+  scene.add(pools);
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 20);
   R = { renderer, scene, camera, curtain, cv };
   return R;
@@ -577,7 +597,7 @@ export function drawPortrait(ctx, w, h, o = {}) {
     ctx.save();
     ctx.filter = `blur(${Math.max(2, Math.round(Math.min(w, h) * 0.012))}px)`;
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = 0.22;
+    ctx.globalAlpha = 0.075;
     ctx.drawImage(cv, 0, SIZE - rh, rw, rh, 0, 0, w, h);
     ctx.restore();
   }

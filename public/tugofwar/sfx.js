@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 줄다리기 소리: 공용 녹음 라이브러리(/common/samples.js)를 먼저 틀고, 못 받았을 때만 예전 합성음(큰북·구령·호루라기·환호)을 냅니다.
 // 녹음이 없는 것: 구령 "하나·둘"(한국어 낱말 녹음 없음)은 합성 목소리 그대로입니다. 영차!는 단체 "헤이!" 녹음.
 // 구령 목소리는 사람 목소리처럼 들리게 톱니파를 모음(ㅏ ㅜ ㅕ) 필터 두 개로 거르고, 음높이를 살짝 굴려서 만듭니다.
@@ -42,7 +43,7 @@ export function audio() {
       master.ratio.value = 5;
       const out = actx.createGain();
       out.gain.value = 0.9;
-      master.connect(out).connect(actx.destination);
+      master.connect(out).connect(speaker(actx));
       samples = createSamples(actx, master, { manifest: MANIFEST });
       samples.preload(GROUPS).then(() => { if (bedWanted) startBed(); });
       actx.addEventListener('statechange', syncChip);

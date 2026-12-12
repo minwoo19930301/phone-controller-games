@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 에어하키 소리: 말렛 타구음, 벽 튕김, 골문 기둥, 골(퍽 떨어지는 소리 + 버저), 카운트다운, 공기 부상 소음.
 // 실제 녹음(/common/samples.js)을 먼저 틀고, 아직 못 받았을 때만 WebAudio 합성음을 대신 냅니다.
 // 녹음이 없는 소리(골 기둥 핑, 공기 부상 소음)는 계속 합성음입니다.
@@ -18,7 +19,7 @@ function make() {
   const comp = actx.createDynamicsCompressor();
   comp.threshold.value = -10;
   comp.ratio.value = 4;
-  master.connect(comp).connect(actx.destination);
+  master.connect(comp).connect(speaker(actx));
   samples = createSamples(actx, master);
   actx.addEventListener('statechange', refreshChip);
 }

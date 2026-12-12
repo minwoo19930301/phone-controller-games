@@ -3,6 +3,7 @@
 // 움직이지 않는 것은 재질별로 하나로 합쳐(40m 구간마다 한 덩어리) 그리기 호출을 줄입니다.
 // 색 차이·때·녹은 꼭짓점 색으로, 판 무늬·글자는 캔버스 질감으로 넣습니다.
 import * as THREE from 'three';
+import { Structure, surface } from '/common/sport-venues.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { t as tr } from '/common/i18n.js';
 import './i18n.js';
@@ -915,6 +916,25 @@ export function makeWorld() {
     leaf: new THREE.MeshStandardMaterial({ ...VC, roughness: 0.7, side: THREE.DoubleSide }),
     blob: new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
   };
+  // 물기가 밴 차도와 쇼핑몰 바닥의 입자, 보행로와 벽 아래쪽 먼지.
+  M.asphalt.roughness = .63;
+  surface(M.asphalt, `
+    float aggregate = dot(grain,vec3(.36,.27,.15)) + dot(weather,vec3(.15,.13,.19));
+    float damp = smoothstep(.09,.35,grain.b*.38 + weather.g*.73 + weather.b*.5);
+    float gutter = smoothstep(3.7,4.99,abs(p.x));
+    diffuseColor.rgb *= (1. + aggregate - damp*.35 - .23*gutter);
+    diffuseColor.rgb += vec3(.003,.006,.011)*damp;
+  `);
+  surface(M.tile, `
+    float wear = dot(grain,vec3(.17,.10,.08)) + dot(weather,vec3(.17,.14,.10));
+    float edge = smoothstep(2.,8.,abs(p.x));
+    diffuseColor.rgb *= 1. + wear - .22*edge;
+  `);
+  surface(M.concrete, `
+    float mottling = dot(grain,vec3(.30,.19,.13)) + dot(weather,vec3(.15,.12,.13));
+    float damp = 1. - smoothstep(.0,1.2,abs(vVenueWorld.y)+.35*grain.b);
+    diffuseColor.rgb *= 1. + mottling - .15*damp;
+  `);
   M.blob.color.set('#ffffff');
   // 바닥 접촉 그림자(땅에 붙은 둥근 그늘)
   const blobQ = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -1445,6 +1465,55 @@ export function makeWorld() {
 
   // ---------- 합치기 ----------
   B.build(g, M, { chunk: 40 });
+
+  // 건물 입면의 배수관과 창호, 연석 조명. 장식 난수는 기존 장면과 독립적이다.
+  const detail = seeded(3707);
+  const street = new Structure();
+  for (const sign of [-1, 1]) {
+    for (let z = 6; z > STAGE_Z[1] + 5; z -= 8) {
+      const x = sign * 7.86;
+      street.pole(0x6c716e, x, 7.85, z, .079, 8);
+      street.beam(0x5f6769, x, 7.74, z, .18, .14, 8.0);
+      for (const y of [4.35, 6.55, 8.45, 10.3]) {
+        street.beam(0x384453, x, y, z, .49, .085, .22);
+      }
+      const ac = z - 1.2;
+      street.box(0x8a9090, x, 4.52, ac, .65, .83, 1.16);
+      for (let j = -3; j <= 3; ++j) street.beam(0x263240, x - sign * .33, 4.52 + j * .088, ac, .068, .056, .92);
+      street.beam(0x59626c, sign * 5.0, .13, z, .047, .14, .84);
+      street.lamp(sign > 0 ? 0x94754d : 0x527894, sign * 4.97, .144, z, .024, .056, .58);
+      street.lamp(detail() < .55 ? 0xd2a461 : 0x6893a9, x - sign * .16, 3.8, z - 2.75, .12, .085, 2.37);
+    }
+  }
+  street.build(g, 'Street detail');
+  // 상가 천장의 채광창 프레임과 양측 간접 조명.
+  const arcade = new Structure();
+  for (let z = STAGE_Z[1] - 3; z > STAGE_Z[2] + 2; z -= 4) {
+    arcade.beam(0x707b80, 0, 6.76, z, 18.72, .16, .23);
+    for (let i = -4; i <= 4; ++i) {
+      arcade.beam(0x36434c, i * 2, 6.98, z, .15, .29, 4);
+      if (Math.abs(i) === 3) arcade.lamp(0x577885, i * 2, 6.73, z, .11, .047, 3.7);
+    }
+    for (const sign of [-1, 1]) {
+      arcade.beam(0x82786f, sign*8.12, 4.29, z, .34, .24, 4);
+      arcade.lamp(0xb88a54, sign*7.96, 4.18, z, .1, .053, 3.6);
+    }
+  }
+  arcade.build(g, 'Atrium glazing');
+  // 지하 주차장의 천장 설비와 콘크리트 이음매.
+  const garage = new Structure();
+  for (let z = STAGE_Z[2] - 3; z > STAGE_Z[3] + 2; z -= 6) {
+    const y = GH(z);
+    garage.beam(0x525860, 0, y - .37, z, 21.75, .13, .14);
+    for (const s of [-1, 1]) {
+      garage.beam(0x524239, s * 5.5, y - .24, z, .44, .24, 6);
+      garage.pole(0x56626a, s * 5.12, y - .26, z, .095, 6, Math.PI/2);
+      garage.beam(0x777169, s * 10.93, 1.3, z, .12, .084, 6);
+      garage.lamp(detail() < .8 ? 0xb2824c : 0x493e37, s*5.5, y - .48, z, .2, .07, 1.7);
+      garage.lamp(0x76634d, s*10.85, .31, z, .06, .075, .66);
+    }
+  }
+  garage.build(g, 'Parking ventilation');
   g.userData.fireCones = fireCones;
   g.userData.materials = M;
   return { group: g, lights };

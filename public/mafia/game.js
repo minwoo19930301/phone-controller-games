@@ -1,3 +1,4 @@
+import { speaker, soundEnabled } from '/common/sound-output.js';
 // 마피아 게임(마피아) 큰 화면: 진행자 역할을 합니다. 규칙은 logic.mjs, 장면은 scene.js.
 // 폰 → 화면: act(밤 행동) vote(투표) verdict(찬반) chat(채팅) seen(역할 확인) calibrate(접속 알림) start_game(준비)
 // 화면 → 폰: game_state(공개 상태) you(그 사람만 아는 정보) chat(채팅 줄) check(경찰 조사 결과) result(최종 결과) cue(짧은 안내)
@@ -80,7 +81,7 @@ function tone(freq, dur = 0.3, type = 'sine', gain = 0.12, delay = 0) {
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(actx.destination);
+  o.connect(g).connect(speaker(actx));
   o.start(t0);
   o.stop(t0 + dur + 0.05);
 }
@@ -98,7 +99,7 @@ const sfx = {
 // ---------- 나레이션 ----------
 const SPEECH = { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP', zh: 'zh-CN' };
 function speak(text) {
-  if (!settings.get('voice') || !('speechSynthesis' in window)) return;
+  if (!soundEnabled() || !settings.get('voice') || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);

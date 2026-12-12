@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 배스 낚시 큰 화면 소리. 파일 없이 WebAudio 로 만듭니다(물소리, 새소리, 풍덩, 톡톡, 드랙, 줄 끊김, 잡았다).
 import { modal, grit, organ, marimba, bell, chip, pluck, brass, phrase } from '/common/voice.js';
 import { createSamples } from '/common/samples.js';
@@ -24,7 +25,7 @@ export function audio() {
     comp.ratio.value = 4;
     master = actx.createGain();
     master.gain.value = 0.9;
-    master.connect(comp).connect(actx.destination);
+    master.connect(comp).connect(speaker(actx));
     noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;

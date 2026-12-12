@@ -101,3 +101,14 @@ kbd { background: rgba(255,255,255,.15); padding: 2px 8px; border-radius: 6px; }
 
 .grid.many .pc { width: 118px; } .grid.many .pc svg { width: 84px; height: 100px; } .grid.many .pc .nm { font-size: 15px; }
 .centercol { overflow: hidden; }
+
+/* Card table, printed stationery and glancing light from a Blender still. */
+body { background:linear-gradient(95deg, #100d1aef, #190e29a6 45%, #2a133711 76%), url('./tabletop.jpg') center / cover; }
+.bg { display:none }
+#lobby .lobby-copy { padding-left:2.5vw; }
+#lobby .wordmark { text-shadow:0 4px 18px #0904138a; }
+#lobby .lede { color:#ebe1fd; text-shadow:0 2px 4px #04020f; }
+#lobby .note { border-radius:3px; transform:rotate(-9deg) translateY(-.18em); box-shadow:0 1px #dbb832, 1px 3px #fff198,1px 4px #deae1d, 3px 8px 11px #0009; }
+#lobby .qr-card { border-radius:8px; box-shadow:0 1px #baa,1px 3px #fffdf6,2px 5px #c0b6a8, 8px 16px 35px #02010ab5; }
+.hud { background:linear-gradient(105deg,#10091beb,#201028d6); }
+.qbox { border-radius:6px; background:linear-gradient(165deg,#fffef8,#f6edd7); box-shadow:0 2px #cfc4b4,1px 4px #fffae9,1px 6px #c6bbaa,3px 12px 24px #0008; }

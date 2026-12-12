@@ -41,7 +41,7 @@ class Kit {
     for (const [mat, list] of kit.bins) for (const g of list) { const c = g.clone(); if (m) c.applyMatrix4(m); if (!this.bins.has(mat)) this.bins.set(mat, []); this.bins.get(mat).push(c); }
     return this;
   }
-  build({ shadow = true, receive = false } = {}) {
+  build({ shadow = true, receive = true } = {}) {
     const grp = new THREE.Group();
     for (const [mat, list] of this.bins) {
       const mesh = new THREE.Mesh(mergeGeometries(list, false), mat);
@@ -118,16 +118,16 @@ function canvasTex(w, h, draw, repeat) {
 // 가문비나무 앞판: 길이 방향으로 곧게 뻗은 촘촘한 결
 const spruceTex = () => canvasTex(256, 256, (g, w, h) => {
   const gr = g.createLinearGradient(0, 0, w, 0);
-  gr.addColorStop(0, '#b0561c'); gr.addColorStop(0.5, '#c8742c'); gr.addColorStop(1, '#b0561c');
+  gr.addColorStop(0, '#762c12'); gr.addColorStop(0.5, '#a64918'); gr.addColorStop(1, '#78250a');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
   for (let x = 0; x < w; x += 2) { g.fillStyle = `rgba(70,24,6,${0.1 + rnd() * 0.22})`; g.fillRect(x + rnd(), 0, 0.8 + rnd() * 0.6, h); }
   const sh = g.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, 170);
-  sh.addColorStop(0, 'rgba(255,190,90,.22)'); sh.addColorStop(1, 'rgba(60,14,0,.38)');
+  sh.addColorStop(0, 'rgba(239,152,64,.20)'); sh.addColorStop(1, 'rgba(45,9,0,.47)');
   g.fillStyle = sh; g.fillRect(0, 0, w, h);
 });
 // 단풍나무 뒤판·옆판: 가로로 일렁이는 호랑이 무늬
 const mapleTex = () => canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#a04a18'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#7e3011'; g.fillRect(0, 0, w, h);
   for (let y = 0; y < h; y += 5) {
     g.fillStyle = `rgba(${rnd() < 0.5 ? '255,170,80' : '50,14,2'},${0.1 + rnd() * 0.2})`;
     g.beginPath();
@@ -140,10 +140,15 @@ const mapleTex = () => canvasTex(256, 256, (g, w, h) => {
 // 악보: 오선 네 단과 음표
 const scoreTex = () => canvasTex(512, 360, (g, w, h) => {
   g.fillStyle = '#efe7d2'; g.fillRect(0, 0, w, h);
-  g.fillStyle = 'rgba(120,100,60,.10)'; g.fillRect(w / 2 - 3, 0, 6, h); // 가운데 접힌 자국
+  const crease = g.createLinearGradient(w / 2 - 24, 0, w / 2 + 24, 0);
+  crease.addColorStop(0, 'rgba(70,50,36,0)');
+  crease.addColorStop(0.5, 'rgba(70,50,36,.5)');
+  crease.addColorStop(1, 'rgba(70,50,36,0)');
+  g.fillStyle = crease; g.fillRect(0, 0, w, h);
   for (const x0 of [22, w / 2 + 14]) {
     const pw = w / 2 - 36;
-    g.fillStyle = '#2a2622'; g.fillRect(x0 + pw * 0.2, 16, pw * 0.6, 5);
+    g.fillStyle = '#2a2622'; g.font = 'italic 14px serif';
+    g.fillText(x0 === 22 ? 'Allegro con brio' : 'Cantabile', x0 + 2, 24);
     for (let s = 0; s < 5; s++) {
       const y0 = 46 + s * 62;
       g.strokeStyle = '#3b352e'; g.lineWidth = 1;
@@ -168,9 +173,10 @@ let MATS = null;
 export function propMaterials() {
   if (MATS) return MATS;
   const P = THREE.MeshPhysicalMaterial, S = THREE.MeshStandardMaterial;
+  const spruce = spruceTex(), maple = mapleTex();
   MATS = {
-    top: new P({ map: spruceTex(), roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.18 }),
-    back: new P({ map: mapleTex(), roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.2 }),
+    top: new P({ map: spruce, bumpMap: spruce, bumpScale: 0.0004, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.21 }),
+    back: new P({ map: maple, bumpMap: maple, bumpScale: 0.00055, roughness: 0.34, clearcoat: 0.88, clearcoatRoughness: 0.2 }),
     varnish: new P({ color: 0x8a3a12, roughness: 0.34, clearcoat: 0.9, clearcoatRoughness: 0.22 }),
     maple: new S({ color: 0xc79a5c, roughness: 0.55 }),
     ebony: new S({ color: 0x0c0a0a, roughness: 0.3, envMapIntensity: 1.2 }),
@@ -194,7 +200,7 @@ export function propMaterials() {
     ivory: new S({ color: 0xf5f1e6, roughness: 0.32 }),
     felt: new S({ color: 0x9a1420, roughness: 0.95 }),
     feltW: new S({ color: 0xe9e4d6, roughness: 1 }),
-    head: new P({ color: 0xefe8d4, roughness: 0.55, sheen: 0.4, sheenRoughness: 0.6 }),
+    head: new P({ color: 0xb5a991, roughness: 0.71, sheen: 0.4, sheenRoughness: 0.6 }),
     shellRed: new P({ color: 0x5c0d16, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.1 }),
     shellWood: new P({ color: 0x6a3312, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 }),
     gold: new S({ color: 0xcfa24a, metalness: 1, roughness: 0.3, envMapIntensity: 1.4 }),
@@ -203,7 +209,7 @@ export function propMaterials() {
     stringR: new S({ color: 0xb3261e, roughness: 0.5 }),
     stringB: new S({ color: 0x1c2a52, roughness: 0.5 }),
     wire: new S({ color: 0xb98a55, metalness: 1, roughness: 0.4 }),
-    frame: new S({ color: 0x0e0e11, metalness: 0.7, roughness: 0.35 }),
+    frame: new S({ color: 0x282429, metalness: 0.65, roughness: 0.33 }),
     fabric: new S({ color: 0x15131a, roughness: 0.96 }),
     paper: new S({ map: scoreTex(), roughness: 0.95 }),
     cork: new S({ color: 0xb98958, roughness: 0.9 }),
@@ -1016,7 +1022,20 @@ function buildStand(h = 1.05) {
   D.add(M.frame, box(0.52, 0.012, 0.05), { p: [0, -0.166, 0.025] });
   D.add(M.frame, box(0.52, 0.02, 0.008), { p: [0, -0.158, 0.052] });
   for (const sx of [-1, 1]) D.add(M.frame, box(0.008, 0.34, 0.018), { p: [sx * 0.258, 0, 0.006] });
-  D.add(M.paper, new THREE.PlaneGeometry(0.46, 0.31), { p: [0, 0.0, 0.0045], r: [0, 0, 0] });
+  // 접어 둔 두 페이지와 기울기 조절 힌지, 클립형 보면등
+  const pages = new THREE.PlaneGeometry(0.46, 0.31, 28, 1);
+  const page = pages.attributes.position;
+  for (let k = 0; k < page.count; k++) {
+    const x = Math.abs(page.getX(k));
+    page.setZ(k, 0.005 + 0.012 * Math.sin(x * Math.PI / 0.23));
+  }
+  pages.computeVertexNormals();
+  D.add(M.paper, pages);
+  D.add(M.frame, box(0.052, 0.132, 0.015), { p: [0, -0.065, -0.011] });
+  D.add(M.frame, cyl(0.015, 0.015, 0.097), { p: [0, -0.096, -0.024], r: [0, 0, Math.PI / 2] });
+  D.add(M.frame, tube([[0, -0.06, -0.024], [0, 0.137, -0.017], [0, 0.188, 0.009], [0, 0.19, 0.049]], 0.005, 6));
+  D.add(M.frame, box(0.164, 0.018, 0.036), { p: [0, 0.189, 0.054] });
+  D.add(M.paper, box(0.148, 0.004, 0.021), { p: [0, 0.179, 0.05] });
   K.merge(D, { p: [0, cy, 0], r: [tilt, 0, 0] });
   return K.build();
 }

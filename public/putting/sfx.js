@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 큰 화면 소리. 퍼터 톡·컵·립 아웃·박수와 환호·탄성·알림은 실제 녹음(/common/sfx)을 틀고, 녹음이 없는 것(구르는 소리·깃대·새소리)과
 // 못 받았을 때의 대체는 예전처럼 WebAudio 합성음입니다. 내보내는 이름(audio, getCtx, sfx.*)은 그대로입니다.
 import { modal, grit, organ, marimba, bell, chip, pluck, brass, phrase } from '/common/voice.js';
@@ -19,7 +20,7 @@ export function audio() {
     master = actx.createGain();
     master.gain.value = 0.9;
     const comp = actx.createDynamicsCompressor();
-    master.connect(comp).connect(actx.destination);
+    master.connect(comp).connect(speaker(actx));
     real = createGolfSfx(actx, { master });
     real.sam.preload(PRELOAD); // 소리가 잠겨 있어도 받아 두기는 됩니다
   }

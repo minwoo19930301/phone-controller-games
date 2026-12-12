@@ -75,10 +75,10 @@ const GAMES = {
     volatile: ['move']
   },
   kart: {
-    title: '카트 레이스',
+    title: 'Sector Zero',
     play: '/play/kart/',
     max: 9, // 사람마다 화면 칸이 하나라 3x3 분할까지(9명)
-    fromController: ['drive', 'item', 'calibrate', 'start_game'],
+    fromController: ['drive', 'camera', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'result'],
     volatile: ['drive']
   },

@@ -6,7 +6,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildSalon, concertProbe, finishStage } from './salon.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { INSTRUMENTS, patternOf, T, MAX_PLAYERS } from './parts.js';
@@ -29,25 +31,24 @@ export function createHall(canvas) {
   renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.99;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x060407);
-  scene.fog = new THREE.Fog(0x060407, 34, 80);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.28;
+  scene.fog = new THREE.FogExp2(0x1c1923, 0.0125);
+  scene.environment = concertProbe(renderer);
+  scene.environmentIntensity = 0.75;
   const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 200);
-  camera.position.set(0, 7.4, 21.5);
-  const camLook = new THREE.Vector3(0, 2.7, -3.6);
+  camera.position.set(2.2, 5.28, 15.8);
+  const camLook = new THREE.Vector3(-3.1, 2.61, -3.2);
 
   // ───────── 재질 ─────────
   const M = {
     woodDark: new THREE.MeshStandardMaterial({ color: 0x3a1d0c, roughness: 0.6 }),
     brass: new THREE.MeshStandardMaterial({ color: 0xd9a63c, metalness: 1, roughness: 0.26, envMapIntensity: 1.6 }),
     stand: new THREE.MeshStandardMaterial({ color: 0x0f0f12, metalness: 0.6, roughness: 0.4 }),
-    velvet: new THREE.MeshStandardMaterial({ color: 0x7a0f1c, roughness: 0.92, side: THREE.DoubleSide }),
+    velvet: new THREE.MeshStandardMaterial({ color: 0x4d0815, roughness: 0.9, side: THREE.DoubleSide }),
     carpet: new THREE.MeshStandardMaterial({ color: 0x5e0d18, roughness: 0.95 }),
     gold: new THREE.MeshStandardMaterial({ color: 0xc89b45, metalness: 0.9, roughness: 0.35, envMapIntensity: 1.2 }),
     wall: new THREE.MeshStandardMaterial({ color: 0x2a1016, roughness: 0.85 }),
@@ -119,7 +120,7 @@ export function createHall(canvas) {
     base.position.y = STAGE_Y;
     // 윗면 카펫(가장자리가 둥글게 말림)과 금색 띠 두 줄
     const cprof = [[0, 0], [0.592, 0], [0.602, 0.006], [0.6, 0.016], [0.585, 0.02], [0, 0.02]].map(([r, y]) => new THREE.Vector2(r, y));
-    const top = new THREE.Mesh(new THREE.LatheGeometry(cprof, 64), new THREE.MeshPhysicalMaterial({ color: 0x6a0f1c, roughness: 0.95, sheen: 0.8, sheenColor: new THREE.Color(0xd8485c), sheenRoughness: 0.6 }));
+    const top = new THREE.Mesh(new THREE.LatheGeometry(cprof, 64), new THREE.MeshPhysicalMaterial({ color: 0x4a0713, roughness: 0.95, sheen: 0.8, sheenColor: new THREE.Color(0xab2e4f), sheenRoughness: 0.6 }));
     top.position.y = STAGE_Y + P;
     const band1 = new THREE.Mesh(new THREE.TorusGeometry(0.626, 0.007, 6, 64), M.gold);
     band1.rotation.x = Math.PI / 2;
@@ -143,6 +144,7 @@ export function createHall(canvas) {
       podium.add(post);
     }
     podium.add(base, top, band1, band2, rail);
+    top.receiveShadow = true;
     base.castShadow = true;
     base.receiveShadow = true;
     podium.position.set(0, 0, CZ);
@@ -170,7 +172,7 @@ export function createHall(canvas) {
       const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
       m4.compose(new THREE.Vector3(r * Math.sin(a), STAGE_Y + 4.1, CZ - r * Math.cos(a)), q, new THREE.Vector3(1, 1, 1));
       im.setMatrixAt(i, m4);
-      c.setHSL(0.065 + rand() * 0.02, 0.5, 0.3 + rand() * 0.07, THREE.SRGBColorSpace); // 나무 음향판(판마다 결이 조금씩 다름)
+      c.setHSL(0.065 + rand() * 0.02, 0.46, 0.141 + rand() * 0.045, THREE.SRGBColorSpace); // 나무 음향판(판마다 결이 조금씩 다름)
       im.setColorAt(i, c);
     }
     im.receiveShadow = true;
@@ -184,52 +186,14 @@ export function createHall(canvas) {
     const strip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 41 }, (_, i) => { const a = lerp(-80, 80, i / 40) * R; return new THREE.Vector3(12.3 * Math.sin(a), STAGE_Y + 0.12, CZ - 12.3 * Math.cos(a)); })), 80, 0.035, 6),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb066).multiplyScalar(2.2) })); // 빛 번짐 문턱보다 밝게
     scene.add(strip);
-    // 파이프 오르간
-    const pipes = 47;
-    const pg = new THREE.CylinderGeometry(0.13, 0.13, 1, 16, 1, true);
-    const pm = new THREE.InstancedMesh(pg, M.brass, pipes);
-    for (let i = 0; i < pipes; i++) {
-      const u = i / (pipes - 1) - 0.5;
-      const h = 2.2 + 5.2 * Math.pow(Math.cos(u * Math.PI * 1.9), 2) * (1 - Math.abs(u) * 0.6) + (Math.abs(u) > 0.42 ? 1.6 : 0);
-      const x = u * 11.5;
-      m4.compose(new THREE.Vector3(x, STAGE_Y + 8.4 + h / 2, CZ - 13.0 + Math.abs(u) * 1.2), new THREE.Quaternion(), new THREE.Vector3(1, h, 1));
-      pm.setMatrixAt(i, m4);
-    }
-    scene.add(pm);
-    const pcase = new THREE.Mesh(new THREE.BoxGeometry(13.5, 9, 1.2), M.woodDark);
-    pcase.position.set(0, STAGE_Y + 12.8, CZ - 13.9);
-    scene.add(pcase);
-    // 파이프 디테일: 아래 원뿔 발, 소리 구멍(윗입술), 받침 선반과 양옆 나무 탑
-    const feet = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.045, 0.55, 14), M.brass, pipes);
-    const mouths = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, 0.1, 0.05), new THREE.MeshStandardMaterial({ color: 0x1a1208, roughness: 0.8 }), pipes);
-    const lips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.17, 0.02, 0.06), M.gold, pipes);
-    for (let i = 0; i < pipes; i++) {
-      const u = i / (pipes - 1) - 0.5, x = u * 11.5, z = CZ - 13.0 + Math.abs(u) * 1.2;
-      m4.makeTranslation(x, STAGE_Y + 8.4 - 0.27, z); feet.setMatrixAt(i, m4);
-      m4.makeTranslation(x, STAGE_Y + 8.75, z + 0.115); mouths.setMatrixAt(i, m4);
-      m4.makeTranslation(x, STAGE_Y + 8.83, z + 0.12); lips.setMatrixAt(i, m4);
-    }
-    scene.add(feet, mouths, lips);
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.3, 1.9), M.woodDark);
-    shelf.position.set(0, STAGE_Y + 7.95, CZ - 13.1);
-    scene.add(shelf);
-    const shelfTrim = new THREE.Mesh(new THREE.BoxGeometry(13.3, 0.07, 1.95), M.gold);
-    shelfTrim.position.set(0, STAGE_Y + 8.12, CZ - 13.1);
-    scene.add(shelfTrim);
-    for (const sx of [-1, 1]) {
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(0.7, 8.4, 0.9), M.woodDark);
-      tower.position.set(sx * 6.6, STAGE_Y + 12.2, CZ - 12.6);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.62, 0.9, 4), M.gold);
-      cap.position.set(sx * 6.6, STAGE_Y + 16.85, CZ - 12.6);
-      cap.rotation.y = Math.PI / 4;
-      scene.add(tower, cap);
-    }
   }
+  // 파이프 오르간과 무대 조명
+  const salon = buildSalon(scene, CZ, M);
   // 무대 위 음향 반사판: 천장에 매달린 휜 나무판과 그 사이 작은 조명
   {
-    const pg = new THREE.CylinderGeometry(9, 9, 3.1, 24, 1, true, -0.19, 0.38);
+    const pg = new THREE.CylinderGeometry(9, 9, 3.1, 24, 1, true, Math.PI / 2 - 0.19, 0.38);
     pg.rotateZ(Math.PI / 2);
-    pg.translate(0, 9, 0); // 아래로 볼록한 얇은 판(원통의 윗조각을 뒤집어 씀)
+    pg.translate(0, -9, 0); // 아래로 볼록한 얇은 판(원통의 윗조각을 뒤집어 씀)
     const pm = new THREE.MeshStandardMaterial({ color: 0xb9753a, roughness: 0.45, side: THREE.DoubleSide, envMapIntensity: 0.5 });
     const lamp = new THREE.SphereGeometry(0.09, 10, 8), lm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe1b0).multiplyScalar(2.5) });
     const wire = new THREE.CylinderGeometry(0.012, 0.012, 4, 5);
@@ -239,7 +203,7 @@ export function createHall(canvas) {
     for (let r = 0; r < 3; r++) for (let c = -2; c <= 2; c++) {
       e.set(-0.16 - r * 0.07, 0, -c * 0.06);
       gm.compose(new THREE.Vector3(c * 4.3, STAGE_Y + 11.6 + r * 0.9 + Math.abs(c) * 0.25, CZ - 8.5 + r * 4.4), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(1, 1, 1));
-      parts.panel.push(pg.clone().applyMatrix4(lm4.makeRotationX(Math.PI).setPosition(0, 9.05, 0)).applyMatrix4(gm));
+      parts.panel.push(pg.clone().applyMatrix4(lm4.makeRotationX(Math.PI).setPosition(0, 0.05, 0)).applyMatrix4(gm));
       for (const dx of [-1.35, 1.35]) parts.wire.push(wire.clone().translate(dx, 2.1, 0).applyMatrix4(gm));
       parts.lamp.push(lamp.clone().translate(0, -0.12, 0).applyMatrix4(gm));
     }
@@ -441,7 +405,7 @@ export function createHall(canvas) {
         m4.compose(new THREE.Vector3(p.x + (rand() - 0.5) * 0.04, p.y, p.z + 0.06), q, new THREE.Vector3(s, s, s));
         im.setMatrixAt(j, m4);
       });
-      im.frustumCulled = false;
+      im.computeBoundingSphere();
       scene.add(im);
     });
     // 객석 바닥(계단)
@@ -453,7 +417,7 @@ export function createHall(canvas) {
 
   // ───────── 사람 ─────────
   // 단원·지휘자·독창자는 공통 사람 키트(/common/human.js)로 만듭니다. 사람마다 SkinnedMesh 하나(뼈 56개, 손가락 포함)에 얼굴·머리카락·옷이 붙어 있습니다.
-  // 평소엔 mid 단계, 지휘자와 1~4P 가 맡은 단원은 가까이 찍히므로 hero 단계로 바꿔 끼웁니다(setTier).
+  // 지휘자와 앞줄 수석, 사람이 맡은 단원은 가까이 찍히므로 hero 단계로 바꿔 끼웁니다(setTier).
   // 악기는 단원 그룹(g)에 두고, 손은 악기에 붙인 표시(Object3D)를 IK 로 따라갑니다(손이 악기를 따라가야 고리가 생기지 않음).
   // 채·지휘봉·캐스터네츠처럼 손에 쥐는 것만 손 소켓에 답니다.
   // 사람 모양 고르기는 따로 굴리는 난수(무대 배치 난수 순서를 흐트리지 않게)
@@ -461,9 +425,9 @@ export function createHall(canvas) {
   const CHAIR_SEAT = 0.48; // props.chair 쿠션 윗면
   const BENCH_SEAT = 0.51; // 피아노 의자 쿠션 윗면
   // 무대 조명이 세서 아주 밝은 피부는 흰 마네킹처럼 뜹니다. 가장 밝은 톤을 한 단계 낮춥니다
-  const SKIN_TONES = ['#e3b494', '#dcaa86', '#cf9874', '#b9845e', '#9c6a48', '#6e4630'];
+  const SKIN_TONES = ['#d1997c', '#cd896c', '#bc8263', '#a97356', '#89583e', '#704732'];
   const HAIR_C = ['#1c1410', '#2b1d14', '#3b2618', '#5a3a22', '#8a5a32', '#b88a52'];
-  const CONCERT = '#0d0c10'; // 연주복 검정(아주 조금 푸른 기)
+  const CONCERT = '#17171c'; // 연주복 검정(아주 조금 푸른 기)
   // 연주복: 남자는 검은 재킷·흰 셔츠·검은 넥타이, 여자 연주자는 검은 재킷·검은 블라우스(선 사람은 치마), 여자 독창자는 붉은 드레스
   function personSpec({ kind, woman, stand, skin, hair, seed }) {
     const r = rand2;
@@ -479,7 +443,7 @@ export function createHall(canvas) {
     if (singer && woman) style = 'bun';
     const shoes = { type: 'dress', color: '#0f0d0d' };
     let outfit;
-    if (singer && woman) outfit = { top: { type: 'tank', color: '#8e1529' }, bottom: { type: 'trousers', color: '#5e0c1a' }, shoes: { type: 'dress', color: '#2a0d12' } }; // 아래는 긴 드레스 치마(addGown)가 덮음
+    if (singer && woman) outfit = { top: { type: 'tshirt', color: '#810e22' }, bottom: { type: 'trousers', color: '#5e0c1a' }, shoes: { type: 'dress', color: '#2a0d12' } }; // 아래는 긴 드레스 치마(addGown)가 덮음
     else if (woman) outfit = { top: { type: 'jacket', color: CONCERT }, inner: '#1d1c22', tie: false, bottom: { type: stand ? 'skirt' : 'trousers', color: CONCERT }, tights: stand ? '#1b1a1d' : null, shoes };
     else outfit = { top: { type: 'jacket', color: CONCERT }, inner: '#bdb8ae', tieColor: '#0e0e11', bottom: { type: 'trousers', color: CONCERT }, shoes };
     // 독창자: 웃는 얼굴에 입만 조금 벌립니다(입 둘레가 어둡던 원인은 표정이 아니라 윗조명이라 아래 soloFills 가 채웁니다)
@@ -516,6 +480,7 @@ export function createHall(canvas) {
       if (old) old.dispose();
       darkCloth(h);
       p.wrap.add(h.root);
+      h.skin.receiveShadow = true;
       p.h = h;
       p.tier = t;
     };
@@ -595,7 +560,7 @@ export function createHall(canvas) {
 
   // 여자 독창자의 바닥까지 끌리는 공단 드레스 치마. 키트에는 긴 드레스가 없어(요청함) 골반 뼈에 다는 치마를 따로 만듭니다.
   // 허리에서 바닥까지 넓어지고, 아래로 갈수록 주름(세로 골)이 깊어집니다. 골반을 따라 살짝 흔들립니다.
-  const gownMat = new THREE.MeshPhysicalMaterial({ color: 0x8e1529, roughness: 0.4, sheen: 1, sheenColor: new THREE.Color(0xff7088), sheenRoughness: 0.32, side: THREE.DoubleSide });
+  const gownMat = new THREE.MeshPhysicalMaterial({ color: 0x750d20, roughness: 0.4, sheen: 1, sheenColor: new THREE.Color(0xed566b), sheenRoughness: 0.32, side: THREE.DoubleSide });
   const sashMat = new THREE.MeshPhysicalMaterial({ color: 0x5e0c1a, roughness: 0.3, sheen: 0.8, sheenColor: new THREE.Color(0xff8a9a), clearcoat: 0.3 });
   function addGown(p) {
     p.h.root.updateMatrixWorld(true);
@@ -629,17 +594,45 @@ export function createHall(canvas) {
     return g;
   }
 
+  // 금속 안경과 귀걸이는 머리 소켓에 연결해 고개를 돌릴 때도 얼굴을 따라갑니다.
+  const frames = [], earrings = [];
+  for (const side of [-1, 1]) {
+    frames.push(
+      new THREE.TorusGeometry(0.023, 0.00145, 6, 22).scale(1.14, 0.8, 1).rotateY(side * 0.13).translate(side * 0.033, 0.01, 0.096),
+      new THREE.CylinderGeometry(0.00145, 0.00145, 0.107, 6).rotateX(Math.PI / 2).rotateY(-side * 0.183).translate(side * 0.068, 0.018, 0.042),
+    );
+    earrings.push(
+      new THREE.SphereGeometry(0.0042, 10, 7).translate(side * 0.075, -0.022, -0.002),
+      new THREE.CylinderGeometry(0.0009, 0.0009, 0.022, 6).translate(side * 0.075, -0.033, -0.002),
+      new THREE.SphereGeometry(0.0054, 10, 7).scale(1, 1.47, 1).translate(side * 0.075, -0.045, -0.002),
+    );
+  }
+  frames.push(new THREE.CylinderGeometry(0.0013, 0.0013, 0.016, 6).rotateZ(Math.PI / 2).translate(0, 0.014, 0.1));
+  const glasses = new THREE.Mesh(mergeGeometries(frames), new THREE.MeshStandardMaterial({ color: 0x8c6649, roughness: 0.21, metalness: 0.86 }));
+  const drops = new THREE.Mesh(mergeGeometries(earrings), new THREE.MeshPhysicalMaterial({ color: 0xf9debb, metalness: 0.45, roughness: 0.25, clearcoat: 1 }));
+
   // ───────── 단원 배치 ─────────
   const musicians = [];
   const polar = (r, deg, riser) => ({ x: r * Math.sin(deg * R), y: STAGE_Y + riser, z: CZ - r * Math.cos(deg * R) });
   let seedN = 0;
+  // 첫 줄과 독주자는 카메라가 가까이 지나가므로 손과 얼굴을 세밀하게 그립니다.
+  function isPrincipal(kind, pos) {
+    if (kind === 'conductor') return pos.x === 0;
+    if (kind === 'voice') return pos.x === 2.5;
+    if (kind === 'flute' || kind === 'harp') return true;
+    if (kind === 'trumpet') return pos.x === 0;
+    return pos.y === STAGE_Y && (kind === 'piano' || kind === 'violin' ||
+      kind === 'cello' && Math.abs(pos.x) < 2.33);
+  }
   function seat(kind, pos, opts = {}) {
     const stand = Boolean(opts.stand);
     const skin = Math.floor(rand() * SKIN_TONES.length), hair = Math.floor(rand() * HAIR_C.length);
     const woman = opts.woman ?? rand() < 0.45;
     const spec = personSpec({ kind, woman, stand, skin, hair, seed: 101 + 7 * seedN++ });
-    const p = makePerson(spec, stand, kind === 'conductor' ? 'hero' : 'mid');
+    const p = makePerson(spec, stand, isPrincipal(kind, pos) ? 'hero' : 'mid');
     if (kind === 'voice' && woman) addGown(p);
+    if (kind === 'conductor' || (kind !== 'voice' && spec.seed % 5 === 1)) p.hold('head', glasses.clone());
+    else if (woman && (kind === 'voice' || spec.seed % 2)) p.hold('head', drops.clone());
     if (stand) p.pose('idle', rand() * 20);
     else p.pose('sit', rand() * 20, { seatHeight: opts.seatH ?? CHAIR_SEAT });
     const g = new THREE.Group();
@@ -955,24 +948,26 @@ export function createHall(canvas) {
   const SPARE = [...S.vio2, ...S.viola, ...S.vio1, ...S.cello, ...S.flute, ...S.horn, ...S.trumpet, ...S.trombone, ...S.dbass];
   S.organ[0].organ = true;
 
+  finishStage(stageTop, musicians, CZ);
   // ───────── 조명 ─────────
-  const hemi = new THREE.HemisphereLight(0x8090b0, 0x1a0c0c, 0.35);
+  const hemi = new THREE.HemisphereLight(0xb9caff, 0x592c1d, 0.27);
   scene.add(hemi);
   const keys = [];
-  for (const [x, y, z, c] of [[-9, 17, 11, 0xffd6a0], [0, 19, 13, 0xffe6c2], [9, 17, 11, 0xffd6a0]]) {
-    const s = new THREE.SpotLight(c, 0, 0, 0.62, 0.65, 0.9);
+  for (const [x, y, z, c] of [[-12, 14, 5, 0xb7ceff], [-4, 16, 8, 0xffe8cb], [12, 13, 4, 0xffc581]]) {
+    const s = new THREE.SpotLight(c, 0, 0, x === -4 ? 0.555 : 0.447, 0.64, 0.9);
     s.position.set(x, y, z);
-    s.target.position.set(x * 0.25, STAGE_Y, -3.5);
+    s.target.position.set(x === -4 ? 0 : x * 0.43, STAGE_Y, -2.4);
     scene.add(s, s.target);
     keys.push(s);
   }
   keys[1].castShadow = true;
   keys[1].shadow.mapSize.set(2048, 2048);
-  keys[1].shadow.bias = -0.0004;
+  keys[1].shadow.bias = -0.00012;
+  keys[1].shadow.normalBias = 0.012;
   keys[1].shadow.camera.near = 6;
   keys[1].shadow.camera.far = 50;
-  const rim = new THREE.SpotLight(0x8fb2ff, 0, 0, 0.75, 0.7, 0.9);
-  rim.position.set(0, 15, -16);
+  const rim = new THREE.SpotLight(0x8db8ff, 0, 0, 0.99, 0.52, 0.9);
+  rim.position.set(1.5, 9, -10.32);
   rim.target.position.set(0, STAGE_Y, 0);
   scene.add(rim, rim.target);
   const follow = new THREE.SpotLight(0xfff4e0, 0, 0, 0.13, 0.55, 0.8);
@@ -987,8 +982,8 @@ export function createHall(canvas) {
     scene.add(l, l.target);
     return l;
   });
-  const organGlow = new THREE.PointLight(0xffa860, 0, 18, 1.6);
-  organGlow.position.set(0, STAGE_Y + 9, CZ - 10.5);
+  const organGlow = new THREE.PointLight(0xffaf68, 0, 8, 1.65);
+  organGlow.position.set(0, STAGE_Y + 6.4, CZ - 8.8);
   scene.add(organGlow);
   // 사람 자리 조명(미리 10개 만들어 두고 세기만 바꿈 → 셰이더 다시 만들지 않음)
   const pSpots = PSLOTS.map(() => {
@@ -1052,14 +1047,17 @@ export function createHall(canvas) {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   // 문턱을 1 위로 둬서 조명 받은 얼굴·흰 셔츠는 번지지 않고, 전구·금관 반짝임만 번집니다
-  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.34, 0.5, 1.25);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.28, 0.39, 1.18);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  const aa = new ShaderPass(FXAAShader);
+  composer.addPass(aa);
 
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
+    aa.uniforms.resolution.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio()));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
@@ -1104,8 +1102,8 @@ export function createHall(canvas) {
       if (p.inst === 'voice') m.g.visible = true;
       updateTag(p.slot - 1, p);
     }
-    // 가까이 찍히는 사람(지휘자·1~4P 자리)은 hero 단계로, 나머지는 mid 단계로
-    for (const m of musicians) m.p.setTier(m.kind === 'conductor' || m.slot != null ? 'hero' : 'mid');
+    // 앞줄 수석과 플레이어는 더 세밀한 손과 얼굴을 씁니다.
+    for (const m of musicians) m.p.setTier(isPrincipal(m.kind, m.pos) || m.slot != null ? 'hero' : 'mid');
     // 독창자는 맡은 사람이 없으면 첫 사람만 보입니다
     S.voice.forEach((m, i) => { m.g.visible = i === 0 || m.slot != null; });
     S.cast.forEach((m, i) => { m.g.visible = i < 2 || m.slot != null; });
@@ -1434,11 +1432,11 @@ export function createHall(canvas) {
 
   // ───────── 카메라 ─────────
   // 연주 화면: 위 막대와 아래 악보 칸 사이에 악단이 꽉 차게(객석 가운데 높은 자리에서)
-  const WIDE = { pos: new THREE.Vector3(0, 6.0, 16.2), look: new THREE.Vector3(0, 1.55, -3.2) };
+  const WIDE = { pos: new THREE.Vector3(0, 5.32, 16.2), look: new THREE.Vector3(0, 1.96, -3.2) };
   const _p = new THREE.Vector3(), _l = new THREE.Vector3();
   // [시작 x,y,z, 끝 x,y,z, 보는 곳 x,y,z]
   const SECTION_SHOTS = [
-    [-4.6, 2.9, 2.6, -2.2, 2.7, 3.0, -2.6, 1.9, -1.6], // 바이올린
+    [-1.16, 2.92, 2.84, -1.31, 2.86, 1.72, -2.39, 1.91, -0.72], // 바이올린
     [-2.6, 3.9, -1.6, 2.6, 3.9, -1.6, 0, 2.5, -6.6], // 금관
     [6.6, 3.0, 4.0, 4.4, 2.8, 3.4, 6.4, 2.1, -1.0], // 하프·첼로·베이스
     [-1.5, 4.4, -3.4, 2.2, 4.4, -3.6, 1.2, 2.8, -8.8], // 타악
@@ -1500,9 +1498,9 @@ export function createHall(canvas) {
       return;
     }
     // 대기실: 천천히 돌아보기
-    const a = Math.sin(t * 0.05) * 0.32;
-    _p.set(Math.sin(a) * 23 + 3, 8.6, Math.cos(a) * 23 - 2);
-    _l.set(mode === 'lobby' ? -4.6 : 0, 2.4, -3.2);
+    const a = Math.sin(t * 0.05) * 0.235;
+    _p.set(Math.sin(a) * 17 + 2.2, 5.28, Math.cos(a) * 17.4 - 1.6);
+    _l.set(mode === 'lobby' ? -3.10 : 0, 2.61, -3.2);
   }
 
   // ───────── 그리기 ─────────
@@ -1511,26 +1509,27 @@ export function createHall(canvas) {
   function render(dt, now) {
     const t = (now - t0) / 1000;
     // 조명 분위기
-    const want = mode === 'perform' ? { key: 1, house: 0.18, rim: 1 } : mode === 'over' ? { key: 1.05, house: 0.55, rim: 0.9 } : { key: 0.62, house: 1, rim: 0.5 };
+    const want = mode === 'perform' ? { key: 1, house: 0.18, rim: 1 } : mode === 'over' ? { key: 1.05, house: 0.55, rim: 0.9 } : { key: 0.82, house: 0.77, rim: 0.72 };
     for (const k of Object.keys(lightMix)) lightMix[k] = lerp(lightMix[k], want[k], clamp(dt * 1.6, 0, 1));
-    keys.forEach((s, i) => { s.intensity = (i === 1 ? 58 : 46) * lightMix.key; });
-    rim.intensity = 34 * lightMix.rim;
-    soloFills.forEach((l, k) => { l.intensity = S.voice.some((m) => m.g.visible && (m.g.position.x > 0) === (k === 0)) ? 26 * lightMix.key : 0; });
-    hemi.intensity = 0.12 + 0.3 * lightMix.house;
+    salon.update(t, lightMix.key);
+    keys.forEach((s, i) => { s.intensity = (i === 1 ? 41 : i === 2 ? 14 : 21) * lightMix.key; });
+    rim.intensity = 30 * lightMix.rim;
+    soloFills.forEach((l, k) => { l.intensity = S.voice.some((m) => m.g.visible && (m.g.position.x > 0) === (k === 0)) ? 10 * lightMix.key : 0; });
+    hemi.intensity = 0.066 + 0.15 * lightMix.house;
     // 사람이 오르간을 치면 뒤 벽 파이프가 그 세기만큼 더 밝아집니다
-    organGlow.intensity = 10 + 30 * lightMix.key + (S.organ[0].slot != null ? 60 * clamp(S.organ[0].act || 0, 0, 1) : 0);
+    organGlow.intensity = 1.4 + 3.5 * lightMix.key + (S.organ[0].slot != null ? 12 * clamp(S.organ[0].act || 0, 0, 1) : 0);
     for (const c of chandeliers) c.material.color.setRGB(1, 0.886, 0.69).multiplyScalar(0.8 + 2.2 * lightMix.house); // 1 넘는 밝기라 빛 번짐
-    for (const cm of crowdMats) cm.color.setScalar(0.06 + 0.84 * Math.pow(lightMix.house, 1.5)); // 연주 중엔 객석 조명을 내려 관객은 무대 빛에 비친 윤곽만
+    for (const cm of crowdMats) cm.color.setScalar(0.007 + 0.13 * Math.pow(lightMix.house, 1.8)); // 연주 중엔 객석 조명을 내려 관객은 무대 빛에 비친 윤곽만
     // 입장 때 따라가는 조명
     if (intro || outro) {
-      follow.intensity = lerp(follow.intensity, 42, clamp(dt * 3, 0, 1));
+      follow.intensity = lerp(follow.intensity, 23, clamp(dt * 3, 0, 1));
       follow.target.position.copy(conductor.g.position);
     } else follow.intensity = lerp(follow.intensity, 0, clamp(dt * 2, 0, 1));
     // 구역 소리 세기 줄이기
     for (const k of Object.keys(sect)) sect[k] *= Math.exp(-dt * 2.4);
     // 단원 준비 자세(연주 시작 전엔 악기를 내리고 있음)
     const ready = mode === 'perform' ? (intro ? ease(((performance.now() - intro.t0) / 1000 - (WALK + TURN1 + BOW)) / 1.5) : 1) : mode === 'over' ? 0.4 : 0.15;
-    // 사람 자세 풀기는 CPU 를 씁니다. hero(지휘자·1~4P)는 매 프레임, 나머지는 두 프레임에 한 번(번갈아),
+    // 사람 자세 풀기는 CPU 를 씁니다. hero는 매 프레임, 나머지는 두 프레임에 한 번(번갈아),
     // 화면 밖에 있는 사람은 건너뜁니다(쌓인 시간은 다음에 한꺼번에). 악기·활도 그 사람과 같은 박자로 움직여 손과 어긋나지 않습니다.
     frameN++;
     _frus.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -1563,19 +1562,20 @@ export function createHall(canvas) {
     }
     // 사람 자리 조명·고리
     const closePlayer = closePlayerFor(t);
+    const cutaway = mode === 'perform' && !outro && t % 28 >= 3 && t % 28 < 9;
     for (let i = 0; i < PSLOTS.length; i++) {
       const m = playersBySlot.get(i + 1);
       const sp = pSpots[i], ring = rings[i];
       if (!m) continue;
       const lv = clamp(m.act || 0, 0, 1);
       const show = mode === 'lobby' || mode === 'practice' || mode === 'select' || (m.g.visible && (!intro || ready > 0.3));
-      sp.intensity = show ? (m === closePlayer ? 4 + 8 * lv : 14 + 22 * lv) : 0;
+      sp.intensity = show ? (m === closePlayer || cutaway ? 1.4 + 3 * lv : 5 + 12 * lv) : 0;
       ring.material.opacity = show ? 0.45 + 0.45 * lv : 0;
       ring.scale.setScalar(1 + lv * 0.25);
       // 이름표는 줌아웃이 거의 끝난 뒤에(가까이 지나갈 때 화면을 가리지 않게)
       const introLeft = intro ? INTRO_T - (performance.now() - intro.t0) / 1000 : 0;
-      tags[i].sp.visible = show && m.g.visible && introLeft < 0.7 && !closePlayer;
-      beams[i].material.opacity = show && m.g.visible ? 0.1 + 0.2 * lv : 0;
+      tags[i].sp.visible = show && m.g.visible && introLeft < 0.7 && !closePlayer && !cutaway;
+      beams[i].material.opacity = show && m.g.visible && !cutaway && !closePlayer ? 0.024 + 0.07 * lv : 0;
       beams[i].visible = beams[i].material.opacity > 0.001 && m !== closePlayer;
       if (m.kind === 'conductor') { const wp = m.g.position; ring.position.set(wp.x, wp.y + 0.03, wp.z); tags[i].sp.position.set(wp.x, wp.y + 2.55, wp.z); sp.target.position.copy(wp); beams[i].position.set(wp.x, wp.y + BEAM_H / 2, wp.z); }
     }
@@ -1599,6 +1599,15 @@ export function createHall(canvas) {
     camState.look.lerp(_l, k);
     camera.position.copy(camState.pos);
     camera.lookAt(camState.look);
+    // 카메라가 단원을 스칠 때 이름표가 화면을 가리지 않게 폭을 제한합니다.
+    camera.updateMatrixWorld();
+    for (const tag of tags) {
+      if (!tag.sp.visible) continue;
+      const depth = -_v1.copy(tag.sp.position).applyMatrix4(camera.matrixWorldInverse).z;
+      const width = Math.min(2.1, depth * 0.148);
+      tag.sp.visible = depth > 5;
+      if (tag.sp.visible) tag.sp.scale.set(width, width * 3 / 8, 1);
+    }
     composer.render(dt);
   }
 

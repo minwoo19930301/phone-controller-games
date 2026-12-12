@@ -1,3 +1,4 @@
+import { Structure, surface } from '/common/sport-venues.js';
 // 홈런 더비 3D 경기장. 판정은 game.js 가 하고, 여기서는 그리기만 합니다.
 // 좌표: 홈플레이트가 원점, +z 가 중견수 쪽, +x 가 좌익수 쪽(포수 뒤에서 보면 왼쪽), 단위는 m.
 import * as THREE from 'three';
@@ -47,8 +48,8 @@ function speckle(g, w, h, n, colors, size) {
 const grassTex = canvasTex(512, 512, (g, w, h) => {
   // 바둑판 모양으로 깎은 잔디. 깎은 방향이 바뀌는 경계는 칼로 자른 듯하지 않게 흐리게 섞습니다.
   // 경계가 타일 끝에서도 이어지게 4x4 칸을 크게 그려 흐린 뒤 가운데 2x2 칸만 잘라 씁니다.
-  const a = '#3c8a44';
-  const b = '#357b3d';
+  const a = '#497c41';
+  const b = '#416f37';
   const big = document.createElement('canvas');
   big.width = w * 2;
   big.height = h * 2;
@@ -171,7 +172,13 @@ function addDetail(mat, tex, scale, k) {
         { vec3 dt = texture2D(uDetail, vMapUv * uDetailS).rgb * 2.0; diffuseColor.rgb *= mix(vec3(1.0), dt, uDetailK); }`);
   };
   mat.customProgramCacheKey = () => 'bb-detail';
-  return mat;
+  return surface(mat, `
+    float flecks = dot(grain, vec3(.23,.2,.12)) + dot(weather, vec3(.12,.12,.08));
+    float poolDist = min(length(p - vec2(0.,16.)), length(abs(p) - vec2(42.,63.)));
+    float spill = smoothstep(13.,59.,poolDist);
+    diffuseColor.rgb *= (1.13 - .31*spill + flecks);
+    diffuseColor.rgb *= mix(vec3(1.04,1.,.94),vec3(.9,.98,1.07),spill);
+  `);
 }
 
 
@@ -368,12 +375,16 @@ export function createScene(canvas) {
     scene.add(m);
   }
 
-  // 내야 흙: 29m 부채꼴 + 홈 주변 원
+  // 마운드를 중심으로 흙 경계를 휘어 1·2·3루까지 잇는다.
   {
     const pts = [];
-    for (let d = -45; d <= 45; d += 3) pts.push([29 * Math.sin(d * RD), 29 * Math.cos(d * RD)]);
+    for (let d = -76; d <= 76; d += 2) {
+      pts.push([29 * Math.sin(d * RD), 18.44 + 29 * Math.cos(d * RD)]);
+    }
+    pts.push([21.65, 18.1]);
     // 홈 쪽 둥근 끝
-    for (let d = 135; d <= 225; d += 10) pts.push([5.2 * Math.sin(d * RD), 5.2 * Math.cos(d * RD)]);
+    for (let d = 78; d <= 282; d += 6) pts.push([4.2 * Math.sin(d * RD), 4.2 * Math.cos(d * RD)]);
+    pts.push([-21.65, 18.1]);
     const m = new THREE.Mesh(shapeXZ(pts), flat(addDetail(std('#ffffff', 0.95, { map: dirtTex }), dirtDetail, 10, 0.7), 1));
     m.position.y = 0.02;
     m.receiveShadow = true;
@@ -473,7 +484,7 @@ export function createScene(canvas) {
     return fenceDist(45) + 0.7 - (fenceDist(45) - 27) * (1 - Math.pow(1 - u, 1.6));
   };
   // 관중 그림은 한 번 굽고 외야 그릇·백스톱이 같이 씁니다.
-  const crowdTile = bakeCrowd(renderer, { colours: ['#d94b4b', '#f2f2f2', '#3a7bd5', '#f2c14e', '#1e3557', '#e86a3a', '#9ad1ff', '#2f2f38', '#c24b8e', '#58b368'] });
+  const crowdTile = bakeCrowd(renderer, { colours: ['#b94848', '#dedee0', '#3c6aa9', '#d1a954', '#1e3557', '#b26245', '#90b0cc', '#2f2f38', '#823d5a', '#4b7858'] });
   const BOWL_COLS = 83;
   const bowlDeg = (i) => -82 + (164 * i) / (BOWL_COLS - 1);
   // 가로 uv 는 실제 둘레 길이(가운데 0)로 줍니다. 파울 라인 쪽은 반지름이 작아 고정 반지름으로 재면 그림이 눌립니다.
@@ -509,7 +520,7 @@ export function createScene(canvas) {
     bowl([[0, 4.2], [1.4, 4.2]], 0, [0, 1], std('#1b2638', 0.8, { side: THREE.DoubleSide }));
     // 한 사람이 가로 0.55m 쯤 되게 맞춥니다.
     // 관중: 공통 키트 관중을 계단 관람석에 앉혀 한 번 구운 그림(props.js bakeCrowd)을 비탈에 바릅니다.
-    bowl([[1.4, 4.2], [26, 16.5]], 1 / crowdTile.tileW, [0, Math.hypot(24.6, 12.3) / crowdTile.tileL], new THREE.MeshLambertMaterial({ map: crowdTile.texture, emissive: '#ffffff', emissiveMap: crowdTile.texture, emissiveIntensity: 0.3, side: THREE.DoubleSide }));
+    bowl([[1.4, 4.2], [26, 16.5]], 1 / crowdTile.tileW, [0, Math.hypot(24.6, 12.3) / crowdTile.tileL], new THREE.MeshLambertMaterial({ map: crowdTile.texture, emissive: '#ffffff', emissiveMap: crowdTile.texture, emissiveIntensity: 0.19, side: THREE.DoubleSide }));
     // 맨 위 통로와 스위트 층 벽: 띠 전광판, 불 켜진 유리창, 외벽 판(props.js fasciaTextures)
     const FA = fasciaTextures();
     bowl([[26, 16.5], [27.5, 16.5], [27.5, 24]], FA.uPerM, [0, FA.v, 1], new THREE.MeshStandardMaterial({ map: FA.map, emissiveMap: FA.emissiveMap, emissive: '#ffffff', emissiveIntensity: 0.9, roughness: 0.45, metalness: 0.25, side: THREE.DoubleSide }));
@@ -521,6 +532,35 @@ export function createScene(canvas) {
     scene.add(new THREE.Mesh(new THREE.TubeGeometry(rim, 240, 0.25, 6), new THREE.MeshBasicMaterial({ color: '#9fd0ff', toneMapped: false })));
   }
 
+  // 계단과 난간을 관중석의 실제 경사에 맞춰 방사형으로 배치한다.
+  const stairs = new Structure();
+  for (let deg = -78; deg < 80; deg += 12) {
+    const yaw = deg * RD;
+    for (let i = 0; i < 30; ++i) {
+      const r = standRin(deg) + 1.81 + i * .82;
+      const p = onArc(deg, r, 4.42 + i * .41);
+      stairs.box(0x535962, p.x, p.y, p.z, 1.52, .55, .83, yaw);
+      if (i % 3 === 0) {
+        const f = onArc(deg, r - .43);
+        stairs.lamp(0xffdc9a, f.x, p.y + .17, f.z, .51, .065, .07, yaw);
+        stairs.pole(0x9eaab3, p.x, p.y + .69, p.z, .045, 1.05);
+      }
+    }
+    const mid = onArc(deg, standRin(deg) + 13.7);
+    stairs.beam(0xbfc9d3, mid.x, 11.64, mid.z, .085, .09, 27.5, yaw, -Math.atan(.5));
+  }
+  // 복층 경계의 띠 광고판과 경관등은 외야 펜스의 실제 곡률을 따라간다.
+  for (let d = -82; d < 82; d += 2) {
+    const a = onArc(d, standRin(d) + 13.4);
+    const b = onArc(d + 2, standRin(d + 2) + 13.4);
+    const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2;
+    const yaw = Math.atan2(a.z - b.z, b.x - a.x);
+    const w = a.distanceTo(b);
+    stairs.box(0x142436, x, 10.57, z, w + .08, 1.2, .34, yaw);
+    stairs.lamp(d % 8 === 0 ? 0xb68d53 : 0x4587ab, x, 10.67, z, w*.94, .18, .4, yaw);
+    stairs.beam(0x90a0b4, x, 11.23, z, w + .08, .13, .4, yaw);
+  }
+  stairs.build(scene, 'Outfield concourse');
   // 백스톱: 홈 뒤 파울 지역을 두르는 쿠션 벽, 낮은 관람석(구운 관중), 뒷벽, 홈 뒤 그물.
   // 타구를 따라가는 카메라가 홈 뒤로 물러날 때 걸리지 않게 낮게 둡니다(관람석 끝 6.6m, 뒷벽 8.5m).
   {
@@ -547,7 +587,7 @@ export function createScene(canvas) {
     };
     ring([[0, 0], [0, 3.2]], 1 / 11, [0, 1], std('#ffffff', 0.8, { side: THREE.DoubleSide, map: fenceTexture('#1b2c4f') }));
     ring([[0, 3.2], [0.8, 3.2]], 0, [0, 1], std('#1b2638', 0.8, { side: THREE.DoubleSide }));
-    ring([[0.8, 3.2], [7.5, 6.6]], 1 / crowdTile.tileW, [0, Math.hypot(6.7, 3.4) / crowdTile.tileL], new THREE.MeshLambertMaterial({ map: crowdTile.texture, emissive: '#ffffff', emissiveMap: crowdTile.texture, emissiveIntensity: 0.3, side: THREE.DoubleSide }));
+    ring([[0.8, 3.2], [7.5, 6.6]], 1 / crowdTile.tileW, [0, Math.hypot(6.7, 3.4) / crowdTile.tileL], new THREE.MeshLambertMaterial({ map: crowdTile.texture, emissive: '#ffffff', emissiveMap: crowdTile.texture, emissiveIntensity: 0.19, side: THREE.DoubleSide }));
     ring([[7.5, 6.6], [7.5, 8.5], [8.5, 8.5]], 0, [0, 0.5, 1], std('#121a28', 0.8, { side: THREE.DoubleSide }));
     const lip = new THREE.CatmullRomCurve3(Array.from({ length: 25 }, (_, i) => { const d = d0 + (i * (d1 - d0)) / 24; return onArc(d, rAt(d) - 0.05, 3.25); }));
     scene.add(new THREE.Mesh(new THREE.TubeGeometry(lip, 160, 0.09, 8), std('#ffd23a', 0.45, { emissive: '#5a4400' })));

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as M from './models.js';
+import { finishRoom, plantStreet, finishFood } from './finish.js';
 import { buildRoom, buildOutside, buildGrill, buildGrillSite, buildIsland, buildIslandSite, buildRegister, buildCashTable, buildDrive, buildDriveSite } from './shop.js';
 import { createActorSystem } from './actors.js';
 import { createChain, stepChain } from './sway.mjs';
@@ -48,7 +49,11 @@ export function createScene(canvas, { low = false } = {}) {
   bg.frustumCulled = false; bg.renderOrder = -100;
   scene.fog = new THREE.Fog(new THREE.Color('#ecd3ae'), 38, 75);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const roomLights = new RoomEnvironment();
+  const roomEnv = pmrem.fromScene(roomLights, 0.04);
+  scene.environment = roomEnv.texture;
+  roomLights.dispose();
+  pmrem.dispose();
   scene.environmentIntensity = 0.35; // 리뷰 1: 0.5 는 바닥·벽이 하얗게 떠 보였음
 
   const FOV = 40;
@@ -64,9 +69,9 @@ export function createScene(canvas, { low = false } = {}) {
   scene.add(bg);
   const hemi = new THREE.HemisphereLight('#FFF6E8', '#C79F7A', 0.3); // 채우는 빛은 낮추고 키 빛을 올려 그림자·깊이를 살림
   scene.add(hemi);
-  const KEY_I = 3.1;
+  const KEY_I = 2.09;
   const key = new THREE.DirectionalLight('#FFF1DC', KEY_I);
-  key.position.set(-8, 14, 9);
+  key.position.set(-9, 13, 5);
   key.target.position.set(0, 0, 0);
   key.castShadow = true;
   key.shadow.mapSize.set(low ? 1024 : 2048, low ? 1024 : 2048);
@@ -74,7 +79,17 @@ export function createScene(canvas, { low = false } = {}) {
   sc.left = -16; sc.right = 16; sc.top = 12; sc.bottom = -12; sc.near = 2; sc.far = 40;
   key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; key.shadow.radius = 2; // 바닥에 닿는 그림자를 진하게
   scene.add(key, key.target);
-  const pend = new THREE.PointLight('#FFC98A', 0.8, 6, 2); pend.position.set(5.0, 2.3, -1.0); scene.add(pend);
+  const pend = new THREE.PointLight('#FFC98A', 3.1, 6, 2); pend.position.set(5.0, 2.3, -1.0); scene.add(pend);
+  if (!low) {
+    for (const [x, y, z, watts, tint] of [
+      [-6, 2.03, -5.2, 6.7, '#ffd099'], [-4.8, 3.8, -.6, 7.4, '#fff5dc'],
+      [8, 3.3, 3.7, 7.6, '#ffbf76'], [8.7, 2.6, -5.8, 6.1, '#fff0c6']
+    ]) {
+      const light = new THREE.PointLight(tint, watts, 5.8, 2);
+      light.position.set(x, y, z);
+      scene.add(light);
+    }
+  }
   const grillLights = ['G1', 'G2', 'G3'].map((id) => { const l = new THREE.PointLight('#FF9A4A', 0.7, 3.5, 2); l.position.set(STATIONS[id].x, 1.4, -5.6); scene.add(l); return l; });
 
   // ================================================================
@@ -127,6 +142,7 @@ export function createScene(canvas, { low = false } = {}) {
   // ================================================================
   // 정적 가게
   // ================================================================
+  finishRoom(scene, MAT, T, low, roomEnv);
   const room = buildRoom(T, MAT);
   scene.add(room);
   // 바닥 가운데 앞쪽 둥근 가게 문양(빈 바닥 채우기, 칠한 듯 닳음)
@@ -137,6 +153,7 @@ export function createScene(canvas, { low = false } = {}) {
   }
   const outside = buildOutside(T, MAT);
   scene.add(outside);
+  plantStreet(outside);
   // 간판(빛나는 글자) + 뒤 은은한 빛
   const signMat = new THREE.MeshBasicMaterial({ map: T.sign, transparent: true, toneMapped: false, color: new THREE.Color(1.15, 1.1, 1.0) });
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.65), signMat);
@@ -337,6 +354,9 @@ export function createScene(canvas, { low = false } = {}) {
     coin: std({ vertexColors: true, metalness: 1, roughness: 0.25 }),
     part: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 0.25 })
   };
+  if (!low) {
+    for (const food of [itemMat.burger, itemMat.part, itemMat.patty]) finishFood(food);
+  }
   const mkInst = (geo, mat, n, shadow = true) => { const m = new THREE.InstancedMesh(geo, mat, n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = true; m.count = 0; scene.add(m); return m; };
   const items = {
     burger: mkInst(M.burgerGeometry(), itemMat.burger, 420),

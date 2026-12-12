@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 리듬 스텝 효과음: 공용 녹음 라이브러리(/common/samples.js)를 큰 화면에서만 틉니다.
 // 노래(합성 연주)는 그대로 두고, 그 위에 얹는 짧은 소리만 다룹니다. 샘플이 아직 안 받아졌으면 조용히 건너뜁니다(박자 소리를 합성으로 대신 만들지 않음).
 import { createSamples } from '/common/samples.js';
@@ -23,7 +24,7 @@ export function createRhythmSounds(ctx, analyser) {
   // 노래 마스터(끝날 때 볼륨을 0으로 내림)와 따로 흘려 결과 소리가 묻히지 않게 합니다. 무대 이퀄라이저는 분석기로 같이 받습니다.
   const bus = ctx.createGain();
   bus.gain.value = 1;
-  bus.connect(ctx.destination);
+  bus.connect(speaker(ctx));
   if (analyser) bus.connect(analyser);
   const sfx = createSamples(ctx, bus);
   const stat = { played: {}, missed: {} }; // 시험용: 이름별로 몇 번 틀었는지

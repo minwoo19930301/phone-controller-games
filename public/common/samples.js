@@ -1,3 +1,4 @@
+import { speaker } from './sound-output.js';
 // 실제 녹음 효과음 재생기. 종목의 AudioContext 와 마스터 노드를 받아 /common/sfx/ 의 녹음을 틀어 줍니다.
 //
 //   import { createSamples } from '/common/samples.js';
@@ -26,7 +27,7 @@ function fetchBuffer(ctx, url) {
 export function createSamples(ctx, out, { base = '/common/sfx/', manifest = SFX } = {}) {
   const ready = new Map(); // url → AudioBuffer
   const turn = new Map(); // 이름 → 다음에 틀 벌 번호
-  const dst = out || ctx.destination;
+  const dst = out || speaker(ctx);
   const files = (name) => {
     const e = manifest[name];
     if (!e) return [];

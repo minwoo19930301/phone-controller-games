@@ -1,3 +1,4 @@
+import { Structure, surface, pool } from '/common/sport-venues.js';
 // 테니스 장면: 늦은 오후 하늘(Sky), 해 그림자, 경기장 조명, 코트·네트·관중석, 선수들, 공(그림자·꼬리·타구 섬광·바운드 자국).
 // 중계 카메라 하나로 한 화면에 그립니다.
 import * as THREE from 'three';
@@ -39,7 +40,7 @@ export function createScene(cv) {
   sky2.material.uniforms.sunPosition.value.copy(sun);
   envScene.add(sky2);
   scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-  scene.environmentIntensity = 0.7;
+  scene.environmentIntensity = 0.58;
 
   const hemi = new THREE.HemisphereLight('#cfe0ff', '#4a5a48', 0.75);
   scene.add(hemi);
@@ -69,7 +70,32 @@ export function createScene(cv) {
   }
 
   // ---------- 코트·네트·경기장 ----------
-  scene.add(makeCourt());
+  const court = makeCourt();
+  surface(court.children[0].material, `
+    float edge = max(smoothstep(6.7,10.5,abs(p.x)), smoothstep(15.,20.5,abs(p.y)));
+    float rubber = dot(grain,vec3(.21,.14,.06)) + dot(weather,vec3(.14,.08,.07));
+    float baseline = 1.-smoothstep(0.,2.1,abs(abs(p.y)-12.2)+weather.g);
+    diffuseColor.rgb *= 1. + rubber - .26*edge + .08*baseline;
+  `);
+  scene.add(court);
+  // 벤치 차양과 지지대, 물통, 라켓 수납함.
+  const shelter = new Structure();
+  const bx = COURT.wallX - .75;
+  for (const side of [-1, 1]) {
+    const bz = side * 2.2;
+    for (const z of [bz - 1.42, bz + 1.42]) {
+      shelter.pole(0x9ba9b2, bx + .45, 1.14, z, .037, 2.28);
+      shelter.beam(0xb8bfc6, bx - .25, 2.26, z, 1.52, .064, .05, 0, 0, -.08);
+      shelter.beam(0xb8bfc6, bx + .13, 2.01, z, .87, .045, .045, 0, 0, -.72);
+    }
+    shelter.box(0x12374f, bx - .26, 2.35, bz, 1.61, .047, 3.22, 0, 0, -.08);
+    shelter.box(0xebe7da, bx - 1.06, 2.36, bz, .04, .12, 3.22);
+    shelter.box(0xe5e5df, bx, .23, bz + side * 1.77, .59, .46, .46);
+    shelter.box(0x256671, bx, .47, bz + side * 1.77, .62, .08, .49);
+    shelter.pole(0xafcce7, bx, .64, bz + side * 1.77, .05, .26);
+    pool(scene, bx - .08, .006, bz, 2.7, 5, 0x080d16, .64);
+  }
+  shelter.build(scene, 'Player shelters', true);
   scene.add(makeNet());
   const stadium = makeStadium();
   scene.add(stadium.group);

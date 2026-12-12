@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 테니스 소리: 라켓 타구음, 바운드, 네트, 벽, 슬로우 진입, 관중 박수·함성, 심판 콜 효과음.
 // 실제 녹음(/common/sfx)을 먼저 틀고, 아직 못 받았거나 맞는 녹음이 없는 소리만 WebAudio 합성음으로 냅니다.
 import { modal, grit, organ, marimba, bell, chip, pluck, brass, phrase } from '/common/voice.js';
@@ -18,7 +19,7 @@ export function audio() {
       actx = new AC();
       master = actx.createGain();
       master.gain.value = MASTER_GAIN;
-      master.connect(actx.destination);
+      master.connect(speaker(actx));
       samples = createSamples(actx, master);
       actx.addEventListener('statechange', updateChip);
       // 대기실에서 이 종목 소리를 미리 받아 둡니다(디코딩은 멈춘 상태에서도 됨).

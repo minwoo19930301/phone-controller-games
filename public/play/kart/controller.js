@@ -1,7 +1,5 @@
-// 카트 컨트롤러. 폰을 가로로 세워 핸들처럼 기울이고(roll), 왼쪽 브레이크를 씁니다. 가운데 어디든 누르면 아이템을 씁니다.
-// 쉬움·보통은 액셀을 저절로 밟고(큰 화면 game.js 가 정함) 오른쪽 큰 버튼이 아이템(스피드전이면 브레이크)입니다. 어려움만 오른쪽이 액셀입니다.
-// 핸들 영점은 맞추기 화면 없이 처음 가로로 가만히 쥔 자세로 저절로 잡습니다(준비 누를 때·카운트다운·경기 중). '다시 맞추기'는 선택입니다.
-//
+import { speaker } from '/common/sound-output.js';
+// Sector Zero. Shared QR, motion calibration, touch input and ready protocol.
 // 핸들 각도: deviceorientation 의 beta/gamma 로 "세계의 위쪽" 벡터를 폰 화면 평면(x 오른쪽, y 위)에 옮기고, 그 벡터의 회전각을 영점에 대해 잽니다.
 // beta/gamma 는 폰 몸체 기준 값이라 화면이 돌아가도(자동 회전) 바뀌지 않습니다. 그래서 화면 방향은 핸들 계산에 전혀 쓰지 않습니다.
 // 핸들을 오른쪽(시계 방향)으로 돌리면 +, 왼쪽이면 -. drive { steer(-1..1), gas(0/1), brake(0/1) } 를 30Hz 로 보냅니다(밀리면 버려도 되는 이벤트).
@@ -17,7 +15,7 @@ import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
 import { createSamples } from '/common/samples.js';
 import { SFX } from '/common/sfx/manifest.js';
-import { ITEM_ICONS, ITEM_NAMES, CHASE_ICON } from '/kart/icons.js';
+
 import { t, mountSwitcher } from '/common/i18n.js';
 import '/kart/i18n.js';
 
@@ -98,7 +96,7 @@ function tone(freq, sec, gain, type = 'sine', when = 0) {
   o.frequency.setValueAtTime(freq, t);
   g.gain.setValueAtTime(gain, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + sec);
-  o.connect(g).connect(a.destination);
+  o.connect(g).connect(speaker(a));
   o.start(t);
   o.stop(t + sec + 0.02);
 }
@@ -395,15 +393,9 @@ function sendDrive(force) {
 }
 setInterval(() => { sendDrive(false); tutSteerTick(); }, 33);
 
-// 오른쪽 큰 버튼의 역할: 어려움 = 액셀, 쉬움·보통 = 아이템(아이템전) 또는 브레이크(스피드전)
-function padRole() {
-  if (ps.difficulty() === 'hard') return 'gas';
-  return itemsOn() ? 'item' : 'brake';
-}
 function applyPedals() {
-  const role = padRole();
-  pedal.brake = held.l || (role === 'brake' && held.r) ? 1 : 0;
-  pedal.gas = role === 'gas' && held.r ? 1 : 0;
+  pedal.brake = held.l ? 1 : 0;
+  pedal.gas = held.r ? 1 : 0;
   $('pBrake').classList.toggle('down', Boolean(held.l));
   $('pGas').classList.toggle('down', Boolean(held.r));
   sendDrive(true);
@@ -419,8 +411,7 @@ function bindPad(el, side) {
     audio();
     try { el.setPointerCapture(e.pointerId); } catch (err) {}
     ids.add(e.pointerId);
-    if (side === 'r' && padRole() === 'item') itemTap();
-    else haptics.tick({ noFlash: true, silent: true });
+    haptics.tick({ noFlash: true, silent: true });
     set();
   });
   const up = (e) => {
@@ -438,23 +429,10 @@ const PAD_SVG = {
   gas: '<svg class="pi" viewBox="0 0 48 48"><path d="M10 26l14-14 14 14"/><path d="M10 40l14-14 14 14"/></svg>',
   brake: '<svg class="pi" viewBox="0 0 48 48"><rect x="10" y="10" width="28" height="28" rx="6"/></svg>'
 };
-// 오른쪽 큰 버튼 모양을 지금 역할·아이템 상태에 맞춥니다.
 function paintPad() {
-  const role = padRole();
-  const el = $('pGas');
-  const ico = $('pGasIco');
-  const lbl = $('pGasLbl');
-  el.className = `pedal ${role}${role === 'item' ? ` ${itemState}` : ''}${held.r ? ' down' : ''}`;
-  if (role === 'item') {
-    const kinds = Object.keys(ITEM_ICONS);
-    ico.innerHTML = itemState === 'have' && itemKind ? ITEM_ICONS[itemKind] || '' : itemState === 'roll' ? ITEM_ICONS[kinds[Math.floor(Math.random() * kinds.length)]] || '' : ITEM_ICONS.banana;
-    lbl.textContent = itemState === 'have' && itemKind ? ITEM_NAMES[itemKind] || '' : itemState === 'roll' ? '뽑는 중…' : '아이템';
-    el.setAttribute('aria-label', '아이템 쓰기');
-  } else {
-    ico.innerHTML = PAD_SVG[role];
-    lbl.textContent = role === 'gas' ? '액셀' : '브레이크';
-    el.setAttribute('aria-label', lbl.textContent);
-  }
+  $('pGasIco').innerHTML = PAD_SVG.gas;
+  $('pGas').className = 'pedal gas';
+  $('pGasLbl').textContent = state.diff === 'easy' ? 'AUTO' : t('액셀');
 }
 function releaseAll() {
   held.l = 0;
@@ -462,6 +440,7 @@ function releaseAll() {
   pedal.gas = 0;
   pedal.brake = 0;
   $('pGas').classList.remove('down');
+  slideVal = 0; Object.keys(keys).forEach(k => keys[k] = false);
   $('pBrake').classList.remove('down');
 }
 
@@ -501,7 +480,7 @@ function bindSlider(el, knob, onVal) {
 }
 bindSlider($('slide'), $('slideKnob'));
 
-// 경기 중 위쪽 이름 띠를 길게(1.2초) 누르면 영점을 다시 맞춥니다. 가운데 나머지는 모두 아이템 버튼입니다.
+// 경기 중 위쪽 이름 띠를 길게(1.2초) 누르면 영점을 다시 맞춥니다. 가운데 나머지는 모두 시점 버튼입니다.
 let holdTimer = null;
 const mid = $('mid');
 mid.querySelector('.top').addEventListener('pointerdown', () => {
@@ -511,12 +490,6 @@ mid.querySelector('.top').addEventListener('pointerdown', () => {
   }, 1200);
 });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) mid.querySelector('.top').addEventListener(ev, () => clearTimeout(holdTimer));
-mid.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('#slide') || e.target.closest('.top')) return;
-  e.preventDefault();
-  audio();
-  itemTap();
-});
 function recalibrate() {
   if (!setZero()) return false;
   if (mode === 'play' && sideways(holdLive)) { holdRace = holdLive; applyLayout(); }
@@ -547,86 +520,20 @@ function playHints() {
   else if (flatSince && now - flatSince > 800) { hintAt = now; hint('폰을 세워요'); }
 }
 
-// ---------- 아이템 ----------
-let itemState = 'none'; // none | roll | have
-let itemKind = null;
-let rollTimer = null;
-let lastRole = '';
-function paintItem() {
-  const btn = $('btnItem');
-  const on = itemsOn();
-  btn.classList.toggle('off', !on);
-  clearInterval(rollTimer);
-  rollTimer = null;
-  const lbl = $('itemLbl');
-  if (!on) {
-    btn.className = 'itembtn off';
-    $('itemIco').innerHTML = SPEED_ICON;
-    lbl.className = 'ilbl off';
-    lbl.textContent = '스피드전';
-    paintPad();
-    return;
-  }
-  btn.className = `itembtn ${itemState}`;
-  lbl.className = `ilbl ${itemState}`;
-  if (itemState === 'have' && itemKind) {
-    $('itemIco').innerHTML = ITEM_ICONS[itemKind] || '';
-    lbl.textContent = '눌러서 써요';
-  } else if (itemState === 'roll') {
-    const kinds = Object.keys(ITEM_ICONS);
-    let i = Math.floor(Math.random() * kinds.length);
-    const step = () => { i = (i + 1) % kinds.length; $('itemIco').innerHTML = ITEM_ICONS[kinds[i]]; if (padRole() === 'item') { $('pGasIco').innerHTML = ITEM_ICONS[kinds[i]]; } };
-    step();
-    rollTimer = setInterval(step, 90);
-    lbl.textContent = '뽑는 중…';
-  } else {
-    $('itemIco').innerHTML = ITEM_ICONS.banana;
-    lbl.textContent = '';
-  }
-  paintPad();
+// A reliable camera command is separate from the volatile steering samples.
+function cycleCamera() {
+  if(mode !== 'play') return;
+  send('camera', {});
+  haptics.tick({noFlash:true, silent:true});
 }
-const itemsOn = () => state.items !== false;
-// 스피드전일 때 가운데 버튼 자리: 속도계
-const SPEED_ICON = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M10 44a22 22 0 1 1 44 0" fill="none" stroke="#8fd8ff" stroke-width="5" stroke-linecap="round"/>' +
-  '<path d="M14 44h5M45 44h5M32 22v5M17 29l4 3M47 29l-4 3" stroke="#cfe9ff" stroke-width="3" stroke-linecap="round"/>' +
-  '<path d="M32 44l11-13" stroke="#ffd23a" stroke-width="4.5" stroke-linecap="round"/><circle cx="32" cy="44" r="5" fill="#ffd23a"/></svg>';
-function setItem(st, kind) {
-  itemState = st;
-  itemKind = kind || null;
-  paintItem();
-}
-function fireItem() {
-  if (mode !== 'play' || itemState !== 'have') return false;
-  send('item', {});
-  haptics.hit(0.55);
-  if (!rec('ui/click', { gain: 0.8 })) tone(660, 0.08, 0.08, 'triangle');
-  const btn = $('btnItem');
-  setItem('none', null);
-  btn.classList.add('used');
-  setTimeout(() => btn.classList.remove('used'), 460);
-  return true;
-}
-// 아이템 버튼(가운데 그림·오른쪽 큰 버튼·가운데 아무 곳). 쓸 수 없는 때도 이유를 한 줄로 알려 줍니다.
-function itemTap() {
-  if (fireItem()) return;
-  if (mode !== 'play') return;
-  if (!itemsOn()) hint('아이템이 없는 판이에요');
-  else if (itemState === 'roll') hint('뽑는 중…');
-  else hint('상자를 먹으면 아이템');
-}
-$('btnItem').addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  audio();
-  itemTap();
-});
-$('chaseIco').innerHTML = CHASE_ICON;
-
-// 키보드(PC 시험): ←→ 핸들, ↑·W 액셀, ↓·S 브레이크, Space·E 아이템
+$('btnItem').addEventListener('pointerdown', e => { e.preventDefault(); cycleCamera(); });
+const cameraIcon = '<svg viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 16h9l4-6h14l4 6h9v26H6z"/><circle cx="26" cy="28" r="9"/></svg>';
+$('itemIco').innerHTML=cameraIcon;
 const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' };
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'Space' || e.code === 'KeyE') {
-    if (mode === 'play') { e.preventDefault(); fireItem(); }
+    if (mode === 'play') { e.preventDefault(); cycleCamera(); }
     else if (mode === 'tut') tut.signal('item', { key: true });
     return;
   }
@@ -647,7 +554,7 @@ window.addEventListener('keyup', (e) => {
 });
 
 // ================================================================
-// 연습(튜토리얼): 저절로 시작하지 않고 '튜토리얼 다시 하기' 링크로만. 2단계: 기울여서 꺾기, 아이템 쓰기
+// 연습(튜토리얼): 저절로 시작하지 않고 '튜토리얼 다시 하기' 링크로만. 2단계: 기울여서 꺾기, 시점 전환
 // ================================================================
 const svgWrap = (inner) => `<svg class="pcgt-svg" viewBox="0 0 200 160" aria-hidden="true">${inner}</svg>`;
 const PHONE_L = '<rect x="-46" y="-25" width="92" height="50" rx="9" class="pcgt-ph"/><rect x="-38" y="-19" width="76" height="38" rx="4" class="pcgt-scr"/>';
@@ -666,7 +573,7 @@ function itemArt() {
   return svgWrap(
     `<g transform="translate(100 82) scale(1.45)">${PHONE_L}` +
     '<circle r="14" fill="#2a2108" stroke="#ffd23a" stroke-width="2.5"/>' +
-    `<g transform="translate(-9 -9) scale(.28)">${ITEM_ICONS.banana.replace(/<\/?svg[^>]*>/g, '')}</g>` +
+    `<g transform="translate(-9 -9) scale(.28)">${cameraIcon.replace(/<\/?svg[^>]*>/g, '')}</g>` +
     '<circle r="14" fill="none" stroke="#fff" stroke-width="2"><animate attributeName="r" values="14;26" dur="1.2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur="1.2s" repeatCount="indefinite"/></circle></g>' +
     '<g transform="translate(116 104) rotate(-24)"><g><animateTransform attributeName="transform" type="translate" values="8 8;0 0;0 0;8 8" keyTimes="0;.3;.6;1" dur="1.2s" repeatCount="indefinite"/>' +
     '<rect x="-8" y="0" width="16" height="60" rx="8" class="pcgt-hand"/></g></g>'
@@ -688,7 +595,7 @@ function steerStage(stage) {
   return () => cancelAnimationFrame(raf);
 }
 function itemStage(stage, api) {
-  stage.innerHTML = `<div class="tk"><button type="button" class="tk-item"><span>${ITEM_ICONS.banana}</span></button></div>`;
+  stage.innerHTML = `<div class="tk"><button type="button" class="tk-item"><span>${cameraIcon}</span></button></div>`;
   const b = stage.querySelector('.tk-item');
   b.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -703,7 +610,7 @@ const tut = createTutorial({
   steps: [
     { title: '기울여서 꺾기', body: '핸들처럼 기울여요.', svg: tiltArt, waitFor: 'steer', hint: '좌우로 기울여요',
       check: (d) => d.dir !== 0 || '더 크게!', render: steerStage },
-    { title: '아이템 쓰기', body: '가운데 버튼을 눌러요.', svg: itemArt, waitFor: 'item', render: itemStage }
+    { title: '시점 전환', body: '가운데 버튼을 눌러요.', svg: itemArt, waitFor: 'item', render: itemStage }
   ]
 });
 tut.link($('tutLink'), { mount: null, before: () => { startTutorial(); return false; } });
@@ -770,7 +677,7 @@ function render() {
   const phase = state.phase;
   const p = mine();
   if (mode === 'tut') {
-    if (!(phase === 'playing' && p)) return; // 연습 중에는 그대로(경기가 시작돼 내 카트가 있으면 연습을 닫음)
+    if (!(phase === 'playing' && p)) return; // 연습 중에는 그대로(경기가 시작돼 내 차량이 있으면 연습을 닫음)
     tut.cancel();
   }
   if (phase === 'playing' && p) {
@@ -778,26 +685,20 @@ function render() {
       mode = 'play';
       if (holdRace == null) alignForRace(false);
       show('vPlay');
-      paintItem();
+      paintPad();
       applyPedals();
       keepAwake();
       tut.setLinkVisible(false);
     }
     $('status').textContent = state.sub === 'countdown' ? '곧 출발!' : statusText();
-    if (padRole() !== lastRole) { lastRole = padRole(); releaseAll(); paintPad(); }
-    $('chaseP').classList.toggle('on', state.sub === 'race' && !p.fin && (p.chase || 0) >= 0.035);
-    // 늦게 붙었거나 신호를 놓쳤으면 화면 상태로 아이템 칸을 맞춥니다.
-    if (itemsOn() && itemState !== 'roll') {
-      const want = p.item ? 'have' : p.roll ? 'roll' : 'none';
-      if (want !== itemState || (want === 'have' && p.item !== itemKind)) setItem(want, p.item);
-    }
+    $('itemLbl').textContent = ['CHASE', 'T-CAM', 'COCKPIT'][p.view || 0] + '   ·   ' + (p.speed || 0) + ' KM/H';
     return;
   }
   if (mode === 'play') {
     releaseAll();
     holdRace = null;
     racePinned = false;
-    setItem('none', null);
+
   }
   mode = 'wait';
   tut.setLinkVisible(true);
@@ -806,12 +707,14 @@ function render() {
   $('btnReady').style.display = '';
   $('btnCal').style.display = '';
   if (phase === 'over') {
+    // Rejoining after the one-off result event still restores the last finish.
+    if (p) result = { ...p, total: p.n, finished: p.fin };
     const r = (p && p.rank) || (result && result.rank) || 0;
     const total = (p && p.n) || (result && result.total) || 4;
     bigEl.classList.remove('hidden');
-    bigEl.classList.toggle('win', r === 1);
+    bigEl.classList.toggle('win', r === 1 && result?.finished && !result?.late);
     bigEl.textContent = result && result.late ? '중간 참가' : r ? `${r}등` : '';
-    $('waitT').textContent = result && result.late ? '중간 참가' : r === 1 ? '우승!' : r ? t('{total}대 중 {r}등', { total, r }) : '경기 끝';
+    $('waitT').textContent = result && result.late ? '중간 참가' : r === 1 && result?.finished ? '우승!' : r ? t('{total}대 중 {r}등', { total, r }) : '경기 끝';
     const rec0 = result && result.finished ? (result.best ? t('기록 {time} · 베스트 랩 {best}', { time: fmt(result.time), best: fmt(result.best) }) : t('기록 {time}', { time: fmt(result.time) })) : '완주하지 못했어요';
     $('waitB').textContent = result && result.late ? '순위에는 포함되지 않아요.' : rec0;
   } else if (phase === 'playing') {
@@ -878,13 +781,13 @@ socket.on('disconnect', () => {
 });
 socket.on('game_state', (s) => {
   const prev = state.phase;
-  const prevItems = state.items;
+
   state = s || { phase: 'lobby' };
   if (state.phase !== prev && (state.phase === 'playing' || state.phase === 'lobby')) {
     readyPressed = false;
     if (state.phase === 'playing') result = null;
   }
-  if (prevItems !== state.items && mode === 'play') paintItem();
+
   if (mode === 'msg' && !me) return;
   render();
 });
@@ -905,7 +808,6 @@ function popCd(text) {
   void cd.offsetWidth;
   cd.classList.add('on');
 }
-const HIT_TEXT = { banana: '바나나에 미끄러졌어요!', missile: '유도탄에 맞았어요!', bolt: '번개! 잠깐 작아져요', star: '무적 카트에 부딪혔어요!' };
 socket.on('cue', (c) => {
   if (!c) return;
   if (c.type === 'count') {
@@ -924,7 +826,7 @@ socket.on('cue', (c) => {
     haptics.play('strong', 1, { noFlash: true });
     tone(1040, 0.3, 0.12, 'square');
   } else if (c.type === 'boost') {
-    hint('부스트!', true);
+    hint('GO!', true);
   } else if (c.type === 'lap') {
     haptics.play('good', 1, { noFlash: true });
     hint(t('{n}바퀴째', { n: c.lap }), true);
@@ -932,17 +834,10 @@ socket.on('cue', (c) => {
     haptics.buzz([80, 50, 80, 50, 200]);
     popCd('완주!');
     [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 0.12, 'triangle', i * 0.1));
-  } else if (c.type === 'item') {
-    if (c.state === 'roll') { setItem('roll', null); if (!rec('ui/click', { gain: 0.3, rate: 1.5 })) tone(1500, 0.05, 0.05, 'square'); }
-    else if (c.state === 'have') { setItem('have', c.kind); hint('눌러서 써요', true); }
-    else setItem('none', null);
-  } else if (c.type === 'hit') {
-    haptics.flash('#ff3b4a', { opacity: 0.5, ms: 420 });
-    hint((c.by ? `${t(c.by)} · ` : '') + t(HIT_TEXT[c.cause] || '꽈당!'), true); // 이름과 문장을 각자 번역해서 이어 붙입니다
-    if (!rec('kart/crash-2', { gain: 0.9, rate: 0.9 })) tone(300, 0.3, 0.1, 'sawtooth');
   }
 });
 
+// Camera and sensor controls
 // ---------- 버튼 ----------
 // 다시 맞추기(선택): 폰을 가로로 든 채 누르면 지금 자세가 직진이 됩니다. 안 되면 이유를 한 줄로 보여 줍니다.
 $('btnCal').addEventListener('click', () => {
@@ -1023,7 +918,7 @@ new MutationObserver(() => {
 }).observe(document.body, { childList: true });
 
 applyLayout();
-paintItem();
+paintPad();
 
 // ---------- 디버그 (&debug) ----------
 if (DEBUG) {
@@ -1064,6 +959,5 @@ window.__kartPad = {
   stopSim() { clearInterval(simTimer); },
   /** 화면(OS) 회전 각도를 흉내 냅니다(0·90·180·270). null 이면 실제 값 */
   setScreenAngle(a) { fakeAngle = a; applyLayout(); return curRot; },
-  item: (st, kind) => setItem(st, kind),
-  fireItem
+  cycleCamera
 };

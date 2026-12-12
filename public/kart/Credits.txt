@@ -1,0 +1,13 @@
+SECTOR ZERO   /   SPIELBERG
+An independent, unofficial time trial. Original APEX 27 and trackside architecture.
+Circuit layout based on at-1969.geojson, Tomislav Bacinger, MIT. License included.
+https://github.com/bacinger/f1-circuits
+Environment assets from Poly Haven, CC0.
+https://polyhaven.com/a/asphalt_track
+https://polyhaven.com/a/grass_ground
+https://polyhaven.com/a/gravel_floor_02
+https://polyhaven.com/a/concrete_wall_007
+https://polyhaven.com/a/alps_field
+https://polyhaven.com/a/fir_tree_01
+Barlow Condensed by Jeremy Tribby, SIL OFL 1.1.
+Three.js and its examples, MIT. See bundled license notices.

@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 배스 낚시 컨트롤러. 폰이 낚싯대입니다. 호수는 늘 열려 있어서 QR 을 찍고 시작을 누르면 바로 낚시합니다.
 // 뒤로 젖혔다가 앞으로 휙 던지면 캐스팅(큰 '던지기' 버튼도 같은 역할), 찌가 들어가면 위로 확 들어 올려 챔질('챔질!' 버튼도 됩니다),
 // 화면의 릴 핸들을 돌려 감습니다. 기준 자세는 시작하고 폰이 잠깐 가만히 있을 때 저절로 잡습니다('다시 맞추기'는 선택).
@@ -634,7 +635,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
     g.gain.setValueAtTime(gain, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(a.destination);
+    o.connect(g).connect(speaker(a));
     o.start(t);
     o.stop(t + dur + 0.02);
   }
@@ -654,7 +655,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(gain, t + (opts.attack || 0.004));
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f).connect(g).connect(a.destination);
+    src.connect(f).connect(g).connect(speaker(a));
     src.start(t, Math.random() * 0.5);
     src.stop(t + dur + 0.05);
   }
@@ -697,7 +698,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       f.Q.value = 0.9;
       const g = a.createGain();
       g.gain.value = 0;
-      o.connect(f).connect(g).connect(a.destination);
+      o.connect(f).connect(g).connect(speaker(a));
       o.start();
       dragNode = { o, g };
     }

@@ -1,3 +1,4 @@
+import { Structure, surface } from '/common/sport-venues.js';
 // 동네 축구 3D 장면: 잔디 경기장(줄무늬·선), 골대와 그물, 광고판, 관중석과 관중(공통 키트), 선수 10명(공통 사람 키트 mid 단계), 공, 중계 카메라.
 // 그림만 맡습니다. 경기 계산은 sim.mjs 가 하고, 이 파일은 frame(스냅샷) 을 받아 자리·자세를 그립니다.
 import * as THREE from 'three';
@@ -62,7 +63,7 @@ export function createScene(canvas, opts = {}) {
   // ---------- 빛 ----------
   scene.add(new THREE.HemisphereLight('#d6e9ff', '#58803f', 1.15));
   const sun = new THREE.DirectionalLight('#fff0d2', 2.4);
-  sun.position.set(-20, 42, 26);
+  sun.position.set(-20, 34, 29);
   sun.castShadow = true;
   sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
   const sc = sun.shadow.camera;
@@ -79,7 +80,7 @@ export function createScene(canvas, opts = {}) {
     const R2 = seeded(5);
     const stripes = 14;
     for (let i = 0; i < stripes; i++) {
-      g.fillStyle = i % 2 ? '#3f9a45' : '#48a84d';
+      g.fillStyle = i % 2 ? '#397440' : '#487e43';
       g.fillRect((i * w) / stripes, 0, w / stripes + 1, h);
     }
     // 잔디 결
@@ -121,6 +122,16 @@ export function createScene(canvas, opts = {}) {
   const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 }));
   pitch.rotation.x = -Math.PI / 2;
   pitch.receiveShadow = true;
+  surface(pitch.material, `
+    // 잔디 결, 골문 앞과 킥오프 지점의 마모. 경기장 선은 흰색을 유지한다.
+    float field = smoothstep(.01, .055, diffuseColor.g - diffuseColor.r);
+    float wear = min(length(p*vec2(1.1,1.4)), length((abs(p)-vec2(30.,0.))*vec2(.86,.7)));
+    float divot = 1.-smoothstep(.3, 3.65, wear + dot(weather,vec3(.7,2.4,1.5)) + grain.g);
+    float turf = dot(grain,vec3(.27,.30,.14)) + dot(weather,vec3(.17,.13,.12));
+    float shade = smoothstep(16.,25.,abs(p.y))*.2;
+    vec3 lawn = diffuseColor.rgb*(1.+turf-shade) + vec3(.076,.004,-.008)*divot;
+    diffuseColor.rgb = mix(diffuseColor.rgb, lawn, field);
+  `);
   scene.add(pitch);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshStandardMaterial({ color: '#6b8a52', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2;
@@ -227,8 +238,10 @@ export function createScene(canvas, opts = {}) {
   board(PITCH.W + 6, HL + GD + 2.4, 0, -Math.PI / 2);
 
   // ---------- 관중석 + 관중 ----------
-  const concrete = new THREE.MeshStandardMaterial({ color: '#8d96a6', roughness: 0.95 });
+  const concrete = new THREE.MeshStandardMaterial({ color: '#424b57', roughness: 0.95 });
   const seatMats = ['#2d4fa6', '#d65a2a', '#e8e8ea'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
+  const stand = new Structure();
+  const aisles = [-30, -18, -6, 6, 18, 30];
   const crowdPos = [];
   const R3 = seeded(21);
   function tiers(count, step, run, w, centerX, centerZ, yaw, along, cols) {
@@ -243,31 +256,62 @@ export function createScene(canvas, opts = {}) {
         mesh.position.set(centerX, floorY / 2, z);
         seat.position.set(centerX, floorY + 0.03, z - yaw * 0.12);
         const n = Math.floor(w / run);
-        for (let i = 0; i < n; i++) if (R3() > 0.12) crowdPos.push({ x: centerX - w / 2 + (i + 0.5) * run + (R3() - 0.5) * 0.3, y: floorY, z: z - yaw * 0.1, yaw: yaw > 0 ? Math.PI : 0 });
+        for (let i = 0; i < n; i++) {
+          const x = centerX - w / 2 + (i + .5) * run;
+          if (aisles.some(aisle => Math.abs(aisle - x) < .9)) continue;
+          const c = Math.abs(x) < 18 ? 0x204b74 : 0x713324;
+          stand.box(c, x, floorY + .6, z - .24, .58, .47, .1, 0, -.1);
+          stand.box(c, x, floorY + .39, z + .03, .59, .09, .52);
+          if (R3() > .08) crowdPos.push({ x: x + (R3() - .5) * .12, y: floorY, z: z - yaw * .1, yaw: yaw > 0 ? Math.PI : 0 });
+        }
+        for (const x of aisles) {
+          stand.box(0x777e8a, x, floorY + .06, z, 1.18, .13, 1.05);
+          stand.box(0xe0bc68, x, floorY + .13, z + .48, 1.18, .026, .078);
+          stand.beam(0x9eadba, x, floorY + 1.04, z, .054, .05, 1.37, 0, Math.atan(.85 / step));
+          stand.pole(0x8998a3, x, floorY + .56, z, .028, .97);
+        }
       } else {
         const x = centerX + (centerX > 0 ? 1 : -1) * off;
         mesh.position.set(x, floorY / 2, centerZ);
         seat.position.set(x, floorY + 0.03, centerZ);
         const n = Math.floor(w / run);
-        for (let i = 0; i < n; i++) if (R3() > 0.15) crowdPos.push({ x: x - Math.sign(centerX) * 0.1, y: floorY, z: centerZ - w / 2 + (i + 0.5) * run + (R3() - 0.5) * 0.3, yaw: centerX > 0 ? -Math.PI / 2 : Math.PI / 2 });
+        for (let i = 0; i < n; i++) if (R3() > 0.15) crowdPos.push({ x: x - Math.sign(centerX) * 0.1, y: floorY, z: centerZ - w / 2 + (i + 0.5) * run + (R3() - 0.5) * 0.16, yaw: centerX > 0 ? -Math.PI / 2 : Math.PI / 2 });
       }
       mesh.receiveShadow = true;
       scene.add(mesh, seat);
     }
   }
   // 먼 쪽(−z) 긴 스탠드, 양 끝 골대 뒤 스탠드
-  tiers(LOW ? 5 : 8, 1.05, 1.5, PITCH.L + 14, 0, -(HW + 5.2), -1, 'x');
-  tiers(LOW ? 3 : 6, 1.05, 1.6, PITCH.W + 4, -(HL + GD + 4.4), 0, 0, 'z');
-  tiers(LOW ? 3 : 6, 1.05, 1.6, PITCH.W + 4, HL + GD + 4.4, 0, 0, 'z');
+  tiers(LOW ? 5 : 8, 1.05, LOW ? 1.15 : 0.83, PITCH.L + 14, 0, -(HW + 5.2), -1, 'x');
+  tiers(LOW ? 3 : 6, 1.05, LOW ? 1.2 : 0.92, PITCH.W + 4, -(HL + GD + 4.4), 0, 0, 'z');
+  tiers(LOW ? 3 : 6, 1.05, LOW ? 1.2 : 0.92, PITCH.W + 4, HL + GD + 4.4, 0, 0, 'z');
   const crowd = makeCrowd({
     positions: crowdPos, seated: true, seed: 9, variants: 6,
-    colours: ['#2f6fe8', '#2f6fe8', '#ff7a2e', '#ff7a2e', '#f4f6fb', '#f4f6fb', '#ffd23a', '#2b2f3a', '#6fe0a2', '#c8cfdc']
+    colours: ['#3059a1', '#265ec2', '#ef742e', '#b0572f', '#ecebec', '#f4f6fb', '#d2ad45', '#2b2f3a', '#23334d', '#acb7c8']
   });
   scene.add(crowd.root);
   // 먼 스탠드 뒤 벽과 지붕 그림자 띠
   const wall = new THREE.Mesh(new THREE.BoxGeometry(PITCH.L + 14, 14, 0.6), new THREE.MeshStandardMaterial({ color: '#59627a', roughness: 1 }));
   wall.position.set(0, 7, -(HW + 5.2) - 8 * 1.05 - 0.6);
   scene.add(wall);
+  // 맨 앞 난간과 단층 관람석 뒤 중계석 창, 차양 및 조명.
+  for (let x = -39; x <= 39; x += 1.5) {
+    stand.pole(0xaab5c1, x, .6, -HW - 4.45, .036, 1.2);
+    stand.beam(0x5f6a77, x, 10.5, -HW - 13.34, .12, 4.9, .26);
+    if (x < 39) {
+      stand.beam(0x263e55, x + .75, 10.55, -HW - 13.55, 1.49, 4.7, .25);
+      if (x % 4.5 === 0) stand.lamp(0xe9e8db, x + .75, 12, -HW - 13.32, 1.25, .075, .09);
+    }
+  }
+  for (const y of [.48, .83, 1.23]) stand.beam(0xa8b4c2, 0, y, -HW - 4.45, 78, .055, .07);
+  stand.box(0x1b2b3b, 0, .28, -HW - 4.54, 78, .5, .16);
+  stand.beam(0x303e4e, 0, 8.22, -HW - 13, 78, .48, .75);
+  stand.beam(0x334457, 0, 13.2, -HW - 11.6, 78, .36, 4.5);
+  for (let x = -36; x <= 36; x += 6) {
+    stand.beam(0x516374, x, 12.44, -HW - 11.68, .15, .25, 4.7, 0, -.28);
+    stand.lamp(0xfff1da, x, .39, -HW - 4.42, .46, .09, .07);
+  }
+  stand.build(scene, 'Grandstand');
   // 조명탑
   for (const [x, z] of [[-(HL + 10), -(HW + 12)], [HL + 10, -(HW + 12)], [-(HL + 14), HW + 8], [HL + 14, HW + 8]]) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 24, 8), new THREE.MeshStandardMaterial({ color: '#c9ced8', roughness: 0.6 }));
@@ -430,7 +474,7 @@ export function createScene(canvas, opts = {}) {
     look.set(cam.fx, 0.5, cam.fz - 3.5);
     camera.lookAt(look);
     camera.updateProjectionMatrix();
-    sun.position.set(cam.fx - 20, 42, cam.fz + 24);
+    sun.position.set(cam.fx - 20, 34, cam.fz + 29);
     sun.target.position.set(cam.fx, 0, cam.fz);
     sun.target.updateMatrixWorld();
   }

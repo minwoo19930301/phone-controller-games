@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 양궁 소리: 실제 녹음(/common/sfx/)을 먼저 틀고, 아직 못 받았거나 맞는 녹음이 없는 소리는 예전 WebAudio 합성음을 씁니다.
 // 합성으로 남긴 것: 심박(heart), 바람(wind), 쓰지 않는 tick·breath.
 import { createSamples } from '/common/samples.js';
@@ -19,7 +20,7 @@ function make() {
   master = actx.createDynamicsCompressor();
   master.threshold.value = -14;
   master.ratio.value = 4;
-  master.connect(actx.destination);
+  master.connect(speaker(actx));
   samples = createSamples(actx, master);
   // 대기실에서 미리 받아 둡니다(정지 상태에서도 디코딩은 됩니다)
   samples.preload(PRELOAD);

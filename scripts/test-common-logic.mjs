@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 const src = new URL('../public/common/', import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pcg-common-'));
 fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}');
-for (const f of ['settings.js', 'tutorial.js', 'haptics.js']) fs.copyFileSync(new URL(f, src), path.join(tmp, f));
+for (const f of ['settings.js', 'tutorial.js', 'haptics.js', 'sound-output.js']) fs.copyFileSync(new URL(f, src), path.join(tmp, f));
 
 const store = new Map();
 globalThis.localStorage = {
@@ -105,6 +105,29 @@ test('songTitle / songComposer: 한국어 페이지는 한국어 필드, 그 밖
   globalThis.PCG = { i18n: { lang: () => 'en' } };
   assert.equal(M.songTitle({ title: '제목' }), '제목'); // 영어 필드가 없으면 한국어로
   globalThis.PCG = undefined;
+});
+
+test('큰 화면과 폰의 기본 오디오 출력은 음소거이고 효과음과 음악은 같은 출력 노드를 공유한다', async () => {
+  const bus = await load('sound-output.js', 'mute');
+  const destination = {};
+  const stages = [];
+  const context = { destination, createGain() {
+    return { gain: { value: 1 }, connect(sink) {
+      stages.push(this.gain.value);
+      assert.equal(sink, destination);
+    } };
+  } };
+  assert.equal(bus.soundEnabled(), false);
+  const output = bus.speaker(context);
+  assert.equal(output.gain.value, 0);
+  assert.equal(bus.speaker(context), output);
+  assert.deepEqual(stages, [0]);
+  const player = { muted: false, addEventListener(type, fn) { this.onChange = fn; } };
+  bus.monitorElement(player);
+  assert.equal(player.muted, true);
+  player.muted = false;
+  player.onChange();
+  assert.equal(player.muted, true);
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

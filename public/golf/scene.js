@@ -1,8 +1,8 @@
 // 골프 니어핀 3D 장면: 낮 하늘, 파3 코스, 골퍼(golfer.js, 라운드와 같은 사람), 공, 깃발.
 // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정합니다(스크린샷 비교용). 없으면 아무것도 바뀌지 않습니다.
 import * as THREE from 'three';
+import { addGrove, panorama, reflectSky } from './nature.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -12,8 +12,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PIN, TEE_H, AREA, WATER_Y, height, surface, treeSpots, pinHeight } from './course.js';
 import { makeGolfer } from './golfer.js';
-import { treeParts, mountainGeo, farTreeGeo, foliageMaterial } from './courses/models.js';
-import { detailCanvas, waterNormalCanvas, cloudCanvas } from './courses/paint.js';
+import { detailCanvas, waterNormalCanvas } from './courses/paint.js';
 import { terrainMaterial } from './courses/build.js';
 import { makeGolfBall, makeFlagstick, makeCup, makeTeeMarker } from './course-props.js';
 import { makeGolfBag, makeHoleSign, makeTeePeg } from './tee-props.js';
@@ -28,7 +27,7 @@ const PIN_OK = !!PIN_CAM && PIN_CAM.length >= 6 && PIN_CAM.every(Number.isFinite
 // 품질: 라운드 화면(scene-round.js)과 같은 판단. 느린 기기·?q=medium|low 면 캐디를 가벼운 단계(mid)로 만듭니다
 const LEVEL = ['high', 'medium', 'low'].includes(QS.get('q')) ? QS.get('q')
   : (navigator.hardwareConcurrency || 4) >= 8 && (navigator.deviceMemory === undefined || navigator.deviceMemory >= 8) && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'high' : 'medium';
-// 씨앗 난수: 산·먼 숲·구름 자리가 열 때마다 같도록
+// 씨앗 난수: 먼 숲 자리가 열 때마다 같도록
 function seeded(seed) {
   let a = seed | 0;
   return () => {
@@ -143,7 +142,7 @@ function paintCourse(trees, sunDir) {
       const [px, pz] = toPx(x, z);
       const w = (0.08 + r() * 0.1) / sx;
       const h = (0.16 + r() * 0.16) / sz;
-      g.fillStyle = r() < 0.55 ? 'rgba(186,170,128,.55)' : 'rgba(92,70,44,.35)';
+      g.fillStyle = r() < 0.55 ? 'rgba(186,170,128,.36)' : 'rgba(92,70,44,.24)';
       g.beginPath();
       g.ellipse(px, pz, w, h, (r() - 0.5) * 0.5, 0, Math.PI * 2);
       g.fill();
@@ -195,17 +194,16 @@ export function createScene(cv) {
   su.mieCoefficient.value = 0.004;
   su.mieDirectionalG.value = 0.82;
   su.sunPosition.value.copy(sun);
-  scene.add(sky);
+  const backdrop = panorama(scene, 'alpine');
   // 하늘로 주변광(반사) 만들기
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  const sky2 = new Sky();
-  sky2.scale.setScalar(5000);
-  for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) sky2.material.uniforms[k].value = su[k].value;
-  sky2.material.uniforms.sunPosition.value.copy(sun);
-  envScene.add(sky2);
+  envScene.add(sky);
   scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-  scene.environmentIntensity = 0.75;
+  scene.environmentIntensity = 0.43;
+  sky.geometry.dispose();
+  sky.material.dispose();
+  pmrem.dispose();
 
   const hemi = new THREE.HemisphereLight('#d8ecff', '#4d6b35', 0.9);
   scene.add(hemi);
@@ -231,35 +229,7 @@ export function createScene(cv) {
   }
   shadowFocus(0, TEE_H, 0, 6);
 
-  // 구름(구름 그림 세 장을 돌려 씁니다)
   const rnd = seeded(20261207);
-  const cloudTexs = [11, 12, 13].map((k) => tex(cloudCanvas(k)));
-  for (let i = 0; i < 16; i++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTexs[i % 3], transparent: true, opacity: 0.8 + rnd() * 0.18, depthWrite: false, fog: false }));
-    const a = (rnd() * 1.4 - 0.7) + (rnd() < 0.2 ? Math.PI : 0);
-    const r = 900 + rnd() * 900;
-    s.position.set(Math.sin(a) * r, 220 + rnd() * 260, Math.cos(a) * r + 150);
-    const w = 500 + rnd() * 700;
-    s.scale.set(w, w * 0.42, 1);
-    scene.add(s);
-  }
-
-  // 먼 산: 능선이 비틀린 바위 봉우리(눈·바위·산자락 숲 정점 색). 한 재질로 묶어 그리기 한 번
-  {
-    const geos = [];
-    for (let i = 0; i < 11; i++) {
-      const a = -1.25 + (i / 10) * 2.5 + (rnd() - 0.5) * 0.14;
-      const r = 1050 + rnd() * 500;
-      const g = mountainGeo(40 + i * 7, 200 + rnd() * 200, 170 + rnd() * 190);
-      g.rotateY(rnd() * 6.28);
-      g.translate(Math.sin(a) * r, -14, Math.cos(a) * r + 120);
-      geos.push(g);
-    }
-    const mtn = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
-    geos.forEach((g) => g.dispose());
-    scene.add(mtn);
-  }
-
   // 코스
   const trees = treeSpots();
   const courseTex = paintCourse(trees, sun);
@@ -287,35 +257,16 @@ export function createScene(cv) {
     const outer = new THREE.Mesh(new THREE.RingGeometry(150, 3000, 64, 1).rotateX(-Math.PI / 2), std('#355f2c', 1));
     outer.position.set(0, 4, 80);
     scene.add(outer);
-    // 코스 바깥 숲: 지평선까지 나무 띠를 채웁니다(침엽수 두 겹 원뿔 + 둥근 활엽수)
-    const n = 1400;
-    const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-    // 150m 밖이라 화면에서 몇 픽셀이므로 줄기 없는 가벼운 모양을 씁니다
-    const cone = new THREE.InstancedMesh(farTreeGeo('cone', true), farMat, n);
-    const round = new THREE.InstancedMesh(farTreeGeo('round', true), farMat, n);
-    const o = new THREE.Object3D();
-    const c = new THREE.Color();
-    let kc = 0;
-    let kr = 0;
-    for (let i = 0; i < n * 3 && kc + kr < n; i++) {
+    const far = [];
+    for (let i = 0; i < 1200; i++) {
       const a = rnd() * Math.PI * 2;
-      const r = 150 + Math.pow(rnd(), 0.7) * 380;
+      const r = 152 + rnd() * 315;
       const x = Math.sin(a) * r;
       const z = 80 + Math.cos(a) * r;
-      if (z < -60 && Math.abs(x) < 120) continue; // 티 뒤쪽은 비워 둡니다
-      o.position.set(x, 3.5, z);
-      o.scale.setScalar(0.9 + rnd() * 1.1);
-      o.rotation.y = rnd() * 6;
-      o.updateMatrix();
-      const isCone = rnd() < 0.58;
-      const m = isCone ? cone : round;
-      const k = isCone ? kc++ : kr++;
-      m.setMatrixAt(k, o.matrix);
-      m.setColorAt(k, isCone ? c.setHSL(0.34 + rnd() * 0.04, 0.42, 0.13 + rnd() * 0.06) : c.setHSL(0.24 + rnd() * 0.06, 0.45, 0.2 + rnd() * 0.07));
+      if (z < -60 && Math.abs(x) < 120) continue;
+      far.push({ x, z, y: 3.7, s: .78 + rnd() * .96, r: rnd() * Math.PI, tint: rnd() });
     }
-    cone.count = kc;
-    round.count = kr;
-    scene.add(cone, round);
+    addGrove(scene, 'fir', far);
   }
 
   // 연못: 물결 법선이 흐르는 물(라운드 코스 물과 같은 결)
@@ -325,43 +276,15 @@ export function createScene(cv) {
   {
     const water = new THREE.Mesh(new THREE.CircleGeometry(30, 64).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: '#2a5f6a', roughness: 0.05, metalness: 0.05, normalMap: waterN, normalScale: new THREE.Vector2(0.22, 0.22), transparent: true, opacity: 0.9, envMapIntensity: 1.1 }));
+    reflectSky(water.material, backdrop);
     water.position.set(13, WATER_Y, 100);
     water.receiveShadow = true;
     scene.add(water);
   }
 
-  // 나무: 라운드 코스의 소나무·전나무·참나무 모델(정점 색 + 인스턴스 색)을 그대로 씁니다
-  {
-    // 참나무는 티~깃발 길에서 50m 넘게 떨어지면 잎 덩어리가 적은 모델(oaklite)로 그립니다(카메라가 가까이 가지 않는 숲)
-    const L2 = PIN.x * PIN.x + PIN.z * PIN.z;
-    const lane = (x, z) => {
-      const u = Math.max(0, Math.min(1, (x * PIN.x + z * PIN.z) / L2));
-      return Math.hypot(x - u * PIN.x, z - u * PIN.z);
-    };
-    const groups = { pine: [], fir: [], oak: [], oaklite: [] };
-    for (const t of trees) groups[t.pine ? (t.tint < 0.35 ? 'fir' : 'pine') : lane(t.x, t.z) > 50 ? 'oaklite' : 'oak'].push(t);
-    const size = { pine: 0.85, fir: 0.62, oak: 0.8, oaklite: 0.8 };
-    const o = new THREE.Object3D();
-    const c = new THREE.Color();
-    for (const [kind, list] of Object.entries(groups)) {
-      if (!list.length) continue;
-      for (const part of treeParts(kind)) {
-        const m = new THREE.InstancedMesh(part.geo, part.tint ? foliageMaterial({ roughness: 0.86 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 }), list.length);
-        list.forEach((t, i) => {
-          o.position.set(t.x, t.y - 0.12, t.z);
-          o.rotation.set(0, t.r, 0);
-          o.scale.setScalar(t.s * size[kind]);
-          o.updateMatrix();
-          m.setMatrixAt(i, o.matrix);
-          if (part.tint) m.setColorAt(i, c.setRGB(0.84 + t.tint * 0.18, 0.88 + ((t.tint * 3.7) % 1) * 0.14, 0.84 + ((t.tint * 5.3) % 1) * 0.14));
-        });
-        // 나무 그림자는 바닥 그림에 구워 두었습니다(그림자 지도는 티·그린 둘레만 덮어서 나무를 다시 그릴 필요가 없음)
-        m.castShadow = false;
-        m.receiveShadow = true;
-        scene.add(m);
-      }
-    }
-  }
+  addGrove(scene, 'pine', trees.filter(t => t.pine));
+  addGrove(scene, 'oak', trees.filter(t => !t.pine && t.tint < .46));
+  addGrove(scene, 'canopy', trees.filter(t => !t.pine && t.tint >= .46));
 
   // 티 마커(큰 공 모양)와 티 꽂이
   for (const sgn of [-1, 1]) {
@@ -618,9 +541,9 @@ export function createScene(cv) {
     const rot = (x, y, z) => V(x, y, z).applyAxisAngle(Y, aimYaw);
     if (v.mode === 'aim') {
       // 뒤에서 목표를 봅니다
-      tPos.copy(rot(-1.3, TEE_H + 2.5, -7.4));
-      tLook.copy(rot(-2.5, TEE_H - 1.5, 90));
-      tFov = 34;
+      tPos.copy(rot(-1.24, TEE_H + 2.42, -8.15));
+      tLook.copy(rot(.15, TEE_H + .38, 15));
+      tFov = 39;
       shadowFocus(0, TEE_H, -1, 8.5);
     } else if (v.mode === 'swing') {
       // 정면(공 너머)에서 골퍼 전체를 봅니다. 목표는 화면 오른쪽.

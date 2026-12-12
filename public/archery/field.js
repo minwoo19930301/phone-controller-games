@@ -1,6 +1,8 @@
 // 사격장 큰 소품: 양옆 관람석(알루미늄 계단식 좌석 + 지붕 + 관중), 과녁 뒤 생울타리, 숲 나무.
 // 관중은 공통 사람 키트 makeCrowd(앉은 자세)입니다. 관람석 좌석 높이(0.45m)와 발판은 키트의 앉기 자세에 맞췄습니다.
 import * as THREE from 'three';
+import { addGrove } from '/golf/nature.js';
+import { Structure, pool, surface } from '/common/sport-venues.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeCrowd } from '/common/human.js';
 import { Batch, mat, rnd, brushedTex, leafTex, woodTex } from './build.js';
@@ -158,6 +160,11 @@ export function makeHedge(w = 70, h = 7, depth = 1.6) {
   front.computeVertexNormals();
   const tex = cachedTex('hedge', leafTex, w / 2.2, h / 2.2);
   const leafMat = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.9, color: '#9bc08a' });
+  surface(leafMat, `
+    vec3 leaves = texture2D(uVenueGrain, vVenueWorld.xy * .088).rgb - .5;
+    float variation = dot(leaves,vec3(.32,.50,.28));
+    diffuseColor.rgb *= vec3(1.18,.85,1.13) * (1.+variation);
+  `);
   const fm = new THREE.Mesh(front, leafMat);
   fm.position.z = depth / 2;
   fm.receiveShadow = false; // 잎 덩어리 위 그림자 얼룩이 지저분해서 받지 않음(아래 그늘은 꼭짓점 색)
@@ -297,4 +304,41 @@ export function makeTrees(count, rangeFn, seed = 7, { detail = 3, shadow = true 
   trunks.layers.set(TREE_LAYER); crowns.layers.set(TREE_LAYER);
   g.add(trunks, crowns);
   return g;
+}
+
+
+// 경기장 뒤쪽 능선과 좌우 가로수. 거리 변경 시 같은 숲을 이동시켜 재사용한다.
+export function makePark() {
+  const park = new THREE.Group();
+  const rand = rnd(398);
+  const stands = new Structure();
+  const groves = { tallpine: [], oak: [], redpine: [], gorse: [] };
+  const plant = (kind, x, z, s) => {
+    groves[kind].push({ x, y: 0, z, s, r: rand() * Math.PI, tint: rand() });
+  };
+  for (let i = 0; i < 160; ++i) {
+    const x = (rand() - .5) * 240;
+    const z = -20 - rand() * 54;
+    plant(i % 4 === 0 ? 'oak' : 'tallpine', x, z, .68 + rand() * .77);
+  }
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < 41; ++i) {
+      const z = -10 + 3.1 * i;
+      plant(i % 3 ? 'redpine' : 'oak', sign * (32 + rand() * 12), z, .88 + rand() * .9);
+      plant('gorse', sign * (27 + rand() * 4), z, 1.1 + rand());
+    }
+    // 잔디 바깥쪽 벤치와 목제 플랜터.
+    for (let i = 0; i < 4; ++i) {
+      const x = sign * (13.8 + 3.7 * i);
+      stands.box(0x7a5a43, x, .34, -10.5, 3.54, .68, 1.4);
+      stands.beam(0x414843, x, .67, -10.5, 3.59, .085, 1.46);
+      for (let k = -1; k <= 1; ++k) plant('gorse', x + k, -10.5, .92 + .13 * rand());
+      for (const dx of [-1.1, 1.1]) stands.beam(0x56635c, x + dx, .21, -9.29, .08, .43, .66);
+      for (let k = 0; k < 4; ++k) stands.box(0xb18d66, x, .46, -9.06 - k * .15, 3.12, .065, .13);
+    }
+    pool(park, sign*19.35, .012, -10.35, 22, 6.2, 0x17251c, .76);
+  }
+  stands.build(park, 'Garden seating', true);
+  for (const [kind, trees] of Object.entries(groves)) addGrove(park, kind, trees).layers.set(TREE_LAYER);
+  return park;
 }

@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 광선검 큰 화면 소리: 드론 발사, 충전, 칼에 튕기는 소리, 격추 폭발, 피격, 점화, 슬로우, 웨이브 경보, 카운트다운, 박수,
 // 로봇 검투(예고 충전, 로봇 칼 휘두름, 칼끼리 부딪힘, 베기, 로봇 쓰러짐).
 // 녹음(/common/sfx)이 있으면 녹음을 틀고, 아직 못 받았을 때만 예전 합성음을 냅니다. 녹음이 없는 소리(웨이브 경보·벽 틱·드론 충전·바탕 소음)는 합성음 그대로입니다.
@@ -23,7 +24,7 @@ function init() {
   master = actx.createDynamicsCompressor();
   master.threshold.value = -14;
   master.ratio.value = 4;
-  master.connect(actx.destination);
+  master.connect(speaker(actx));
   samples = createSamples(actx, master);
   samples.preload(PRELOAD);
   actx.addEventListener('statechange', onState);

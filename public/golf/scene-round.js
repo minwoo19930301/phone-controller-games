@@ -105,7 +105,7 @@ export function createScene(canvas, firstHole, firstCourse, difficulty='normal')
     // hands, club and address posture throughout the swing.
     else if(v.mode==='swing'){dest=at.clone().addScaledVector(side,3.8).addScaledVector(behind,1.2).add(V(0,1.75,0));poi=at.clone().addScaledVector(side,-.2).add(V(0,.9,0));}
     else if(v.mode==='green'){dest=V(hole.pin.x+15,hole.pinHeight()+20,hole.pin.z-25);poi=V(hole.pin.x,hole.pinHeight(),hole.pin.z)}
-    else {dest=at.clone().addScaledVector(behind,8).addScaledVector(side,-1.5).add(V(0,3.4,0));poi=at.clone().addScaledVector(target,Math.min(90,hole.distToPin(at.x,at.z))).add(V(0,1,0));}
+    else {dest=at.clone().addScaledVector(behind,7.95).addScaledVector(side,-1.28).add(V(0,2.55,0));poi=at.clone().addScaledVector(target,Math.min(15,hole.distToPin(at.x,at.z))).add(V(0,.48,0));}
     dest.y=Math.max(dest.y,hole.height(dest.x,dest.z)+1.2);
     // Aim looks far down the fairway; carrying that target into the close-up
     // puts the golfer outside the frame on slower phones. Cut to the address

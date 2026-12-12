@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 네컷 사진관 큰 화면 소리: 실제 녹음(/common/samples.js)을 틀고, 못 받았을 때만 예전 합성음을 냅니다.
 // 카운트다운 삐-삐-삐, 셔터 찰칵, 사진 내려앉는 소리, 완성 팡파르. 합성음은 대체용으로만 남겨 둡니다.
 // 큰 화면은 클릭 없이 폰으로만 시작되는 일이 많아서, 어떤 키·포인터·터치 입력에도 소리를 켜고
@@ -22,7 +23,7 @@ function init() {
   master.ratio.value = 5;
   const g = ctx.createGain();
   g.gain.value = 0.9;
-  master.connect(g).connect(ctx.destination);
+  master.connect(g).connect(speaker(ctx));
   samples = createSamples(ctx, master);
   // 대기실에서 이 종목이 쓰는 녹음만 미리 받습니다(디코딩은 소리가 잠겨 있어도 됩니다)
   samples.preload(PRELOAD);

@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 그려서 맞혀요 큰 화면. 한 명이 폰으로 제시어를 그리고, 나머지가 채팅(글·말)으로 맞힙니다. 2~10명.
 //
 // 흐름(phase 는 lobby / playing / over 만 씁니다. 한 판 안의 단계는 game_state.stage):
@@ -53,7 +54,7 @@ function tone(freq, dur, { type = 'sine', gain = 0.12, at = 0, slide = 0 } = {})
   o.type = type; o.frequency.setValueAtTime(freq, t0);
   if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t0 + dur);
   g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.05);
+  o.connect(g); g.connect(speaker(actx)); o.start(t0); o.stop(t0 + dur + 0.05);
 }
 const sfx = {
   join() { tone(660, 0.12, { type: 'triangle' }); tone(880, 0.14, { type: 'triangle', at: 0.09 }); },

@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 광선검 컨트롤러. 폰이 칼자루입니다.
 // 폰 방향(pose)을 경기 중에만 큰 화면으로 흘려보내고, 빠른 휘두르기는 폰에서 직접 잡아 swing 으로 보냅니다.
 // 칼날 소리(웅웅 · 휘두르는 바람 소리 · 부딪는 소리)는 모두 이 폰 스피커에서 냅니다.
@@ -353,7 +354,7 @@ import { t as tr, mountSwitcher } from '/common/i18n.js';
         out = actx.createDynamicsCompressor();
         out.threshold.value = -10;
         out.ratio.value = 3;
-        out.connect(actx.destination);
+        out.connect(speaker(actx));
         samples = createSamples(actx, out, { manifest: PHONE_SFX });
         samples.preload();
       }

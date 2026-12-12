@@ -2,6 +2,7 @@
 // 화면을 누르거나 키를 누르면 소리가 켜지고 안내는 사라집니다. getCtx() 는 AudioContext 또는 null 을 돌려주고(만들지는 않습니다), unlock() 은 소리를 켭니다.
 export function mountSoundGate(getCtx, unlock, shouldShow) {
   const el = document.createElement('button');
+  el.className = 'sound-chip';
   el.type = 'button';
   el.textContent = '화면을 한 번 눌러 소리 켜기';
   el.setAttribute('aria-live', 'polite');

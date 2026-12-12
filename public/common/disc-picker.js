@@ -1,3 +1,4 @@
+import { monitorElement, soundEnabled } from './sound-output.js';
 // CD 고르기 화면: 케이스에 든 CD 가 가로 선반에 줄지어 있고, 끌거나 튕겨서 넘기면 가운데 CD 가 케이스에서 빠져나와 돕니다.
 // 마우스·터치·펜 끌기(관성·자리 맞춤), 휠, ← → 키, 폰에서 원격으로 움직이기(nudge / fling / select)를 지원합니다.
 // 게임용 미리듣기는 preview 콜백으로 받고, 일부 곡은 별도로 실연주 녹음을 감상할 수 있습니다.
@@ -326,7 +327,7 @@ export function createDiscPicker(container, opts = {}) {
   stage.append(floor, row, prev, next);
   const info = el('div', 'dp-info', `<div class="dp-name"></div><div class="dp-sub"></div><div class="dp-meta"></div><div class="dp-chips"></div><button type="button" class="dp-listen" hidden>실제 연주 전곡 듣기</button>`);
   const flash = el('div', 'dp-flash');
-  const recording = el('div', 'dp-recording', `<div class="dp-recording-card" role="dialog" aria-modal="true" aria-labelledby="dp-rec-title"><h3 id="dp-rec-title">실제 연주 전곡 감상</h3><p class="dp-rec-song"></p><p>감상용 녹음이에요. 게임은 별도의 짧은 편곡으로 진행됩니다.</p><audio controls preload="none"></audio><p class="dp-rec-error" role="status" hidden></p><p><a class="dp-rec-source" target="_blank" rel="noopener noreferrer">녹음 출처</a> · <a class="dp-rec-license" target="_blank" rel="noopener noreferrer"></a></p><button type="button" class="dp-rec-close">닫기</button></div>`);
+  const recording = el('div', 'dp-recording', `<div class="dp-recording-card" role="dialog" aria-modal="true" aria-labelledby="dp-rec-title"><h3 id="dp-rec-title">실제 연주 전곡 감상</h3><p class="dp-rec-song"></p><p>감상용 녹음이에요. 게임은 별도의 짧은 편곡으로 진행됩니다.</p><audio muted preload="none"></audio><p class="dp-rec-error" role="status" hidden></p><p><a class="dp-rec-source" target="_blank" rel="noopener noreferrer">녹음 출처</a> · <a class="dp-rec-license" target="_blank" rel="noopener noreferrer"></a></p><button type="button" class="dp-rec-close">닫기</button></div>`);
   recording.hidden = true;
   root.append(head, stage, info, flash, recording);
   container.appendChild(root);
@@ -468,6 +469,7 @@ export function createDiscPicker(container, opts = {}) {
     if (stopPrev) { try { const f = stopPrev; stopPrev = null; if (typeof f === 'function') f(); else if (f.then) f.then((g) => typeof g === 'function' && g()); } catch (e) {} }
   }
   const player = recording.querySelector('audio');
+  monitorElement(player);
   function closeRecording() {
     fullActive = false;
     player.pause();
@@ -490,6 +492,10 @@ export function createDiscPicker(container, opts = {}) {
     const license = recording.querySelector('.dp-rec-license'); license.href = rec.licenseUrl; license.textContent = rec.license;
     recording.querySelector('.dp-rec-error').hidden = true;
     player.src = new URL(`./music/recordings/${rec.file}`, import.meta.url).href;
+    if (!soundEnabled()) {
+      document.getElementById('pcg-sound')?.focus();
+      return;
+    }
     player.play().catch(() => {
       const err = recording.querySelector('.dp-rec-error');
       if (fullActive) { err.textContent = '재생 버튼을 누르거나, 녹음 출처에서 들어 주세요.'; err.hidden = false; }

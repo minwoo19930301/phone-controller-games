@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 마르코폴로 게임 소리: 전부 합성음(WebAudio). 녹음 파일을 새로 들이지 않습니다.
 let actx = null;
 let master = null;
@@ -12,7 +13,7 @@ export function audio() {
       master = actx.createDynamicsCompressor();
       const g = actx.createGain();
       g.gain.value = 0.8;
-      master.connect(g); g.connect(actx.destination);
+      master.connect(g); g.connect(speaker(actx));
       actx.addEventListener('statechange', chipUpdate);
     }
   }

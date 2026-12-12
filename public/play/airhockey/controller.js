@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 에어하키 컨트롤러. 폰 화면이 큰 화면 속 내 쪽 반 코트(2:2 면 내 레인)가 됩니다.
 // 누른 자리를 그 영역 안의 0..1 위치로 바꿔 move { x, y, t } 로 40Hz 까지 보냅니다(밀리면 버려도 되는 이벤트).
 // x: 큰 화면 기준 왼쪽 0 → 오른쪽 1, y: 큰 화면 기준 위 0 → 아래 1. 동작 센서는 쓰지 않습니다.
@@ -85,7 +86,7 @@ import { t, mountSwitcher } from '/common/i18n.js';
       if (AC) {
         actx = new AC();
         // 폰 녹음은 타구 소리 하나(3벌)만 받습니다.
-        samples = createSamples(actx, actx.destination);
+        samples = createSamples(actx, speaker(actx));
         samples.preload(['ball/puck-hit']);
       }
     }
@@ -103,7 +104,7 @@ import { t, mountSwitcher } from '/common/i18n.js';
     if (glide) o.frequency.exponentialRampToValueAtTime(freq * glide, t + sec);
     g.gain.setValueAtTime(gain, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + sec);
-    o.connect(g).connect(a.destination);
+    o.connect(g).connect(speaker(a));
     o.start(t);
     o.stop(t + sec + 0.02);
   }
@@ -123,7 +124,7 @@ import { t, mountSwitcher } from '/common/i18n.js';
     f.frequency.value = 2600 + q * 1200;
     const g = a.createGain();
     g.gain.value = 0.25 + q * 0.5;
-    src.connect(f).connect(g).connect(a.destination);
+    src.connect(f).connect(g).connect(speaker(a));
     src.start();
     tone(700 + q * 400, 0.05, 0.08 + q * 0.1, 'triangle');
   }

@@ -1,3 +1,4 @@
+import { seeded as venueRand } from '/common/sport-venues.js';
 // 볼링장 모델: 핀(선반 가공 단면 + 목 부분 빨간 줄), 공(손가락 구멍·소용돌이 무늬), 레인(나무 결·기름 광택·화살표·점),
 // 핀세터 하우징(스윕 바), 볼 리턴·볼 랙, 천장 점수 모니터, 옆 레인, 좌석, 카펫.
 // 3D 좌표: x = 가로, y = 위, z = -(파울 라인에서 핀 쪽 거리). 물리 좌표 (x, y) → three (x, 0, -y).
@@ -193,12 +194,23 @@ function laneTexture() {
 }
 function laneRoughness() {
   // 기름 칠한 앞 2/3 는 거울처럼, 뒤쪽은 거칠게(드라이)
-  return canvasTex(8, 256, (g, w, h) => {
+  return canvasTex(256, 1024, (g, w, h) => {
     const grd = g.createLinearGradient(0, 0, 0, h);
     const oil = C.OIL_END / LANE_LEN;
     const v = (r) => `rgb(${Math.round(r * 255)},${Math.round(r * 255)},${Math.round(r * 255)})`;
     grd.addColorStop(0, v(0.5)); grd.addColorStop(0.03, v(0.2)); grd.addColorStop(oil * 0.9, v(0.18)); grd.addColorStop(oil + 0.08, v(0.4)); grd.addColorStop(1, v(0.5));
     g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    // 오일이 밀린 긴 자국과 건조한 양 가장자리 때문에 광택이 고르게 이어지지 않는다.
+    const r = venueRand(1334);
+    for (let x = 0; x < w; ++x) {
+      const edge = Math.abs(2*x/w - 1);
+      g.fillStyle = `rgba(189,189,189,${.03 + .23*edge**4 + .084*r()})`;
+      g.fillRect(x, 0, 1, h);
+    }
+    for (let i = 0; i < 650; ++i) {
+      g.fillStyle = r() < .5 ? 'rgba(255,255,255,.09)' : 'rgba(25,25,25,.12)';
+      g.fillRect(r()*w, r()*h, .35 + r()*.55, 12 + r()*145);
+    }
   }, { srgb: false });
 }
 const SHARED = {};
@@ -206,7 +218,7 @@ function shared() {
   if (SHARED.ok) return SHARED;
   SHARED.laneTex = laneTexture();
   SHARED.laneRough = laneRoughness();
-  SHARED.laneMat = new THREE.MeshPhysicalMaterial({ map: SHARED.laneTex, roughnessMap: SHARED.laneRough, roughness: 1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 0.9 });
+  SHARED.laneMat = new THREE.MeshPhysicalMaterial({ map: SHARED.laneTex, roughnessMap: SHARED.laneRough, roughness: 1, metalness: 0, clearcoat: .93, clearcoatRoughness: .34, clearcoatRoughnessMap: SHARED.laneRough, envMapIntensity: .84 });
   SHARED.approachTex = canvasTex(1024, 512, (g, w, h) => {
     for (let b = 0; b < 48; b++) {
       const bw = w / 48, tone = rnd();

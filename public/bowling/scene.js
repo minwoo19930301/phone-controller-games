@@ -1,3 +1,4 @@
+import { Structure, pool } from '/common/sport-venues.js';
 // 볼링 장면: 렌더러(ACES·PCF 부드러운 그림자·RoomEnvironment), 볼링장 건물(조명·벽·천장·카펫·좌석·옆 레인),
 // 본 레인(핀 10개·공·핀세터·스윕 바·천장 모니터), 카메라 연출(뒤에서 겨누기 → 공 따라가기 → 핀 카메라 → 결과 → 히어로).
 import * as THREE from 'three';
@@ -147,6 +148,26 @@ export function createScene(canvas, { low = false } = {}) {
   setLayer(room);
   mergeStatic(room);
   mergeStatic(ceilLights);
+  const lining = new Structure();
+  // 목재 흡음 핀 사이의 간접등. 포스터와 위쪽 네온은 남겨 둔다.
+  for (const s of [-1, 1]) {
+    for (let bay = 0; bay < 5; ++bay) {
+      const z = .8 - bay * 4.4;
+      const woods = [0x6c483a, 0x976a53, 0x573f39, 0x7e5a47];
+      for (let k = -15; k <= 15; ++k) {
+        const h = Math.abs(k) < 6 ? .77 : 2.13;
+        lining.box(woods[(k + 15) % 4], s * (W - .055), .21 + h/2, z + k * .126, .095, h, .073);
+      }
+      lining.beam(0x26303b, s * (W - .11), .24, z, .082, .16, 4.02);
+      lining.lamp(0xe6a36f, s * (W - .153), .19, z, .019, .04, 3.81);
+      lining.beam(0x454b58, s * (W - .11), 2.4, z, .082, .086, 4.02);
+      pool(scene, s * (W - .26), .003, z, 1.5, 4.5, 0xffa065, .26, true);
+    }
+  }
+  for (let k = -44; k <= 44; ++k) {
+    lining.beam(k % 5 ? 0x474d60 : 0x826f67, k * W / 45, 2.76, WALL_Z + .08, .064, 1.1, .128);
+  }
+  lining.build(scene, 'Acoustic fins');
 
   // ---------- 레인들 ----------
   const lanes = new THREE.Group();

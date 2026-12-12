@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 탁구 컨트롤러. 폰이 탁구채입니다.
 // 폰 방향(pose)을 계속 큰 화면으로 흘려보내고, 스윙은 폰에서 직접 잡아 swing 으로 보냅니다.
 // 좌표는 '준비' 때 정한 기준축으로 보냅니다: r = 내 오른쪽, u = 위, f = 화면이 TV(탁구대)를 보던 방향.
@@ -492,7 +493,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
         // 폰은 휘두를 때 나는 바람 소리 하나만 녹음으로 냅니다(미리 받는 파일 3개). 타구음은 큰 화면이 냅니다.
         const out = actx.createGain();
         out.gain.value = PHONE_GAIN;
-        out.connect(actx.destination);
+        out.connect(speaker(actx));
         sfx = createSamples(actx, out);
         sfx.preload(['swing/swoosh-light']);
       }
@@ -510,7 +511,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     o.frequency.value = freq;
     g.gain.setValueAtTime(gain, a.currentTime);
     g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
-    o.connect(g).connect(a.destination);
+    o.connect(g).connect(speaker(a));
     o.start();
     o.stop(a.currentTime + dur + 0.02);
   }
@@ -529,7 +530,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     f.Q.value = q;
     const g = a.createGain();
     g.gain.value = gain;
-    src.connect(f).connect(g).connect(a.destination);
+    src.connect(f).connect(g).connect(speaker(a));
     src.start();
   }
   const tick = () => tone(1800, 0.06, 0.35);

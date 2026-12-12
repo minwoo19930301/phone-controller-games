@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 골프 라운드·니어핀 큰 화면의 실제 녹음 효과음. 공유 라이브러리(/common/samples.js)를 골프 이벤트 이름으로 감쌉니다.
 // 못 받은 소리는 false 를 돌려주니, 부르는 쪽이 예전 합성음을 대신 내면 됩니다.
 //   const real = createGolfSfx(ctx); real.preload();
@@ -23,7 +24,7 @@ function makeMaster(ctx) {
   const master = ctx.createGain();
   master.gain.value = 0.9;
   const comp = ctx.createDynamicsCompressor();
-  master.connect(comp).connect(ctx.destination);
+  master.connect(comp).connect(speaker(ctx));
   return master;
 }
 

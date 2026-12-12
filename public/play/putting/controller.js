@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 import { resolveSwingSpeed } from '../golf/swing-speed.mjs';
 import { requestMotionPermission } from '/common/motion.js';
 import { createSamples } from '/common/samples.js';
@@ -303,7 +304,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     o.frequency.value = freq;
     g.gain.setValueAtTime(gain, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + sec);
-    o.connect(g).connect(a.destination);
+    o.connect(g).connect(speaker(a));
     o.start(t);
     o.stop(t + sec + 0.02);
   }
@@ -324,7 +325,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     f.Q.value = 1.3;
     const g = a.createGain();
     g.gain.value = 0.5 + q * 0.5;
-    src.connect(f).connect(g).connect(a.destination);
+    src.connect(f).connect(g).connect(speaker(a));
     src.start();
     beep(1300 + q * 300, 0.07, 0.25, 'triangle');
   }

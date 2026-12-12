@@ -365,7 +365,7 @@ export function paintRect(hole, course, rect, W, H, field, grid, opts = {}) {
   for (const b of _.bunkers) {
     if (!inRect(b.s, 10)) continue;
     const p = out(b.s);
-    ring(p, b.type === 'pot' ? 0.9 : 0.7, css(mix(C.rough, [50, 40, 25], 0.45)));
+    ring(p, b.type === 'pot' ? 0.35 : 0.22, css(mix(C.rough, [50, 40, 25], 0.34)));
     fill(p, css(C.sand));
     g.save();
     path(p);
@@ -391,7 +391,7 @@ export function paintRect(hole, course, rect, W, H, field, grid, opts = {}) {
     if (b.type === 'pot') {
       // 쌓아 올린 잔디 벽(그린 쪽)
       g.strokeStyle = css(mix(C.rough, [40, 50, 20], 0.5), 0.9);
-      g.lineWidth = 0.5;
+      g.lineWidth = 0.24;
       g.beginPath();
       g.arc(b.s.cx, b.s.cz, R * 0.92, Math.atan2(b.fz, b.fx) - 1.2, Math.atan2(b.fz, b.fx) + 1.2);
       g.stroke();
@@ -405,15 +405,15 @@ export function paintRect(hole, course, rect, W, H, field, grid, opts = {}) {
     g.save();
     g.translate(t.x, t.z);
     g.rotate(ang);
-    g.fillStyle = css(mix(C.rough, [40, 40, 20], 0.25));
-    g.fillRect(-t.hl - 0.5, -t.hw - 0.5, t.hl * 2 + 1, t.hw * 2 + 1);
+    g.fillStyle = css(mix(C.rough, C.tee, 0.36));
+    g.fillRect(-t.hl - 0.14, -t.hw - 0.14, t.hl * 2 + 0.28, t.hw * 2 + 0.28);
     g.fillStyle = css(C.tee);
     g.fillRect(-t.hl, -t.hw, t.hl * 2, t.hw * 2);
     g.fillStyle = css(C.tee2);
     for (let k = -t.hl; k < t.hl; k += 3) g.fillRect(k, -t.hw, 1.5, t.hw * 2);
     // 디봇 자국
     const rr = mulberry(Math.round(t.x * 13 + t.z * 7));
-    g.fillStyle = 'rgba(110,80,50,.55)';
+    g.fillStyle = 'rgba(110,80,50,.32)';
     for (let i = 0; i < 26; i++) g.fillRect(-t.hl * 0.2 + rr() * t.hl * 1.0, -t.hw * 0.8 + rr() * t.hw * 1.6, 0.18 + rr() * 0.12, 0.08);
     g.restore();
   }

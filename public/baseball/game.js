@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 홈런 더비 큰 화면. 서버는 방과 이벤트만 중계하고, 판정은 모두 여기서 합니다.
 // 같은 화면에서 투타 대결(한 명은 폰으로 던지고 한 명은 치기)도 돌립니다. 규칙 숫자는 duel.js 에 있습니다.
 import { modal, grit, organ, bell } from '/common/voice.js';
@@ -103,7 +104,7 @@ function audio() {
       actx = new AC();
       master = actx.createGain();
       master.gain.value = MASTER_GAIN;
-      master.connect(actx.destination);
+      master.connect(speaker(actx));
       samples = createSamples(actx, master);
       actx.addEventListener('statechange', syncSoundChip);
       // 대기실에서 이 종목의 녹음을 미리 받아 둡니다(멈춘 컨텍스트에서도 디코딩은 됩니다).
@@ -170,7 +171,7 @@ function noise(sec, freq, q, gain, attack, type) {
   f.Q.value = q;
   const g = a.createGain();
   g.gain.value = gain;
-  src.connect(f).connect(g).connect(master || a.destination);
+  src.connect(f).connect(g).connect(master || speaker(a));
   src.start();
 }
 function tone(freq, sec, gain) {
@@ -181,7 +182,7 @@ function tone(freq, sec, gain) {
   o.frequency.value = freq;
   g.gain.setValueAtTime(gain, a.currentTime);
   g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + sec);
-  o.connect(g).connect(master || a.destination);
+  o.connect(g).connect(master || speaker(a));
   o.start();
   o.stop(a.currentTime + sec);
 }

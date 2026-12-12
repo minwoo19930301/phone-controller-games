@@ -2,10 +2,11 @@
 // 깃발·컵, 티 마커·안내판, 거리 말뚝, OB 말뚝, 장식(등대·정자·산장·다리), 먼 경치.
 // buildHole(hole, course, scene, quality) → { group, update(dt, camera), dispose(), sun, setShadowFocus, setPin, setTee, setWind, exposure, stats }
 import * as THREE from 'three';
+import { addGrove, enhanceTurf, panorama, reflectSky } from '../nature.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { outline, drawMinimap, vnoise, fbm } from './core.js';
-import { fieldCanvas, paintRect, detailCanvas, waterNormalCanvas, cloudCanvas, groundColor } from './paint.js';
+import { fieldCanvas, paintRect, detailCanvas, waterNormalCanvas, groundColor } from './paint.js';
 import * as M from './models.js';
 import { makeFlagstick, makeCup, makeTeeMarker } from '../course-props.js';
 import { makeHoleSign } from '../tee-props.js';
@@ -371,7 +372,7 @@ function farMaterial(detailTex) {
   diffuseColor.rgb *= (0.86 + 0.28 * fd1) * (0.92 + 0.16 * fd2);`);
   };
   mat.customProgramCacheKey = () => 'golf-far-v1';
-  return mat;
+  return enhanceTurf(mat);
 }
 
 // 지형 재질: 칠한 바닥 + 그린·티 고해상도 덧그림 + 가까울수록 잔디 결
@@ -415,7 +416,7 @@ vec4 golfInset(sampler2D t, vec4 r, vec4 base) {
 #endif`);
   };
   mat.customProgramCacheKey = () => 'golf-terrain-v1';
-  return mat;
+  return enhanceTurf(mat);
 }
 
 // 다각형을 바깥으로 d 만큼 밀어냅니다(물 메시를 물가보다 조금 크게)
@@ -617,8 +618,7 @@ export function buildHole(hole, course, scene, quality = 'high') {
   const prevEnv = scene.environment;
   const prevEnvI = scene.environmentIntensity;
   scene.fog = new THREE.Fog(env.fog.color, env.fog.near, env.fog.far);
-  const sky = makeSky(env, 4500);
-  group.add(sky);
+  const sky = panorama(group, course.id);
   let envRT = null;
   if (renderer && Q.env && qobj.environment !== false) {
     const pm = new THREE.PMREMGenerator(renderer);
@@ -626,7 +626,7 @@ export function buildHole(hole, course, scene, quality = 'high') {
     es.add(makeSky(env, 4500));
     envRT = pm.fromScene(es, 0.02);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.7;
+    scene.environmentIntensity = 0.43;
     es.children[0].geometry.dispose();
     es.children[0].material.dispose();
     pm.dispose();
@@ -666,27 +666,6 @@ export function buildHole(hole, course, scene, quality = 'high') {
   }
   const teeN = hole.tee;
   focus(teeN.x, hole.teeHeight(), teeN.z, 30);
-
-  // 구름
-  // 뭉게구름 그림 세 장을 돌려 씁니다(모양이 되풀이되어 보이지 않게)
-  const cloudTexs = [0, 1, 2].map((k) => canvasTex(cloudCanvas(hole.seed * 7 + k)));
-  textures.push(...cloudTexs);
-  const clouds = [];
-  {
-    const cl = env.clouds;
-    const r = mulberry(hole.seed * 3 + 1);
-    const cmats = cloudTexs.map((map) => new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, opacity: cl.opacity }));
-    for (let i = 0; i < cl.n; i++) {
-      const s = new THREE.Sprite(cmats[i % 3]);
-      const a = r() * Math.PI * 2;
-      const d = 1300 + r() * 1500;
-      s.position.set(teeN.x + Math.sin(a) * d, cl.y[0] + r() * (cl.y[1] - cl.y[0]), teeN.z + 200 + Math.cos(a) * d);
-      const w = 600 + r() * 800;
-      s.scale.set(w, w * 0.42, 1);
-      group.add(s);
-      clouds.push(s);
-    }
-  }
 
   // 지형
   const T = buildTerrainGeometry(hole, Q);
@@ -777,6 +756,7 @@ export function buildHole(hole, course, scene, quality = 'high') {
       envMapIntensity: 1.1
     });
     mat.userData.speed = w.kind === 'creek' ? 0.06 : w.kind === 'sea' ? 0.02 : 0.008;
+    reflectSky(mat, sky);
     waterMats.push(mat);
     const m = new THREE.Mesh(geo, mat);
     m.receiveShadow = true;
@@ -796,8 +776,29 @@ export function buildHole(hole, course, scene, quality = 'high') {
     if (!byKind.has(k)) byKind.set(k, []);
     byKind.get(k).push(it);
   }
+  // Tufts grow in drifts on dune shoulders, with an open corridor for each tee.
+  if (byKind.has('tuft')) {
+    const rnd = mulberry(hole.seed * 97);
+    const grass = byKind.get('tuft');
+    for (const t of hole.teeBoxes) {
+      for (let i = 0; i < 600 * Q.density; i++) {
+        const side = (rnd() < .5 ? 1 : -1) * (t.hw + 3 + rnd() * 20);
+        const ahead = rnd() * 47 - 7;
+        const x = t.x + side * t.uz + ahead * t.ux;
+        const z = t.z - side * t.ux + ahead * t.uz;
+        if (hole.surface(x, z) !== 'deep') continue;
+        grass.push({ x, y: hole.heightRaw(x, z), z, r: rnd() * 6.28, s: .54 + rnd() * .91, tint: rnd() });
+      }
+    }
+  }
   const dressMats = [];
   for (const [kind, items] of byKind) {
+    const grove = addGrove(group, kind, items);
+    if (grove) {
+      stats.tris += 4 * items.length;
+      stats.instances += items.length;
+      continue;
+    }
     const base = kind.startsWith('saguaro') ? 'saguaro' : kind;
     const parts = M.treeParts(kind);
     const tint = tintFor(course, base);
@@ -1050,7 +1051,6 @@ export function buildHole(hole, course, scene, quality = 'high') {
       m.normalMap.offset.x += dt * m.userData.speed;
       m.normalMap.offset.y += dt * m.userData.speed * 0.6;
     }
-    for (const c of clouds) c.position.x += (wind.x * 0.6 + 0.6) * dt;
     if (fountain) fountain.update(dt);
     if (camera) {
       if (petals) petals.update(dt, camera, wind, time);
@@ -1234,7 +1234,7 @@ function makePetals(color) {
   };
 }
 
-// 먼 경치: 바다는 지형으로 이미 있고, 숲·메사·설산·언덕을 더합니다
+// 홀 바깥의 숲. 먼 산과 바다는 배경에 담겨 있습니다.
 function buildFarScenery(hole, course, R, Q) {
   const g = new THREE.Group();
   g.name = 'far-scenery';
@@ -1243,95 +1243,28 @@ function buildFarScenery(hole, course, R, Q) {
   const r = mulberry(hole.seed * 5 + 9);
   const kind = course.far?.kind;
   const insideMain = (x, z, pad = 0) => x > R.x0 - pad && x < R.x1 + pad && z > R.z0 - pad && z < R.z1 + pad;
-  const farTreeRing = (n, color, minD, maxD, scale = [0.9, 1.8], shape = 'cone') => {
+  const farTreeRing = (n, species, maxD, scale) => {
     const items = [];
     for (let i = 0; i < n * 3 && items.length < n; i++) {
       const x = cx + (r() - 0.5) * 2 * maxD;
       const z = cz + (r() - 0.5) * 2 * maxD;
       if (insideMain(x, z, 6)) continue;
       const d = Math.hypot(x - cx, z - cz);
-      if (d > maxD || d < minD) continue;
+      if (d > maxD) continue;
       const y = hole.heightRaw(x, z);
       const wl = hole.waterLevel(x, z);
       if (wl != null) continue;
       items.push({ x, z, y, s: scale[0] + r() * (scale[1] - scale[0]), r: r() * 6, tint: r() });
     }
-    const geo = M.farTreeGeo(shape);
-    const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 });
-    const base = new THREE.Color(color);
-    instanced(g, geo, mat, items, (o, it) => {
-      o.position.set(it.x, it.y - 0.3, it.z);
-      o.rotation.set(0, it.r, 0);
-      o.scale.set(it.s, it.s * (0.9 + it.tint * 0.5), it.s);
-    }, { shadow: false, receive: false, color: (it, c) => c.copy(base).offsetHSL(0.02 * (it.tint - 0.5), 0, (it.tint - 0.5) * 0.08), cell: 400 });
-    return items.length;
+    addGrove(g, species, items);
   };
-  if (kind === 'forest') {
-    farTreeRing(3400, '#2c4f26', 0, 900);
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2 + r() * 0.3;
-      const d = 1500 + r() * 700;
-      const m = new THREE.Mesh(M.hillGeo(i + 3, 380 + r() * 300, 140 + r() * 120, 300 + r() * 200), new THREE.MeshStandardMaterial({ color: '#4c6e58', roughness: 1, flatShading: true }));
-      m.position.set(cx + Math.sin(a) * d, hole.heightRaw(cx + Math.sin(a) * d, cz + Math.cos(a) * d) - 20, cz + Math.cos(a) * d);
-      g.add(m);
-    }
-  } else if (kind === 'mesas') {
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + r() * 0.3;
-      const d = 750 + r() * 1300;
-      const x = cx + Math.sin(a) * d;
-      const z = cz + Math.cos(a) * d;
-      const big = r() < 0.6;
-      const geo = M.mesaGeo(i * 7 + 1, big ? 120 + r() * 220 : 40 + r() * 50, big ? 70 + r() * 110 : 90 + r() * 80);
-      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-      m.position.set(x, hole.heightRaw(x, z) - 4, z);
-      m.rotation.y = r() * 6;
-      g.add(m);
-    }
-    farTreeRing(500, '#6f7a44', 0, 700, [0.35, 0.6], 'round');
-  } else if (kind === 'mountains') {
-    // 설산은 먼 지형 너머(2.6~3.5km)에 세우고, 안개 대신 미리 옅게 바랜 색을 칠해 또렷한 배경이 되게 합니다
-    const haze = new THREE.Color(course.env.fog.color);
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + r() * 0.25;
-      const d = 2900 + r() * 800;
-      const x = cx + Math.sin(a) * d;
-      const z = cz + Math.cos(a) * d;
-      const h = 520 + r() * 620;
-      const rad = h * (1.1 + r() * 0.5);
-      const geo = M.mountainGeo(i * 13 + 2, rad, h);
-      const col = geo.attributes.color;
-      const k = 0.3 + ((d - 2900) / 800) * 0.16;
-      const cc = new THREE.Color();
-      for (let v = 0; v < col.count; v++) {
-        cc.setRGB(col.getX(v), col.getY(v), col.getZ(v)).lerp(haze, k);
-        col.setXYZ(v, cc.r, cc.g, cc.b);
-      }
-      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true, fog: false }));
-      // 밑동은 코스 쪽 가장자리 땅보다 낮게 묻습니다(떠 보이지 않게)
-      const ex = cx + Math.sin(a) * (d - rad * 0.85);
-      const ez = cz + Math.cos(a) * (d - rad * 0.85);
-      m.position.set(x, Math.min(hole.heightRaw(x, z), hole.heightRaw(ex, ez)) - 60, z);
-      m.rotation.y = r() * 6;
-      g.add(m);
-    }
-    farTreeRing(3800, '#1f3a2a', 0, 1100, [0.8, 1.7]);
+  if (kind === 'forest' || kind === 'mountains') {
+    farTreeRing(Math.round(2700 * Q.density), 'pine', 665, [.83, 1.99]);
+    if (kind === 'mountains') farTreeRing(Math.round(3600 * Q.density), 'fir', 920, [1.2, 2.32]);
   } else if (kind === 'hills') {
-    const layers = [[900, '#5f8a4a', 10], [1400, '#6f9478', 12], [2100, '#8aa3a8', 14]];
-    layers.forEach(([d0, col, n], li) => {
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + r() * 0.4 + li;
-        const d = d0 + r() * 300;
-        const x = cx + Math.sin(a) * d;
-        const z = cz + Math.cos(a) * d;
-        const m = new THREE.Mesh(M.hillGeo(i + li * 20, 300 + r() * 260, 110 + r() * 90 + li * 60, 220 + r() * 160), new THREE.MeshStandardMaterial({ color: col, roughness: 1 }));
-        m.position.set(x, hole.heightRaw(x, z) - 15, z);
-        m.rotation.y = r() * 6;
-        g.add(m);
-      }
-    });
-    farTreeRing(1400, '#2f5a2a', 0, 800, [0.8, 1.4], 'round');
-    farTreeRing(700, '#f2b8ca', 0, 700, [0.7, 1.2], 'round');
+    farTreeRing(Math.round(1100 * Q.density), 'canopy', 580, [1.1, 2.35]);
+  } else if (kind === 'mesas') {
+    farTreeRing(500, 'shrub', 620, [1.8, 3.8]);
   }
   return g;
 }

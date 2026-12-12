@@ -27,10 +27,10 @@ export function createStage(canvas) {
   renderer.toneMappingExposure = 0.95;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x020207);
-  scene.fog = new THREE.FogExp2(0x05040b, 0.028);
+  scene.fog = new THREE.FogExp2(0x0b1021, 0.023);
   const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 200);
   camera.position.set(0, 3.1, 17.5);
-  const look = new THREE.Vector3(0, 4.4, -2);
+  const look = new THREE.Vector3(0, 4.11, -2);
   // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정해 같은 자리에서 모형을 비교합니다. 없으면 아무것도 바뀌지 않습니다.
   const DBG_CAM = (new URLSearchParams(location.search).get('cam') || '').split(',').map(Number);
   const camPinned = (DBG_CAM.length === 6 || DBG_CAM.length === 7) && DBG_CAM.every(Number.isFinite);
@@ -68,10 +68,17 @@ export function createStage(canvas) {
     panel(34, 10, 0, 6, -24, 0, new THREE.Color(0.55, 0.42, 0.75));
     for (const x of [-12, -4, 4, 12]) { const s = panel(1.2, 30, x, 19, 0, 0, new THREE.Color(2.2, 2.2, 2.4)); s.rotation.x = Math.PI / 2; }
     panel(30, 6, 0, 3, 28, Math.PI, new THREE.Color(0.12, 0.13, 0.18));
+    // 양쪽 조명탑과 바닥 반사판은 금속 부품의 가장자리에 길게 비칩니다.
+    for (const side of [-1, 1]) {
+      const light = side < 0 ? new THREE.Color(0.8, 2.3, 6) : new THREE.Color(5, 0.82, 1.92);
+      for (let n = 0; n < 5; n++) panel(.38, 8, side * 13, 2.2, -8 + n * 4, Math.PI / 2, light);
+      panel(6, 2, side * 7, 3, 14, -side * 0.3, new THREE.Color(2.5, 1.8, 1.35));
+    }
     const pm = new THREE.PMREMGenerator(renderer);
     scene.environment = pm.fromScene(env, 0.04).texture;
     scene.environmentIntensity = 0.7;
     pm.dispose();
+    env.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
   }
 
   // 공통 색(곡 표지 색에서 만듭니다)
@@ -104,7 +111,7 @@ export function createStage(canvas) {
         uniform sampler2D uBands;
         uniform vec3 uColA, uColB, uColC;
         void main(){
-          vec2 grid = vec2(150., 52.);
+          vec2 grid = vec2(260., 90.);
           vec2 cell = (floor(vUv * grid) + .5) / grid;
           // 바탕: 느리게 흐르는 물결
           float w1 = sin(cell.x * 7. + uTime * .55 + sin(cell.y * 4. + uTime * .3) * 1.6) * .5 + .5;
@@ -133,7 +140,12 @@ export function createStage(canvas) {
           col += uColA * smoothstep(.03, 0., abs(cell.y - .04)) * (.2 + uPulse * .3);
           // LED 알갱이
           vec2 g = fract(vUv * grid) - .5;
-          float dotm = smoothstep(.5, .26, length(g));
+          // 음악이 아직 시작되지 않은 대기 중에는 LED 매트릭스에 느린 파동이 흐릅니다.
+          float crest = .44 + .14 * sin(cell.x * 10. + uTime * .62) + .135 * cos(cell.x * 17. - uTime * .39);
+          float wave = abs(cell.y - crest);
+          vec3 phosphor = mix(uColA, uColB, .5 + .5 * sin(cell.x * 6.28 + uTime * .33));
+          col += phosphor * (exp(-wave * 10.) * .135 + exp(-wave * 96.) * .48) * (1. - uMood * .82);
+          float dotm = 1. - smoothstep(.26, .5, length(g));
           col = col * (dotm * 1.35 + .04);
           gl_FragColor = vec4(col * mix(.7, 1., uMood), 1.);
         }`
@@ -196,6 +208,17 @@ export function createStage(canvas) {
           // 뒤 LED 벽이 비치는 반사
           float back = smoothstep(4., -9., vW.z);
           col += mix(uColA, uColB, smoothstep(-14., 14., vW.x)) * back * (.05 + uEnergy * .12);
+          // 유리 바닥에 반사된 양쪽 조명탑과 뒷벽의 빛. 반사각은 현재 카메라 기준.
+          vec3 ray = reflect(normalize(vW-cameraPosition),vec3(0.,1.,0.));
+          float grain = hash(floor(vW.xz * vec2(69.,231.)));
+          float reach = (-5.1-vW.z) / min(-.001,ray.z);
+          vec3 landed = vW + ray * reach;
+          float offset = abs(landed.x) + .32*(grain-.5);
+          float stripes = exp(-abs(offset-10.65)*3.)+.67*exp(-abs(offset-9.46)*4.);
+          float falloff = smoothstep(.6,2.,landed.y)*(1.-smoothstep(8.,11.,landed.y));
+          vec3 tint = mix(uColA,uColB,step(0.,landed.x));
+          col += tint * stripes * falloff * (.42+.5*grain) * (.33+.16*uPulse)*tile;
+          col += tint * (1.-smoothstep(1.,11.,vW.z)) * (.02+.024*grain)*tile;
           col += uFlash * .25 * smoothstep(30., 0., d);
           gl_FragColor = vec4(col, 1.);
         }`
@@ -236,7 +259,7 @@ export function createStage(canvas) {
         void main(){ vH = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.); vec3 n = normalize(normalMatrix * normal);
           vEdge = abs(dot(n, normalize(-mv.xyz))); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying float vH; varying float vEdge; uniform vec3 uColor; uniform float uIntensity;
-        void main(){ float a = pow(vH, 1.7) * pow(vEdge, 1.5) * uIntensity * .9; gl_FragColor = vec4(uColor * a, a); }`
+        void main(){ float a = pow(vH, 1.55) * pow(vEdge, 2.) * uIntensity * .31; gl_FragColor = vec4(uColor, a); }`
     }));
     beam.position.y = -0.36;
     tilt.add(beam);
@@ -287,6 +310,16 @@ export function createStage(canvas) {
   const hzTex = new THREE.CanvasTexture(hzCv);
   const haze = new THREE.Points(hzGeo, new THREE.PointsMaterial({ color: 0x9fb0d8, map: hzTex, size: 0.11, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
   scene.add(haze);
+  // 포그 안에서 렌즈가 카메라를 향할 때 보이는 빛 번짐
+  for (const head of heads) {
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: hzTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    glow.scale.set(1.92, 1.92, 1);
+    glow.position.set(0, -.42, .19);
+    head.tilt.add(glow);
+    head.glow = glow;
+  }
 
   // ---------------- 후처리(빛 번짐) ----------------
   const composer = new EffectComposer(renderer);
@@ -375,7 +408,7 @@ export function createStage(canvas) {
     wallU.uTime.value = time;
     wallU.uPulse.value = pulse;
     wallU.uEnergy.value = energy;
-    wallU.uMood.value = 0.55 + moodK * 0.45;
+    wallU.uMood.value = 0.78 + moodK * 0.22;
     floorU.uTime.value = time;
     floorU.uPulse.value = pulse;
     floorU.uRing.value = ringR;
@@ -395,13 +428,15 @@ export function createStage(canvas) {
       const pi = (((i + Math.floor(beatPos / 8)) % palette.length) + palette.length) % palette.length;
       const want = palette[pi];
       h.color.lerp(want, Math.min(1, dt * 3));
-      const inten = (0.45 + 0.55 * pulse * (i % 2 === beatN % 2 ? 1 : 0.55)) * (0.55 + moodK * 0.45) * (0.7 + energy * 0.5);
+      const inten = (0.45 + 0.55 * pulse * (i % 2 === beatN % 2 ? 1 : 0.55)) * (0.78 + moodK * 0.22) * (0.97 + energy * 0.4);
       h.beamU.uColor.value.copy(h.color);
       h.beamU.uIntensity.value = inten;
-      h.lensColor.copy(h.color).multiplyScalar(1.5 + inten * 2.2);
+      h.lensColor.copy(h.color).multiplyScalar(2.6 + inten * 3.8);
       // 바닥에 닿는 자리
       h.tilt.updateWorldMatrix(true, false);
       dir.set(0, -1, 0).transformDirection(h.tilt.matrixWorld);
+      h.glow.material.color.copy(h.color);
+      h.glow.material.opacity = (.14 + .83 * inten) * (.46 + Math.max(0, dir.z));
       const p0 = tmpP.setFromMatrixPosition(h.tilt.matrixWorld);
       const s = floorU.uSpots.value[i];
       if (dir.y < -0.15) {
@@ -414,11 +449,12 @@ export function createStage(canvas) {
     }
 
     venue.update();
+    venue.wings(colA, colB, time, pulse, moodK);
 
     // 관객(키트 사람): 박자에 맞춰 춤·환호
     crowdK.update(dt, { beatPos, energy, moodK, play: mood === 'play', palette });
     backLight.color.copy(colA).lerp(colB, 0.5 + 0.5 * Math.sin(beatPos * Math.PI / 8));
-    backLight.intensity = (1.6 + pulse * 2.0) * (0.55 + moodK * 0.45);
+    backLight.intensity = (1.6 + pulse * 2.0) * (0.78 + moodK * 0.22);
     wash[0].color.copy(colA); wash[1].color.copy(colB);
     wash[0].intensity = wash[1].intensity = (2.2 + pulse * 3.5) * (0.6 + moodK * 0.4);
 
@@ -434,11 +470,11 @@ export function createStage(canvas) {
 
     // 카메라: 천천히 흔들리고, 센 박에 살짝 들썩
     camera.position.x = Math.sin(time * 0.07) * 1.4;
-    camera.position.y = 3.1 + Math.sin(time * 0.11) * 0.25 + pulse * 0.05 * moodK;
-    camera.position.z = 17.5 - moodK * 0.8;
+    camera.position.y = 3.42 + Math.sin(time * 0.11) * 0.25 + pulse * 0.05 * moodK;
+    camera.position.z = 18.4 - moodK * 0.65;
     if (camPinned) { camera.position.set(DBG_CAM[0], DBG_CAM[1], DBG_CAM[2]); look.set(DBG_CAM[3], DBG_CAM[4], DBG_CAM[5]); }
     camera.lookAt(look);
-    bloom.strength = 0.55 + pulse * 0.18 + flashAmt * 0.35;
+    bloom.strength = 0.43 + pulse * 0.14 + flashAmt * 0.31;
   }
 
   function render() { composer.render(); }

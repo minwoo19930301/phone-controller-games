@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 버거 크루 소리: 실제 녹음(/common/sfx, createSamples)을 먼저 틀고, 아직 없거나 못 받은 소리만 조용한 합성음을 냅니다.
 // 이름은 명세 11장 소리 표 그대로입니다(burger/... 는 녹음이 도착하면 manifest 에 들어오고, 그때부터 저절로 녹음이 납니다).
 // 이어지는 소리: 그릴 지글(열린 그릴 수), 손님 웅성(손님 수), 마지막 30초 시계. 쪽이 가려지면 멈춥니다.
@@ -23,7 +24,7 @@ export function audio() {
       master = actx.createDynamicsCompressor();
       master.threshold.value = -14; master.ratio.value = 5;
       const g = actx.createGain(); g.gain.value = 0.9;
-      master.connect(g); g.connect(actx.destination);
+      master.connect(g); g.connect(speaker(actx));
       smp = createSamples(actx, master);
       actx.addEventListener('statechange', chipUpdate);
       smp.preload(PRELOAD);

@@ -304,7 +304,7 @@ export function createVenue(scene, opt) {
 
   // ---------------- 무대 단 ----------------
   const deckT = deckTop();
-  const deckMat = new THREE.MeshStandardMaterial({ map: deckT.map, roughnessMap: deckT.rough, roughness: 0.85, metalness: 0.25 });
+  const deckMat = new THREE.MeshStandardMaterial({ map: deckT.map, roughnessMap: deckT.rough, roughness: 0.62, metalness: 0.35 });
   const deckTopM = new THREE.Mesh(new THREE.PlaneGeometry(34, 7).rotateX(-Math.PI / 2), deckMat);
   deckTopM.position.set(0, 0.601, -6.2);
   add(deckTopM);
@@ -314,6 +314,42 @@ export function createVenue(scene, opt) {
 
   // 정적인 칠한 것들을 모읍니다(한 번에 그림)
   const P = [];
+  // 무대 양쪽의 수직 조명탑. 조명과 트러스를 재질별로 묶어 그립니다.
+  const tower = [], lampSets = [], brass = [];
+  for (const side of [-1, 1]) {
+    const LEDs = [], strobes = [];
+    for (const [x, h, z] of [[10.65, 9.2, -5.1], [9.46, 6.49, -5.65]]) {
+      const xx = x * side;
+      P.push(part(new RoundedBoxGeometry(.96, .32, 1.06, 2, .06), '#26262b', xx, .78, z));
+      for (const dx of [-.29, .29]) for (const dz of [-.21, .21])
+        tower.push(part(new THREE.CylinderGeometry(.031, .031, h, 8), '#c4c8d4', xx+dx, .77+h/2, z+dz));
+      for (let i=0; i < h-.45; i++) {
+        tower.push(part(new THREE.CylinderGeometry(.016,.016,1.15,6), '#a7aaba', xx, 1.19+i, z+.19, 0,0, i%2 ? .525:-.525));
+        tower.push(part(new THREE.CylinderGeometry(.021,.021,.59,6), '#a0a1ae', xx, .73+i, z+.19, 0,0, Math.PI/2));
+        const y = 1.22+i;
+        P.push(part(new RoundedBoxGeometry(.48, .49, .32, 1, .04), '#171925', xx, y, z+.31));
+        brass.push(part(new THREE.TorusGeometry(.194,.024,6,24), '#84888d', xx, y, z+.48));
+        for (let b=0; b<7; b++) {
+          const a = b*Math.PI/3;
+          strobes.push(part(new THREE.SphereGeometry(.046,9,6), '#fff9ee', xx+(b ? .109*Math.cos(a) : 0), y+(b ? .109*Math.sin(a) : 0), z+.49, 0,0,0,1,1,.54));
+        }
+        LEDs.push(part(new THREE.BoxGeometry(.043, .86, .061), '#ffffff', xx-side*.315, y, z+.38));
+      }
+    }
+    const strips = new THREE.MeshBasicMaterial(), lenses = new THREE.MeshBasicMaterial();
+    add(new THREE.Mesh(merge(LEDs), strips));
+    add(new THREE.Mesh(merge(strobes), lenses));
+    lampSets.push({ strips, lenses });
+  }
+  add(new THREE.Mesh(merge([...tower, ...brass]), alu));
+  out.wings = (left, right, time, beat, playing) => {
+    lampSets.forEach(({ strips, lenses }, i) => {
+      const tint = i ? right : left;
+      strips.color.copy(tint).multiplyScalar(1.68 + .36*beat);
+      lenses.color.copy(tint).lerp(white, .25).multiplyScalar((1.46 + .47*Math.cos(time*1.2+i*Math.PI) + beat*.55)*(1-.39*playing));
+    });
+  };
+  const white = new THREE.Color(0xfff4e2);
   // 무대 단 몸체(둥근 모서리)와 옆면 가림막
   P.push(part(new RoundedBoxGeometry(34.04, 0.6, 7, 3, 0.03), '#1a1b21', 0, 0.3, -6.2));
   // 앞 모서리 LED 알루미늄 채널(빛줄 둘레 틀)

@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 좀비 건 아케이드 큰 화면 소리: 총소리(자리마다 음높이가 다름), 명중, 헤드샷, 좀비 신음·물기, 장전, 보스, 웨이브 알림.
 // 전부 WebAudio 로 합성합니다. 8명이 동시에 쏘면 뭉개지므로 총소리는 짧은 간격으로 솎아 냅니다.
 import { modal, grit, bell, brass, organ, phrase } from '/common/voice.js';
@@ -17,7 +18,7 @@ export function audio() {
       master = actx.createDynamicsCompressor();
       master.threshold.value = -16;
       master.ratio.value = 5;
-      master.connect(actx.destination);
+      master.connect(speaker(actx));
       samples = createSamples(actx, master);
       samples.preload(PRELOAD);
       actx.addEventListener('statechange', () => { if (actx.state === 'running' && !ambient) startAmbient(); syncChip(); });

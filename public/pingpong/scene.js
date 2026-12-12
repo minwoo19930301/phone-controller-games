@@ -87,7 +87,7 @@ export function createScene(cv) {
   // ---------- 조명: 테이블마다 위에서 내리꽂는 스포트라이트(그림자) + 넓게 퍼지는 보조광 ----------
   // 하늘색(천장 반사) + 땅색(붉은 코트 바닥에서 튀어 오르는 빛). 위에서만 내리꽂는 조명이라 얼굴·옷 앞면(세로 면)이
   // 검게 죽지 않도록 바닥 반사를 따뜻하게 조금 올립니다.
-  scene.add(new THREE.HemisphereLight('#8ea3c8', '#7a4232', 0.42));
+  scene.add(new THREE.HemisphereLight('#9eb6db', '#785044', 0.6));
   const shadowLights = [];
   const FACE_FILL = 35;
   const faceFills = [];

@@ -54,10 +54,16 @@
   .card svg { position: absolute; right: 22px; top: 60px; width: 150px; height: 150px; opacity: .9; }
   h1.title { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: clamp(40px, 7vw, 88px); letter-spacing: .02em; margin: 0 0 36px; line-height: 1; }
   .card .pv { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; }
-  a.card::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 45%, rgba(0,0,0,.75)); }
+  a.card::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 28%, rgba(2,7,13,.42) 55%, rgba(1,6,15,.96)); }
   footer { margin-top: 32px; color: var(--dim); font-size: 14px; }
   .topline { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
   .topline h1.title { margin-bottom: 36px; }
+  .card .pv { transition: transform .5s ease; }
+  .forehead .pv,.draw .pv { object-position: 85% 50%; }
+  .card h2 { font-size:clamp(34px,3.6vw,46px); text-wrap:balance; }
+  .card:focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
+  @media (hover:hover) and (prefers-reduced-motion:no-preference) { .card:hover .pv { transform:scale(1.06) } }
+  @media(max-width:620px) { .topline{flex-direction:column-reverse;align-items:flex-end} .topline h1.title{align-self:flex-start;margin:20px 0} }
 </style>
 </head>
 <body>
@@ -67,123 +73,123 @@
     <div id="langBox"></div>
   </div>
   <div class="games">
-    <a class="card baseball" href="/baseball/">
-      <img class="pv" src="/previews/baseball.gif" alt="" loading="lazy">
-      <span class="tag">1~4인</span>
-      <h2>HOME RUN DERBY</h2>
-      <div class="ko">홈런 더비</div>
+    <a class="card kart" href="/kart/">
+      <img class="pv" src="/previews/sector-zero.jpg" alt="" loading="eager">
+      <span class="tag">1~9인</span>
+      <h2>SECTOR ZERO</h2>
+      <div class="ko">포뮬러 레이싱</div>
     </a>
     <a class="card golf" href="/golf/">
-      <img class="pv" src="/previews/golf.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/golf.jpg" alt="" loading="eager">
       <span class="tag">1~4인</span>
       <h2>PHONE GOLF</h2>
       <div class="ko">폰 컨트롤 골프</div>
       <div class="desc">티샷부터 퍼팅까지 한 게임에서</div>
     </a>
+    <a class="card orchestra" href="/orchestra/">
+      <img class="pv" src="/previews/orchestra.jpg" alt="" loading="eager">
+      <span class="tag">1~4인</span>
+      <h2>PHONE ORCHESTRA</h2>
+      <div class="ko">폰 오케스트라</div>
+    </a>
+    <a class="card baseball" href="/baseball/">
+      <img class="pv" src="/previews/baseball.jpg" alt="" loading="lazy">
+      <span class="tag">1~4인</span>
+      <h2>HOME RUN DERBY</h2>
+      <div class="ko">홈런 더비</div>
+    </a>
     <a class="card pingpong" href="/pingpong/">
-      <img class="pv" src="/previews/pingpong.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/pingpong.jpg" alt="" loading="lazy">
       <span class="tag">1~4인 · 화면 분할</span>
       <h2>TABLE TENNIS</h2>
       <div class="ko">탁구</div>
     </a>
     <a class="card saber" href="/saber/">
-      <img class="pv" src="/previews/saber.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/saber.jpg" alt="" loading="lazy">
       <span class="tag">1~4인 · 화면 분할</span>
       <h2>BEAM BLADE</h2>
       <div class="ko">광선검</div>
     </a>
     <a class="card fishing" href="/fishing/">
-      <img class="pv" src="/previews/fishing.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/fishing.jpg" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>BASS FISHING</h2>
       <div class="ko">배스 낚시</div>
     </a>
     <a class="card tennis" href="/tennis/">
-      <img class="pv" src="/previews/tennis.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/tennis.jpg" alt="" loading="lazy">
       <span class="tag">1~4인</span>
       <h2>TENNIS</h2>
       <div class="ko">테니스</div>
     </a>
     <a class="card airhockey" href="/airhockey/">
-      <img class="pv" src="/previews/airhockey.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/airhockey.jpg" alt="" loading="lazy">
       <span class="tag">1~4인</span>
       <h2>AIR HOCKEY</h2>
       <div class="ko">에어하키</div>
     </a>
-    <a class="card kart" href="/kart/">
-      <img class="pv" src="/previews/kart.gif" alt="" loading="lazy">
-      <span class="tag">1~4인</span>
-      <h2>KART RACE</h2>
-      <div class="ko">카트 레이스</div>
-    </a>
     <a class="card gun" href="/gun/">
-      <img class="pv" src="/previews/gun.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/gun.jpg" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>ZOMBIE GUN</h2>
       <div class="ko">좀비 건 아케이드</div>
     </a>
     <a class="card rhythm" href="/rhythm/">
-      <img class="pv" src="/previews/rhythm.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/rhythm.jpg" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>RHYTHM STEP</h2>
       <div class="ko">리듬 스텝</div>
     </a>
-    <a class="card orchestra" href="/orchestra/">
-      <img class="pv" src="/previews/orchestra.gif" alt="" loading="lazy">
-      <span class="tag">1~4인</span>
-      <h2>PHONE ORCHESTRA</h2>
-      <div class="ko">폰 오케스트라</div>
-    </a>
     <a class="card photobooth" href="/photobooth/">
-      <img class="pv" src="/previews/photobooth.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/photobooth.jpg" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>PHOTO BOOTH</h2>
       <div class="ko">네컷 사진관</div>
     </a>
     <a class="card bowling" href="/bowling/">
-      <img class="pv" src="/previews/bowling.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/bowling.jpg" alt="" loading="lazy">
       <span class="tag">1~6인</span>
       <h2>BOWL NIGHT</h2>
       <div class="ko">볼링</div>
     </a>
     <a class="card archery" href="/archery/">
-      <img class="pv" src="/previews/archery.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/archery.jpg" alt="" loading="lazy">
       <span class="tag">1~6인</span>
       <h2>ARCHERY</h2>
       <div class="ko">양궁</div>
     </a>
     <a class="card tugofwar" href="/tugofwar/">
-      <img class="pv" src="/previews/tugofwar.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/tugofwar.jpg" alt="" loading="lazy">
       <span class="tag">1~10인 · 팀전</span>
       <h2>TUG OF WAR</h2>
       <div class="ko">줄다리기</div>
     </a>
     <a class="card burger" href="/burger/">
-      <img class="pv" src="/previews/burger.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/burger.jpg" alt="" loading="lazy">
       <span class="tag">1~8인</span>
       <h2>BURGER CREW</h2>
       <div class="ko">버거 크루</div>
     </a>
     <a class="card mafia" href="/mafia/">
-      <img class="pv" src="/previews/mafia.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/mafia.jpg" alt="" loading="lazy">
       <span class="tag">4~10인 · 마피아</span>
       <h2>MAFIA</h2>
       <div class="ko">마피아 게임</div>
     </a>
     <a class="card draw" href="/draw/">
-      <img class="pv" src="/previews/draw.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/draw.jpg" alt="" loading="lazy">
       <span class="tag">2~10인</span>
       <h2>DRAW &amp; GUESS</h2>
       <div class="ko">그려서 맞혀요</div>
     </a>
     <a class="card forehead" href="/forehead/">
-      <img class="pv" src="/previews/forehead.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/forehead.jpg" alt="" loading="lazy">
       <span class="tag">2~10인</span>
       <h2>MARCO POLO</h2>
       <div class="ko">마르코폴로 게임</div>
     </a>
     <a class="card soccer" href="/soccer/">
-      <img class="pv" src="/previews/soccer.gif" alt="" loading="lazy">
+      <img class="pv" src="/previews/soccer.jpg" alt="" loading="lazy">
       <span class="tag">1~10인 · 팀전</span>
       <h2>5 V 5 SOCCER</h2>
       <div class="ko">동네 축구</div>

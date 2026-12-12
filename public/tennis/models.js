@@ -112,18 +112,18 @@ function paintCourt() {
     const Z = (z) => (z + GROUND.l / 2) * PX;
     // 바깥(초록)
     const out = g.createLinearGradient(0, 0, W, 0);
-    out.addColorStop(0, '#3b6f49');
-    out.addColorStop(0.5, '#437a51');
-    out.addColorStop(1, '#3b6f49');
+    out.addColorStop(0, '#315f4b');
+    out.addColorStop(0.5, '#386d54');
+    out.addColorStop(1, '#315f4b');
     g.fillStyle = out;
     g.fillRect(0, 0, W, H);
     // 안쪽(파랑): 복식 사이드라인 바깥 가장자리까지
     const hwD = COURT.halfWD;
     const hl = COURT.halfL;
     const inG = g.createLinearGradient(X(-hwD), 0, X(hwD), 0);
-    inG.addColorStop(0, '#2c5a93');
-    inG.addColorStop(0.5, '#3163a0');
-    inG.addColorStop(1, '#2c5a93');
+    inG.addColorStop(0, '#234f77');
+    inG.addColorStop(0.5, '#296690');
+    inG.addColorStop(1, '#234f77');
     g.fillStyle = inG;
     g.fillRect(X(-hwD), Z(-hl), hwD * 2 * PX, hl * 2 * PX);
     // 잔 알갱이와 롤러 자국
@@ -919,7 +919,7 @@ function makeStandsPeople(seats) {
   }
   const crowd = makeCrowd({
     count: positions.length, positions, seated: true, seed: SEED, variants: NV,
-    colours: ['#f4f4f2', '#e8e4dc', '#2d3e66', '#c43d3d', '#f2c14e', '#3f8f5b', '#1e1f24', '#7b4ea3', '#e07b39', '#9fc4e8', '#5a6b7d', '#d95f8e']
+    colours: ['#dadcdb', '#bebbb8', '#2d3e66', '#a34242', '#bb9559', '#4f7666', '#1e1f24', '#613f6b', '#ab6a4c', '#9fb8c6', '#5a6b7d', '#974c64']
   });
   for (const m of crowd.meshes) {
     const vi = Number(String(m.name).split('-')[1]);

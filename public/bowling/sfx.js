@@ -1,3 +1,4 @@
+import { speaker } from '/common/sound-output.js';
 // 볼링 소리: 실제 녹음(/common/sfx, createSamples)을 먼저 틀고, 아직 못 받았거나 맞는 녹음이 없는 소리만 예전 WebAudio 합성음을 냅니다.
 // 녹음으로 내는 것: 공 떨어짐·구르는 루프·핀 충돌(스트라이크/일부)·핀 한 개 톡·핀 구덩이·환호·박수·한숨·알림·팡파르·대기 소리 바탕.
 // 합성 그대로인 것: 거터 덜컹(맞는 녹음 없음), 핀 쓸어내기, 새 핀 세팅, 범퍼 톡, 게임 중 tick.
@@ -24,7 +25,7 @@ export function audio() {
       master = actx.createDynamicsCompressor();
       master.threshold.value = -14; master.ratio.value = 5;
       const g = actx.createGain(); g.gain.value = 0.9;
-      master.connect(g); g.connect(actx.destination);
+      master.connect(g); g.connect(speaker(actx));
       smp = createSamples(actx, master);
       actx.addEventListener('statechange', chipUpdate);
       smp.preload(PRELOAD);

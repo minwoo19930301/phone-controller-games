@@ -1,3 +1,4 @@
+import { Structure, firTrees } from '/common/sport-venues.js';
 // 배스 낚시 3D 장면(1인칭): 선착장 끝에 선 사람의 눈으로 맑은 호수를 내려다봅니다.
 // 맑은 늦은 아침 하늘과 구름, 비치는 수면(반사·프레넬·반짝임), 보이는 바닥(모래·자갈·수초·통나무·바위·물빛 무늬),
 // 물속에서 헤엄치는 물고기와 바닥 그림자, 사람마다의 낚싯대·줄·찌·조준선, 물결·물보라, 조과 카드 속 물고기.
@@ -562,6 +563,51 @@ export function createScene(cvEl) {
     ridge(1150, 24, 110, 8, '#7e9aa6');
   }
 
+  // 맞은편의 목조 보트 창고. 최대 캐스팅 거리보다 멀리 놓고 수면 반사에 포함한다.
+  const pier = new Structure();
+  const timber = [0x654632, 0x87583a, 0x7e5038, 0x714331];
+  for (let i = 0; i < 52; i++) {
+    pier.box(timber[i % 4], 10, .5, 49.3 + i * .244, 7.5, .16, .23);
+  }
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < 6; i++) {
+      pier.pole(0x433125, 10 + sign * 3.52, -.86, 49.6 + i * 2.25, .13, 3.85);
+    }
+    const x = 10 + sign * 2.86;
+    pier.box(0x673922, x, 2.13, 57, .17, 3.25, 7);
+    pier.box(0xded4b3, x, 2.15, 53.4, .18, 3.31, .2);
+    pier.box(0x8c3830, 10 + sign * 1.62, 4.35, 57, 3.55, .17, 8.15, 0, 0, -sign * .405);
+    pier.box(0xe8d8bb, 10 + sign * 1.62, 4.31, 52.94, 3.57, .22, .12, 0, 0, -sign * .405);
+    pier.box(0x533627, 10 + sign * 1.11, 2.02, 53.43, .17, 3.05, .22);
+    pier.beam(0x183142, 10 + sign * 1.93, 2.55, 53.38, 1.34, 1.3, .12);
+    pier.box(0xe6d7bf, 10 + sign * 1.93, 2.55, 53.3, .09, 1.34, .1);
+    pier.box(0xe6d7bf, 10 + sign * 1.93, 2.55, 53.3, 1.38, .08, .1);
+    pier.pole(0x433426, 10 + sign * 2.93, 2.1, 53.1, .12, 3.06);
+  }
+  for (let i = 0; i < 29; ++i) {
+    const x = 7.2 + .2 * i;
+    const h = 4.43 - Math.abs(10 - x) * .43;
+    pier.box(timber[i % 4], x, .57 + h / 2, 53.55, .198, h, .13);
+  }
+  pier.box(0x191d21, 10, 1.95, 53.41, 2.1, 2.73, .2);
+  pier.box(0xb9ac91, 10, 3.53, 53.35, 5.72, .21, .24);
+  pier.lamp(0xffce88, 10, 3.75, 53.2, .47, .17, .21);
+  pier.build(scene, 'Timber boathouse');
+
+  // 물가 침엽수는 능선을 따라 심고 가까운 가지와 둥근 수관은 아래의 입체 나무로 채운다.
+  const forest = [];
+  const firRand = rng(6712);
+  for (let i = 0; i < 1040; ++i) {
+    const a = firRand() * TAU;
+    const r = 1.06 + firRand() ** 1.35 * 1.89;
+    const x = LAKE.cx + Math.cos(a) * LAKE.ax * r;
+    const z = LAKE.cz + Math.sin(a) * LAKE.az * r;
+    if (z < 2 || lakeQ(x, z) < 1.038 || (x > 5 && x < 15 && z < 63)) continue;
+    const h = (6 + firRand() * 10) * (z > 46 && Math.abs(x) < 25 ? .61 : 1);
+    forest.push([x, terrainH(x, z), z, h]);
+  }
+  firTrees(scene, forest, 178);
+
   // ---------- 나무 ----------
   // 활엽수: 혹 여러 개를 합친 둥근 수관(매끈한 면, 바깥으로 편 노멀, 아래·안쪽이 어두운 정점 색, 잎 무늬 텍스처)
   // 침엽수: 가장자리가 들쭉날쭉 처진 층 여러 겹(층마다 아래가 어둡게). 줄기는 뿌리 쪽이 퍼지고 껍질 무늬.
@@ -571,7 +617,7 @@ export function createScene(cvEl) {
   {
     const r = rng(23);
     const spots = [];
-    for (let i = 0; i < 12000 && spots.length < 900; i++) {
+    for (let i = 0; i < 12000 && spots.length < 325; i++) {
       const a = r() * TAU;
       const q = 1.1 + Math.pow(r(), 1.4) * 2.4;
       const x = LAKE.cx + Math.cos(a) * LAKE.ax * q;
@@ -582,7 +628,7 @@ export function createScene(cvEl) {
       if (h < 0.5) continue;
       // 먼 물가(정면)는 키 작은 나무로: 하늘과 먼 산이 보이게
       const front = z > 45 && Math.abs(x) < 40 ? 0.7 : 1;
-      spots.push({ x, z, y: h, s: (0.55 + r() * 0.6) * front, pine: r() < 0.38, rot: r() * TAU, tint: r() });
+      spots.push({ x, z, y: h, s: (0.55 + r() * 0.6) * front, pine: r() < 0.14 && q > 1.8, rot: r() * TAU, tint: r() });
     }
     // 선착장 뒤 둑(경기 시선 밖): 성긴 모양 나무 띠. x 로 잘게 나눈 덩어리라 앞을 볼 때는 통째로 그리지 않습니다.
     const back = [];

@@ -1,3 +1,4 @@
+import { speaker } from './sound-output.js';
 // 폰 진동·번쩍임·손전등 공통 모듈 (폰 쪽).
 //
 // - 안드로이드: navigator.vibrate 로 진동합니다.
@@ -110,7 +111,7 @@ function tone(spec, strength) {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(gain * (0.55 + 0.45 * strength), t + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(a.destination);
+    o.connect(g).connect(speaker(a));
     o.start(t);
     o.stop(t + dur + 0.02);
   });

@@ -422,7 +422,7 @@ export function createPuttingGolfer(color) {
   const chestP = V();
   const chestAx = V(0, 1, 0);
   function readChest() {
-    man.updateMatrixWorld(true);
+    man.updateWorldMatrix(true, true);
     invMan.copy(man.matrixWorld).invert();
     tmpM.multiplyMatrices(invMan, B.chest.matrixWorld);
     tmpM.decompose(chestP, tmpQ, tmpV);
@@ -455,7 +455,7 @@ export function createPuttingGolfer(color) {
   body.add(lookW);
   const ballLocal = V(ballBody.x, BALL_R, ballBody.z);
   function solveBody(rock) {
-    man.updateMatrixWorld(true);
+    man.updateWorldMatrix(true, true);
     invMan.copy(man.matrixWorld).invert();
     toProxy(gripL, proxL, rock);
     toProxy(gripR, proxR, rock);
@@ -473,7 +473,7 @@ export function createPuttingGolfer(color) {
     for (let it = 0; it < 6; it++) {
       lookW.position.copy(ballLocal);
       solveBody(0);
-      man.updateMatrixWorld(true);
+      man.updateWorldMatrix(true, true);
       B.armL.getWorldPosition(shoulder);
       shoulder.add(B.armR.getWorldPosition(tmpV)).multiplyScalar(0.5);
       body.worldToLocal(shoulder);
