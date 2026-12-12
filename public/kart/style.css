@@ -48,3 +48,6 @@ button{font:750 14px "Pretendard Variable",sans-serif;color:#fff;background:#0e1
 #standings .line {font-size:clamp(11px,1.45vh,22px);padding:.52vh 0}
 #return {padding:8px 14px;font-size:12px;opacity:.75}
 #return:hover,#return:focus-visible {opacity:1}
+@container (width < 1080px){
+  .cell:last-of-type .speed{right:max(5cqw,56px)}
+}

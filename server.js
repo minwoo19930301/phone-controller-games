@@ -526,7 +526,16 @@ function markPlayStart(room) {
   room.hardTimer.unref?.();
 }
 function checkLimit(room) {
-  if (room.closed || rooms.get(room.code) !== room || !limitReached(room)) return;
+  if (room.closed || rooms.get(room.code) !== room || !room.playStartedAt) return;
+  // Node timers use a monotonic clock. If wall-clock rounding put the callback
+  // just before the deadline, keep the remaining delay instead of dropping it.
+  const remaining = room.playStartedAt + room.limits.playMs - Date.now();
+  if (remaining > 0) {
+    clearTimeout(room.limitTimer);
+    room.limitTimer = setTimeout(() => checkLimit(room), remaining);
+    room.limitTimer.unref?.();
+    return;
+  }
   if (roomResting(room)) {
     // 결과 화면은 잠깐 보여 준 뒤 닫고(남은 초를 알림), 대기실은 바로 닫습니다.
     const s = room.lastState || {};
