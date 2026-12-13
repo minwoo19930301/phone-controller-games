@@ -3,11 +3,12 @@
 import * as T from 'three'
 import { BUILDINGS, TUNNEL, TUNNEL_BLOCKS, LOBBY_HEIGHT, DECK_BOTTOM, buildingAt, inTunnel, groundY } from './levels.mjs'
 import { weatherMask } from './weathering.js'
+import { createCollapse } from './collapse.js'
 
-function signAtlas(root) {
+function signAtlas(root,owner) {
  const c=document.createElement('canvas')
  c.width=1024;c.height=1024
- const g=c.getContext('2d'), pos=[],uv=[],idx=[],rows=new Map()
+ const g=c.getContext('2d'), pos=[],uv=[],idx=[],rows=new Map(),owners=[]
  function panel(text,color,x,y,z,w,h,yaw=0){
   if(!rows.has(text)){
    const i=rows.size
@@ -26,6 +27,7 @@ function signAtlas(root) {
    pos.push(x+u*w*dx/2,y+h*dy/2,z+v*w*dx/2)
    uv.push(.5+dx*.499,1-(i+.5-dy*.48)/8)
   }
+  owners.push(owner())
   idx.push(a,a+1,a+2,a,a+2,a+3)
  }
  function finish(){
@@ -36,6 +38,12 @@ function signAtlas(root) {
   geo.setIndex(idx)
   const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({map,toneMapped:false}))
   mesh.name='층별 안내';root.add(mesh)
+  return hidden=>{
+   let n=0
+   for(let i=0;i<idx.length;i++)if(!hidden.has(owners[Math.floor(i/6)]))geo.index.array[n++]=idx[i]
+   geo.index.needsUpdate=true
+   geo.setDrawRange(0,n)
+  }
  }
  return {panel,finish}
 }
@@ -43,7 +51,8 @@ function signAtlas(root) {
 export function buildLevels(scene,city){
  const root=new T.Group()
  root.name='지하차도·상가';scene.add(root)
- const banners=signAtlas(root), cut={value:new T.Vector4(0,0,-1,-1)}
+ let owner=null
+ const banners=signAtlas(root,()=>owner), cut={value:new T.Vector4(0,0,-1,-1)}
  const stone=new T.MeshStandardMaterial({roughness:.83}), metal=new T.MeshStandardMaterial({roughness:.39,metalness:.61})
  const glass=new T.MeshStandardMaterial({roughness:.18,metalness:.65,envMapIntensity:1.5})
  const lamp=new T.MeshBasicMaterial({toneMapped:false})
@@ -89,7 +98,7 @@ export function buildLevels(scene,city){
   if(!batches.has(mat))batches.set(mat,[])
   unit.position.set(x,y,z);unit.scale.set(w,h,d)
   unit.rotation.set(rx,ry,rz,'YXZ');unit.updateMatrix()
-  batches.get(mat).push([unit.matrix.clone(),new T.Color(color)])
+  batches.get(mat).push([unit.matrix.clone(),new T.Color(color),owner])
  }
  const dark=0x26333c,alum=0x8d999e,amber=0xf5b627,warm=0xffe1a4,ice=0xa0f2fe
  function crate(o){
@@ -177,6 +186,7 @@ export function buildLevels(scene,city){
  }
 
  for(const b of BUILDINGS){
+  owner=b.id
   const {x,z,w,h,d,side,color}=b,a=w/2,f=d/2
   const yaw=side*Math.PI/2,dx=u=>x+u*side
   // Recessed first floor bounded by the same columns, partitions and returns
@@ -283,17 +293,28 @@ export function buildLevels(scene,city){
   box(x,h-.043,z,w+.56,.089,d+.55,0x686f72)
   for(const s of [-1,1])box(dx(a+.22),h-.21,z+s*(f-1.03),.12,.21,1.2,0xf87143,lamp)
  }
- banners.finish()
+ const visible=[banners.finish()]
  for(const [mat,list] of batches){
   const mesh=new T.InstancedMesh(cube,mat,list.length)
-  for(let i=0;i<list.length;i++){
-   mesh.setMatrixAt(i,list[i][0]);mesh.setColorAt(i,list[i][1])
-  }
+  // Compact only on a change of state, including the shadow pass. The core,
+  // cab, roof equipment, lights and glazing all belong to the same owner.
+  visible.push(hidden=>{
+   let i=0
+   for(const [matrix,color,id] of list){
+    if(hidden.has(id))continue
+    mesh.setMatrixAt(i,matrix);mesh.setColorAt(i++,color)
+   }
+   mesh.count=i
+   mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true
+  })
   mesh.name=mat===stone?'건물·통로':mat===metal?'금속':mat===glass?'창호':'유도등'
   mesh.castShadow=mat===stone;mesh.receiveShadow=mat!==lamp
   root.add(mesh)
  }
- return {root,update(camera,subject){
+ const intact=hidden=>visible.forEach(update=>update(hidden))
+ intact(new Set())
+ const collapse=createCollapse(root,intact)
+ return {root,collapse,update(camera,subject){
   const eye=camera.position
   const p=subject&&Number.isFinite(subject.x)?subject:eye
   const y=p.y??eye.y,b=buildingAt(p.x,p.z)

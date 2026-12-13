@@ -260,17 +260,20 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
   const initial = until(screen,'arena:state');
   const maps = until(phones[9],'arena:map');
   const onPhones = phones.map(p => until(p,'arena:state'));
+  // Fix only the initial draw for the two scripted pickup routes below.
+  const draw = t.mock.method(Math,'random',() => 1732.5/2147483647);
   arena(screen,'start');
   const first = await initial;
+  draw.mock.restore();
   assert.equal(first.wait,3);
   assert.equal(first.keyboard,false);
-  assert.ok(first.players.every(p=>p.gear===null && p.hp===100 && p.alive && !p.bot));
+  assert.ok(first.players.every(p=>p.gear===null && p.hp===3 && p.alive && !p.bot));
   assert.deepEqual(first.players.map(p=>p.slot),seats);
   assert.deepEqual(first.players.map(p=>p.avatar),expected);
   assert.ok((await Promise.all(onPhones)).every(frame => frame.round === first.round && frame.players.length===10));
   const map = await maps;
   assert.ok(map.loot.length>=10 && map.cover.length>0);
-  assert.ok(first.cars.length && first.cars.every(c=>c.hp===100 && !c.driver && !c.speed));
+  assert.ok(first.cars.length===16 && first.cars.every(c=>c.hp===100 && !c.driver && !c.speed));
 
   arena(phones[0],'avatar',{avatar:11}); // Frozen at the start of the round.
   const live = await until(screen,'arena:state',f => f.wait===0);
@@ -288,9 +291,10 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
   const changes = until(screen,'arena:map',m=>m.loot.length<=map.loot.length-2);
   const collecting = until(phones[4],'arena:state',f=>seat(f,1).shield && seat(f,10).heals);
   // Controllers drive their own slots only. An extra slot field is ignored.
+  const heading = (slot,x,z) => Math.atan2(x-seat(first,slot).x,seat(first,slot).z-z);
   const run = () => {
-    arena(phones[0],'move',{slot:2,run:true,y:1,yaw:Math.atan2(-16,-13)});
-    arena(phones[9],'move',{run:true,y:1,yaw:Math.atan2(-10,-22)});
+    arena(phones[0],'move',{slot:2,run:true,y:1,yaw:heading(1,20,145)});
+    arena(phones[9],'move',{run:true,y:1,yaw:heading(10,-35,102)});
   };
   const moving = setInterval(run,60);
   let frame;

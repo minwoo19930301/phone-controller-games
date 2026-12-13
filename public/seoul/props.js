@@ -1,3 +1,4 @@
+import {aerial} from './aerial.js'
 import * as T from 'three'
 import {makeRelic} from './relics.js'
 import {gear} from './shell.js'
@@ -485,8 +486,18 @@ function animate(scene){
     glow(x+sin(j*3.7)*.4,(c.y??0)+.93+t*strength,z+.28*cos(j),strength*(1.35-t),j%2?gold:ember,.8*(1-t))
    }
   }
-  for(const {x,y,z,type,id} of drops.values()){
+  for(const {x,y,z,type,id,born} of drops.values()){
    const col=colors[type],q=frac(age*.84+id*.43)
+   if(born!=null){
+    const life=packet.time-born
+    if(life<2.6){
+     const lift=1+Math.sin(Math.min(1,life/.78)*PI)*1.07
+     const intensity=1-Math.max(0,life-.78)/1.82
+     beam(x,y+.48,z,x,y+lift+.98,z,.024,col,intensity)
+     hoop(x,y+lift,z,.47,col,intensity)
+     glow(x,y+lift,z,1.52,col,.62*intensity)
+    }
+   }
    fx.field(matrix(x,y+.97,z,1,.98,1),col,.45)
    hoop(x,y+.48,z,.238,col,.91)
    hoop(x,y+.105,z,.513+q*.31,col,.86*(1-q))
@@ -532,20 +543,13 @@ export function props(scene){
  for(const type of Object.keys(gear)){
   icons[type]=new T.SpriteMaterial({map:glyph(type,gear[type][1]),transparent:true,depthWrite:false,toneMapped:false})
  }
- const edge=new T.Mesh(new T.CylinderGeometry(1,1,1,136,1,true),new T.ShaderMaterial({
-  transparent:true,depthWrite:false,side:T.DoubleSide,
-  vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:`varying vec2 v;void main(){
-   float p=1.-smoothstep(0.,.013,v.y);
-   float q=1.-smoothstep(.01,.032,abs(fract(v.y*22.)-.5));
-   gl_FragColor=vec4(.19,.77,1.,(1.-v.y)*(.16+q*.21)+.57*p);
-  }`
- }))
- edge.visible=false;scene.add(edge)
+ const skyfall=aerial(scene)
  const visual=animate(scene),models=new Map()
  function update(packet,elapsed,origins){
-  const {zone}=packet
-  edge.visible=zone.r<350;edge.scale.set(zone.r,35,zone.r);edge.position.set(zone.x,17.5,zone.z)
+  skyfall.update(packet,elapsed??packet.time)
+  for(const item of drops.values()){
+   item.life=item.born==null?Infinity:Math.max(0,packet.time-item.born)
+  }
   visual.step(packet,elapsed,origins,drops)
  }
  function setMap(data){
@@ -555,7 +559,7 @@ export function props(scene){
    if(left.get(id)===item.type)continue
    scene.remove(item.marker,item.preview);drops.delete(id)
   }
-  for(const {id,x,y=0,z,type} of data.loot){
+  for(const {id,x,y=0,z,type,born} of data.loot){
    let item=drops.get(id)
    if(!item){
     if(!models.has(type))models.set(type,miniature(type))
@@ -564,19 +568,21 @@ export function props(scene){
     item={id,x,z,type,marker,preview}
     scene.add(marker,preview);drops.set(id,item)
    }
-   item.x=x;item.y=y;item.z=z
+   item.x=x;item.y=y;item.z=z;item.born=born
   }
  }
  function follow(x,z,t,overview=false){
   // Re-evaluate for each split-screen camera. Distant drops use a single glyph.
   for(const item of drops.values()){
    const {marker,preview,id}=item,d=Math.hypot(x-item.x,z-item.z)
-   preview.visible=d<22&&!overview
-   marker.visible=d<72&&!overview
+   const reward=item.born!=null
+   preview.visible=d<(reward?36:22)&&!overview
+   marker.visible=reward&&item.life<3&&overview?d<155:d<(reward?84:72)&&!overview
    if(!marker.visible)continue
-   const bob=sin(t*2.35+id)*.068
+   const lift=reward?Math.sin(Math.min(1,item.life/.78)*PI)*1.07+.28:0
+   const bob=lift+sin(t*2.35+id)*.068
    marker.position.set(item.x,item.y+1.72+bob,item.z)
-   marker.scale.setScalar(Math.max(.47,.029*d))
+   marker.scale.setScalar(overview?4.6:Math.max(reward?.6:.47,.029*d))
    if(preview.visible){
     preview.position.set(item.x,item.y+1.02+bob,item.z)
     const support=!GEAR[item.type]
@@ -586,7 +592,7 @@ export function props(scene){
   }
  }
  function hide(){
-  setMap({cover:[],loot:[]});edge.visible=false;visual.reset()
+  setMap({cover:[],loot:[]});skyfall.hide();visual.reset()
  }
  return {setMap,update,follow,hide}
 }

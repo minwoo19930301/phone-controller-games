@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {hoodNames} from './hoods.js'
 import {colors,$,gear,icon} from './shell.js'
-import {carFor,healthColor,name,tint,floorLabel} from './hud.js'
+import {carFor,healthPercent,healthColor,name,tint,floorLabel} from './hud.js'
 import {placeBalloons} from './balloons.mjs'
 import {viewport} from './viewport.js'
 import {clamp,wrap,vehicleSpec} from './drive.mjs'
@@ -125,7 +125,7 @@ function decorate(entry,b,p,anchor,selected,data){
   entry.motor.style.color=healthColor(hp,true)
  }
  label(entry.action,activity(p,data,entry))
- entry.meter.style.width=p.hp*.88+'%'
+ entry.meter.style.width=healthPercent(p.hp)*.88+'%'
  const u=clamp(anchor.x,20,viewport.width-20)
  const below=y>anchor.base+18&&Math.abs(x+w*.5-u)<w*.84
  const v=clamp(below?anchor.base+14:anchor.y,76,viewport.height-35)
@@ -218,7 +218,9 @@ export function createBroadcast(renderer){
   const subjects=(includeAI||!humans.length?live:humans).map(p=>people.get(p.slot))
   $('extras').hidden=humans.length===0||humans.length===live.length
   if(!subjects.some(p=>p.slot===selected)||subjects.length===1)selected=0
-  const group=selected?[people.get(selected)]:subjects
+  // Everyone can be waiting for a return at once. Keep framing their last
+  // locations while the first-person feeds are offline.
+  const group=selected?[people.get(selected)]:subjects.length?subjects:data.players
   const pose=frame(camera,group,dt,cut||selected!==wasSelected)
   const scales=new Map()
   // In a distant group shot the figures double as animated map markers.

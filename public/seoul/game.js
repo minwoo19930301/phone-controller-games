@@ -1,3 +1,4 @@
+import {MAX_HP} from './arena.mjs'
 import {viewport,syncViewport} from './viewport.js'
 import {hoodNames} from './hoods.js'
 import {mount,$,colors} from './shell.js'
@@ -45,7 +46,7 @@ function dispatch(data,volatile=false){
  if(!socket.connected||!joined)return
  if(data.type==='heal'&&me()){
   const p=me()
-  if(!p.heals||p.hp>=100)toast(!p.heals?'힐팩이 없어요':'HP가 가득 찼어요')
+  if(!p.heals||p.hp>=MAX_HP)toast(!p.heals?'힐팩이 없어요':'HP가 가득 찼어요')
  }
  if(data.type==='car'&&me()&&Math.abs(me().speed)>3&&me().car)toast('감속한 뒤 내리세요')
  if(data.type==='move'&&data.fire&&!me()?.gear)toast('먼저 장비를 주워 주세요',850)
@@ -182,6 +183,7 @@ socket.on('arena:map',data=>{
  if(world)world.setMap(arena)
 })
 function switchTo(next){
+ world?.setFreeLook(next==='free')
  if(next===mode)return
  inputs.reset()
  mode=next;camera=0;key='';choiceAt=performance.now()
@@ -199,6 +201,7 @@ function setMode(next){
 function choose(n){
  if(!latest||latest.phase!=='playing'||(phone&&interactive()&&me()?.alive))return
  const p=latest.players.find(p=>p.slot===n)
+ if(p?.respawnAt){notice(n+'P는 부활 대기 중이에요.');return}
  if(!p?.alive){notice(p?n+'P는 탈락했어요.':n+'P는 참가하지 않았어요.');return}
  switchTo('follow')
  focus=n;key=''
@@ -237,6 +240,13 @@ socket.on('arena:state',s=>{
  if(!first&&previous?.car!==me()?.car&&interactive())inputs.reset(previous)
  if(!ready)return
  if(first)startFrame(s)
+ else if((phone?!s.keyboard:s.keyboard)&&previous?.alive!==me()?.alive){
+  if(me()?.alive){
+   focus=me().slot;key=''
+   switchTo('solo')
+  }
+  inputs.reset()
+ }
  if(!phone)sound.frame(s)
  else if(oldWait&&s.wait===0)sound.cue('go')
  if(s.phase==='over'){
@@ -284,7 +294,7 @@ function loop(now){
   if(pending){
    const current=actor()
    const shown=current?{...current,a:own?yaw:viewYaw(current)}:current
-   update(latest,shown,arena,mode,{phone,playing:!!(interactive()&&me()?.alive),watching,hasTouch,drawMap,tagTone})
+   update(latest,shown,arena,mode,{owner:(phone?!latest.keyboard:solo)?me():null,phone,playing:!!(interactive()&&me()?.alive),watching,hasTouch,drawMap,tagTone})
    pending=false
   }
  }else setLayout()

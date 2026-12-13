@@ -83,22 +83,110 @@ export const stages=[
  {name:'이순신 장군 동상',x:12,z:582,r:8,foot:true,landmark:[12,8,552.93]},
  {name:'세종대로',x:34,z:298,r:14,foot:false}
 ]
-// A swept footprint sampled along the car centreline against nearby road users.
-// A vehicle can back out of an overlap after joining, respawning or turning.
-function closingIn(driver,old){
- const {x,z,a}=driver,own=vehicleSpec(driver.vehicle)
+// Three discs cover the chassis. Test proposed poses before publishing them.
+// A driver already overlapping an actor can still move away from it.
+function collision(driver,spec,x,z,a){
+ const sn=sin(a),cs=cos(a),discs=[-spec.axle,0,spec.axle]
+ for(const d of discs){
+  const u=x+d*sn,v=z-d*cs
+  if(driver.city.hit(u,v,spec.radius,driver.vehicle))return {target:'wall',d,u,v}
+ }
  for(const q of driver.city.actors||[]){
-  if(driver.vehicle===q||Math.abs(x-q.x)>11||Math.abs(z-q.z)>11)continue
+  if(driver.vehicle===q||abs(x-q.x)>11||abs(z-q.z)>11)continue
   if(abs((q.y??0)-(driver.vehicle.y??0))>2.15)continue
   const other=vehicleSpec(q)
   const r=q.radius??other.radius,half=q.half??other.axle
   const sx=half*sin(q.a),sz=half*cos(q.a)
-  const gap=(px,pz,ang,d)=>segmentDistance(px+d*sin(ang),pz-d*cos(ang),q.x-sx,q.z+sz,q.x+sx,q.z-sz)
-  for(const d of [-own.axle,0,own.axle]){
-   const ahead=gap(x,z,a,d)
-   if(ahead<r+own.radius+.04&&ahead<gap(driver.vehicle.x,driver.vehicle.z,old,d)-1e-7)return q
+  for(const d of discs){
+   const u=x+d*sn,v=z-d*cs
+   const gap=segmentDistance(u,v,q.x-sx,q.z+sz,q.x+sx,q.z-sz)
+   if(gap>=r+spec.radius+.04)continue
+   const before=segmentDistance(driver.x+d*sin(driver.a),driver.z-d*cos(driver.a),q.x-sx,q.z+sz,q.x+sx,q.z-sz)
+   if(gap<before-1e-7){
+    const k=clamp(((u-q.x)*sx-(v-q.z)*sz)/Math.max(.000001,half*half),-1,1)
+    return {target:q,d,nx:(u-q.x-k*sx)/gap,nz:(v-q.z+k*sz)/gap}
+   }
   }
  }
+}
+// The map exposes a boolean query, including the tunnel and temporary cover.
+// Bisect the two transitions on a small ring to estimate the outward normal.
+function wallNormal(driver,spec,{u,v}){
+ const open=a=>!driver.city.hit(u+.075*cos(a),v+.075*sin(a),spec.radius,driver.vehicle)
+ let x=0,z=0
+ for(let i=0;i<8;i++){
+  const a=i*Math.PI/4
+  if(open(a)){x+=cos(a);z+=sin(a)}
+ }
+ if(hypot(x,z)<.01)return null
+ const mid=Math.atan2(z,x)
+ const edge=side=>{
+  let lo=mid,hi=mid+side*Math.PI
+  for(let i=0;i<7;i++){
+   const a=(lo+hi)/2
+   if(open(a))lo=a;else hi=a
+  }
+  return (lo+hi)/2
+ }
+ const a=(edge(-1)+edge(1))/2
+ return {nx:cos(a),nz:sin(a)}
+}
+function driveStep(driver,spec,dt,turn,throttle){
+ const speed=driver.speed,dir=Math.sign(speed),ds=speed*dt
+ const angle=driver.a+turn,dx=ds*sin(angle),dz=-ds*cos(angle)
+ const test=t=>collision(driver,spec,driver.x+t*dx,driver.z+t*dz,driver.a+t*turn)
+ let hit=test(1)
+ if(!hit){
+  driver.x+=dx;driver.z+=dz;driver.a=wrap(angle)
+  driver.rotation+=ds/spec.wheel
+  return
+ }
+ // Stop at the last clear point, then spend the unused time along the surface.
+ let lo=0,hi=1
+ for(let i=0;i<7;i++){
+  const t=(lo+hi)/2,q=test(t)
+  if(q){hit=q;hi=t}else lo=t
+ }
+ driver.x+=lo*dx;driver.z+=lo*dz;driver.a=wrap(driver.a+lo*turn)
+ driver.rotation+=lo*ds/spec.wheel
+ const {target,d}=hit,sn=sin(driver.a),cs=cos(driver.a)
+ const normal=target==='wall'?wallNormal(driver,spec,hit):Number.isFinite(hit.nx)?hit:null
+ const {nx,nz}=normal||{nx:-dir*sn,nz:dir*cs}
+ const inward=Math.max(0,dir*(cs*nz-sn*nx)),tangent=sn*nz+cs*nx
+ const along=target==='wall'?0:(target.speed||0)*cos(driver.a-target.a)
+ const approach=Math.max(0,abs(speed)-Math.max(0,dir*along))*inward
+ if(!driver.contact||approach>driver.impactSpeed){
+  driver.contact=target;driver.impactSpeed=approach
+ }
+ const attempt=(x,z,a)=>{
+  if(collision(driver,spec,x,z,a))return false
+  driver.x=x;driver.z=z;driver.a=wrap(a)
+  return true
+ }
+ if(inward>.82||!normal){
+  // Rebound once. Suppress tiny repeated bounces when holding the throttle.
+  const follow=clamp(dir*along,0,abs(speed))
+  const kick=approach>2.4?Math.min(6,.3*approach):0
+  driver.speed=dir*(follow-kick)||0
+  const back=Math.min(0,follow-kick)*dir*dt*(1-lo)
+  if(back&&attempt(driver.x+back*sn,driver.z-back*cs,driver.a))driver.rotation+=back/spec.wheel
+  // At walking speed let the player steer away around the contact patch.
+  if(!kick&&throttle&&abs(driver.steer)>.04){
+   const a=driver.a+driver.steer*Math.sign(throttle)*dt*spec.turn
+   attempt(driver.x+d*(sn-sin(a)),driver.z+d*(cos(a)-cs),a)
+  }
+  return
+ }
+ // Project onto the tangent only on entry. Re-projecting every simulation tick
+ // would drain all momentum before the wheels can straighten out.
+ if(!driver.scrape||nx*driver.scrape.nx+nz*driver.scrape.nz<.94)driver.speed*=abs(tangent)
+ driver.scrape={nx,nz,ttl:.12}
+ const side=Math.sign(tangent),distance=driver.speed*dt*(1-lo)
+ const x=driver.x+distance*side*nz,z=driver.z-distance*side*nx
+ const yaw=Math.atan2(side*nz,side*nx)
+ const a=driver.a+clamp(wrap(yaw-driver.a),-dt*2,dt*2)
+ if(attempt(x,z,a)||attempt(x,z,driver.a))driver.rotation+=distance/spec.wheel
+ else if(!attempt(driver.x,driver.z,a))driver.speed=0
 }
 export class Driver{
  constructor(slot,city){
@@ -109,7 +197,7 @@ export class Driver{
  reset(){
   const x=this.slot%2?36.4:32.92,z=129+Math.floor((this.slot-1)/2)*8
   this.vehicle={x,z,a:-.033};this.x=x;this.z=z;this.a=this.face=-.033
-  this.speed=this.steer=this.look=this.walk=0;this.car=true;this.cut=true
+  this.speed=this.steer=this.look=this.walk=0;this.car=true;this.cut=true;this.scrape=null
  }
  get goal(){return stages[this.target]||null}
  say(text,seconds=2.2){this.message=text;this.ttl=seconds}
@@ -137,7 +225,8 @@ export class Driver{
  }
  step(dt,input={}){
   // Publish the actual collision to the room for this simulation step only.
-  this.contact=null
+  this.contact=null;this.impactSpeed=0
+  if(this.scrape&&(this.scrape.ttl-=dt)<=0)this.scrape=null
   this.ttl-=dt;this.flash=Math.max(0,(this.flash||0)-dt)
   const x=clamp(+input.x||0,-1,1),y=clamp(+input.y||0,-1,1)
   const prevX=this.x,prevZ=this.z
@@ -149,24 +238,10 @@ export class Driver{
    const coast=Math.sign(v)*Math.max(0,abs(v)-dt*force)
    this.speed=input.brake||y*v<0?coast:clamp(coast+y*dt*(y>0?spec.power:5.9),-spec.reverse,spec.limit)
    this.steer=mix(this.steer,x,1-Math.exp(-dt*spec.response))
-   const old=this.a
-   this.a=wrap(this.a+this.steer*dt*spec.turn*clamp(this.speed/(4.5+.55*abs(v)+.027*v*v),-1.35,1.35))
-   const sinA=sin(this.a),cosA=cos(this.a),ds=this.speed*dt
-   this.x+=ds*sinA;this.z-=ds*cosA
-   if([-spec.axle,0,spec.axle].some(d=>this.city.hit(this.x+d*sinA,this.z-d*cosA,spec.radius,this.vehicle))){
-    this.contact='wall'
-    this.x=prevX;this.z=prevZ;this.a=old;this.speed=0
-    if(abs(v)>2)this.say('후진해서 빠져나오세요',1.5)
-   }else{
-    const q=ds&&closingIn(this,old)
-    if(q){
-     this.contact=q
-     this.x=prevX;this.z=prevZ;this.a=old
-     const along=(q.speed||0)*cos(old-q.a)
-     this.speed=v*along>0?Math.sign(v)*Math.min(abs(v),abs(along)):0
-     if(abs(v-this.speed)>4)this.say(q.half===0?'보행자에게 양보하세요':'차량 간격을 두세요',1.35)
-    }else this.rotation+=ds/spec.wheel
-   }
+   const turn=this.steer*dt*spec.turn*clamp(this.speed/(4.5+.55*abs(v)+.027*v*v),-1.35,1.35)
+   // Bound the sweep of both axles, even for the narrow bike at top speed.
+   const n=Math.max(1,Math.ceil((abs(this.speed)*dt+spec.axle*abs(turn))/(spec.radius*.75)))
+   for(let i=0;i<n&&this.speed;i++)driveStep(this,spec,dt/n,turn/n,y)
    Object.assign(this.vehicle,{x:this.x,z:this.z,a:this.a})
    if(!input.look && abs(this.speed)>1.5)this.look*=Math.exp(-dt*1.65)
   }else{

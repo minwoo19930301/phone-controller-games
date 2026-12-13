@@ -11,9 +11,11 @@ const {createFreeCamera}=await import('data:text/javascript;base64,'+
 function rig(){
  const win=new EventTarget()
  const state={active:true,modal:false}
- const doc={defaultView:win,hidden:false,querySelector:()=>state.modal}
+ const doc=Object.assign(new EventTarget(),{defaultView:win,hidden:false,querySelector:()=>state.modal,
+  exitPointerLock(){doc.pointerLockElement=null;doc.dispatchEvent(new Event('pointerlockchange'))}
+ })
  const canvas={
-  ownerDocument:doc,clientHeight:720,
+  ownerDocument:doc,clientHeight:720,dataset:{},
   setPointerCapture(id){this.held=id},
   hasPointerCapture(id){return this.held===id},
   releasePointerCapture(){this.held=null}
@@ -72,9 +74,9 @@ test('Free travel has stable acceleration and Shift boost without diagonal speed
  assert.ok(Math.abs(travel(60,true,false)-normal*3)<.0001)
 })
 
-test('Dragging and dollying ignore interface controls and release captured pointers',()=>{
+test('Touch dragging and dollying ignore interface controls and release captured pointers',()=>{
  const {camera,free,canvas,send,tick}=rig()
- const drag={pointerId:8,button:0,clientX:120,clientY:180}
+ const drag={pointerType:"touch",pointerId:8,button:0,clientX:120,clientY:180}
  const scroll={deltaY:-100,deltaMode:0}
  assert.equal(send('wheel',scroll),false)
  free.enter(camera)
@@ -113,6 +115,7 @@ test('Altitude limits, blur, dialogs and leaving stop local inputs',()=>{
  tick(800)
  assert.equal(camera.position.y,.45)
  send('blur')
+ free.resume()
  send('keydown',{code:'KeyE'})
  tick()
  assert.ok(camera.position.y>1)
@@ -127,6 +130,90 @@ test('Altitude limits, blur, dialogs and leaving stop local inputs',()=>{
   tick()
   assert.ok(before.equals(camera.position),key)
   state.active=true;doc.hidden=state.modal=false
+  free.resume()
  }
  assert.equal(send('keydown',{code:'Space'}),false)
+})
+
+
+test('Mouse hover requires no button, ignores controls and stops at Escape',()=>{
+ const {camera,free,canvas,send,tick,doc,state}=rig()
+ let globalEscapes=0
+ const aim=(x,y,target)=>send('pointermove',{pointerType:'mouse',buttons:0,clientX:x,clientY:y},target)
+ const escape=()=>send('keydown',{code:'Escape'})
+ free.enter(camera)
+ doc.defaultView.addEventListener('keydown',e=>{if(e.code==='Escape')globalEscapes++})
+ assert.equal(canvas.dataset.freeLook,'hover')
+ aim(50,140);aim(650,380,{id:'help'});aim(240,130)
+ tick()
+ assert.equal(Math.abs(camera.getWorldDirection(new Vector3()).x),0)
+ aim(320,70)
+ tick()
+ const dir=camera.getWorldDirection(new Vector3())
+ assert.ok(dir.x>0&&dir.y>0)
+ send('keydown',{code:'KeyW'})
+ tick(4)
+ escape()
+ assert.equal(canvas.dataset.freeLook,'paused')
+ assert.equal(globalEscapes,0)
+ const fixed=camera.clone()
+ aim(260,90);aim(650,350)
+ send('keydown',{code:'KeyA'})
+ assert.equal(send('wheel',{deltaY:100}),false)
+ tick()
+ assert.ok(fixed.position.equals(camera.position))
+ assert.ok(fixed.quaternion.equals(camera.quaternion))
+ const click={button:0,pointerType:'mouse',pointerId:11}
+ send('pointerdown',click,{id:'help'})
+ assert.equal(canvas.dataset.freeLook,'paused')
+ send('pointerdown',click)
+ assert.equal(canvas.dataset.freeLook,'hover')
+ assert.equal(canvas.held,undefined)
+ aim(100,100);aim(310,260)
+ tick()
+ assert.ok(!fixed.quaternion.equals(camera.quaternion))
+ state.modal=true
+ escape()
+ assert.equal(globalEscapes,1,'Escape must close open overlays')
+ free.leave()
+ assert.equal(canvas.dataset.freeLook,undefined)
+})
+
+test('Locked relative motion is applied once, native Esc and view changes release it',()=>{
+ const {camera,free,canvas,send,tick,doc}=rig()
+ canvas.requestPointerLock=()=>{doc.pointerLockElement=canvas;doc.dispatchEvent(new Event('pointerlockchange'))}
+ free.enter(camera)
+ assert.equal(canvas.dataset.freeLook,'locked')
+ for(const type of ['pointermove','mousemove'])send(type,{pointerType:'mouse',movementX:90,movementY:0})
+ tick()
+ assert.ok(Math.abs(camera.getWorldDirection(new Vector3()).x-Math.sin(90*2.1/720))<1e-6)
+ doc.exitPointerLock()
+ assert.equal(canvas.dataset.freeLook,'paused')
+ free.resume()
+ assert.equal(doc.pointerLockElement,canvas)
+ send('keydown',{code:'Escape'})
+ assert.equal(doc.pointerLockElement,null)
+ assert.equal(canvas.dataset.freeLook,'paused')
+ free.resume()
+ free.leave()
+ assert.equal(doc.pointerLockElement,null)
+ assert.equal(canvas.dataset.freeLook,undefined)
+})
+
+test('Rejected and late pointer lock cannot trap the cursor',async()=>{
+ const {camera,free,canvas,send,tick,doc}=rig()
+ canvas.requestPointerLock=()=>Promise.reject(new Error('NotAllowedError'))
+ free.enter(camera)
+ await Promise.resolve()
+ assert.equal(canvas.dataset.freeLook,'hover')
+ for(const x of [110,180])send('pointermove',{pointerType:'mouse',clientX:x,clientY:120})
+ tick()
+ assert.ok(camera.getWorldDirection(new Vector3()).x>0)
+ canvas.requestPointerLock=()=>{}
+ free.resume()
+ free.leave()
+ doc.pointerLockElement=canvas
+ doc.dispatchEvent(new Event('pointerlockchange'))
+ assert.equal(doc.pointerLockElement,null)
+ assert.equal(canvas.dataset.freeLook,undefined)
 })

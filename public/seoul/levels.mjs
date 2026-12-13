@@ -75,18 +75,19 @@ export function floorY(x,z,y=0){
   if(z>=t.z1 && z<=t.z2 && y>=DECK_BOTTOM) return 0
   return groundY(x,z)
 }
-export function ceilingY(x,z,y=0){
+export function ceilingY(x,z,y=0,collapsed){
   const b=buildingAt(x,z)
-  if(b && y<b.h-.45) return LOBBY_HEIGHT
+  if(b && !collapsed?.has(b.id) && y<b.h-.45) return LOBBY_HEIGHT
   if(y<DECK_BOTTOM && inTunnel(x,z) && z>=t.z1 && z<=t.z2) return DECK_BOTTOM
   return Infinity
 }
 
 // null delegates to the original city. The level-aware paths are deliberately
 // separate: a car on the bridge and a runner in the underpass may share X,Z.
-function obstacle(x,z,y,r,height,car){
+function obstacle(x,z,y,r,height,car,collapsed){
   const b=buildingAt(x,z,r)
   if(b){
+    if(collapsed?.has(b.id))return y<1.35
     if(y+height<0 || (y+height>LOBBY_HEIGHT && y<b.h-.08) || car) return true
     return b.blocks.some(o=>y<o.y+o.h && y+height>o.y && inside(x,z,o,r))
   }
@@ -97,14 +98,14 @@ function obstacle(x,z,y,r,height,car){
   if(below && Math.abs(x-t.x)>=t.w/2-r) return true
   return TUNNEL_BLOCKS.some(o=>y<o.y+o.h && y+height>o.y && inside(x,z,o,r))
 }
-export function levelHit(x,z,r=.4,y=0,car=false){
-  return obstacle(x,z,y,r,car?2.25:1.78,car)
+export function levelHit(x,z,r=.4,y=0,car=false,collapsed){
+  return obstacle(x,z,y,r,car?2.25:1.78,car,collapsed)
 }
-export function hitWall(x,z,y,r=.2){
+export function hitWall(x,z,y,r=.2,collapsed){
   if(y-r<floorY(x,z,y)-.08) return true
-  return obstacle(x,z,y-r,r,2*r,false)
+  return obstacle(x,z,y-r,r,2*r,false,collapsed)
 }
-export function sightBlocked(x,z,y){
+export function sightBlocked(x,z,y,collapsed){
   if(y<floorY(x,z,y)-.08) return true
-  return obstacle(x,z,y,0,.001,false)
+  return obstacle(x,z,y,0,.001,false,collapsed)
 }

@@ -2,17 +2,13 @@ import {speaker,soundEnabled} from '/common/sound-output.js'
 import {createArenaImpacts} from './impacts.js'
 import {GEAR} from './arena.mjs'
 
-// Two bars per chord. The bass, strings and plucked melody share the same voicing.
-const score=[
- [38,57,60,65,76,81], [34,53,57,62,72,77],
- [41,57,60,64,72,79], [36,55,62,64,74,79],
- [38,53,57,64,69,76], [34,53,57,62,72,77],
- [31,53,58,62,70,74], [33,52,55,62,71,76]
-]
+// A D pedal under shifting, unresolved bowed intervals. A rest in the upper
+// voice leaves the low room tone exposed before each new swell.
+const bows=[45,45,46,46,45,44,44,0,45,45,45,46,46,44,45,0]
+const pulses=[[],[0],[0,9],[0,6,11]]
 const hz=n=>440*2**((n-69)/12)
-const step=60/112/4
+const step=60/76/4
 const side=(x=10)=>Math.max(-.55,Math.min(.55,(x-10)/110))
-const motifs=[[0,2,0,3,0,4,5,0],[4,0,3,0,2,0,0,3]]
 const pickup=new Set(['take','shield','heal'])
 
 function mix(ctx,noise){
@@ -24,10 +20,11 @@ function mix(ctx,noise){
  master.gain.value=.7
  bed.connect(limiter);limiter.connect(master).connect(speaker(ctx))
 
- function voice(source,t,len,level,attack,pan,bus,filter){
+ function voice(source,t,len,level,attack,pan,bus,filter,hold=0){
   const amp=ctx.createGain()
   amp.gain.setValueAtTime(0,t)
   amp.gain.linearRampToValueAtTime(level,t+attack)
+  if(hold)amp.gain.linearRampToValueAtTime(level*.82,t+hold)
   amp.gain.exponentialRampToValueAtTime(.0001,t+len)
   if(filter)source.connect(filter).connect(amp)
   else source.connect(amp)
@@ -52,54 +49,73 @@ function mix(ctx,noise){
   voice(o,t,len,level,attack,pan,bus)
  }
  let offset=0
- function air(t,hz,len,level,pan=0,attack=.004,bus=limiter){
+ function air(t,hz,len,level,pan=0,attack=.004,bus=limiter,end=hz){
   const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter()
   src.buffer=noise;src.loop=true
   filter.type='bandpass';filter.frequency.value=hz;filter.Q.value=.82
+  if(end!==hz){
+   filter.frequency.setValueAtTime(hz,t)
+   filter.frequency.exponentialRampToValueAtTime(end,t+len*.82)
+  }
   voice(src,t,len,level,attack,pan,bus,filter)
  }
 
- // Schedule just ahead of the 15 Hz snapshots on the audio clock. Skip missed
- // subdivisions after a stall so a delayed packet never triggers a drum roll.
+ // Keep the score below the clear upper range of cues and footsteps. This bus
+ // is only created for a live broadcast. Phone cues and vehicles bypass it.
+ let strings,score
+ function bow(t,pitch,pan,level,drift,duration){
+  const src=ctx.createOscillator(),f=hz(pitch)
+  src.setPeriodicWave(strings)
+  src.frequency.setValueAtTime(f*(1-drift),t)
+  src.frequency.exponentialRampToValueAtTime(f*(1+drift),t+duration)
+  voice(src,t,duration,level,duration*.29,pan,score,null,duration*.66)
+ }
+ // Schedule just ahead of the 15 Hz snapshots. Skip missed subdivisions on
+ // the audio clock so a late packet never replays a cluster of pulses.
  let cursor=0,next=0
- function music(now,urgent){
-  if(!next)next=now
+ function music(now,elapsed){
+  if(!score){
+   const partials=Float32Array.of(0,1,.42,.19,.22,.06,.09,.05,.025,.018)
+   strings=ctx.createPeriodicWave(new Float32Array(partials.length),partials)
+   const veil=ctx.createBiquadFilter()
+   veil.type='lowpass';veil.frequency.value=1050;veil.Q.value=-3
+   score=ctx.createGain();score.gain.value=.5
+   score.connect(veil).connect(bed)
+   next=now
+  }
+  const phase=elapsed>=189?3:elapsed>=95?2:elapsed>=48?1:0
   if(next<now){
    const skipped=Math.ceil((now-next)/step)
    cursor+=skipped;next+=skipped*step
   }
   while(next<now+.35){
    const t=next,i=cursor%16,bar=Math.floor(cursor/16)
-   const chord=score[(bar>>1)%score.length],bass=hz(chord[0])
+   const upper=bows[bar%bows.length],pan=bar%2?.47:-.47
    if(i===0){
-    // A passing wash of distant tyres underneath the slow stereo swells.
-    air(t,bar%2?330:610,4.3,.15,bar%2?.54:-.54,1.1,bed)
-    for(let j=1;j<=3;j++){
-     const f=hz(chord[j])
-     note(t,f,f*(j%2?1.004:.996),3.8,.049,j===2?-.45:.36,'triangle',.48,bed)
+    // Overlapping bows drift past each other in stereo, with a narrow band
+    // of air that rises from the floor then dies away into the next bar.
+    bow(t,38,pan*.42,.063,.006*Math.sign(pan),step*34)
+    if(upper)bow(t+.23,upper,-pan,.039,.009,step*31)
+    const rising=bar%3===1
+    air(t,rising?190:460,step*28,.091,pan,step*12,score,rising?740:180)
+    if(bar%4===0){
+     note(t,73,49,2.7,.096,0,'sine',.11,score)
+     air(t,128,2.8,.135,-pan,.19,score)
     }
    }
-   if(i===0||i===8||i===6&&bar%2||urgent&&i===11){
-    note(t,165,43,.36,.30,0,'sine',.003,bed)
-    air(t,1600,.06,.09,0,.002,bed)
+   // Close the space above the drone with a quiet semitone and, near the
+   // last barrage, a pair of beating harmonics that never quite resolve.
+   if(i===5&&upper&&(phase>=2||bar%4===2)){
+    bow(t,bar%4<2?49:51,pan,.021+phase*.003,-.005,step*26)
+    if(phase===3)bow(t+.17,57,-pan,.015,.003,step*21)
    }
-   if(i===4||i===12){
-    note(t,205,142,.21,.115,0,'triangle',.003,bed)
-    air(t+.008,1750,.29,.22,-.12,.005,bed)
-   }
-   if(i%4===2||urgent&&i%2){
-    air(t,6200,i===14?.22:.085,i%2?.033:.067,i<8?.28:-.28,.002,bed)
-   }
-   if(i===0||i===6||i===10||i===14&&bar%2){
-    const f=i===10?bass*2:bass
-    note(t+.026,f,f,i===0?.87:.52,.19,0,'triangle',.018,bed)
-    note(t+.026,f*2,f*2,.29,.059,0,'sine',.012,bed)
-   }
-   const key=i%2?0:motifs[bar%2][i/2]
-   if(key&&(bar%4!==3||urgent)){
-    const f=hz(chord[key]),pan=i<8?-.26:.26
-    note(t,f,f,.62,.081,pan,'triangle',.012,bed)
-    note(t+step*3,f*2,f*2,.43,.021,-pan,'sine',.016,bed)
+   // A muffled double pulse replaces percussion. Leave a breath at phrase
+   // endings; the last barrage keeps advancing through those gaps.
+   if(pulses[phase].includes(i)&&(upper||phase===3)){
+    const level=i===0?.086:.062
+    note(t,105,61,.51,level,0,'sine',.024,score)
+    note(t,196,132,.34,level*.36,pan*.25,'sine',.028,score)
+    if(i===0||phase===3&&i===11)note(t+.21,92,65,.34,level*.55,0,'sine',.02,score)
    }
    cursor++;next+=step
   }
@@ -145,6 +161,15 @@ function mix(ctx,noise){
   const pan=side(e.x),type=e.type
   if(GEAR[type]){
    impact(type,{time:t,level,pan,hit:!!(e.target||e.car)})
+  }else if(type==='strike'){
+   const weight=e.building?1.25:1
+   air(t,920,.26,.64*level,pan,.008,140)
+   note(t,103,31,1.15,.29*level*weight,pan,'sine')
+   air(t+.04,172,1.6,.91*level*weight,pan,.05,48)
+   if(e.building)for(let j=0;j<5;j++)air(t+.27+j*.22,740-j*75,.94,.34*level,pan,.12,145)
+  }else if(type==='revive'){
+   note(t,164,246,.44,.11,pan)
+   note(t+.18,329,330,.62,.085,pan)
   }else if(type==='down'||type==='wreck'||type==='bump'){
    const len={down:1.15,wreck:1.6,bump:.55}[type]
    note(t,147,42,len,.4*level,pan,'triangle')
@@ -299,7 +324,7 @@ export function createBroadcastAudio(){
    stage.effect(e,t,player?1:.72)
   }
   if(over)return stage.win(t)
-  stage.music(t,s.zone.r<60)
+  stage.music(t,s.time)
   stage.motion(s.players,t)
  }
  return {unlock,frame,lobby}

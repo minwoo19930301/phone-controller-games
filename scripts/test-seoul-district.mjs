@@ -1,13 +1,14 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {createArena,GEAR,teamFor} from '../public/seoul/arena.mjs'
+import {createArena,GEAR,teamFor,BOUNDS} from '../public/seoul/arena.mjs'
+import {createSkyfall} from '../public/seoul/skyfall.mjs'
 import {dist} from '../public/seoul/drive.mjs'
 import {BUILDINGS,TUNNEL} from '../public/seoul/levels.mjs'
 
 const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json', import.meta.url)))
 const seats=[1,2,3,4,5,6,7,8,9,10]
-const match=(starts,pickups=[],teams=false)=>createArena(plan,seats.slice(0,starts.length),{bots:false,starts,pickups,teams})
+const match=(starts,pickups=[],teams=false)=>createArena(plan,seats.slice(0,starts.length),{bots:false,starts,pickups,teams,respawns:0})
 const player=(game,n=1)=>game.snapshot({includeCover:false}).players.find(p=>p.slot===n)
 const move=(game,input,seconds,n=1)=>{
   while(seconds>1e-7){
@@ -29,7 +30,7 @@ test('장비는 6곳에서 시작하고 한 번씩만 추가되며 탄수는 버
   const game=createArena(plan,[1],{bots:false,seed:241})
   const count=()=>game.snapshot().loot.filter(i=>GEAR[i.type]).length
   assert.equal(count(),6)
-  for(const [elapsed,n] of [[20,6],[3,7],[21,8],[21,9],[22,10],[144,10]]){
+  for(const [elapsed,n] of [[20,6],[3,7],[21,8],[21,9],[22,10],[10,10]]){
     game.step(elapsed)
     assert.equal(count(),n)
   }
@@ -77,13 +78,13 @@ test('서버가 머리 판정을 구분하고 팀원에게는 피해를 주지 �
     if(slot===3){
       const friend=match([[36,132,0],[29,117,0],[36,126,Math.PI]], [kit(36,132)],true)
       friend.step(.05);press(friend,.04)
-      assert.equal(player(friend,3).hp,100)
+      assert.equal(player(friend,3).hp,3)
       assert.equal(friend.snapshot().effects.some(e=>e.headshot),false)
       continue
     }
     game.step(.05)
     press(game,critical?.04:0)
-    assert.equal(player(game,2).hp,critical?34:61)
+    assert.equal(player(game,2).hp,critical?1:2)
     assert.equal(game.snapshot().effects.some(e=>e.headshot),critical)
   }
 })
@@ -118,7 +119,7 @@ test('다섯 건물의 현관과 엘리베이터 왕복, 옥상 가장자리의 
     assert.equal(player(game).level,'fall',b.id+' ledge')
     game.step(2)
     assert.equal(player(game).y,0)
-    assert.ok(player(game).hp<100)
+    assert.ok(player(game).hp<3)
     assert.equal(player(game).alive,b.h<14)
   }
 })
@@ -146,4 +147,160 @@ test('CPU는 멀리 떨어진 폰의 위치를 바꿔도 같은 조건에서 같
     a.step(1);b.step(1)
     assert.equal(dist(player(a,10),player(b,10)),0)
   }
+})
+
+test('라운드에 따라 출발점과 주차 위치가 바뀌며 16대가 출발로를 막지 않는다',()=>{
+  const initial=seed=>createArena(plan,seats,{seed}).snapshot({includeCover:false})
+  const first=initial(1)
+  assert.deepEqual(first,initial(1))
+  assert.notDeepEqual(first.players,initial(2).players)
+  assert.notDeepEqual(first.cars,initial(2).cars)
+  for(let seed=1;seed<=32;seed++){
+    const {players,cars,loot}=initial(seed)
+    assert.equal(cars.length,16)
+    assert.equal(loot.filter(i=>GEAR[i.type]).length,6)
+    assert.ok(players.every(p=>p.hp===3&&!p.car&&!p.gear))
+    for(const car of cars){
+      assert.equal(car.hp,100)
+      assert.ok(players.every(p=>dist(p,car)>9))
+      assert.ok(cars.every(c=>c===car||dist(c,car)>9.98))
+    }
+  }
+})
+
+test('3칸 체력과 탈락 보상은 빈손과 장비 소지자 모두에게 적용되고 보상은 착지 후 수집된다',()=>{
+  for(const equipped of [false,true]){
+    const pickups=[kit(36,132)]
+    if(equipped)pickups.push(kit(36,126,'spark'))
+    const game=match([[36,132,0],[36,126,Math.PI],[37.6,126,0]],pickups)
+    game.step(.05)
+    const ammo=player(game,2).ammo
+    for(const hp of [2,1,0]){
+      press(game)
+      assert.equal(player(game,2).hp,hp)
+      if(hp)game.step(.95)
+    }
+    const reward=game.snapshot().loot.find(item=>item.from===2)
+    assert.ok(reward&&reward.unlock>reward.born)
+    assert.ok(dist(reward,player(game,2))<.1)
+    if(equipped)assert.equal(reward.ammo,ammo)
+    else assert.ok(['heal','shield'].includes(reward.type))
+    game.step(.5)
+    game.action(3,'take')
+    assert.equal(game.snapshot().loot.length,1)
+    game.step(.4)
+    assert.equal(game.snapshot().loot.length,0)
+    const p=player(game,3)
+    if(equipped)assert.deepEqual([p.gear,p.ammo],['spark',ammo])
+    else assert.ok(p.heals||p.shield)
+  }
+})
+
+test('AI는 걷는 동안 한 틱 만에 뒤돌지 않고 제한된 회전 속도로 시선을 옮긴다',()=>{
+  const game=createArena(plan,[],{seed:54})
+  const dt=1/30
+  let before=game.snapshot().players,turned=0
+  for(let i=0;i<600;i++){
+    game.step(dt)
+    const next=game.snapshot({includeCover:false}).players
+    for(const [idx,p] of next.entries()){
+      const q=before[idx]
+      if(!p.alive||q.car||p.car)continue
+      const diff=p.a-q.a
+      const delta=Math.abs(Math.atan2(Math.sin(diff),Math.cos(diff)))
+      assert.ok(delta<=1.46*dt+.0002)
+      turned+=delta
+    }
+    before=next
+  }
+  assert.ok(turned>5)
+})
+
+test('극광 저격기는 시작할 때 1개, 최초 획득 35초 뒤 다른 위치에 한 번만 추가된다',()=>{
+  const scopes=g=>g.snapshot().loot.filter(i=>i.type==='aurora')
+  for(let seed=0;seed<32;seed++)assert.equal(scopes(createArena(plan,seats,{seed})).length,1)
+  const g=createArena(plan,[1],{bots:false,seed:2})
+  const [site]=scopes(g),p=player(g)
+  const yaw=Math.atan2(site.x-p.x,p.z-site.z)
+  for(let i=0;i<55&&!player(g).gear;i++)move(g,{yaw,y:1,run:true},.1)
+  assert.equal(player(g).gear,'aurora')
+  assert.equal(GEAR.aurora.zoom,4)
+  g.step(34.5)
+  assert.equal(scopes(g).length,0)
+  g.step(.6)
+  assert.equal(scopes(g).length,1)
+  const [next]=scopes(g)
+  assert.ok(dist(site,next)>2)
+  g.step(52)
+  assert.deepEqual(scopes(g),[next])
+})
+
+test('첫 폭격은 100초, 4.5초 전부터 위치를 예고하고 모든 실내와 옥상을 무너뜨린다',()=>{
+  const options={seed:155,bots:false,starts:[[-45,305,0],[-45,305,0,15.2],[-21,305,-1.57]],
+    pickups:[kit(-45,305),kit(-45,305,'pulse',15.2)]}
+  const g=createArena(plan,[1,2,3],options)
+  g.step(95.4)
+  assert.equal(g.snapshot().nextWave,100)
+  assert.equal(g.snapshot().strikes.length,0)
+  g.step(.2)
+  const prediction=g.snapshot().strikes.find(q=>q.building==='B')
+  assert.equal(prediction.at,100)
+  assert.equal(prediction.y,15.2)
+  g.step(4.3)
+  assert.ok(g.snapshot().players.every(p=>p.alive))
+  assert.deepEqual(g.snapshot().collapsed,[])
+  g.step(.2)
+  const s=g.snapshot()
+  assert.deepEqual(s.collapsed,[{id:'B',at:100}])
+  assert.equal(s.phase,'playing')
+  assert.ok(s.players.slice(0,2).every(p=>!p.alive&&p.respawnAt>104.9&&p.rank===0))
+  assert.equal(s.effects.filter(e=>e.reason==='collapse').length,2)
+  assert.ok(s.loot.length>=2&&s.loot.every(i=>!i.y&&(Math.abs(i.x+45)>=9||Math.abs(i.z-305)>=13)))
+  move(g,{run:true,y:1},3,3)
+  assert.ok(player(g,3).x>=-35.61)
+  assert.equal(player(g,3).lift,false)
+  g.step(2.1)
+  assert.ok(g.snapshot().players.slice(0,2).every(p=>p.hp===3&&p.alive&&p.protected>2&&p.respawns===0&&!p.gear))
+  assert.ok(dist(player(g,1),player(g,2))>2)
+  g.step(3.1)
+  assert.equal(player(g,1).protected,0)
+  g.step(204)
+  const end=g.snapshot()
+  assert.equal(end.phase,'over')
+  assert.equal(end.players.filter(p=>p.alive).length,1)
+  assert.deepEqual(end.players.map(p=>p.rank).sort(),[1,2,3])
+  assert.equal(createArena(plan,seats,options).snapshot().collapsed.length,0)
+})
+
+test('폭격 위치는 플레이어를 추적하지 않고 매판 달라지며 후반에 전 구역을 덮는다',()=>{
+  const weather=seed=>{
+    const sky=createSkyfall(seed,BOUNDS),strikes=[]
+    sky.advance(301,q=>{strikes.push(q)})
+    return strikes
+  }
+  const list=weather(443)
+  assert.deepEqual(list,weather(443))
+  assert.notDeepEqual(list,weather(444))
+  assert.deepEqual(list.flatMap(s=>s.building?[s.building]:[]).sort(),BUILDINGS.map(b=>b.id))
+  const last=list.filter(s=>s.at===280)
+  for(let x=BOUNDS.minX;x<=BOUNDS.maxX;x+=2){
+    for(let z=BOUNDS.minZ;z<=BOUNDS.maxZ;z+=2){
+      assert.ok(last.some(q=>dist(q,{x,z})<=q.r))
+    }
+  }
+})
+
+test('팀원의 부활 대기 중에는 승패를 정하지 않고 한 번 복귀한 뒤에는 남은 목숨이 없다',()=>{
+  const g=createArena(plan,[1,2,3],{seed:35,teams:true,bots:false,starts:[[36,132,0],[36,126,Math.PI],[29,117,0]],pickups:[kit(36,132)]})
+  g.step(.05);move(g,{fire:true},3.3)
+  assert.equal(g.snapshot().phase,'playing')
+  assert.ok(player(g,2).respawnAt>g.snapshot().time)
+  g.step(5)
+  const p=player(g,2)
+  assert.ok(p.alive&&p.hp===3&&p.team==='B'&&!p.gear&&p.protected>0)
+  assert.equal(p.respawns,0)
+  assert.equal(p.respawnAt,0)
+  g.step(305)
+  assert.equal(g.snapshot().phase,'over')
+  assert.ok(g.snapshot().winnerTeam)
 })

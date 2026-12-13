@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {GEAR} from './arena.mjs'
+import {GEAR,MAX_HP} from './arena.mjs'
 import {tint} from './hud.js'
 import {statusTag} from './status-tag.js'
 import {sceneProgress,paint} from './loading.mjs'
@@ -25,7 +25,7 @@ import {lobbyStage,opening} from './lineup.js'
 function runner(w,n,cast){
  const color=colors[n-1]
  const human=makeHoodGirl(n,cast)
- const root=new T.Group(),flag=statusTag(n+'P',color),shade=w.contact(1.4,1.22)
+ const root=new T.Group(),flag=statusTag(n+'P',color,MAX_HP),shade=w.contact(1.4,1.22)
  root.add(human.root,shade,flag);w.scene.add(root)
  const stride=createStride(human),hold=createGrip(human)
  const locator=new T.Mesh(new T.RingGeometry(.51,.58,40),new T.MeshBasicMaterial({color,toneMapped:false,side:T.DoubleSide,transparent:true,opacity:.94}))
@@ -50,7 +50,7 @@ function runner(w,n,cast){
   mounted=ride
   human.animateHood(dt,p)
   const hue=tint(p)
-  flag.setHP(p.hp??100,p.team?p.team+' '+n+'P':n+'P',hue)
+  flag.setHP(p.hp??MAX_HP,p.team?p.team+' '+n+'P':n+'P',hue)
   locator.material.color.set(hue)
   guard.visible=p.shield>0&&!p.car
   shade.visible=!p.car
@@ -77,6 +77,13 @@ export async function createView(progress){
  let roaming=false
  const fly=createFreeCamera($('city'),()=>roaming&&$('manual').hidden&&!$('confirm').open&&!$('hud').hidden)
  const mainPose=c.clone()
+ // Request pointer lock during the initiating click or keystroke, before RAF.
+ function setFreeLook(on){
+  if(roaming===on){if(on)fly.resume();return}
+  roaming=on
+  if(on)fly.enter(mainPose)
+  else fly.leave()
+ }
  const anchor=new T.Vector3()
  // Use depth along the viewing axis. A tag beside the lens may be several
  // metres from it yet project across the entire screen after a dismount.
@@ -98,6 +105,7 @@ export async function createView(progress){
   const halfHeight=size*.361*projection[5]/(2*depth)
   if(Math.abs(anchor.x)+halfWidth>.985||Math.abs(anchor.y)+halfHeight>.96)tag.visible=false
  }
+ const collapsed=new Set()
  const drivers=[],vehicles=[],people=new Map(),cars=new Map()
  const sunLamp=new T.SpotLight(0xffe6c3,0,52,.61,.81,1.44)
  scene.add(sunLamp,sunLamp.target)
@@ -122,13 +130,12 @@ export async function createView(progress){
   const tiny=c.aspect<1,car=p?.car
   if(kind==='lobby')return stage.frame(c,elapsed)
   if(kind==='drone'){
-   const v=p.zone
-   const reach=clamp(v.r+25,66,342)
+   const reach=342
    const horizontal=c.aspect>1
    const h=horizontal?Math.max(128,reach*1.68/c.aspect):Math.max(176,reach*1.72)
-   const z=v.z+42*clamp((v.r-140)/195,0,1)
-   c.position.set(v.x-(horizontal?.22:.01)*h,h,z+(horizontal?.002:.17)*h)
-   c.lookAt(v.x,0,z);c.fov=70
+   const z=338
+   c.position.set(4-(horizontal?.22:.01)*h,h,z+(horizontal?.002:.17)*h)
+   c.lookAt(4,0,z);c.fov=70
   }else{
    const close=view===1,wide=view===2
    const yaw=viewYaw(p,undefined,offset),sn=Math.sin(yaw),cs=Math.cos(yaw)
@@ -148,15 +155,15 @@ export async function createView(progress){
     for(let i=1;i<=steps;i++){
      const f=i/steps
      const u=p.x+dx*f,v=p.z+dz*f
-     const h=Math.min(base+pivot+(y-pivot)*f,ceilingY(u,v,base)-.26)
-     if((hitWall(u,v,h,.15)??world.hit(u,v,.15))||cover.some(b=>Math.abs(u-b.x)<b.w*.5+.18&&Math.abs(v-b.z)<b.d*.5+.18&&h>(b.y??0)-.15&&h<(b.y??0)+b.h+.34)){
+     const h=Math.min(base+pivot+(y-pivot)*f,ceilingY(u,v,base,collapsed)-.26)
+     if((hitWall(u,v,h,.15,collapsed)??world.hit(u,v,.15))||cover.some(b=>Math.abs(u-b.x)<b.w*.5+.18&&Math.abs(v-b.z)<b.d*.5+.18&&h>(b.y??0)-.15&&h<(b.y??0)+b.h+.34)){
       slide=Math.max(.035,(i-1)/steps);break
      }
     }
    }
    const cx=p.x+dx*slide,cz=p.z+dz*slide
    const cy=base+pivot+(y-pivot)*slide
-   c.position.set(cx,Math.min(cy,ceilingY(cx,cz,base)-.26),cz)
+   c.position.set(cx,Math.min(cy,ceilingY(cx,cz,base,collapsed)-.26),cz)
    const lean=Math.tan(angle)
    c.lookAt(c.position.x+12*sn,c.position.y+12*lean,c.position.z-12*cs)
    const zoom=aiming&&GEAR[p.gear]?.zoom
@@ -170,12 +177,11 @@ export async function createView(progress){
  function draw(packet,cells,mode,dt,view,pan,tilt,heading,localAim=false){
   origins.clear()
   const data=packet||lobby,cut=lastRound!==data.round
+  w.levels.collapse(packet)
+  collapsed.clear()
+  for(const item of data.collapsed||[])collapsed.add(item.id)
   const multiple=cells.length>1,live=mode==='broadcast'&&!!packet
-  if(roaming!==(mode==='free')){
-   roaming=mode==='free'
-   if(roaming)fly.enter(mainPose)
-   else fly.leave()
-  }
+  if(roaming!==(mode==='free'))setFreeLook(mode==='free')
   if(roaming){c.aspect=viewport.width/viewport.height;fly.update(c,dt)}
   if(wasLive&&!live)broadcast.clear()
   wasLive=live
@@ -259,7 +265,7 @@ export async function createView(progress){
     obj.locator.visible=featured&&!p.car
     obj.root.visible=p.alive&&(high||overhead||roaming||d<(!scoped&&(multiple||entry)?65:140))&&!(own&&pov===1)
     const range=c.position.distanceTo(obj.root.position)
-    obj.flag.visible=active&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
+    obj.flag.visible=active&&mode!=='solo'&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
     const size=clamp(range*(mobile?.176:.113),1.07,overhead?42:54)
     fitTag(obj.flag,obj.root.position,overhead?14:2.09,size,width,height)
    }
@@ -292,5 +298,5 @@ export async function createView(progress){
    broadcast.composite(paint)
   }
  }
- return {draw,setMap,resize,preview:stage.preview,lineup:stage.lineup,light:()=>changeLight(phase+1),plan:w.plan}
+ return {draw,setMap,setFreeLook,resize,preview:stage.preview,lineup:stage.lineup,light:()=>changeLight(phase+1),plan:w.plan}
 }

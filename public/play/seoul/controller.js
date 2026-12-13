@@ -141,7 +141,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
  const keys={KeyF:'car',KeyE:'take',KeyH:'heal',KeyG:'drop',KeyR:'reload',KeyV:'lift'}
  addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||e.target.tagName==='INPUT'||$('confirm').open)return
-  if(e.code==='Escape'){if(!$('manual').hidden)$('manual').hidden=true;else if(!$('home').hidden)$('home').click();return}
+  if(e.code==='Escape'){if(!$('manual').hidden)$('manual').hidden=true;else if(!$('home').hidden){e.preventDefault();$('home').click()}return}
   if(!$('manual').hidden)return
   if(e.code==='KeyL')light()
   if(e.code==='Enter'&&!$('lobby').hidden&&$('start')&&!$('start').disabled){e.preventDefault();$('start').click();return}

@@ -75,23 +75,26 @@ export function mount(phone){
    </svg>
    <b>4×</b><i id="charge" hidden></i>
   </div></div>
-  <div id="damage"></div><div id="damageRing" hidden aria-hidden="true"></div><div id="cells"></div>
+  <div id="danger" hidden aria-hidden="true"></div><div id="damage"></div><div id="damageRing" hidden aria-hidden="true"></div><div id="cells"></div>
   <div id="air" hidden>
    <svg id="wires" aria-hidden="true"></svg><div id="bubbles"></div>
    <button id="extras" aria-pressed="false" hidden>AI 시점</button>
   </div>
-  <div id="cameraHelp" hidden>마우스 드래그로 회전　WASD 이동　Q · E 높이　휠 앞뒤 이동　Shift 가속</div>
+  <div id="cameraHelp" role="status" hidden>
+   <span class="flying"><strong><kbd>Esc</kbd> 마우스 해제</strong><span>마우스 회전</span><span>WASD 이동</span><span>Q · E 높이</span><span>휠 앞뒤 이동</span><span>Shift 가속</span></span>
+   <span class="paused"><strong>시점 고정</strong><span>경기장 클릭 또는 <kbd>=</kbd> 자유 중계 재개</span></span>
+  </div>
   <header id="score"><span id="live"><i></i> LIVE</span><b id="standing">10</b><span id="total">/ 10 생존</span><time id="timer">00:00</time><span id="field"></span><span id="teamScore" hidden><b class="sideA"></b><b class="sideB"></b></span></header>
   <nav id="switch" hidden>
    <button id="broadcast">${icon('broadcast')}현장 중계</button><button id="solo" hidden>${icon('camera')}직접 플레이</button><button id="director">${icon('live')}자동 추적</button><button id="grid">${icon('grid')}분할</button><button id="drone" title="전경 (−)">${icon('drone')}전경</button><button id="free" title="자유 중계 (=)">${icon('camera')}자유 중계</button>
   </nav>
   <canvas id="map" width="360" height="360"></canvas>
-  <div id="zone"></div><div id="feed"></div>
+  <div id="zone" role="timer"></div><div id="feed"></div>
   <div id="readout">
     <div id="identity"><b id="user"></b><span id="floor"></span><span id="kills"></span><span id="armor"></span></div>
     <div id="vitals" class="health-row" aria-label="선수 체력">
-     <span class="health-label"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22 2 12C-4 4 6-2 12 5 18-2 28 4 22 12Z"/></svg>HP</span><b id="amount">100</b>
-     <div class="tracks"><i id="hp"></i><i id="shield"></i></div>
+     <span class="health-label"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22 2 12C-4 4 6-2 12 5 18-2 28 4 22 12Z"/></svg>HP</span><b id="amount">3</b>
+     <div class="tracks"><i id="hp"></i><i id="shield"></i></div><span id="reserve" hidden></span>
     </div>
     <div id="carVitals" class="health-row" aria-label="차량 내구도" hidden>
      <span class="health-label">${icon('car')}<span id="vehicleLabel">차량</span> HP</span><b id="carAmount">100</b>
@@ -100,7 +103,10 @@ export function mount(phone){
     <div id="kit"><span id="equip"></span><span id="ammo" hidden></span><span id="med"></span></div>
   </div>
   <div id="cross"><i></i></div><div id="hint"></div><div id="toast"></div>
-  <div id="clock"></div><div id="warning"></div>
+  <div id="clock"></div><div id="warning" role="timer"></div>
+  <div id="returning" hidden role="timer">
+   <b id="returnSeconds"></b><div><strong>초 뒤 자동 부활</strong><span>체력 3칸 · 맨손 · 3초 보호</span></div>
+  </div>
   <div id="controls" hidden>
    <div id="drag"></div>
    <div id="joystick" aria-label="이동 스틱"><span id="gait">이동</span><i></i><div id="knob"></div></div>
@@ -136,18 +142,22 @@ export function mount(phone){
    <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 오른쪽에서 조준을 누르면 시야가 확대돼요. 발사 버튼을 눌러 쏘고, 누른 채로 밀어 방향을 조절하세요. 조준을 다시 누르면 원래 시점으로 돌아가요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
    <div class="gear-guide">${['spark','prism','pulse','frost','arc','gravity','star','bloom','aurora'].map((id,i)=>`<span style="color:${gear[id][1]}">${icon(id)} ${gear[id][0]} <small>${['연속 불꽃','긴 사거리','에너지 파동','주변 감속','연쇄 번개','주변을 한곳으로','부채꼴 별빛','체력 흡수','4배 확대'][i]}</small></span>`).join('')}</div>
    <p>미니맵의 삼각형은 위층이나 아래층에 있는 대상을 가리켜요. 장비 옆 숫자는 지금 쓸 수 있는 횟수와 예비 횟수예요. 다 쓰면 예비분으로 자동 충전해요. 충전을 눌러 미리 채우거나, 광장의 노란 충전팩으로 예비분을 보충하세요. 엘리베이터 근처에서 이동 버튼을 누르면 층을 옮길 수 있어요.</p>
-   <p>극광 저격기를 주워 조준하면 4배로 확대돼요. 피격 시 붉은 테두리와 화살표가 공격이 온 방향을 가리켜요. 위는 앞, 아래는 뒤예요.</p>
-   <p>HP가 0이 되면 탈락하고 다른 선수를 관전해요. 파란 경계 안으로 이동하세요. 차가 멈춰 있을 때 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
+   <p>첫 보급 지점 여섯 곳 중 한 곳에는 반드시 극광 저격기가 있어요. 누군가 처음 주우면 35초 뒤 다른 곳에 한 번 더 나타나요. 조준하면 4배로 확대돼요.</p>
+   <p><b>첫 폭격은 경기 시작 100초 뒤예요.</b> 4.5초 전부터 미니맵에 빨간 원이 나타나요. 원 안에 있다면 화살표를 따라 밖으로 이동하세요. 건물 붕괴 경보가 뜨면 즉시 건물에서 나오세요. 시간이 지날수록 폭격 간격이 짧아져요.</p>
+   <p>체력은 3칸이고 힐팩 하나로 한 칸을 회복해요. 붉은 테두리와 화살표가 피해를 받은 방향을 알려 줘요. 위는 앞, 아래는 뒤예요.</p>
+   <p><b>처음 쓰러지면 5초 뒤 자동으로 부활해요.</b> 맨손으로 체력 3칸을 채워 돌아오고 3초간 보호받아요. 다시 쓰러지면 탈락해 다른 선수를 관전해요. AI는 부활하지 않아요.</p>
+   <p>선수가 쓰러진 자리에는 항상 장비나 보급품이 남아요. 빈손이었던 선수도 힐팩이나 보호막을 남겨요.</p>
+   <p>멈춰 있는 차량에 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
    <p>차에 타면 내 HP 아래에 차량 HP가 표시돼요. 빠르게 달리는 차와 부딪히면 선수와 차량 모두 피해를 입어요. 차량 HP가 0이 되면 자동으로 내리고 차는 폭발해 잔해로 남아요.</p>
    <dl><dt>휴대폰</dt><dd>가로로 들고 빈 곳을 쓸어 시점을 돌려요. 왼쪽 아래 스틱을 살짝 밀면 걷고, 중간은 조깅, 끝까지 밀면 전력 질주해요.</dd>
-   <dt>중계 화면</dt><dd>1~9 및 0으로 1~10번 선수를 따라가요. −는 전경, =는 자유 중계예요. 자유 중계에서는 마우스를 드래그해 방향을 바꾸고 WASD로 이동해요. Q와 E로 높이를 조절해요.</dd>
+   <dt>중계 화면</dt><dd>1~9 및 0으로 1~10번 선수를 따라가요. −는 전경, =는 자유 중계예요. 자유 중계에서는 마우스를 움직여 방향을 바꾸고 WASD로 이동해요. Q와 E로 높이를 조절해요. Esc로 마우스를 풀고, 경기장을 클릭하거나 =를 누르면 다시 움직일 수 있어요.</dd>
    <dt>W A S D · Z · Shift</dt><dd>이동 · 걷기 · 전력 질주 / 차에서는 조향과 전후진</dd>
-   <dt>드래그 · ← →</dt><dd>시점 회전</dd>
+   <dt>드래그 · ← →</dt><dd>직접 플레이 시 시점 회전</dd>
    <dt>Q · Space · E · G</dt><dd>조준 전환 · 발사 또는 제동 · 줍기 · 장비 내려놓기</dd>
    <dt>R · V</dt><dd>장비 충전 · 엘리베이터 이용</dd>
    <dt>F · H · C</dt><dd>승하차 · 힐팩 · 시점 전환</dd>
    <dt>중계 화면</dt><dd>말풍선에 각 선수의 1인칭 시점과 행동이 나와요. 한 번 누르면 위에서 따라가고, 다시 누르면 전체로 돌아와요. AI 시점도 켤 수 있어요.</dd></dl>
-   <p>AI를 끄고 혼자 시작하면 시간 제한과 구역 피해 없이 연습할 수 있어요.</p>
+   <p>AI를 끄고 혼자 시작하면 연습할 수 있어요. 연습에서도 폭격이 시작되고 한 번만 부활할 수 있어요.</p>
   </article>
  </section>
  <section id="connect" class="modal" hidden><article>

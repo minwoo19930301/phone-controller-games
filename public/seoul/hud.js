@@ -1,6 +1,7 @@
 import {incoming,screenHit} from './incoming.mjs'
-import {GEAR} from './arena.mjs'
-import {buildingAt} from './levels.mjs'
+import {GEAR,MAX_HP} from './arena.mjs'
+import {BUILDINGS,buildingAt} from './levels.mjs'
+import {WARNING_SECONDS} from './skyfall.mjs'
 import {viewport} from './viewport.js'
 import {makeCover} from './ruin-layout.mjs'
 import {colors,$,icon,gear} from './shell.js'
@@ -40,18 +41,74 @@ export function teamLobby(roster,slot){
  }
 }
 export const carFor=(p,s)=>p.car?s.cars.find(c=>c.id===p.car):null
+export const healthPercent=hp=>Math.round(10000*clamp(hp/MAX_HP,0,1))/100
 export function healthColor(hp,vehicle=false){
- return hp<=25?'#ff645a':hp<=50?'#ffbb49':vehicle?'#63deff':'#cdfe4e'
+ if(!vehicle)return hp<=1?'#ff584e':hp<=2?'#ffb843':'#cdfe4e'
+ return hp<=25?'#ff645a':hp<=50?'#ffbb49':'#63deff'
 }
 function healthRow(row,amount,bar,value,vehicle=false){
  const hp=clamp(Math.ceil(value),0,100)
  say(amount,hp)
  row.style.setProperty('--health',healthColor(hp,vehicle))
- bar.style.width=hp+'%'
+ bar.style.width=(vehicle?hp:healthPercent(hp))+'%'
 }
 const remain=(n)=>String(Math.floor(n)).padStart(2,'0')
 const time=t=>remain(t/60)+':'+remain(t%60)
+const seconds=t=>(Math.ceil(Math.round(t*100)/10)/10).toFixed(1)+'초'
 function nearest(p,list){let min=Infinity,best;for(const item of list){const d=dist(p,item);if(d<min){best=item;min=d}}return [best,min]}
+
+const returning=p=>!p?.alive&&p?.respawnAt>0
+const inMatch=p=>p.alive||returning(p)
+const returnIn=(p,s)=>Math.max(1,Math.ceil(p.respawnAt-s.time))
+const arrows=['↑','↗','→','↘','↓','↙','←','↖']
+const directions=['앞','오른쪽 앞','오른쪽','오른쪽 뒤','뒤','왼쪽 뒤','왼쪽','왼쪽 앞']
+function bearing(p,to){
+ const a=wrap(Math.atan2(to.x-p.x,p.z-to.z)-p.a)
+ return (Math.round(a*4/Math.PI)+8)%8
+}
+function exitPoint(p,b){
+ // The lobby opens to the avenue and the south. Roofs also have breaks in
+ // the other two parapets. Point beyond the threshold, even at the doorway.
+ const exits=[{x:b.door.x+b.side,z:b.z},{x:b.x,z:b.z+b.d/2+1}]
+ if(p.y>=b.h-.45)exits.push({x:b.x,z:b.z-b.d/2-1},{x:b.x-b.side*(b.w/2+1),z:b.z})
+ return nearest(p,exits)[0]
+}
+function strikeNotice(s,p,broadcast){
+ const active=(s.strikes||[]).filter(q=>q.at>s.time)
+ const soonest=active.reduce((t,q)=>Math.min(t,q.at),s.nextWave>0?s.nextWave:Infinity)
+ const timer=$('zone'),banner=$('warning')
+ const left=soonest-s.time
+ const imminent=left>0&&left<=WARNING_SECONDS
+ const clock=!Number.isFinite(left)?'':imminent?seconds(left):time(Math.ceil(Math.max(0,left)))
+ timer.classList.toggle('urgent',imminent||left<=0)
+ let text='',level=''
+ if(active.length&&broadcast){
+  level='broadcast'
+  text='폭격 '+clock+' 전  ·  '+active.length+'곳'
+ }else if(active.length&&p?.alive){
+  const b=buildingAt(p.x,p.z)
+  // A collapsing building takes priority over a closer outdoor blast.
+  const collapse=b&&active.find(q=>q.building===b.id)
+  const threat=collapse||active.find(q=>dist(p,q)<=q.r)||active.reduce((a,c)=>dist(p,c)-c.r<dist(p,a)-a.r?c:a)
+  const margin=dist(p,threat)-threat.r
+  const countdown=seconds(threat.at-s.time)
+  if(collapse){
+   level='escape'
+   text=countdown+' 뒤 건물 붕괴  ·  '+arrows[bearing(p,exitPoint(p,b))]+' 즉시 탈출'
+  }else if(margin<=0){
+   level='escape'
+   const away=(bearing(p,threat)+4)%8
+   text=countdown+' 뒤 폭격  ·  '+arrows[away]+' '+Math.ceil(1-margin)+'m 대피'
+  }else if(margin<30){
+   level='near'
+   text=directions[bearing(p,threat)]+' '+Math.ceil(margin)+'m  ·  '+countdown+' 뒤 폭격'
+  }
+ }
+ if(banner.dataset.level!==level)banner.dataset.level=level
+ // Impacts in one wave are staggered. Avoid two conflicting countdowns.
+ say(timer,!clock?'폭격 종료':text||left<=0?'폭격 경보':'폭격 '+clock)
+ say(banner,text)
+}
 
 export function layout(mode,focus,players){
  const {width,height}=viewport
@@ -87,7 +144,6 @@ export function radar(plan){
  }
  const ctx=$('map').getContext('2d')
  return (p,s,items,watch)=>{
-  const {zone}=s
   const d=p.car?1.03:1.56
   ctx.fillStyle='#142931';ctx.fillRect(0,0,360,360)
   ctx.save();ctx.translate(180,180);ctx.scale(d,d);ctx.translate(-p.x,-p.z)
@@ -96,8 +152,29 @@ export function radar(plan){
    ctx.beginPath();ctx.arc(o.x,o.z,r/d,0,Math.PI*2)
    ctx.fillStyle=col;ctx.fill();ctx.lineWidth=2/d;ctx.strokeStyle='#000a';ctx.stroke()
   }
-  ctx.beginPath();ctx.arc(zone.x,zone.z,zone.r,0,Math.PI*2)
-  ctx.lineWidth=3/d;ctx.strokeStyle='#58cbff';ctx.stroke()
+  for(const ruin of s.collapsed||[]){
+   const b=BUILDINGS.find(b=>b.id===ruin.id)
+   if(!b)continue
+   ctx.fillStyle='#281f1d';ctx.fillRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d)
+   ctx.strokeStyle='#cd987c';ctx.lineWidth=2/d;ctx.beginPath()
+   for(const sign of [-1,1]){
+    ctx.moveTo(b.x-b.w/2,b.z-sign*b.d/2);ctx.lineTo(b.x+b.w/2,b.z+sign*b.d/2)
+   }
+   ctx.stroke()
+  }
+  for(const strike of s.strikes||[]){
+   const left=strike.at-s.time
+   if(left<=0)continue
+   ctx.beginPath();ctx.arc(strike.x,strike.z,strike.r,0,Math.PI*2)
+   ctx.fillStyle=left<1.5?'#ff331797':'#ff431b68';ctx.fill()
+   ctx.lineWidth=6/d;ctx.strokeStyle='#ff4933';ctx.stroke()
+   ctx.lineWidth=2/d;ctx.strokeStyle='#ffe4ac';ctx.stroke()
+   const b=strike.building&&BUILDINGS.find(b=>b.id===strike.building)
+   if(b){
+    ctx.fillStyle='#ef3326bb';ctx.fillRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d)
+    ctx.strokeRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d)
+   }
+  }
   function marker(o,color,r){
    if(sameLevel(p,o))return circle(o,r,color)
    // The triangular marker points to a higher or lower floor.
@@ -118,6 +195,7 @@ export function radar(plan){
    if(watch||ally||dist(p,other)<25)marker(other,tint(other),ally?12:9)
   }
   ctx.translate(p.x,p.z);ctx.rotate(p.a);ctx.scale(1/d,1/d)
+  ctx.lineWidth=2;ctx.strokeStyle='#03141c'
   ctx.fillStyle=sides[p.team]||'#f6ffad';ctx.beginPath();ctx.moveTo(0,-21);ctx.lineTo(14,15);ctx.lineTo(0,9);ctx.lineTo(-14,15);ctx.closePath();ctx.fill();ctx.stroke()
   ctx.restore()
   ctx.font='800 22px sans-serif';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.fillText('N',180,29)
@@ -135,13 +213,18 @@ export function scoreboard(s){
  say(heading,s.teams?(s.winnerTeam?s.winnerTeam+'팀 승리':'무승부'):winner?name(winner)+'  최후의 생존자':'경기 종료')
  $('ranking').innerHTML=sorted.map(p=>'<div><b>'+(p.team?p.team+'팀':'#'+p.rank)+'</b><strong style="color:'+tint(p)+'">'+(p.bot?'AI '+p.slot:p.slot+'P')+'</strong><span>'+p.kills+' KO</span><span>'+p.hp+' HP</span></div>').join('')
 }
-export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,tagTone}){
- const now=performance.now(),outside=dist(s.zone,p)-s.zone.r
+export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,tagTone,owner}){
+ const now=performance.now()
  const hide=mode==='grid'||mode==='drone'||mode==='free'||mode==='broadcast'
+ // The watched player can change while the local participant is waiting.
+ const waiting=returning(owner)&&s.phase==='playing'
+ $('returning').hidden=!waiting
+ if(waiting)say($('returnSeconds'),returnIn(owner,s))
+ strikeNotice(s,playing&&!waiting?p:null,hide&&!phone&&!playing&&!waiting)
  // A keyboard player can detach the camera without leaving their slot.
  // Keep the free camera clear of that slot's prompts, controls and hit flash.
- if(mode==='free')playing=false
- $('toast').hidden=$('damage').hidden=mode==='free'
+ if(mode==='free'||waiting)playing=false
+ $('toast').hidden=$('damage').hidden=mode==='free'||waiting
  if(oldRound!==s.round){
   seen.clear();$('feed').replaceChildren();oldRound=s.round;handle=-1;expires=0;previousHP=null;oldGear=null
  }
@@ -149,12 +232,12 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   previousHP=null;damagedUntil=hitUntil=0;handle=p.slot;document.body.style.setProperty('--player',tint(p))
  }
  say($('clock'),s.wait||'')
- say($('standing'),s.players.filter(n=>n.alive).length)
- say($('total'),'/ '+s.players.length+' 생존')
+ say($('standing'),s.players.filter(inMatch).length)
+ say($('total'),'/ '+s.players.length+' 남음')
  $('teamScore').hidden=!s.teams
  if(s.teams){
   for(const side of ['A','B']){
-   const n=s.players.filter(o=>o.alive&&o.team===side).length
+   const n=s.players.filter(o=>inMatch(o)&&o.team===side).length
    say($('teamScore').querySelector('.side'+side),side+' '+n)
   }
  }
@@ -162,18 +245,25 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  say($('field'),s.players.length===1?'연습':mode==='grid'?'모든 시점':mode==='drone'?'전경':mode==='free'?'자유 시점':playing?'광화문':'중계')
  if(s.wait!==lastBadge&&s.wait>0)tagTone('wait')
  lastBadge=s.wait
- for(const id of ['readout','map','zone'])$(id).hidden=hide
+ for(const id of ['readout','map','zone'])$(id).hidden=hide||waiting
  $('cross').hidden=hide||!playing||!!p.car||!!s.wait
  $('keys').hidden=!playing||hasTouch
  $('controls').hidden=!playing||!hasTouch
- $('watch').hidden=!watching||hide
+ $('watch').hidden=!watching||hide||!p.alive
  if(watching)say($('watch').querySelector('span'),'관전 중  ·  '+name(p))
- if(!hide){
+ if(!hide&&!waiting){
   say($('user'),name(p)+(p.car?'   '+Math.round(Math.abs(p.speed)*3.6)+' km/h':''))
   say($('floor'),floorLabel(p))
   say($('kills'),p.kills+' KO')
   say($('armor'),p.shield?'보호막 '+p.shield:'')
   healthRow($('vitals'),$('amount'),$('hp'),p.hp)
+  const reserve=$('reserve')
+  reserve.hidden=!!p.bot||!p.alive
+  if(!reserve.hidden){
+   reserve.classList.toggle('protected',p.protected>0)
+   reserve.classList.toggle('spent',!p.respawns&&!(p.protected>0))
+   say(reserve,p.protected>0?'보호 '+Math.ceil(p.protected)+'초':p.respawns?'부활 1회':'마지막 생명')
+  }
   $('shield').hidden=!p.shield
   $('shield').style.width=clamp(100*p.shield/50,0,100)+'%'
   const car=carFor(p,s)
@@ -205,9 +295,8 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   $('lift').disabled=p.riding>0
   say($('lift').querySelector('span'),p.riding>0?p.riding.toFixed(1)+'초':'이동')
   drawMap(p,s,data,!playing)
-  say($('zone'),s.players.length===1?'자유 연습':'안전 구역  '+Math.ceil(s.zone.r)+' m')
  }
- let instruction='',warning=''
+ let instruction=''
  if(playing&&!s.wait){
   const nearby=data.loot.filter(o=>sameLevel(p,o)&&
    !(o.type==='ammo'&&(!p.gear||p.reserve>=p.capacity*3))&&
@@ -219,7 +308,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   const ready=dc<4.5&&!(p.riding>0)&&p.level!=='fall'
   $('take').classList.toggle('near',d<3.5&&!p.car)
   $('take').disabled=d>=3.5||p.riding>0||p.level==='fall'
-  $('heal').classList.toggle('near',!!p.heals&&p.hp<100&&!p.car)
+  $('heal').classList.toggle('near',!!p.heals&&p.hp<MAX_HP&&!p.car)
   $('car').classList.toggle('near',ready&&!p.car)
   $('car').hidden=!p.car&&!ready
   $('car').setAttribute('aria-label',p.car?'하차':ready?vehicleSpec(car).label+' 탑승':'탑승')
@@ -257,19 +346,23 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
    damagedUntil=now+255
   }
   previousHP=p.hp+p.shield
-  if(outside>0){
-   const angle=wrap(Math.atan2(s.zone.x-p.x,p.z-s.zone.z)-p.a)
-   warning=(Math.abs(angle)<.55?'↑':Math.abs(angle)>2.5?'↶':angle>0?'→':'←')+'   안전 구역으로 이동  ·  '+Math.ceil(outside)+' m'
-  }
  }
  let lastTrigger
  for(const e of s.effects){
   if(seen.has(e.id))continue
   seen.add(e.id)
-  if(e.type==='down'||e.headshot){
+  if(e.type==='down'||e.headshot||e.type==='revive'){
    const line=document.createElement('div')
    const who=slot=>name(s.players.find(o=>o.slot===slot)||{slot})
-   line.textContent=e.slot===e.target?who(e.target)+(e.reason==='fall'?'  추락':'  구역 이탈'):who(e.slot)+(e.headshot?'  헤드샷  ':'   KO   ')+who(e.target)
+   const cause={strike:'폭격',collapse:'건물 붕괴',fall:'추락'}[e.reason]||(e.slot===0?'폭격':'')
+   if(e.type==='revive'){
+    line.textContent=who(e.slot)+'  부활'
+    line.className='revived'
+    if(e.slot===owner?.slot)toast('부활 완료  ·  3초간 보호',1500)
+   }else if(cause){
+    line.textContent=who(e.target||e.slot)+'  ·  '+cause
+   }else line.textContent=who(e.slot)+(e.headshot?'  헤드샷  ':'   KO   ')+who(e.target)
+   if(e.type==='down'&&returning(s.players.find(n=>n.slot===(e.target||e.slot))))line.textContent+='  ·  부활 대기'
    if(e.headshot)line.className='critical'
    $('feed').prepend(line);setTimeout(()=>line.remove(),4700)
    while($('feed').childElementCount>4)$('feed').lastChild.remove()
@@ -295,16 +388,18 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  }
  if(now>expires)say($('toast'),'')
  $('vitals').classList.toggle('hurt',playing&&now<damagedUntil)
- $('damage').style.opacity=playing&&now<damagedUntil?'.75':warning?'.44':'0'
+ $('damage').style.opacity=playing&&now<damagedUntil?'.75':'0'
  $('cross').classList.toggle('hit',now<hitUntil)
- say($('warning'),warning);say($('hint'),instruction)
+ say($('hint'),instruction)
  for(const n of s.players){
   const car=carFor(n,s),motor=car?vehicleSpec(car).label+' '+Math.ceil(car.hp??100)+' HP':''
+  const back=returning(n),statusText=back?'부활 '+returnIn(n,s)+'초':n.alive?n.hp+' HP':'OUT'
   const b=$('p'+n.slot)
   if(b){
-   b.classList.toggle('out',!n.alive);b.classList.toggle('current',!hide&&p.slot===n.slot)
-   say(b.querySelector('small'),n.alive?n.hp+' HP':'OUT')
-   b.querySelector('i').style.width=n.hp+'%'
+   b.classList.toggle('out',!inMatch(n));b.classList.toggle('current',!hide&&p.slot===n.slot)
+   b.classList.toggle('returning',back)
+   say(b.querySelector('small'),statusText)
+   b.querySelector('i').style.width=healthPercent(n.hp)+'%'
    b.style.setProperty('--health',healthColor(n.hp))
    let status=b.querySelector('em')
    if(motor&&!status)status=b.appendChild(document.createElement('em'))
@@ -312,10 +407,11 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   }
   const cell=$('g'+n.slot)
   if(cell){
-   cell.classList.toggle('gone',!n.alive)
+   cell.classList.toggle('gone',!inMatch(n))
+   cell.classList.toggle('returning',back)
    cell.style.setProperty('--health',healthColor(n.hp))
-   cell.style.setProperty('--fill',n.hp+'%')
-   say(cell.querySelector('small'),n.alive?n.hp+' HP':'OUT  #'+n.rank)
+   cell.style.setProperty('--fill',healthPercent(n.hp)+'%')
+   say(cell.querySelector('small'),statusText+(!inMatch(n)?'  #'+n.rank:''))
    let status=cell.querySelector('em')
    if(!status)status=cell.querySelector('span').appendChild(document.createElement('em'))
    say(status,n.alive?motor||n.kills+' KO':'')
@@ -336,6 +432,14 @@ export function createPlayerOverlay(){
  })
  return function draw(s,p,yaw,aiming,now){
   const scoped=!!(p?.gear==='aurora'&&aiming&&!p.car)
+  // The persistent edge belongs to the local player. Directional flashes
+  // still use the short-lived incoming ring above it, even while scoped.
+  const danger=$('danger')
+  const hp=p?.alive&&s.phase==='playing'&&!s.wait?p.hp:MAX_HP
+  if(danger.dataset.hp!==String(hp)){
+   danger.dataset.hp=String(hp)
+   danger.hidden=hp>=MAX_HP||hp<=0
+  }
   scope.hidden=!scoped
   events.read(s,p,now)
   const left=events.remaining(now)
