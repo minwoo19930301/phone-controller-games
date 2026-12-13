@@ -126,7 +126,9 @@ function life(body,accent,hue){
 const build={cloak,scan,smoke,life}
 export function powerModel(type,color){
  const model=new T.Group(),body=part(),accent=part()
- build[type](body,accent,new T.Color(color))
+ const hue=new T.Color(color)
+ if(build[type])build[type](body,accent,hue)
+ else souvenir(type,body,accent,hue)
  model.add(body.mesh(lacquer),accent.mesh(light))
  model.name='power-'+type
  return model
@@ -134,6 +136,16 @@ export function powerModel(type,color){
 
 export function posePower(model,type,t){
  const [body,accent]=model.children
+ if(!build[type]){
+  accent.position.y=.009*sin(t*3)
+  if(type==='rewind')accent.rotation.z=t*1.38
+  if(type==='portal'||type==='pad'||type==='magnet')accent.position.y=.042*sin(t*3.3)
+  if(type==='bees')accent.scale.x=1+.16*sin(t*17)
+  if(type==='tiny'||type==='giant')body.scale.setScalar(1+.19*sin(t*2.3))
+  if(type==='swap'||type==='reflect')accent.position.x=.035*sin(t*2.6)
+  if(type==='balloon'||type==='lucky')model.rotation.z=.16*sin(t*1.58)
+  return
+ }
  if(type==='scan')accent.rotation.z=-t*2.42
  if(type==='life'){
   const beat=(cos(t*5)+1)*.5
@@ -148,4 +160,177 @@ export function posePower(model,type,t){
   model.rotation.z=.12*sin(t*1.9)
   accent.scale.x=.93+.085*sin(t*3)
  }
+}
+
+// Compact, tactile souvenirs: all details are merged into the same two
+// batches used by the original powers. Front is positive Z.
+function souvenir(type,b,m,c){
+ const red=0xf94b52,navy=0x163052
+ const box=(p,color,x,y,z,w,h,d,a=0)=>p.add(new T.BoxGeometry(w,h,d).rotateZ(a),color,x,y,z)
+ const ball=(p,color,x,y,z,w,h=w,d=w)=>p.add(new T.SphereGeometry(1,10,7).scale(w,h,d),color,x,y,z)
+ const ring=(p,color,x,y,z,r,w,arc=2*PI,roll=0)=>p.add(new T.TorusGeometry(r,w,5,24,arc).rotateZ(roll),color,x,y,z)
+ const arrow=(p,color,x,y,z,a,l=.36)=>{
+  const s=sin(a),k=cos(a)
+  box(p,color,x,y,z,l,.057,.066,a)
+  p.add(new T.ConeGeometry(.105,.144,4).rotateZ(a-PI/2),color,x+k*l*.55,y+s*l*.55,z)
+ }
+ switch(type){
+  case 'clone':
+   for(const s of [-1,1,0]){
+    const p=s?b:m,y=s?.03:-.065,z=s?-.1:.082
+    ball(p,s?c:ivory,s*.196,y+.135,z,.083)
+    p.add(new T.CylinderGeometry(.064,.124,.194,8),s?c:ivory,s*.196,y-.076,z)
+    ring(b,gold,s*.196,y+.135,z,.103,.009)
+   }
+   break
+  case 'box':case 'trap':
+   box(b,type==='box'?0xad713b:c,0,-.04,0,.464,.411,.36)
+   box(b,c,0,.155,0,.509,.088,.404)
+   box(m,ivory,0,-.026,0,.072,.458,.413)
+   if(type==='box'){
+    for(const s of [-1,1])box(b,navy,s*.135,.004,.184,.079,.026,.019)
+    box(m,ink,.135,-.126,.191,.141,.048,.017)
+   }else for(const s of [-1,1]){
+    m.add(new T.TorusGeometry(.075,.027,4,12).scale(1,.73,1).rotateZ(s*.5),ivory,s*.08,.236,0)
+   }
+   break
+  case 'swap':
+   for(const s of [-1,1])arrow(s>0?b:m,s>0?c:ivory,0,s*.107,0,s>0?0:PI,.42)
+   break
+  case 'rewind':
+   b.add(new T.CylinderGeometry(.248,.262,.09,24).rotateX(PI/2),navy)
+   ring(b,c,0,0,.055,.26,.037,1.73*PI,PI)
+   b.add(new T.ConeGeometry(.08,.13,4),gold,-.26,.025,.05)
+   m.line(ivory,.021,[.097,-.072,.102],[0,0,.102],[0,.171,.102])
+   m.gem(0,0,.102,.046,.04,gold)
+   break
+  case 'balloon':
+   for(const s of [-1,1,0]){
+    const y=s?.083:.174
+    ball(b,s<0?gold:s?0x41cff7:c,s*.142,y,s?-.039:.059,.127,.158,.118)
+    ball(m,ivory,s*.142-.041,y+.066,s?.063:.16,.022,.043,.013)
+    b.line(ivory,.007,[s*.142,y-.13,0],[s*.061,-.138,0],[0,-.27,0])
+   }
+   m.gem(0,-.22,0,.043,.06,gold)
+   break
+  case 'reflect':{
+   const sh=new T.Shape()
+   sh.moveTo(0,.27);sh.lineTo(.245,.191);sh.quadraticCurveTo(.21,-.146,0,-.281)
+   sh.quadraticCurveTo(-.21,-.146,-.245,.191)
+   b.relief(sh,navy,.077,.023,-.037)
+   for(const s of [-1,1])b.line(c,.023,[0,.273,.061],[s*.244,.178,.061],[s*.17,-.11,.061],[0,-.28,.061])
+   arrow(m,ivory,0,.028,.098,0,.22)
+   break
+  }
+  case 'magnet':
+   ring(b,c,0,-.03,0,.186,.073,PI,PI)
+   for(const s of [-1,1]){
+    box(b,s<0?red:0x55aaff,s*.186,.061,0,.14,.19,.128)
+    box(m,ivory,s*.186,.212,0,.14,.093,.128)
+   }
+   m.gem(0,.11,0,.031,.08,gold)
+   break
+  case 'bubble':
+   for(const [x,y,r] of [[-.052,-.034,.206],[.179,.148,.107],[-.202,.211,.056]]){
+    ball(b,c,x,y,0,r)
+    ring(m,0xc3f7ff,x,y,.01,r,.011)
+    ring(m,ivory,x,y,r*.78,r*.65,.015,.82,1.86)
+   }
+   break
+  case 'wall':
+   for(let j=0;j<4;j++)for(let i=0;i<3;i++){
+    box((i+j)%3?b:m,(i+j)%3?c:0xf2c3a1,(i-1)*.178+.036*(j%2?1:-1),(j-1.5)*.117,0,.165,.105,.154)
+   }
+   break
+  case 'chicken':
+   ball(b,ivory,0,-.04,0,.199,.223,.17)
+   for(const s of [-1,1]){
+    ball(m,ink,.073*s,.034,.158,.02,.032,.019)
+    ball(b,c,.183*s,-.061,0,.078,.096,.103)
+    ball(b,red,.062*s,.189,0,.049,.063,.041)
+    box(b,gold,s*.072,-.257,.023,.073,.034,.092)
+   }
+   ball(b,red,0,.211,0,.053,.078,.043)
+   m.add(new T.ConeGeometry(.059,.084,4).rotateX(PI/2),gold,0,-.034,.194)
+   break
+  case 'portal':
+   for(const s of [-1,1]){
+    b.add(new T.TorusGeometry(.167,.028,5,24).scale(.72,1.52,1).rotateY(s*.38),s<0?c:gold,s*.159,0,0)
+    m.gem(s*.16,0,0,.039,.082,s<0?gold:c)
+   }
+   break
+  case 'pad':
+   for(const s of [-1,1])b.add(new T.CylinderGeometry(.246,.263,.069,12),s<0?navy:c,0,s*.098-.066,0)
+   for(let j=0;j<3;j++)b.add(new T.TorusGeometry(.164,.014,4,16).rotateX(PI/2),gold,0,-.115+.047*j,0)
+   arrow(m,c,0,.196,0,PI/2,.124)
+   break
+  case 'taxi':
+   box(b,c,0,-.067,0,.558,.185,.302)
+   box(b,c,0,.061,0,.376,.138,.282)
+   box(b,navy,0,.061,.145,.326,.112,.019)
+   box(m,ivory,0,.176,0,.152,.06,.096)
+   for(const s of [-1,1]){
+    b.add(new T.CylinderGeometry(.083,.083,.328,10).rotateX(PI/2),ink,s*.158,-.16,0)
+    ball(m,ivory,s*.201,-.04,.154,.046,.026,.016)
+   }
+   break
+  case 'log':
+   b.add(new T.CylinderGeometry(.163,.164,.476,12).rotateZ(1.07),0x845234)
+   for(const s of [-1,1]){
+    m.add(new T.CylinderGeometry(.132,.132,.015,12).rotateZ(1.07),c,s*.211,-s*.116,0)
+    b.add(new T.TorusGeometry(.165,.016,4,16).rotateX(PI/2).rotateZ(1.07),gold,s*.115,-s*.063,0)
+   }
+   break
+  case 'tiny':case 'giant':{
+   const scale=type==='tiny'?.56:1
+   ball(b,c,0,.125*scale,0,.099*scale)
+   b.add(new T.CylinderGeometry(.078*scale,.132*scale,.238*scale,9),c,0,-.085*scale,0)
+   for(const s of [-1,1])arrow(m,gold,s*.187,s*.146,.044,Math.atan2(s,s)+(type==='tiny'?PI:0),.126)
+   break
+  }
+  case 'recall':
+   b.add(new T.CylinderGeometry(.16,.06,.382,8),navy,0,-.064,0)
+   ball(b,c,0,.126,0,.192)
+   ring(m,ivory,0,.119,.166,.063,.018)
+   m.gem(0,-.242,0,.061,.083,gold)
+   break
+  case 'bees':
+   ball(b,gold,0,0,0,.17,.22,.147)
+   for(const s of [-1,1]){
+    ball(m,ivory,s*.177,.061,-.056,.151,.088,.033)
+    ball(b,ink,.053*s,.103,.12,.022,.027,.021)
+    b.add(new T.CylinderGeometry(.17,.163,.057,12),ink,0,.061*s-.04,0)
+   }
+   m.gem(0,-.214,0,.032,.071,gold)
+   break
+  case 'lucky':
+   box(b,c,0,0,0,.427,.427,.427)
+   for(const side of [-1,1])for(const k of [-1,1]){
+    ball(m,ivory,side*.129,k*.129,.213,.038)
+    ball(m,ivory,side*.14,.213,k*.135,.038)
+    ball(m,ivory,side*.213,.128*k,.121*k,.038)
+   }
+   ball(m,ivory,0,0,.213,.042)
+   break
+ }
+}
+
+
+// Shared basket, canopy and suspension lines, combined into a single draw.
+export function cargoBalloon(){
+ const shape=part()
+ for(let j=0;j<12;j++){
+  const shell=new T.SphereGeometry(1,2,9,j*PI/6,PI/6).scale(1.18,1.51,1.18)
+  shape.add(shell,[0xff4979,0xffdf64,0xff8137,0xfff1cb][j%4],0,4.26,0)
+ }
+ for(const x of [-1,1])for(const z of [-1,1]){
+  shape.line(0xffe3a7,.023,[.42*x,.44,.42*z],[.49*x,1.9,.49*z],[.63*x,3.41,.63*z])
+  shape.add(new T.BoxGeometry(.108,.617,.108),ink,.42*x,.31,.42*z)
+ }
+ shape.add(new T.BoxGeometry(.94,.54,.94),0xedad41,0,.28,0)
+ shape.add(new T.BoxGeometry(.995,.071,.995),ivory,0,.41,0)
+ shape.add(new T.CylinderGeometry(.446,.345,.32,10),0x9f3024,0,2.83,0)
+ const model=shape.mesh(lacquer)
+ model.name='풍선 보급품'
+ return model
 }

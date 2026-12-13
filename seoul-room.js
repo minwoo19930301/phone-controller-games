@@ -1,7 +1,7 @@
 // Only the server advances a match. A phone may submit controls for its own
 // reserved slot, never positions, hits, health, gear, or someone else's input.
 const plan = require('./public/seoul/plan.json');
-const actions = new Set(['car','heal','take','drop','reload','lift','skill','power']);
+const actions = new Set(['car','heal','take','drop','reload','lift','skill','power','jump']);
 const axis = v => typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
 const warmup = 3;
 const avatarCount = 14;

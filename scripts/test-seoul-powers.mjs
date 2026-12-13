@@ -20,7 +20,7 @@ test('각 후드와 능력의 순서가 같고 같은 버튼을 연타해도 한
   assert.deepEqual(SKILLS.map(s=>s.id),avatars.map(a=>a.slug))
   assert.equal(new Set(SKILLS.map(s=>s.name)).size,14)
   for(const [i,s] of SKILLS.entries()){
-    const g=match(s.id,'tiger',{pickups:s.id==='monkey'?[pick('scan',36,124)]:[]})
+    const g=match(s.id,'tiger',s.id==='bear'?{starts:[[36,123,0],[36,127,Math.PI]]}:{})
     if(s.id==='panda')g.action(2,'skill')
     for(let n=0;n<8;n++)g.action(1,'skill')
     const p=player(g)
@@ -41,16 +41,20 @@ test('각 후드와 능력의 순서가 같고 같은 버튼을 연타해도 한
   }
 })
 
-test('탐색과 재보급마다 아이템 4종이 나오고 폭격까지 별도의 단계로 넘어간다',()=>{
+test('탐색과 재보급에서 24종을 중복 없이 나눠 뽑고 폭격 단계에서도 계속 보급한다',()=>{
+  assert.equal(Object.keys(ITEMS).length,24)
   for(let seed=0;seed<16;seed++){
     const g=createArena(plan,[1],{seed,bots:false})
     const check=(stage,n)=>{
       assert.equal(state(g).stage,stage)
-      for(const k in ITEMS)assert.equal(powers(g).filter(i=>i.type===k).length,n*(k==='life'?1:3))
+      const regular=powers(g).filter(i=>!i.dropAt)
+      assert.equal(regular.length,10*n)
+      assert.equal(new Set(regular.slice(0,24).map(i=>i.type)).size,Math.min(24,10*n))
     }
     check(1,1);g.step(54.9);check(1,1)
     g.step(.1);check(2,2);g.step(45.1);check(3,2)
     assert.ok(state(g).strikes.length)
+    g.step(10);check(3,3)
   }
 })
 
@@ -131,7 +135,7 @@ test('고양이 질주는 아주 작은 스틱 입력을 증폭하고 멈추면 
   g.input(1,{walk:true,x:.08});g.step(.3)
   assert.ok(player(g).speed<1)
   g.action(2,'skill');g.input(1,{run:true,x:-1});g.step(.4)
-  assert.ok(player(g).speed>2&&player(g).speed<5)
+  assert.ok(player(g).speed>7) // The ice is under the penguin, not a radial slow.
 })
 
 test('토끼는 낮은 엄폐물 위로 뛰어 착지하며 건물 외벽은 통과하지 않는다',()=>{
@@ -146,7 +150,7 @@ test('토끼는 낮은 엄폐물 위로 뛰어 착지하며 건물 외벽은 통
   assert.equal(player(h).cooldown,0)
 })
 
-test('곰·호랑이는 팀원을 밀거나 공격하지 않고 거북이와 플라밍고는 각자 방어한다',()=>{
+test('호랑이는 팀원을 공격하지 않고 거북이와 플라밍고는 각자 방어한다',()=>{
   const g=createArena(plan,[1,2,3],{teams:true,bots:false,starts:[[36,132,0],[36,127,Math.PI],[37.25,127,Math.PI]],avatars:[10,1,2],pickups:[]})
   g.action(1,'skill')
   assert.equal(player(g,2).hp,2)
@@ -155,24 +159,22 @@ test('곰·호랑이는 팀원을 밀거나 공격하지 않고 거북이와 플
   h.action(1,'skill');h.action(2,'skill')
   assert.equal(player(h).hp,3)
   for(const animal of ['flamingo','owl']){
-    const m=match('bear',animal)
-    m.action(2,'skill');m.action(1,'skill');m.step(.62)
+    const m=match('turtle',animal)
+    m.action(2,'skill');m.action(1,'skill');m.step(.96)
     if(animal==='flamingo')assert.equal(player(m,2).z,127)
     else assert.ok(player(m,2).z<124)
   }
 })
 
-test('원숭이는 보이는 것만 세 개까지 주우며 사용 중인 파워와 다음 소지품을 분리한다',()=>{
+test('자석으로 아이템을 끌어오고 사용 중인 파워와 다음 소지품을 분리한다',()=>{
   const g=match('monkey','cat',{starts:[[36,132,0],[29,117,0]],pickups:[
-    pick('scan',36,128),pick('heal',36,127),pick('shield',36,126),pick('cloak',36,125),pick('life',36,100)]})
-  g.action(1,'skill')
+    pick('magnet'),pick('scan',36,128),pick('heal',36,127),pick('shield',36,126),pick('cloak',36,125),pick('life',36,100)]})
+  g.step(.1);g.action(1,'power');g.step(.85)
   assert.equal(state(g).loot.length,2)
   assert.deepEqual([player(g).item,player(g).heals,player(g).shield],['scan',1,50])
-  g.action(1,'power')
-  for(let i=0;i<8;i++){g.input(1,{y:1,run:true});g.step(.12)}
-  g.input(1,{})
+  g.step(3.2);g.action(1,'power');g.step(.12)
   g.action(1,'power')
   assert.deepEqual([player(g).buff,player(g).item],['scan','cloak'])
-  g.step(8.1);g.action(1,'power')
+  g.step(9);g.action(1,'power')
   assert.ok(player(g).cloaked&&!player(g).item)
 })

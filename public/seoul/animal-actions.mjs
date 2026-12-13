@@ -1,77 +1,92 @@
-// Room-only rules. A phone requests a slot action; the room determines the
-// avatar, nearby players, usable inventory and remaining time for that slot.
-import {SKILLS,ITEMS,isItem,inSmoke} from './powers.mjs'
-import {dist} from './drive.mjs'
-import {floorY,buildingAt} from './levels.mjs'
+// Room-only rules. The client requests an action, never a duration or target.
+import {SKILLS,inSmoke} from './powers.mjs'
+import {dist,clamp,wrap} from './drive.mjs'
+import {BUILDINGS,ceilingY} from './levels.mjs'
+import {flight,canRebound} from './animal-flight.mjs'
+import {carrying} from './animal-carry.mjs'
 
-const {abs,sin,cos,max,min,hypot}=Math
-const left=(until,time)=>max(0,Math.round((until-time)*100)/100)
+const {abs,sin,cos,max,min,hypot,atan2}=Math
+const left=(until,time)=>max(0,Math.round(((until||0)-time)*100)/100)
 export const active=(p,id,time)=>p.skillUntil>time+1e-7&&SKILLS[p.avatar].id===id
-export const hidden=(p,time)=>active(p,'fox',time)||p.buff==='cloak'&&p.buffUntil>time+1e-7
+const modified=(p,id,time)=>p.mods?.[id]>time+1e-7||p.buff===id&&p.buffUntil>time+1e-7
+const size=(p,time)=>modified(p,'tiny',time)?1/3:modified(p,'giant',time)?3:1
+export const hidden=(p,time)=>active(p,'fox',time)||modified(p,'cloak',time)||modified(p,'box',time)
 export function reveal(p){
-  if(SKILLS[p.avatar].id==='fox')p.skillUntil=0
-  if(p.buff==='cloak'){p.buffUntil=0;p.buff=null}
+  if(SKILLS[p.avatar].id==='fox'){p.skillUntil=0;p.disguise=null}
+  if(p.mods){delete p.mods.cloak;delete p.mods.box}
+  if(p.buff==='cloak'||p.buff==='box'){p.buffUntil=0;p.buff=null}
 }
 export function status(p,time){
   return {
     avatar:p.avatar,skillLeft:left(p.skillUntil,time),cooldown:left(p.skillReady,time),
     item:p.item,buff:p.buffUntil>time+1e-7?p.buff:null,buffLeft:left(p.buffUntil,time),bonusLife:p.bonusLife,
     cloaked:hidden(p,time),sight:active(p,'owl',time)?46:0,
-    radar:p.buff==='scan'&&p.buffUntil>time+1e-7?110:active(p,'dog',time)?85:0
+    radar:modified(p,'scan',time)?110:active(p,'dog',time)?85:0,
+    disguise:modified(p,'box',time)?'box':active(p,'fox',time)?p.disguise:null,
+    air:p.hop?.kind??null,jumpReady:canRebound(p,time),rope:p.hop?.rope??null,
+    carry:p.carry??null,neck:p.neck||0,slipping:left(p.slipUntil,time)
   }
 }
 
-export function actions({players,smokes,emit,clear,floor,take,loseHP,sameTeam,maxHP}){
-  let cloudId=0
-  function fog(p,time,r,duration){
-    smokes.push({id:++cloudId,x:p.x,y:p.y,z:p.z,r,until:time+duration})
+// These are the avenue lights and garden beds generated in city.js.
+const lamps=[],trees=[]
+for(let z=98;z<639;z+=33.5)for(const side of [-1,1])
+  lamps.push({x:26+.027*z+side*12.4,y:9,z})
+for(let z=118;z<590;z+=11.3){
+  if(z<153||z>170&&z<195)continue
+  trees.push({x:26+.027*z+18.9,z})
+  if(z>240&&z<470&&abs(z-338)>27)trees.push({x:26+.027*z-16,z})
+}
+function disguise(p,cars,cover){
+  if(abs(p.y)>.8)return 'bin'
+  let result='bin',range=9
+  for(const q of [...cars,...cover.filter(b=>b.kind==='wreck'),...trees]){
+    if(q.heldBy||q.driver||abs(q.y||0)>.8||dist(p,q)>=range)continue
+    result=q.kind?'car':'tree';range=dist(p,q)
   }
-  function power(p,time){
-    const key=p.item
-    if(!isItem(key)||p.buffUntil>time+1e-7||key==='life'&&p.bonusLife)return
-    const {duration}=ITEMS[key]
-    if(key==='life'){p.bonusLife=true;p.respawns++}
-    if(key==='smoke')fog(p,time,7.5,duration)
-    p.buff=duration?key:null;p.buffUntil=time+duration;p.item=null
-    emit('power',p,p,null,{ability:key})
+  if(p.x>-30&&p.x< -9&&p.z>205&&p.z<552&&range>4)return 'tree'
+  return result
+}
+function sling(p,clear,collapsed){
+  const anchors=lamps.map(rope=>({rope}))
+  for(const b of BUILDINGS){
+    if(collapsed.has(b.id))continue
+    const x=clamp(p.x,b.x-b.w/2-.6,b.x+b.w/2+.6)
+    const z=clamp(p.z,b.z-b.d/2-.6,b.z+b.d/2+.6)
+    anchors.push({rope:{x,y:b.h,z},building:true})
   }
-  const occupied=(p,x,z,y)=>players.some(q=>q!==p&&q.alive&&!q.car&&abs(q.y-y)<1.45&&hypot(x-q.x,z-q.z)<.78)
-  // Validate the whole parabolic arc before leaving the ground. Never hop
-  // between floors, through buildings or through the roof of an underpass.
-  function launch(p,time,duration){
-    const sx=sin(p.a),sz=-cos(p.a)
-    for(const length of [6.8,5.4,4.2,3.1]){
-      const dx=length*sx,dz=length*sz
-      let open=true
-      for(let i=1;i<=36;i++){
-        const f=i/36,x=p.x+dx*f,z=p.z+dz*f
-        if(abs(floorY(x,z,p.y)-p.y)>.12||buildingAt(x,z,.38)||
-           !floor(x,z,.39,p.y+8.5*f*(1-f))||i===36&&occupied(p,x,z,p.y)){open=false;break}
-      }
-      if(!open)continue
-      p.hop={x:p.x,y:p.y,z:p.z,dx,dz,at:time,duration}
-      p.pull=null
-      return true
+  let best=null,score=-Infinity
+  for(const {rope,building} of anchors){
+    const d=dist(p,rope)
+    if(d<.05||d>28)continue
+    const a=atan2(rope.x-p.x,p.z-rope.z),dot=cos(p.a-a)
+    const rank=dot-.034*d
+    if(rank<=score||!clear(p,rope,0))continue
+    let yaw=a
+    if(building){
+      // Swing past the facade rather than pointing into the wall.
+      const side=sin(p.a-a)<0?-1:1
+      yaw+=side*atan2(11,max(0,d-2))
     }
-    return false
+    best={rope,yaw,distance:clamp(d+5,11,23),height:min(6,max(3,(rope.y-p.y)*.57))}
+    score=rank
   }
-  function hop(p,time,stop=false){
-    const h=p.hop
-    const f=stop?0:min(1,(time-h.at)/h.duration)
-    p.x=h.x+h.dx*f;p.z=h.z+h.dz*f;p.y=h.y+8.5*f*(1-f)
-    p.speed=hypot(h.dx,h.dz)/h.duration
-    if(f>=1||stop){
-      // A car or another player may have moved into the landing space.
-      for(let i=0;i<=32;i++){
-        const t=f*(1-i/32),x=h.x+h.dx*t,z=h.z+h.dz*t
-        if(!floor(x,z,.4,h.y)||occupied(p,x,z,h.y))continue
-        p.x=x;p.z=z;break
-      }
-      p.hop=null;p.speed=0
-    }
-  }
+  return best
+}
+
+export function actions(ctx){
+  const {players,smokes,emit,clear,loseHP,sameTeam,maxHP,cars=[],cover=[],
+    fields=[],addField,collapsed=new Map()}=ctx
+  const {launch,hop,jump}=flight(ctx)
+  const {lift,follow,drop}=carrying(ctx,size)
   function skill(p,time){
-    if(time+1e-7<p.skillReady)return
+    if(p.carry){
+      if(time-p.lifted.at<.18)return
+      if(!drop(p,time))return '내려놓을 빈 공간이 필요해요'
+      return
+    }
+    if(canRebound(p,time))return jump(p,time)
+    if(time+1e-7<p.skillReady||p.car||p.fall||p.ride||p.hop)return
     const {id,duration,cooldown}=SKILLS[p.avatar]
     const near=(q,r)=>q.alive&&!q.ride&&!q.car&&!q.fall&&!q.hop&&abs(p.y-q.y)<2&&dist(p,q)<=r
     const partners=r=>players.filter(q=>p===q||sameTeam(p,q)&&near(q,r)&&clear(p,q))
@@ -79,28 +94,28 @@ export function actions({players,smokes,emit,clear,floor,take,loseHP,sameTeam,ma
         !active(q,'turtle',time)&&!hidden(q,time)&&!inSmoke(p,q,smokes)&&clear(p,q))
     switch(id){
       case 'bear':
-        for(const q of rivals(8)){
-          if(active(q,'flamingo',time))continue
-          const scale=5/max(.1,dist(p,q))
-          q.pull={x:q.x+(q.x-p.x)*scale,z:q.z+(q.z-p.z)*scale,until:time+.68}
-        }
+        if(!lift(p,time))return '빈 차나 큰 엄폐물에 5.8m 안으로 다가가세요'
         break
-      case 'monkey':
-        if(!take(p,false,14))return '가져올 수 있는 아이템이 14m 안에 없어요'
-        for(let n=0;n<2;n++)if(!take(p,false,14))break
+      case 'monkey':{
+        const opts=sling(p,clear,collapsed)
+        if(!opts||!launch(p,time,'monkey',opts))return '28m 안에 보이는 가로등이나 건물을 찾으세요'
         break
+      }
       case 'rabbit':
-        if(!launch(p,time,duration))return '평지에서 앞쪽에 뛸 공간을 확보하세요'
+        if(!launch(p,time,'rabbit'))return '앞쪽에 뛸 공간을 확보하세요'
         break
-      case 'fox':fog(p,time,3.8,2.4);break
+      case 'fox':p.disguise=disguise(p,cars,cover);break
       case 'panda':{
         const group=partners(10).filter(q=>q.hp<maxHP)
         if(!group.length)return '주변 팀원과 내 체력이 모두 가득 찼어요'
         for(const q of group)q.hp=min(maxHP,q.hp+1)
         break
       }
+      case 'turtle':
       case 'penguin':
-        for(const q of rivals(10))if(!active(q,'flamingo',time))q.slowUntil=max(q.slowUntil,time+duration)
+        p.dashYaw=p.a;p.pull=null
+        if(id==='turtle')p.bumps=new Map()
+        else ice(p,time)
         break
       case 'tiger':
         for(const q of rivals(6))if((q.x-p.x)*sin(p.a)-(q.z-p.z)*cos(p.a)>.38*dist(p,q))loseHP(q,35,p)
@@ -114,11 +129,72 @@ export function actions({players,smokes,emit,clear,floor,take,loseHP,sameTeam,ma
         break
       case 'flamingo':p.slowUntil=0;p.pull=null;break
     }
-    if(['bear','tiger','penguin'].includes(id)){
+    if(['bear','tiger','penguin','turtle'].includes(id)){
       p.protectedUntil=0;p.alertAt=time;reveal(p)
     }
     p.skillUntil=time+duration;p.skillReady=time+cooldown
     emit('skill',p,p,null,{ability:id})
   }
-  return {skill,power,hop}
+
+  function ice(p,time){
+    addField?.('ice',p,time,5,1.65)
+    p.lastIce={x:p.x,z:p.z}
+  }
+  function bump(p,time){
+    for(const q of players){
+      if(q===p||!q.alive||q.hop||q.ride||q.car||q.fall||sameTeam(p,q)||time<q.protectedUntil||
+        active(q,'turtle',time)||active(q,'flamingo',time)||time<p.bumps.get(q.slot)||
+        abs(p.y-q.y)>1.2||dist(p,q)>1.65||!clear(p,q))continue
+      const a=dist(p,q)>.1?atan2(q.x-p.x,p.z-q.z):p.dashYaw
+      q.pull={x:q.x+5.1*sin(a),z:q.z-5.1*cos(a),until:time+.61}
+      p.bumps.set(q.slot,time+.93)
+    }
+  }
+
+  // Run once after regular steering and before the arena's collision checks.
+  // Ice carries actual previous momentum even when the stick is released.
+  function steer(p,time,dt,dx,dz){
+    const turtle=active(p,'turtle',time),penguin=active(p,'penguin',time)
+    if(turtle||penguin){
+      const limit=dt*(turtle?5.6:2.9),a=hypot(dx,dz)>.001?atan2(dx,-dz):p.a
+      p.dashYaw+=clamp(wrap(a-p.dashYaw),-limit,limit)
+      const step=dt*(turtle?9.5:13.5)
+      return {dx:step*sin(p.dashYaw),dz:-step*cos(p.dashYaw)}
+    }
+    const onIce=fields.some(f=>f.type==='ice'&&f.until>time&&f.slot!==p.slot&&
+      abs(f.y-p.y)<.65&&dist(p,f)<f.r)
+    if(onIce&&!active(p,'flamingo',time))p.slipUntil=time+.38
+    if(time<p.slipUntil){
+      const v=p.momentum||{x:dx/dt,z:dz/dt}
+      const drag=Math.exp(-dt*(onIce?1.7:4.3))
+      dx=drag*v.x*dt+(1-drag)*dx
+      dz=drag*v.z*dt+(1-drag)*dz
+    }
+    p.momentum={x:dx/dt,z:dz/dt}
+    return {dx,dz}
+  }
+  function tick(time,dt){
+    for(const p of players){
+      if(!p.alive)continue
+      if(p.carry){
+        if(!active(p,'bear',time)||p.fall||p.ride||heldDestroyed(p))drop(p,time,true)
+        else follow(p,time)
+      }
+      const grounded=!p.ride&&!p.car&&!p.fall&&!p.hop
+      if(grounded&&active(p,'penguin',time)&&dist(p,p.lastIce)>1.45)ice(p,time)
+      if(grounded&&active(p,'turtle',time))bump(p,time)
+      if(active(p,'giraffe',time)&&grounded){
+        const room=(ceilingY(p.x,p.z,p.y,collapsed)-p.y)/size(p,time)-1.9
+        p.neck=Math.round(max(0,min(4.6,room,(p.neck||0)+dt*9,(p.skillUntil-time)*10))*100)/100
+      }else p.neck=0
+    }
+  }
+  const heldDestroyed=p=>p.carry.car&&cars.some(c=>c.id===p.carry.car&&c.hp<=0)
+  function cancel(p,time){
+    if(p.hop)hop(p,time,true)
+    if(p.carry)drop(p,time,true)
+    p.skillUntil=0;p.slipUntil=0;p.neck=0
+    p.momentum=null;p.bumps=null;p.lastIce=null;p.disguise=null
+  }
+  return {skill,jump,launch,hop,steer,tick,cancel}
 }

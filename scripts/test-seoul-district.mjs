@@ -70,7 +70,8 @@ test('빈 장비는 충전팩 1개로 한 번만 재충전할 수 있다',()=>{
   game.step(2)
   assert.equal(player(game).ammo,player(game).capacity)
   assert.equal(player(game).reserve,0)
-  assert.equal(game.snapshot().loot.length,0)
+  // Festival prizes can land after the single authored refill was picked up.
+  assert.equal(game.snapshot().loot.filter(i=>!i.dropAt).length,0)
 })
 test('서버가 머리 판정을 구분하고 팀원에게는 피해를 주지 않는다',()=>{
   for(const [teams,slot,critical] of [[false,2,true],[false,2,false],[true,3,true]]){

@@ -141,7 +141,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   if(!canPlay()||$(id).disabled||$('abilities').hidden)return
   dispatch({type:id})
  }
- for(const id of ['skill','power']){
+ for(const id of ['skill','power','jump']){
   // Start immediately, including when the other thumb is running or turning.
   bind(id,(_,begin)=>{if(begin)ability(id)},()=>{})
   $(id).onclick=e=>{if(!e.detail)ability(id)}
@@ -166,6 +166,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
    if(e.code==='KeyB')mode('director')
    return
   }
+  if(e.code==='KeyJ'){ability('jump');return}
   if(e.code==='KeyQ'){toggleAim();return}
   if(e.code==='KeyX'||e.code==='KeyT'){ability(e.code==='KeyX'?'skill':'power');return}
   if(e.code==='KeyC'){setAim(false);view()}

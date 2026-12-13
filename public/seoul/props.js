@@ -3,7 +3,7 @@ import * as T from 'three'
 import {makeRelic} from './relics.js'
 import {gear} from './shell.js'
 import {isItem} from './powers.mjs'
-import {powerModel,posePower} from './power-pickups.js'
+import {powerModel,posePower,cargoBalloon} from './power-pickups.js'
 import {GEAR} from './arena.mjs'
 
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
@@ -577,21 +577,35 @@ export function props(scene){
  }
  const skyfall=aerial(scene)
  const visual=animate(scene),models=new Map()
+ let balloon,lastTime=0
+ function groundBoxes(){
+  load(Array.from(drops.values()).filter(item=>!item.air))
+ }
  function update(packet,elapsed,origins){
   skyfall.update(packet,elapsed??packet.time)
+  lastTime=packet.time
+  let landed=false
   for(const item of drops.values()){
+   if(item.air){
+    const left=Math.max(0,item.dropAt-lastTime)
+    item.y=item.base+left*3.35
+    item.air.position.set(item.x,item.y,item.z)
+    item.air.rotation.y=(elapsed??lastTime)*.45+item.id
+    if(!left){scene.remove(item.air);item.air=null;landed=true}
+   }
    item.life=item.born==null?Infinity:Math.max(0,packet.time-item.born)
   }
+  if(landed)groundBoxes()
   visual.step(packet,elapsed,origins,drops)
  }
  function setMap(data){
-  load(data.loot)
   const left=new Map(data.loot.map(i=>[i.id,i.type]))
   for(const [id,item] of drops){
    if(left.get(id)===item.type)continue
+   if(item.air)scene.remove(item.air)
    scene.remove(item.marker,item.preview);drops.delete(id)
   }
-  for(const {id,x,y=0,z,type,born} of data.loot){
+  for(const {id,x,y=0,z,type,born,dropAt} of data.loot){
    let item=drops.get(id)
    if(!item){
     if(!models.has(type))models.set(type,miniature(type))
@@ -600,8 +614,16 @@ export function props(scene){
     item={id,x,z,type,marker,preview,power:isItem(type)}
     scene.add(marker,preview);drops.set(id,item)
    }
-   item.x=x;item.y=y;item.z=z;item.born=born
+   item.x=x;item.y=item.base=y;item.z=z;item.born=born;item.dropAt=dropAt
+   if(dropAt>lastTime&&!item.air){
+    balloon??=cargoBalloon()
+    item.air=balloon.clone()
+    scene.add(item.air)
+   }else if(item.air&&!(dropAt>lastTime)){
+    scene.remove(item.air);item.air=null
+   }
   }
+  groundBoxes()
  }
  function follow(x,z,t,overview=false){
   // Re-evaluate for each split-screen camera. Distant drops use a single glyph.
@@ -609,7 +631,7 @@ export function props(scene){
    const {marker,preview,id}=item,d=Math.hypot(x-item.x,z-item.z)
    const reward=item.born!=null,power=item.power
    preview.visible=d<(reward?36:power?29:22)&&!overview
-   marker.visible=reward&&item.life<3&&overview?d<155:d<(power?92:reward?84:72)&&!overview
+   marker.visible=overview&&(item.air||reward&&item.life<3)?d<155:d<(power?92:reward?84:72)&&!overview
    if(!marker.visible)continue
    const lift=reward?Math.sin(Math.min(1,item.life/.78)*PI)*1.07+.28:0
    const bob=lift+sin(t*2.35+id)*.068
@@ -625,7 +647,7 @@ export function props(scene){
   }
  }
  function hide(){
-  setMap({cover:[],loot:[]});skyfall.hide();visual.reset()
+  setMap({cover:[],loot:[]});skyfall.hide();visual.reset();lastTime=0
  }
  return {setMap,update,follow,hide}
 }

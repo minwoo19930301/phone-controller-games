@@ -324,3 +324,23 @@ body:not(.touch) #identity{flex-wrap:wrap;row-gap:.24em}
  #skillIcon{width:1.9em}
  .touch #abilities small{font-size:9px}
 }
+
+#cityEvent{
+ position:absolute;top:max(60px,calc(env(safe-area-inset-top) + 46px));left:var(--gap);
+ background:#061820ed;border-left:3px solid currentColor;color:#8af2ff;border-radius:3px;
+ padding:.46em .82em;font-size:clamp(12px,.91vw,18px);font-weight:800;
+ font-variant-numeric:tabular-nums;pointer-events:none
+}
+#cityEvent.soon{color:#ffe49b}
+#cityEvent.affected{color:#ffbb92}
+#hud:has(#cityEvent:not([hidden])) #feed{top:112px}
+.touch #cityEvent{
+ top:var(--info-top,48px);left:calc(var(--pad) + var(--radar) + 7px);max-width:25%;
+ font-size:clamp(10px,calc(var(--sh)*.026),14px);padding:.4em .55em;word-break:keep-all
+}
+.touch #hud:has(#cityEvent:not([hidden])) :is(#toast,#hint){max-width:40%;text-align:center;top:21%;font-size:clamp(10px,calc(var(--sh)*.03),16px);word-break:keep-all}
+.touch #hud:has(#jump:not([hidden])) #jump{width:calc(var(--pad-unit)*1.18)}
+@media(max-width:1130px){
+ body:not(.touch) #cityEvent{top:105px;font-size:11px;max-width:29%}
+ body:not(.touch) #hud:has(#cityEvent:not([hidden])) #feed{top:165px}
+}

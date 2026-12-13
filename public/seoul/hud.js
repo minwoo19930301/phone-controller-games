@@ -1,3 +1,4 @@
+import {EVENTS} from './city-events.mjs'
 import {incoming,screenHit} from './incoming.mjs'
 import {GEAR,MAX_HP} from './arena.mjs'
 import {BUILDINGS,buildingAt} from './levels.mjs'
@@ -36,7 +37,7 @@ function stageNotice(s){
  const stage=$('stage'),n=s.stage||1
  if(stage.dataset.round===String(s.round)&&Number(stage.dataset.index)===n)return
  if(stage.dataset.round===String(s.round)&&!s.wait){
-  if(n===2)toast('2단계  ·  특수 아이템 4종 재보급')
+  if(n===2)toast('2단계  ·  특수 아이템 재보급')
   if(n===3)toast('3단계  ·  폭격 시작')
  }
  stage.dataset.round=s.round;stage.dataset.index=n
@@ -63,15 +64,38 @@ function abilityButton(button,ability,blocked,remaining,active){
  badge.hidden=!active
  say(badge,active)
 }
+const jump={name:'점프',color:'#b1c6ff',description:'스틱으로 방향을 잡고 높이 뛰어요.',icon:'M3 20H21M5 10L12 3L19 10M12 4V16'}
 function abilities(p,s){
  const skill=SKILLS[p.avatar],active=p.buffLeft>0&&ITEMS[p.buff]
- const blocked=!!s.wait||!!p.car||p.jumping||p.riding>0||p.level==='fall'||(skill?.id==='rabbit'&&p.skillLeft>0)
+ const blocked=!!s.wait||!!p.car||p.riding>0||p.level==='fall'||p.mods?.chicken||p.mods?.bubble
+ const second=p.jumpReady||!!p.carry
  const left=p.skillLeft>0?Math.ceil(p.skillLeft)+'초':''
+ const recall=p.mods?.recall>0
  const buff=active?(p.item?active.name:'효과')+' '+Math.ceil(p.buffLeft)+'초':''
- abilityButton($('skill'),skill,blocked,p.cooldown,left?'발동 '+left:'')
+ const action=second?{...skill,name:p.carry?'내려놓기':'한 번 더'}:skill
+ abilityButton($('skill'),action,blocked||p.jumping&&!p.jumpReady,second?0:p.cooldown,left?'발동 '+left:'')
  const power=$('power')
- abilityButton(power,ITEMS[p.item]||active,blocked||!p.item||!!active||p.item==='life'&&p.bonusLife,0,buff)
+ abilityButton(power,recall?{...ITEMS.recall,name:'돌아가기'}:ITEMS[p.item]||active,
+   blocked||p.jumping||p.carry||!recall&&(!p.item||!!active||p.item==='life'&&p.bonusLife),0,buff)
  if(active)power.style.setProperty('--effect',active.color)
+ $('jump').hidden=s.event?.id!=='moon'
+ abilityButton($('jump'),jump,$('jump').hidden||blocked||p.jumping||p.carry,0,'')
+}
+function eventNotice(s,p,playing,phone){
+ const panel=$('cityEvent'),e=s.event||s.upcoming
+ const badge=$('stage')
+ const status=playing&&[p.mods?.chicken&&'닭 변신',p.mods?.bubble&&'공중 감옥',p.mods?.bees&&'벌떼',p.marked>0&&'위치 공개',p.slipping>0&&'빙판'].find(Boolean)
+ panel.hidden=!e&&!status
+ if(panel.hidden){panel.dataset.id='';return}
+ const info=EVENTS[e?.id],soon=!!s.upcoming&&!s.event
+ const left=e?Math.max(1,Math.ceil((e.until??e.at)-s.time)):0
+ const text=e?info[0]+' '+(soon?left+'초 전':left+'초'):''
+ const key=s.round+'-'+e?.id+'-'+soon
+ if(panel.dataset.id!==key&&e&&phone)toast(info[0]+'  ·  '+info[1],2400)
+ panel.dataset.id=key;panel.classList.toggle('soon',soon)
+ panel.classList.toggle('affected',!!status)
+ say(panel,[status,text,e&&!phone&&info[1]].filter(Boolean).join('  ·  '))
+ badge.hidden=phone&&!panel.hidden
 }
 export function teamLobby(roster,slot){
  const {teams,teamBySlot={}}=roster
@@ -195,15 +219,25 @@ export function radar(plan){
  // Paint fixed obstacles once. A slightly wider stroke keeps narrow walls
  // legible when the radar is reduced to a thumbnail.
  g.fillStyle='#beab84'
- for(const {x,z,w,d} of makeCover(plan)){
-  g.fillRect(x-w/2-.5,z-d/2-.5,w+1,d+1)
- }
+ const barriers=makeCover(plan)
  const ctx=$('map').getContext('2d')
  return (p,s,items,watch)=>{
   const d=p.car?1.03:p.radar>0?Math.min(1.56,160/p.radar):1.56
   ctx.fillStyle='#142931';ctx.fillRect(0,0,360,360)
   ctx.save();ctx.translate(180,180);ctx.scale(d,d);ctx.translate(-p.x,-p.z)
   ctx.drawImage(atlas,-380,-160,760,995)
+  ctx.fillStyle='#beab84'
+  const moved=new Map((s.movedCover||[]).map(b=>[b.index,b]))
+  for(const [i,b] of barriers.entries()){
+   const {x,z,w,d,heldBy}=moved.get(i)||b
+   if(!heldBy)ctx.fillRect(x-w/2-.5,z-d/2-.5,w+1,d+1)
+  }
+  for(const f of s.fields||[]){
+   if(f.type==='wall'){ctx.fillStyle=ITEMS.wall.color;ctx.fillRect(f.x-f.w/2,f.z-f.d/2,f.w,f.d)}
+   else if(f.type==='portal'||f.type==='pad'||f.type==='recall'&&f.slot===p.slot)circle(f,7,ITEMS[f.type].color)
+  }
+  if(s.event?.id==='blessing')circle(s.event,s.event.r*d,'#54ffb280')
+  if(s.event?.id==='bus')circle(s.event,10,'#33cbff')
   const clouds=s.smokes||[]
   for(const cloud of clouds){
    ctx.beginPath();ctx.arc(cloud.x,cloud.z,cloud.r,0,Math.PI*2)
@@ -267,7 +301,11 @@ export function radar(plan){
   for(const other of s.players)if(other.alive&&other.slot!==p.slot){
    const ally=p.team&&p.team===other.team
    if(showsOnMap(p,other,clouds)||watch&&canSpot(p,other,clouds)){
-    marker(other,tint(other),ally?12:p.radar>0?13:9)
+    if(other.marked>0){
+     const k=Math.min(1,162/(d*Math.max(.1,dist(other,p))))
+     const point={x:p.x+(other.x-p.x)*k,z:p.z+(other.z-p.z)*k}
+     circle(point,15,'#ffda52');circle(point,8,tint(other))
+    }else marker(other,tint(other),ally?12:p.radar>0?13:9)
    }
   }
   ctx.translate(p.x,p.z);ctx.rotate(p.a);ctx.scale(1/d,1/d)
@@ -320,6 +358,8 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  }
  say($('timer'),time(s.time))
  stageNotice(s)
+ $('stage').hidden=false
+ eventNotice(s,p,playing,phone)
  say($('field'),s.players.length===1?'연습':mode==='grid'?'모든 시점':mode==='drone'?'전경':mode==='free'?'자유 시점':playing?'광화문':'중계')
  if(s.wait!==lastBadge&&s.wait>0)tagTone('wait')
  lastBadge=s.wait
@@ -378,13 +418,13 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  }
  let instruction=''
  if(playing&&!s.wait){
-  const nearby=data.loot.filter(o=>sameLevel(p,o)&&
+  const nearby=data.loot.filter(o=>!(o.unlock>s.time)&&sameLevel(p,o)&&
    !(isItem(o.type)&&(p.item||o.type==='life'&&p.bonusLife))&&
    !(o.type==='ammo'&&(!p.gear||p.reserve>=p.capacity*3))&&
    !(o.type==='heal'&&p.heals>=3)&&!(o.type==='shield'&&p.shield>=50)&&
    !(o.type===p.gear&&p.ammo+p.reserve>=o.ammo+o.reserve))
   const [item,d]=nearest(p,nearby)
-  const [car,dc]=nearest(p,s.cars.filter(c=>c.hp>0&&sameLevel(p,c)&&Math.abs(c.speed)<=3&&
+  const [car,dc]=nearest(p,s.cars.filter(c=>c.hp>0&&!c.heldBy&&sameLevel(p,c)&&Math.abs(c.speed)<=3&&
    !(p.team&&c.driver&&s.players.some(o=>o.slot===c.driver&&o.team===p.team))))
   const ready=dc<4.5&&!(p.riding>0)&&p.level!=='fall'
   $('take').classList.toggle('near',d<3.5&&!p.car)
@@ -402,7 +442,11 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
    button.innerHTML=icon(kind==='none'?'fire':kind)+'<span>'+(p.car?'제동':'발사')+'</span><i></i>'
   }
   $('aim').hidden=$('take').hidden=$('heal').hidden=!!p.car
-  if(p.car)instruction=Math.abs(p.speed)<3?'정차 중  ·  '+(hasTouch?'하차':'F  내리기'):''
+  if(p.mods?.chicken)instruction='도망치세요  ·  '+Math.ceil(p.mods.chicken)+'초'
+  else if(p.mods?.bubble)instruction='방울에서 풀려나기까지  '+Math.ceil(p.mods.bubble)+'초'
+  else if(p.carry)instruction=hasTouch?'다시 눌러 내려놓기':'X  내려놓기'
+  else if(p.air==='balloon'||p.air==='glide')instruction=hasTouch?'스틱으로 착지 방향 조절':'WASD로 착지 방향 조절'
+  else if(p.car)instruction=Math.abs(p.speed)<3?'정차 중  ·  '+(hasTouch?'하차':'F  내리기'):''
   else if(p.riding>0)instruction='엘리베이터  ·  '+p.riding.toFixed(1)+'초'
   else if(p.reload>0)instruction='충전 중  ·  '+p.reload.toFixed(1)+'초'
   else if(p.lift)instruction=(hasTouch?'이동':'V')+'  ·  엘리베이터'
@@ -423,6 +467,10 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
     instruction=bearing+'  '+floor+gear[g.type][0]+'   '+Math.ceil(distance)+' m'
    }
   }
+  for(const id of ['take','heal','aim','car','reload','lift','fire']){
+   if(id==='fire')$('fire').hidden=!!(p.mods?.chicken||p.mods?.bubble||p.carry)
+   else if(p.mods?.chicken||p.mods?.bubble||p.carry)$(id).hidden=true
+  }
   if(p.hp+p.shield<previousHP){
    damagedUntil=now+255
   }
@@ -435,7 +483,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   if(e.type==='down'||e.headshot||e.type==='revive'){
    const line=document.createElement('div')
    const who=slot=>name(s.players.find(o=>o.slot===slot)||{slot})
-   const cause={strike:'폭격',collapse:'건물 붕괴',fall:'추락'}[e.reason]||(e.slot===0?'폭격':'')
+   const cause={bus:'폭주 버스',flood:'침수',reflect:'반사 방패',strike:'폭격',collapse:'건물 붕괴',fall:'추락'}[e.reason]||(e.slot===0?'폭격':'')
    if(e.type==='revive'){
     line.textContent=who(e.slot)+'  부활'
     line.className='revived'
@@ -451,7 +499,8 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   if(e.slot===p.slot){
    if(playing&&(e.type==='skill'||e.type==='power')){
     const ability=e.type==='power'?ITEMS[e.ability]:SKILLS.find(q=>q.id===e.ability)
-    if(ability)toast(ability.name+'  ·  '+(e.ability==='life'?'부활 기회 +1':ability.description),1550)
+    if(e.combo)toast('럭키박스  ·  '+e.combo.map(k=>ITEMS[k].name).join(' + '),2400)
+    else if(ability)toast(ability.name+'  ·  '+(e.ability==='life'?'부활 기회 +1':ability.description),1550)
    }
    const msg={heal:'HP 회복',shield:'보호막 획득',car:p.car?'탈것 탑승':'하차',take:'아이템 획득',lift:floorLabel(p)+' 도착',fall:'낙하 피해  −'+e.damage+' HP'}
    if(!hide&&e.type==='take'&&isItem(e.item))toast(ITEMS[e.item].name+' 획득  ·  '+(hasTouch?'아이템 버튼으로 사용':'T 키로 사용'),1400)

@@ -7,6 +7,7 @@ import {buildCity} from './city.js'
 import {buildLevels} from './level-view.js'
 import {paint} from './loading.mjs'
 import {lighting} from './light.js'
+import {festival} from './festival.js'
 const color=id=>[0x126bbd,0xdf4025,0xf8b723,0x1ba491,0xc9cdd1,0x61457d,0x172834][id-1]
 export async function init(canvas,progress){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
@@ -52,6 +53,22 @@ export async function init(canvas,progress){
   scene.add(object)
  }
  const globalTime=sky.set(0)
+ const events=festival(scene,renderer,sky,city)
+ let taxiRoof
+ function roofSign(){
+  if(!taxiRoof){
+   const c=document.createElement('canvas');c.width=256;c.height=90
+   const g=c.getContext('2d')
+   g.fillStyle='#ffdf52';g.fillRect(0,0,256,90)
+   g.fillStyle='#091b2e';g.font='900 76px sans-serif';g.textAlign='center'
+   g.fillText('TAXI',128,73)
+   const map=new T.CanvasTexture(c)
+   map.colorSpace=T.SRGBColorSpace
+   taxiRoof=new T.Mesh(new T.BoxGeometry(.69,.22,.19),new T.MeshBasicMaterial({map,toneMapped:false}))
+   taxiRoof.position.set(0,1.633,.045)
+  }
+  return taxiRoof.clone()
+ }
  function contact(rx,rz){
   const c=document.createElement('canvas');c.width=c.height=128
   const g=c.getContext('2d'),gr=g.createRadialGradient(64,64,0,64,64,64)
@@ -94,8 +111,16 @@ export async function init(canvas,progress){
   })
   const shade=contact(3.65,6.95)
   car.add(shade,tag);scene.add(car)
-  let roll=0
+  let roll=0,sign
+  const paint=finish.filter(([,m])=>m.name==='Paint').map(([,m])=>[m,m.color.clone()])
   function update(p,dt) {
+   if(p.taxi&&!sign){
+    sign=roofSign();car.add(sign)
+   }
+   if(sign){
+    sign.visible=!!p.taxi&&p.hp>0
+    for(const [m,original] of paint)if(p.taxi)m.color.set(0xffa917);else m.color.copy(original)
+   }
    tag.setHP(p.hp??100)
    if(broken!==(p.hp===0)){
     broken=p.hp===0
@@ -109,5 +134,5 @@ export async function init(canvas,progress){
   const axis=new T.Vector3(1,0,0),spin=new T.Quaternion()
   return {car,tag,update}
  }
- return {scene,camera,renderer,levels,makeCar,sky,reflect,plan,plaza,globalTime,landmarks,contact}
+ return {scene,camera,renderer,levels,makeCar,sky,reflect,plan,plaza,globalTime,landmarks,contact,festival:events}
 }

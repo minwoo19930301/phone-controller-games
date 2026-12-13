@@ -234,10 +234,10 @@ export class Driver{
    const road=this.city.area(this.x,this.z).road,v=this.speed,spec=vehicleSpec(this.vehicle)
    this.look+=clamp(+input.look||0,-1,1)*dt*2.5
    const drag=.54+spec.drag*v*v+(road?0:abs(v)*spec.rough)
-   const force=input.brake?spec.braking:y*v<0?spec.braking*2/3:drag
+   const force=(input.brake?spec.braking:y*v<0?spec.braking*2/3:drag)*(input.wet?.53:1)
    const coast=Math.sign(v)*Math.max(0,abs(v)-dt*force)
    this.speed=input.brake||y*v<0?coast:clamp(coast+y*dt*(y>0?spec.power:5.9),-spec.reverse,spec.limit)
-   this.steer=mix(this.steer,x,1-Math.exp(-dt*spec.response))
+   this.steer=mix(this.steer,x,1-Math.exp(-dt*spec.response*(input.wet?.22:1)))
    const turn=this.steer*dt*spec.turn*clamp(this.speed/(4.5+.55*abs(v)+.027*v*v),-1.35,1.35)
    // Bound the sweep of both axles, even for the narrow bike at top speed.
    const n=Math.max(1,Math.ceil((abs(this.speed)*dt+spec.axle*abs(turn))/(spec.radius*.75)))

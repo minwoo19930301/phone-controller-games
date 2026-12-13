@@ -94,6 +94,7 @@ export function mount(phone){
    <span class="paused"><strong>시점 고정</strong><span>경기장 클릭 또는 <kbd>=</kbd> 자유 중계 재개</span></span>
   </div>
   <header id="score"><span id="live"><i></i> LIVE</span><b id="standing">10</b><span id="total">/ 10 생존</span><time id="timer">00:00</time><span id="stage"></span><span id="field"></span><span id="teamScore" hidden><b class="sideA"></b><b class="sideB"></b></span></header>
+  <div id="cityEvent" hidden></div>
   <nav id="switch" hidden>
    <button id="broadcast">${icon('broadcast')}현장 중계</button><button id="solo" hidden>${icon('camera')}직접 플레이</button><button id="director">${icon('live')}자동 추적</button><button id="grid">${icon('grid')}분할</button><button id="drone" title="전경 (−)">${icon('drone')}전경</button><button id="free" title="자유 중계 (=)">${icon('camera')}자유 중계</button>
   </nav>
@@ -130,7 +131,7 @@ export function mount(phone){
   </div>
   <div id="watch" hidden><span></span><button id="cycle">다음 선수 ${icon('next')}</button></div>
   <div id="abilities" hidden role="group" aria-label="동물 능력과 특수 아이템">
-   ${abilityButton('skill','X')}${abilityButton('power','T')}
+   ${abilityButton('jump','J')}${abilityButton('skill','X')}${abilityButton('power','T')}
   </div>
   <footer id="ribbon" hidden></footer>
   <div id="keys">WASD 이동　 Z 걷기　 Shift 질주　 Q 조준　 Space 발사　 E 줍기　 R 충전　 V 엘리베이터　 H 힐팩　 F 승하차　 C 시점</div>
@@ -151,9 +152,10 @@ export function mount(phone){
    <h2>광장에서 살아남기</h2>
    <p>휴대폰에서 캐릭터를 고르고 준비를 누르세요. 전원이 준비되면 메인 화면에서만 경기를 시작할 수 있어요.</p>
    <p>메인 화면에서 개인전과 A/B 팀전을 전환해요. 팀전에서는 참가자를 두 팀에 고르게 배정해요. 준비한 뒤에도 내 팀이 달라질 수 있으니 화면에서 팀 색과 글자를 확인하세요.</p>
-   <p><b>1단계 탐색</b>부터 곳곳에서 특수 아이템을 찾을 수 있어요. <b>55초에 2단계</b>가 시작돼 네 종류 모두 다시 보급돼요. <b>100초부터 3단계</b>로 넘어가 폭격이 시작돼요.</p>
+   <p><b>1단계 탐색</b>부터 곳곳에서 특수 아이템을 찾을 수 있어요. <b>55초에 2단계</b>부터 55초마다 새 아이템이 보급돼요. 총 24종 중 한 번에 10개씩 나와요. <b>100초부터 3단계</b>로 넘어가 폭격이 시작돼요.</p>
    <p>휴대폰에서 캐릭터를 고를 때 동물의 능력과 재사용 시간을 확인하세요. 경기 중에는 오른쪽 위의 두 버튼을 써요. 왼쪽은 동물 능력, 오른쪽은 주운 특수 아이템이에요. 운전하거나 층을 옮길 때, 떨어지는 동안에는 사용할 수 없어요.</p>
-   <p>특수 아이템은 빈칸에 하나씩 자동으로 들어와요. 누르면 한 번 쓰고 사라져요. 효과가 남아 있는 동안 다음 아이템을 주울 수 있지만 사용하려면 효과가 끝날 때까지 기다려야 해요.</p>
+   <p>경기 시작 20초 후부터 32초마다 도시 이벤트가 바뀌어요. 시작 5초 전 예고가 뜨고 20초간 이어져요. 달의 중력에서는 <b>점프</b> 버튼이나 J 키를 쓰세요. 현상금 대상과 가짜 보급품을 주운 상대의 위치는 지도에 금색으로 표시돼요.</p>
+   <p>특수 아이템은 빈칸에 하나씩 자동으로 들어와요. 귀환 장치는 같은 버튼을 다시 눌러 돌아와요. 효과가 남아 있는 동안 다음 아이템을 주울 수 있지만 사용하려면 효과가 끝날 때까지 기다려야 해요.</p>
    <ul class="item-guide">${Object.entries(ITEMS).map(([id,o])=>`<li style="--item:${o.color}">${icon(id)} <b>${o.name}</b><span>${o.description}</span></li>`).join('')}</ul>
    <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 오른쪽에서 조준을 누르면 시야가 확대돼요. 발사 버튼을 눌러 쏘고, 누른 채로 밀어 방향을 조절하세요. 조준을 다시 누르면 원래 시점으로 돌아가요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
    <div class="gear-guide">${['spark','prism','pulse','frost','arc','gravity','star','bloom','aurora'].map((id,i)=>`<span style="color:${gear[id][1]}">${icon(id)} ${gear[id][0]} <small>${['연속 불꽃','긴 사거리','에너지 파동','주변 감속','연쇄 번개','주변을 한곳으로','부채꼴 별빛','체력 흡수','4배 확대'][i]}</small></span>`).join('')}</div>

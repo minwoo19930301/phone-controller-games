@@ -4,6 +4,7 @@ import {SKILLS,ITEMS,canSpot,seesThrough} from './powers.mjs'
 const {sin,cos,PI}=Math
 const {clamp,smoothstep}=T.MathUtils
 const all=[...SKILLS,...Object.entries(ITEMS).map(([id,item])=>({id,...item}))]
+const crestRows=Math.ceil(all.length/6)
 const palette=new Map(all.map(({id,color},index)=>[id,{index,color:new T.Color(color)}]))
 const tau=PI*2
 const fract=x=>x-Math.floor(x)
@@ -12,7 +13,7 @@ const fract=x=>x-Math.floor(x)
 // coloured by the effect, and keep their dark backing against bright paving.
 function crests(){
  const sheet=document.createElement('canvas'),g=sheet.getContext('2d')
- sheet.width=768;sheet.height=384
+ sheet.width=768;sheet.height=128*crestRows
  for(const [i,skill] of all.entries()){
   g.save();g.translate(i%6*128,Math.floor(i/6)*128);g.scale(5,5)
   g.translate(.8,.8);g.strokeStyle='#fff';g.lineCap=g.lineJoin='round';g.lineWidth=1.95
@@ -57,7 +58,7 @@ function sprites(scene,smoke){
  const mat=new T.ShaderMaterial({
   depthWrite:false,transparent:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false,
   uniforms:{tile:{value:smoke?vapour():crests()},timeFx:{value:0}},
-  defines:smoke?{VAPOUR:1}:{},
+  defines:smoke?{VAPOUR:1}:{CREST_ROWS:crestRows+'.0'},
   vertexShader:`
    attribute vec4 startFx,endFx,tintFx;
    varying vec4 tone,form;
@@ -71,7 +72,8 @@ function sprites(scene,smoke){
     #ifdef VAPOUR
      pos+=vec3(p.x,p.y*.86,0.)*mat3(viewMatrix)*r;
     #else
-     if(form.w==-1.)pos+=vec3(p.x,0.,p.y)*r;
+     if(form.w==-4.)pos+=vec3(p.x*form.x+p.y*form.y,0.,p.x*form.y-p.y*form.x)*r;
+     else if(form.w==-1.)pos+=vec3(p.x,0.,p.y)*r;
      else if(form.w==-3.){
       vec3 right=cross(form.xyz-pos,cameraPosition-pos);
       pos=mix(pos,form.xyz,p.y*.5+.5)+right*(r*p.x/max(.00001,length(right)));
@@ -94,7 +96,13 @@ function sprites(scene,smoke){
      col.rgb*=.57+.56*noise+.28*p.y;
      col.a*=body*(.68+.49*noise);
     #else
-     if(form.w==-3.){
+     if(form.w==-4.){
+      vec2 pad=vec2(abs(p.x),p.y);
+      float mark=length((pad-vec2(.14,-.27))*vec2(.85,1.))-.38;
+      mark=min(mark,length(pad-vec2(.218,.38))-.19);
+      mark=min(mark,length(pad-vec2(.606,.126))-.157);
+      col.a*=1.-smoothstep(-.016,.059,mark);
+     }else if(form.w==-3.){
       col.a*=(1.-abs(p.x))*(1.-p.y*p.y);
      }else if(form.w==-2.){
       col.a*=pow(max(0.,1.-d),2.)+.61*max(0.,1.-abs(p.x)*12.-abs(p.y))+.61*max(0.,1.-abs(p.y)*12.-abs(p.x));
@@ -103,7 +111,7 @@ function sprites(scene,smoke){
       col.a*=1.-smoothstep(.022,.022+w,abs(d-.93));
      }else{
       float id=form.w;
-      vec2 st=(clamp(vec2(p.x,-p.y)*.59,-.49,.49)+.5+vec2(mod(id,6.),floor(id/6.)))/vec2(6.,3.);
+      vec2 st=(clamp(vec2(p.x,-p.y)*.59,-.49,.49)+.5+vec2(mod(id,6.),floor(id/6.)))/vec2(6.,CREST_ROWS);
       float line=texture2D(tile,st).a*(1.-smoothstep(.74,.85,d));
       col.rgb=mix(vec3(.012,.017,.028),tone.rgb,line+smoothstep(.82,.89,d));
       col.a*=1.-smoothstep(.94,1.,d);
@@ -186,14 +194,17 @@ function nightEyes(scene,cast){
   cache.set(model,group)
   return group
  }
- return (viewer,people,time)=>{
+ return (viewer,people,time,runners)=>{
   for(const group of cache.values())group.visible=false
   if(!viewer?.alive||!viewer.sight)return
   mat.uniforms.pulse.value=time
   for(const p of people){
-   if(!seesThrough(viewer,p))continue
+   if(p.disguise||!seesThrough(viewer,p))continue
    const model=cast[p.avatar??p.slot-1]?.model
    if(model)(cache.get(model)||trace(model)).visible=true
+  }
+  for(const {p,model} of runners){
+   if(seesThrough(viewer,p))(cache.get(model)||trace(model)).visible=true
   }
  }
 }
@@ -215,18 +226,11 @@ function burst(add,e,p,t,scale,own){
  }
  switch(id){
   case 'bear':
-   for(let k=0;k<3;k++)ring(8.5*Math.max(.001,u-k*.18),.13*k,1-.18*k)
-   for(let k=0;k<15;k++)ray(k*2.4,.06,u*7,k*2.4,.48,u*8.2)
+   ring(1.4*u)
+   for(let k=0;k<14;k++)ray(k*2.4,.06,1.1,k*2.4,2.21*u,.81,.117)
    break
   case 'monkey':
-   for(let k=-1;k<=1;k++){
-    const a=heading+k*.61
-    for(let j=0;j<6;j++){
-     const f=Math.min(1,t+j*.062),g=Math.min(1,f+.073)
-     ray(a+.24*f,sin(f*PI)*1.6+.6,10*(1-f),a+.24*g,sin(g*PI)*1.6+.6,10*(1-g))
-    }
-    dot(a+.24*t,sin(t*PI)*1.6+.6,10*(1-t),.95)
-   }
+   for(let k=0;k<13;k++)dot(k*2.4,t*2.3,.49+t,.43)
    break
   case 'turtle':
    for(let j=0;j<6;j++){
@@ -258,12 +262,10 @@ function burst(add,e,p,t,scale,own){
    }
    break
   case 'penguin':
-   ring(10.7*u)
-   for(let i=0;i<6;i++){
-    const a=i*PI/3
-    ray(a,.06,0,a,.06,9*u,.17)
-    for(const side of [-1,1])ray(a,.06,5*u,a+side*.32,.06,7*u,.14)
-    dot(a,.17,9*u,1.23)
+   for(let j=0;j<13;j++){
+    const a=heading+PI+(j-6)*.13
+    ray(a,.043,.54,a,.13+t*.39,2.1*u,.1)
+    dot(a,.13+t*.39,2.1*u,.52)
    }
    break
   case 'owl':
@@ -279,7 +281,10 @@ function burst(add,e,p,t,scale,own){
     ray(a,.13+i*.16,.34,a,.13+i*.16,.9+u*(i%4+1),.09)
    }
    break
-  case 'dog':case 'scan':
+  case 'dog':
+   ring(1+u*1.5)
+   break
+  case 'scan':
    ring(12*u);ring(5*u,.12)
    ray(heading+t*tau,.17,0,heading+t*tau,.17,12*u,.18)
    for(let i=0;i<12;i++)dot(heading+i*PI/6,.18,12*u,.63)
@@ -303,6 +308,13 @@ function burst(add,e,p,t,scale,own){
    for(let k=0;k<3;k++)ring(.8+.4*k,t*5+k*.35)
    for(let j=0;j<12;j++)ray(j*2.4,0,.83,j*2.4,t*5,.83,.05)
    break
+  default:
+   for(let k=0;k<13;k++){
+    const a=k*2.4+t
+    dot(a,.44+t*1.4,.8+u,.51)
+    ray(a,.22+t*1.4,.6+u,a,.44+t*1.4,.8+u,.083)
+   }
+   ring(.38+u*1.43);break
   case 'flamingo':
    for(let k=0;k<17;k++){
     const a=k*2.4+t*2.1,r=.54+(k%5)*.26,h=(1.-t)*(1.+k%3)
@@ -316,13 +328,29 @@ export function createPowerVisuals(scene,cast,mobile){
  const magic=sprites(scene,false),cloud=sprites(scene,true),reveal=nightEyes(scene,cast)
  const smokeTint=new T.Color(0x9199a7),haze=new T.Color(0x7e8999)
  const saved=new T.Color(),events=new Map(),visible=new Set(),veil=new T.Vector3()
- let packet,time,players,clouds,density
- function frame(data,actors,t,cut){
+ const tracks=new Map()
+ let packet,time,players,clouds,density,runners
+ function frame(data,actors,t,cut,copies){
+  runners=copies
+  if(!data||cut)tracks.clear()
   if(!data||cut)events.clear()
   packet=data;time=t
   players=data?.players.map(p=>actors.get(p.slot))||[]
   clouds=data?.smokes||[]
   if(!data)return
+  // Remember spaced footfalls locally. Never publish a trail to the map,
+  // a spectator, or a different player's first-person view.
+  for(const p of players){
+   let trail=tracks.get(p.slot)
+   if(!trail){trail=[];tracks.set(p.slot,trail)}
+   while(trail.length&&trail[0].t<data.time-8)trail.shift()
+   if(!p.alive||p.air||p.car||p.disguise||p.cloaked)continue
+   const last=trail.at(-1)
+   if(last&&Math.hypot(p.x-last.x,p.z-last.z)<.77)continue
+   const a=last?Math.atan2(p.x-last.x,last.z-p.z):p.a
+   trail.push({x:p.x,z:p.z,y:(p.y||0)+.092,c:cos(a),s:sin(a),side:last?-last.side:.127,t:data.time})
+   if(trail.length>96)trail.shift()
+  }
   for(const e of data.effects){
    if((e.type==='skill'||e.type==='power')&&!events.has(e.id)){
     events.set(e.id,{...e,heading:actors.get(e.slot)?.a??0,start:t-Math.min(.21,data.time-e.time)})
@@ -372,17 +400,41 @@ export function createPowerVisuals(scene,cast,mobile){
   visible.clear()
   if(packet){
    smoke(viewer,camera)
+   if(viewer?.alive&&viewer.skillLeft>0&&SKILLS[viewer.avatar]?.id==='dog'){
+    for(const [slot,trail] of tracks)if(slot!==viewer.slot)for(const m of trail){
+     if(Math.hypot(m.x-viewer.x,m.z-viewer.z)>85)continue
+     magic.add(m.x+m.c*m.side,m.y,m.z+m.s*m.side,.362,palette.get('dog').color,1-.096*(packet.time-m.t),-4,m.c,m.s)
+    }
+   }
    for(const p of players){
-    if(!p.alive||!canSpot(viewer,p,clouds))continue
+    if(!p.alive||!canSpot(viewer,p.disguise?{...p,cloaked:false}:p,clouds))continue
     visible.add(p.slot)
-    if(first&&p===viewer)continue
+    if(p.disguise||packet.decoys?.some(d=>d.slot===p.slot)||first&&p===viewer)continue
     const skill=SKILLS[p.avatar]
     const id=p.skillLeft>0?skill?.id:p.buffLeft>0?p.buff:null
     const fx=palette.get(id)
     if(!fx&&!(p.protected>0))continue
     const c=fx?.color||palette.get('turtle').color
-    const scale=studio?.scales.get(p.slot)||1,y=(p.y??0)+.16
+    const scale=(studio?.scales.get(p.slot)||1)*(p.size||1),y=(p.y??0)+.16
     magic.add(p.x,y,p.z,.83*scale,c,.84,-1)
+    if(p.carry){
+     const a=p.face??p.a
+     const end=(p.y||0)+Math.max(2.15,1.93*scale)+(p.carry.car?.16:.04)
+     for(const side of [-1,1]){
+      const x=p.x+side*cos(a)*.26*scale,z=p.z+side*sin(a)*.26*scale
+      magic.add(x,end,z,.39*scale,c,.78,-1)
+      magic.add(x,end-.083,z,.68*scale,c,.9,-2)
+      magic.add(x,y+1.66*scale,z,.15*scale,c,.95,-3,x,end+.21,z)
+     }
+    }
+    if(p.mods?.reflect>0){
+     const col=palette.get('reflect').color
+     for(let i=0;i<8;i++){
+      const a=i*PI/4+time*1.51,b=a+PI/4
+      const r=1.135*scale,h=y+.77*scale+cos(a*2)*.2*scale
+      magic.add(p.x+cos(a)*r,h,p.z+sin(a)*r,.077*scale,col,.8,-3,p.x+cos(b)*r,h+.16,p.z+sin(b)*r)
+     }
+    }
     for(let j=0;j<6;j++){
      const a=j*2.4+time*2.2,r=.68*scale
      const x=p.x+cos(a)*r,z=p.z+sin(a)*r,h=y+fract(j*.31+time*.83)*1.82*scale
@@ -393,11 +445,12 @@ export function createPowerVisuals(scene,cast,mobile){
    for(const e of events.values()){
     if(!visible.has(e.slot))continue
     const p=players.find(a=>a.slot===e.slot)
+    if(p.disguise||packet.decoys?.some(d=>d.slot===e.slot))continue
     burst(magic.add,e,p,clamp((time-e.start)/1.17,0,1),studio?.scales.get(e.slot)||1,viewer===p)
    }
   }else cloud.finish(time)
   magic.finish(time)
-  reveal(viewer,players,time)
+  reveal(viewer,players,time,runners)
   return visible
  }
  function restore(){

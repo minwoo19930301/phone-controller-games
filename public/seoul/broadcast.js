@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {hoodNames} from './hoods.js'
+import {heightOf} from './animal-motion.js'
 import {SKILLS,ITEMS} from './powers.mjs'
 import {colors,$,gear,icon} from './shell.js'
 import {carFor,healthPercent,healthColor,name,tint,floorLabel} from './hud.js'
@@ -72,6 +73,10 @@ function activity(p,data,entry){
   entry.expires=recent.time+.8
  }
  if(entry.expires>data.time&&entry.label)return entry.label
+ if(p.disguise)return '변신 중'
+ if(p.carry)return '들고 이동'
+ if(p.air==='glide')return '활공 중'
+ if(p.mods?.chicken)return '닭 변신'
  if(p.cloaked)return '은신 중'
  if(p.sight>0)return '밤눈'
  if(p.skillLeft>0&&SKILLS[p.avatar])return SKILLS[p.avatar].name
@@ -245,7 +250,7 @@ export function createBroadcast(renderer){
    if(!entries.has(p.slot))entries.set(p.slot,newBubble(p.slot,select))
    const scale=scales.get(p.slot)
    const base=(1-v.set(p.x,p.y||0,p.z).project(camera).y)*height/2
-   v.set(p.x,(p.y||0)+(p.car?1.75:2.12)*scale,p.z).project(camera)
+   v.set(p.x,(p.y||0)+(p.car?1.75:heightOf(p)+.21)*scale,p.z).project(camera)
    anchors.push({slot:p.slot,base,x:(v.x+1)*width/2,y:(1-v.y)*height/2-11,
     inside:!selected||selected===p.slot||Math.abs(v.x)<.49&&Math.abs(v.y)<.43&&Math.abs(v.z)<1})
   }

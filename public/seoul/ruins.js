@@ -103,6 +103,7 @@ class Batch{
   const m=new T.Mesh(g,mat)
   m.receiveShadow=!!this.c.length;m.castShadow=cast
   parent.add(m)
+  return g
  }
 }
 
@@ -336,7 +337,8 @@ function dust(scene,anchors){
   }
  })
  const r=rangeSeed(628),plumes=[]
- for(const {x,z} of anchors){
+ for(const anchor of anchors){
+  const {x,z}=anchor
   const root=new T.Group();root.position.set(x,0,z);scene.add(root)
   const dark=r()<.54
   for(let i=0;i<6;i++){
@@ -344,10 +346,11 @@ function dust(scene,anchors){
    const puff=new T.Sprite(m)
    root.add(puff)
   }
-  plumes.push({root,phase:r(),pace:.042+.023*r(),height:9+r()*12})
+  plumes.push({root,anchor,phase:r(),pace:.042+.023*r(),height:9+r()*12})
  }
  function update(t,sun){
-  for(const {root,phase,pace,height} of plumes){
+  for(const {root,anchor,phase,pace,height} of plumes){
+   root.position.set(anchor.x,anchor.y||0,anchor.z)
    for(const [i,o] of root.children.entries()){
     const k=(phase+i/6+t*pace)%1
     const size=1.9+10*k
@@ -375,30 +378,74 @@ export function ruins(scene,cover){
  const shadow=new T.MeshBasicMaterial({map:surface(256,ground),transparent:true,
   opacity:.89,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
  const sections=new Map(),scrap=scrapBodies()
- for(const entry of cover){
+ const positions=cover.map(o=>({...o})),pieces=[]
+ const parts=['main','detail','contact']
+ for(const entry of positions){
   const key=floor(entry.z/60)
   if(!sections.has(key))sections.set(key,{main:new Batch(),detail:new Batch(),contact:new Batch()})
-  construct(sections.get(key),entry,Math.round(entry.x*317+entry.z*1093),scrap)
+  const section=sections.get(key),from=parts.map(k=>section[k].p.length)
+  construct(section,entry,Math.round(entry.x*317+entry.z*1093),scrap)
+  pieces.push({section,from,to:parts.map(k=>section[k].p.length)})
  }
  const tiles=[]
  for(const [key,batch] of sections){
   const detail=new T.Group(),main=new T.Group()
-  batch.main.finish(masonry,main,true)
-  batch.detail.finish(gravel,detail,false)
-  batch.contact.finish(shadow,main,false)
+  const geometry=[batch.main.finish(masonry,main,true),batch.detail.finish(gravel,detail,false),batch.contact.finish(shadow,main,false)]
+  // Retain just the typed GPU buffers, never duplicate the construction arrays.
+  for(const key of parts)delete batch[key]
+  batch.geometry=geometry
   main.name='잔해 '+key;main.add(detail);scene.add(main)
-  tiles.push({main,detail,z:key*60+30})
+  tiles.push({main,detail,z:key*60+30,batch})
  }
  for(const car of scrap)for(const m of car.children){
   m.geometry.dispose();m.material.map?.dispose();m.material.dispose()
  }
- const plumes=dust(scene,[...cover.filter(b=>b.kind==='wreck'),{x:-21,z:45},{x:31,z:48}])
+ // Move only the indexed piece inside its original render batch. A piece
+ // may cross a section boundary while being carried, so extend that tile.
+ function sync(next){
+  if(!next)return
+  let moved=false
+  for(let i=0;i<positions.length;i++){
+   const a=positions[i],b=next[i]
+   if(!b)continue
+   const dx=b.x-a.x,dy=(b.y||0)-(a.y||0),dz=b.z-a.z
+   if(!dx&&!dy&&!dz)continue
+   moved=true
+   const {section,from,to}=pieces[i]
+   for(let j=0;j<parts.length;j++){
+    const g=section.geometry[j]
+    if(!g||to[j]===from[j])continue
+    const attr=g.attributes.position
+    for(let k=from[j];k<to[j];k+=3){
+     attr.array[k]+=dx;attr.array[k+1]+=dy;attr.array[k+2]+=dz
+    }
+    // Hidden sectors may not upload for many seconds. Bound pending ranges.
+    if(attr.updateRanges.length>=16){
+     attr.clearUpdateRanges()
+     attr.addUpdateRange(0,attr.array.length)
+    }
+    attr.addUpdateRange(from[j],to[j]-from[j])
+    attr.needsUpdate=true
+    g.boundingSphere=null;g.boundingBox=null
+   }
+   Object.assign(a,{x:b.x,y:b.y||0,z:b.z})
+  }
+  if(moved){
+   for(const {batch} of tiles)batch.extra=0
+   positions.forEach(({z},i)=>{
+    const {section}=pieces[i]
+    section.extra=max(section.extra,abs(z-section.center)-30)
+   })
+  }
+ }
+ for(const tile of tiles)tile.batch.center=tile.z
+ const plumes=dust(scene,[...positions.filter(b=>b.kind==='wreck'),{x:-21,z:45},{x:31,z:48}])
  return {
-  update:plumes.update,
+  sync,update:plumes.update,
   follow(camera,far,feed,scoped=false){
    const p=camera.position
    for(const t of tiles){
-    const distance=abs(t.z-p.z)
+    const distance=abs(t.z-p.z)-(t.batch.extra||0)
     t.main.visible=far||distance<(scoped?300:feed?115:232)
     t.detail.visible=!far&&distance<(scoped?165:feed?53:95)
    }
