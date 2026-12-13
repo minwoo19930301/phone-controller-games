@@ -24,12 +24,14 @@ export function createStride(human){
   const pivot=Math.abs(turn)*(1-moving)
   const contact=mix(.605,.36,jog)-.156*run
   // Shorter plant for lateral shuffles keeps the ankles from crossing.
-  const duty=Math.min(contact, k*(.82-.06*jog-(.51-.06*jog)*sideways-.154*back)/Math.max(.01,travel))
+  const duty=Math.min(contact, k*(.82-.06*jog-(.62-.06*jog)*sideways-.154*back)/Math.max(.01,travel))
   // Keep mid-stance on the same beat while the contact window shrinks.
   const stepPhase=(phase+.75+.5*duty)%1
   const beat=stepPhase*2*PI
   const reach=travel*duty/2
-  const width=w*(.113-.037*moving+(.278-.116*sideways)*sideways*moving+.026*load)
+  // Carrying gear widens the standing stance, not the running lanes.
+  // During a stride the knees track straight ahead beneath the hips.
+  const width=w*mix(.113+.026*load,.072-.01*jog+(.18-.076*sideways)*sideways,moving)
   const weight=cos(beat-PI*duty)
   const lead=cos(beat+(.5-duty)*PI)
   const swing=moving*lead*(dz+.42*sideways)
@@ -71,13 +73,13 @@ export function createStride(human){
     ?landing*(1-smooth(0,.21,q/duty))+push*smooth(.62,1,q/duty)
     :mix(push,landing,smooth(.16,.92,u))+(12+16*jog)*dz*moving*smooth(0,.24,u)*(1-smooth(.24,.66,u))
    const lift=k*(arc**1.48*moving*(.079+(.109+.102*run)*jog*(1-.58*back))*(1+.46*jog*cos(u*PI))+.06*pivot*arc)
-   const lane=s*width+s*w*.02*arc*moving
+   const lane=s*(width+w*.007*arc*moving)
    P.feet[sd]={
     x:lane+dx*along,
     z:dz*along+s*(.047*still+.081*load*(1-.87*moving)+(.04*sideways-.087*dx*dz)*moving)+.058*s*turn*lead,
-    lift,pitch,yaw:s*(9-5*moving)+dx*moving*14-turn*13*lead
+    lift,pitch,yaw:s*(9-7.5*moving)+dx*moving*14-turn*13*lead
    }
-   P['knee'+sd]=[s*(.12+.14*load)+dx*.37*moving,.06,1]
+   P['knee'+sd]=[s*mix(.12+.14*load,.021-.019*jog,moving)+dx*.24*moving,.06,1]
 
    // Counter-swing with a bending elbow and a small delay at the wrist.
    const pump=-s*swing,up=moving*(.12+.46*jog+.19*run)
@@ -100,8 +102,8 @@ export function createStride(human){
   return P
  }
 
- return function stride(p,dt,{cut=false}={}){
-  const x=p.x,z=p.z,a=p.a,gear=p.gear?1:0
+ return function stride(p,dt,{cut=false,facing=p.a}={}){
+  const x=p.x,z=p.z,a=facing,gear=p.gear?1:0
   dt=Math.max(0,dt)
   // A busy phone can render only every third packet. The UI caps dt at
   // 100 ms, so use the server span to distinguish a sprint from a cut.

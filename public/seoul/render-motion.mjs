@@ -26,5 +26,10 @@ export function smooth(previous,raw,dt,cut,time){
  next.x=previous.x+(raw.x+next.vx*next.age-previous.x)*a
  next.z=previous.z+(raw.z+next.vz*next.age-previous.z)*a
  next.a=previous.a+wrap(raw.a-previous.a)*a
+ // The server steers the body along the stick while the camera stays free.
+ // Smooth both headings across the same packet span, including ±π crossings.
+ if(Number.isFinite(raw.face)&&Number.isFinite(previous.face)){
+  next.face=previous.face+wrap(raw.face-previous.face)*a
+ }
  return next
 }

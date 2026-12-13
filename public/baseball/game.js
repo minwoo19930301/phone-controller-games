@@ -24,18 +24,18 @@ const PITCH_TYPES = [
 // 난이도별 봐주기. 어려움(hard)이 처음 낸 그대로입니다. 경기 중에는 설정이 잠겨서 한 판 동안 바뀌지 않습니다.
 // window: 이 시간(초)보다 어긋나면 헛스윙 / sweet: 이 안이면 정타 / magnet: 타구 계산에 쓰는 타이밍 오차 배수(작을수록 정타 쪽으로 당김)
 // qFloor: 맞으면 타구 질이 이 아래로 안 내려감 / sprayK·sprayMax: 좌우로 휘는 정도·최대 각도(파울 줄이기)
-// laPull: 발사각을 홈런 각도(27°)로 당기는 비율 / powLo: 스윙 세기 끌어올림(세기 p → powLo + (1 - powLo)·p, 약한 스윙도 멀리)
+// laPull: 발사각을 홈런 각도(27°)로 당기는 비율
 // evK: 타구 속도 배수 / speed·brk: 구속·꺾임 배수
 // mix: 직구·체인지업·커브 비율 / windup: [최소, 흔들림] ms / reach·control·contact: 투타 대결의 방망이 닿는 거리(m)·제구 오차 배수·구질별 맞히기 어려움 배수
 // ring: 타이밍 링(더비·대결)
 // zoneSnap: 투타 대결에서 투수가 노린 곳이 존 밖이면 존 쪽으로 이만큼(0~1) 당겨 줍니다(쉬울수록 볼넷이 덜 나옴).
 // 쉬움이 가장 넉넉하고, 보통은 예전 쉬움 값(구속·꺾임 포함), 어려움은 처음 값 그대로입니다.
 const ASSIST = {
-  easy: { window: 0.5, sweet: 0.14, magnet: 0.4, qFloor: 0.65, sprayK: 0.45, sprayMax: 30, laPull: 0.65, powLo: 0.85, evK: 1,
+  easy: { window: 0.5, sweet: 0.14, magnet: 0.4, qFloor: 0.65, sprayK: 0.45, sprayMax: 30, laPull: 0.65, evK: 1,
     speed: 0.6, brk: 0.25, mix: [9, 1, 0], windup: [1900, 150], reach: 0.7, control: 0.35, contact: 0.15, zoneSnap: 0.5, ring: [true, true] },
-  normal: { window: 0.36, sweet: 0.09, magnet: 0.5, qFloor: 0.55, sprayK: 0.55, sprayMax: 34, laPull: 0.55, powLo: 0.7, evK: 1,
+  normal: { window: 0.36, sweet: 0.09, magnet: 0.5, qFloor: 0.55, sprayK: 0.55, sprayMax: 34, laPull: 0.55, evK: 1,
     speed: 0.7, brk: 0.35, mix: [8, 1, 1], windup: [1750, 150], reach: 0.48, control: 0.6, contact: 0.3, zoneSnap: 0.25, ring: [true, true] },
-  hard: { window: 0.2, sweet: 0.035, magnet: 1, qFloor: 0, sprayK: 1, sprayMax: 90, laPull: 0, powLo: 0, evK: 1,
+  hard: { window: 0.2, sweet: 0.035, magnet: 1, qFloor: 0, sprayK: 1, sprayMax: 90, laPull: 0, evK: 1,
     speed: 1, brk: 1, mix: [5, 2, 2], windup: [1500, 700], reach: 0.3, control: 1, contact: 1, zoneSnap: 0, ring: [false, false] }
 };
 // 구속 배수는 폰(투수 화면에 보이는 숫자)과 같은 식을 씁니다.
@@ -71,7 +71,7 @@ const settings = createSettings({
   game: 'baseball',
   fields: [
     fields.difficulty({ hints: {
-      easy: '느린 공 · 타이밍 아주 넉넉 · 살살 쳐도 멀리',
+      easy: '느린 공 · 타이밍 아주 넉넉 · 방향 보정',
       normal: '느린 공 · 타이밍 넉넉',
       hard: '빠른 공 · 꺾이는 변화구 · 봐주기 없음'
     } }),
@@ -300,12 +300,15 @@ socket.on('players', (p) => {
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
 socket.on('start_game', (d) => startGame(d && d.slot));
+const measuredMotion = (d) => (Number.isFinite(d?.peak) && d.peak > 0) || (Number.isFinite(d?.acc) && d.acc > 0);
 socket.on('swing', (d) => {
+  if (!measuredMotion(d)) return;
   lastSeen[d.slot] = performance.now();
   onSwing(d, false);
 });
 socket.on('ready', (d) => { lastSeen[d.slot] = performance.now(); });
 socket.on('throw', (d) => {
+  if (!measuredMotion(d)) return;
   lastSeen[d.slot] = performance.now();
   onThrow(d, false);
 });
@@ -676,7 +679,7 @@ function onSwing(d, local) {
   if (pt.swing && Math.abs(pt.swing.err) <= Math.abs(err)) return;
   pt.swing = {
     at, err, hit, shown: arrived,
-    power: Math.max(0.1, Math.min(1, Number(d.power) || 0.5)),
+    power: clamp(Number(d.power) || 0.07, 0.07, 1),
     // 맞은 공은 방망이가 공이 오는 순간 맞닿게, 헛스윙은 실제 휘두른 순간에 맞춰 그립니다.
     anchor: hit ? Math.max(pt.cross, arrived) : Math.max(at, arrived - 120)
   };
@@ -727,7 +730,7 @@ function timingFeedback(err) {
 
 // 맞은 공의 타구. 일찍 치면 당겨서(좌측), 늦으면 밀어서(우측) 갑니다.
 // mod 는 투타 대결용 보정: q(타구 질 배수), la(발사각 더하기), noSweet(정타 없음). 홈런 더비는 mod 없이 부릅니다.
-// 쉬움·보통은 스윙을 도와줍니다: 타이밍 오차를 정타 쪽으로 당기고(magnet), 타구 질·세기의 바닥을 올리고,
+// 쉬움·보통은 타이밍 오차를 정타 쪽으로 당기고(magnet), 타구 질의 바닥을 올리고,
 // 발사각을 홈런 각도로 당기고, 좌우로 너무 휘어 파울이 되는 것을 줄입니다. 어려움은 예전 계산 그대로입니다.
 function batted(pt, sw, mod = {}) {
   const A = assist();
@@ -737,8 +740,9 @@ function batted(pt, sw, mod = {}) {
   const spray = clamp((-(err / 0.1) * 32 + (Math.random() - 0.5) * 10) * A.sprayK, -A.sprayMax, A.sprayMax);
   let la = (sweet ? 23 + Math.random() * 11 : 18 + gauss() * (8 + 28 * (1 - q))) + (mod.la || 0);
   la += (27 - la) * A.laPull;
-  const P = clamp(A.powLo + (1 - A.powLo) * sw.power, 0.1, 1);
-  const ev = (100 + 80 * P) * (0.62 + 0.38 * q) * (sweet ? 1.04 : 1) * A.evK;
+  // 타점과 방향을 보정하되 짧은 스윙과 강한 스윙의 비거리 차이는 그대로 둡니다.
+  const P = clamp(sw.power, 0, 1);
+  const ev = (70 + 110 * P) * (0.62 + 0.38 * q) * (sweet ? 1.04 : 1) * A.evK;
   const path = flight([pt.endX, pt.endY, 0.1], ev, la, spray);
   const last = path[path.length - 1];
   const dist = Math.hypot(last[0], last[2]);
@@ -792,15 +796,16 @@ function resolvePitch(now) {
   game.sub = 'hit';
   view.startHit(path, { homer, foul, color: homer ? '#ffd23a' : p.color });
   view.resetFollow();
-  sfx.crack(q);
+  const impact = clamp(ev / 180, 0, 1);
+  sfx.crack(impact);
   if (homer || dist > 80) sfx.cheer(homer);
   $('sDist').textContent = foul ? '-' : `${Math.round(dist)}m`;
   $('sEv').textContent = `${Math.round(ev)}km/h`;
   $('sLa').textContent = `${Math.round(la)}°`;
   const phoneText = foul ? '파울' : homer ? `홈런! ${Math.round(dist)}m` : `${text} ${Math.round(dist)}m`;
-  toSlot(slot, 'result', { text: phoneText, contact: true, homer, quality: q });
+  toSlot(slot, 'result', { text: phoneText, contact: true, homer, quality: impact });
   // 맞힌 폰을 진동(세게 맞을수록 길게). 홈런은 공이 떨어질 때 한 번 더 크게 울립니다.
-  haptic(slot, 'hit', 0.45 + 0.55 * q);
+  haptic(slot, 'hit', 0.2 + 0.8 * impact);
 }
 
 function finishPitch(now) {
@@ -948,12 +953,6 @@ function duelAwait(now) {
   onThrow({ ...randomThrow(), slot: h.pit, n: pt.n, auto: auto || null }, true);
 }
 
-function throwRandom(opts) {
-  if (game.phase !== 'playing' || game.mode !== 'duel' || game.sub !== 'await' || !game.pitch) return false;
-  onThrow({ ...randomThrow(), ...(opts || {}), slot: half(game.duel).pit, n: game.pitch.n }, true);
-  return true;
-}
-
 // 투수 폰에서 온 공. d = { speed(km/h), type, side, aimX, aimY(-1~1, 포수 시점), ago, rtt, n }
 function onThrow(d, local) {
   if (game.phase !== 'playing' || game.mode !== 'duel' || game.sub !== 'await' || !game.duel) return;
@@ -1059,15 +1058,16 @@ function resolveDuelPitch(now) {
   game.sub = 'hit';
   view.startHit(path, { homer: b.homer, foul: b.foul, color: b.homer ? '#ffd23a' : p.color });
   view.resetFollow();
-  sfx.crack(b.q);
+  const impact = clamp(b.ev / 180, 0, 1);
+  sfx.crack(impact);
   if (b.homer || b.dist > 80) sfx.cheer(b.homer);
   $('sDist').textContent = b.foul ? '-' : `${Math.round(dist)}m`;
   $('sEv').textContent = `${Math.round(b.ev)}km/h`;
   $('sLa').textContent = `${Math.round(b.la)}°`;
   setStatus('타구!', true);
   const phoneText = b.foul ? '파울' : b.homer ? `홈런! ${Math.round(dist)}m` : out.text;
-  toSlot(h.bat, 'result', { text: phoneText, contact: true, homer: b.homer, quality: b.q });
-  haptic(h.bat, 'hit', 0.45 + 0.55 * b.q);
+  toSlot(h.bat, 'result', { text: phoneText, contact: true, homer: b.homer, quality: impact });
+  haptic(h.bat, 'hit', 0.2 + 0.8 * impact);
 }
 
 // 친 공이 떨어지거나 잡힌 순간 결과를 반영합니다.
@@ -1472,14 +1472,9 @@ audio(); // 대기실에서 녹음을 미리 받도록 컨텍스트를 먼저 �
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') startGame();
-  if (e.code === 'Space') {
-    e.preventDefault();
-    if (game.phase === 'playing') onSwing({ slot: batter(), power: 0.85 }, true);
-  }
   // 한글 입력 상태에서도 되도록 e.code 로 봅니다.
   if (e.code === 'Digit1' || e.code === 'Numpad1') setMode('derby');
   if (e.code === 'Digit2' || e.code === 'Numpad2') setMode('duel');
-  if (e.code === 'KeyP' && !e.repeat) throwRandom();
 });
 
 // 대기실·경기 끝 화면의 난이도·모드 패널(모드 줄은 큰 모드 카드가 대신하므로 CSS 로 숨김)
@@ -1508,8 +1503,5 @@ window.__derby = {
   tutInfo,
   // 난이도 바꾸기: __derby.setDifficulty('easy')
   setDifficulty: (lv) => settings.set('difficulty', lv, 'display'),
-  start: () => startGame(),
-  // 투타 대결에서 지금 투수 대신 던지기. opts 로 { type, speed, aimX, aimY, side } 를 정할 수 있습니다.
-  throwPitch: (opts) => throwRandom(opts),
-  swing: (power = 0.85) => onSwing({ slot: batter(), power }, true)
+  start: () => startGame()
 };

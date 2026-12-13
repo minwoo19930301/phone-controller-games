@@ -205,7 +205,7 @@ test('시작 효과음은 재생 허용 직후 한 번만 울리고 늦게 풀�
 });
 
 // 실제 기기, 카메라 및 오디오 출력 없이 브라우저에 요청하는 진동과 대체 효과를 기록합니다.
-async function phone(t, search = '') {
+async function phone(t, search = '', ios = false) {
   setUrl(search);
   store.clear();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -215,6 +215,7 @@ async function phone(t, search = '') {
     userAgent: 'Android', maxTouchPoints: 5, userActivation: { hasBeenActive: true },
     vibrate(p) { calls.push(p); return true; }
   };
+  if (ios) { nav.userAgent = 'iPhone'; delete nav.vibrate; }
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: nav });
   t.after(() => {
     if (original) Object.defineProperty(globalThis, 'navigator', original);
@@ -223,7 +224,12 @@ async function phone(t, search = '') {
     store.clear();
     setUrl('');
   });
-  const box = { appendChild(el) { if (el.className === 'pcgh-vibration') buttons.push(el); } };
+  function appendChild(el) {
+    if (el.className === 'pcgh-vibration') buttons.push(el);
+    (this.children ??= []).push(el);
+    el.parentElement = this;
+  }
+  const box = { appendChild };
   globalThis.window = Object.assign(new EventTarget(), {
     location, AudioContext: class { constructor() { effects.push('audio'); } }
   });
@@ -232,7 +238,10 @@ async function phone(t, search = '') {
     querySelectorAll: () => buttons,
     createElement(tag) {
       return Object.assign(new EventTarget(), {
-        style: {}, setAttribute(k, v) { this[k] = v; }, appendChild() {}, remove() {},
+        style: {}, tag, setAttribute(k, v) { this[k] = v; }, appendChild, remove() {},
+        querySelector(s) { return this.children?.find(e => e.tag === s || '.' + e.className === s); },
+        toggleAttribute(k,v) { if (v) this[k] = true; else delete this[k]; },
+        ...(tag === 'input' && ios === 'switch' ? { switch: true } : {}),
         animate() { effects.push('flash'); },
         click() { if (tag === 'label') effects.push('ios'); this.dispatchEvent(new Event('click')); }
       });
@@ -261,7 +270,7 @@ test('진동 스위치는 기기별로 저장되며 다른 설정과 무관하�
   assert.equal(h.torch.enabled, false);
   b.click();
   assert.equal(a['aria-checked'], 'true');
-  assert.equal(calls.at(-1), 20);
+  assert.equal(calls.at(-1), 35);
   assert.deepEqual(effects, []);
 });
 
@@ -311,6 +320,63 @@ test('진동 전용 호출은 iPhone에서도 소리·화면 효과 없이 시�
   h.hit();
   assert.deepEqual(calls, []);
   assert.deepEqual(effects, ['ios', 'flash']);
+});
+
+test('진동 테스트는 실제 모터 작동을 단정하지 않고 거부와 재시도를 구분한다', async t => {
+  const { haptics:h, nav, box, calls, effects } = await phone(t);
+  const button = h.mountToggle(box);
+  assert.equal(h.capability,'vibrate');
+  assert.equal(button.parentElement.querySelector('.pcgh-test').textContent,'테스트');
+  nav.userActivation.hasBeenActive = false;
+  assert.equal(h.testVibration(),'blocked');
+  assert.equal(button.textContent,'진동 제한');
+  assert.deepEqual(calls,[]);
+  nav.userActivation.hasBeenActive = true;
+  const real = nav.vibrate;
+  nav.vibrate = () => false;
+  assert.equal(h.testVibration(),'blocked');
+  nav.vibrate = () => { throw new Error('disabled'); };
+  assert.equal(h.testVibration(),'blocked');
+  nav.vibrate = real;
+  assert.equal(h.testVibration(),'vibrate');
+  assert.match(h.testMessage('vibrate'),/요청/);
+  assert.equal(button.textContent,'진동');
+  assert.deepEqual(calls,[[120,75,120]]);
+  h.setEnabled(false);
+  assert.equal(h.testVibration(),'off');
+  assert.deepEqual(calls,[[120,75,120],0]);
+  assert.deepEqual(effects,[]);
+});
+
+test('남은 진동보다 긴 새 피격 요청은 전달하고 거절된 터치는 서버 확인에서 재시도한다', async t => {
+  const { haptics:h, nav, calls } = await phone(t);
+  const muted = { noTone:true, noFlash:true };
+  const real = nav.vibrate;
+  nav.vibrate = () => false;
+  h.hit(1,muted);
+  nav.vibrate = real;
+  h.play('hit',1,{ ...muted, remote:true });
+  assert.deepEqual(calls,[50]);
+  h.buzz(180,muted);
+  assert.equal(h.buzz(12,muted),'busy');
+  await new Promise(resolve => setTimeout(resolve,90));
+  assert.equal(h.buzz(120,muted),'vibrate');
+  assert.deepEqual(calls,[50,180,120]);
+});
+
+test('iPhone 스위치와 미지원 환경에는 자동 진동 켜짐이 표시되지 않는다', async t => {
+  const { haptics:h, box, calls } = await phone(t,'','switch');
+  assert.equal(h.capability,'switch');
+  const native = h.mountToggle(box);
+  assert.equal(native.tag,'label');
+  assert.equal(native.querySelector('input').type,'checkbox');
+  assert.equal(native['aria-checked'],undefined);
+  assert.equal(h.testVibration(),'unsupported');
+  h.config({ mode:'visual' });
+  const fallback = h.mountToggle(box);
+  assert.equal(fallback.textContent,'진동 미지원');
+  assert.equal(fallback['aria-checked'],undefined);
+  assert.deepEqual(calls,[]);
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

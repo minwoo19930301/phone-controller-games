@@ -30,3 +30,33 @@ test('a perfect partial performance cannot displace full-song rankings', () => {
   assert.equal(full.rank, 1);
   assert.equal(late.rank, null);
 });
+
+test('Rhythm has separate original masters and a playable score for every input and difficulty', async () => {
+  const {SONGS} = await import('../public/rhythm/album.mjs');
+  const moduleFrom = async path => {
+    const data = await readFile(new URL('../public/common/music/'+path, import.meta.url));
+    return import('data:text/javascript;base64,'+data.toString('base64'));
+  };
+  const {genChart} = await moduleFrom('charts.js');
+  const {SONG_IDS} = await moduleFrom('songs.js');
+  assert.ok(SONGS.length >= 6);
+  assert.equal(new Set(SONGS.map(s=>s.id)).size, SONGS.length);
+  assert.equal(new Set(SONGS.map(s=>JSON.stringify(s.parts.melody))).size, SONGS.length);
+  for(const song of SONGS) {
+    assert.ok(!SONG_IDS.includes(song.id));
+    const mp3 = await readFile(new URL('../public/rhythm/tracks/'+song.id+'.mp3', import.meta.url));
+    assert.ok(mp3.length > song.lengthSec*15000);
+    assert.ok(song.previewBeat*60/song.bpm+15 < song.lengthSec);
+    for(const [input,lanes] of [['motion',4],['pad',4],['pad',5]]) {
+      for(const difficulty of ['easy','normal','hard']) {
+        const chart = genChart(song,{lanes,input,difficulty});
+        assert.ok(chart.count>35);
+        for(const [i,n] of chart.notes.entries()){
+          assert.ok(n.lane>=0 && n.lane<lanes && n.t>=0 && n.t<song.lengthSec);
+          assert.ok(Math.abs(n.t-n.beat*60/song.bpm)<.002);
+          assert.ok(!i || n.t>=chart.notes[i-1].t);
+        }
+      }
+    }
+  }
+});

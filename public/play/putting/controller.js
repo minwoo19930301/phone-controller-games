@@ -1,7 +1,7 @@
 import { speaker } from '/common/sound-output.js';
 import { haptics } from '/common/haptics.js';
 import { resolveSwingSpeed } from '../golf/swing-speed.mjs';
-import { requestMotionPermission } from '/common/motion.js';
+import { setupMotion } from '../golf/motion.js';
 import { createSamples } from '/common/samples.js';
 import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS } from '/golf/assist.mjs';
 // 퍼팅 컨트롤러. 터치로 조준하고, 폰을 퍼터 그립처럼 쥐고 시계추처럼 밀면 그 세기를 폰에서 직접 잽니다.
@@ -16,10 +16,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
   const DEBUG = params.has('debug');
   $('room').textContent = ROOM ? `방 ${ROOM}` : '';
 
-  const SENSOR_WAIT_MS = 1500; // 이 시간 안에 동작 센서 값이 없으면 시험 버튼 모드
   const PIVOT = 0.9; // 퍼터 스피드 = 회전 속도(rad/s) × 0.9m
-  const SMASH = 1.2; // 큰 화면이 볼 스피드 = 퍼터 스피드 × 1.2 로 씁니다(세기 안내용)
-  const DECEL = 0.549; // 스팀프 10 그린의 감속(평지 거리 안내용)
   // 스트로크 감지 문턱값(시작 속도·손떨림 한계·최소 이동·기준 위로 올라올 각)은 난이도마다 달라서 assist.mjs 에 있습니다.
   const SD = () => strokeDetect(state.difficulty);
   const AIM_MAX = 25;
@@ -38,16 +35,13 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     (volatile ? socket.volatile : socket).emit('c2d', { event, data });
     return true;
   }
-  const isTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   let me = null;
   let state = { phase: 'lobby' };
   let mode = 'start'; // start | wait | aim | hold | stroke | result
   let aim = 0;
   let grid = true;
-  let sensorOk = false;
-  let simMode = false;
-  let tapOnly = false; // 동작 센서가 없거나 거절돼서 버튼으로만 치는 폰
+  const motion = setupMotion({ onOrientation, onMotion });
   let showPad = false; // 방향 패드를 펼쳤는지(쉬움·보통은 접혀 있음)
   let hintTimer = null;
   let lastF = null; // 마지막으로 잡은 기준 방향
@@ -206,7 +200,8 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
   }
 
   function onMotionRate(rate) {
-    hasGyro = true;
+    if (!Number.isFinite(rate)) return;
+    if (rate > 0) hasGyro = true;
     rotNow = rate;
     if (det.stage === 'fwd' && rotNow > det.peak) {
       det.peak = rotNow;
@@ -217,7 +212,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
 
   function fire(t) {
     const travel = det.th - det.thStart;
-    if (det.peak < SD().minPeak || travel < SD().travel) {
+    if (det.peak < SD().minPeak || travel < SD().travel || t - det.fwdAt < 35) {
       // 손 떨림이나 왜글: 다시 기다립니다. 조용히 넘기지 않고 알려 줍니다.
       det.stage = 'ready';
       det.minTh = det.th;
@@ -229,7 +224,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     clearTimeout(hintTimer);
     const speed = clamp(det.peak * RD * PIVOT, 0.05, 3.6);
     const face = clamp(det.faceAtPeak, -15, 15);
-    // back: 백스트로크 크기(도). 큰 화면이 자이로 속도와 섞어 세기를 정합니다(실제 퍼팅 거리는 대부분 백스트로크 길이로 정해짐).
+    // 퍼터 속도가 주된 세기이고 백스트로크 크기(도)로 센서의 튐을 보정합니다.
     const back = Math.max(0, det.restTh - det.thStart);
     const data = { speed: +speed.toFixed(3), back: +back.toFixed(1), face: +face.toFixed(2), ago: Math.max(0, Math.round(performance.now() - det.peakAt)), rtt: Math.round(rtt()) };
     if (!send('stroke', data)) {
@@ -269,15 +264,11 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
 
   // ---------- 센서 ----------
   function onOrientation(e) {
-    if (e.alpha == null && e.beta == null) return;
-    sensorOk = true;
-    if (simRun) return;
     last = deviceVectors(e.alpha || 0, e.beta || 0, e.gamma || 0);
     if (mode === 'hold') holdStep(last, performance.now());
     onSample(last, performance.now());
   }
   function onMotion(e) {
-    if (simRun) return;
     const r = e.rotationRate;
     if (r && (r.alpha != null || r.beta != null || r.gamma != null)) onMotionRate(Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0));
   }
@@ -391,8 +382,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     show('vHold');
     send('address', { phase: 'hold', aim, grid });
     hold = { ref: null, since: 0 };
-    // 센서 없는 PC 시험 모드는 센서 값이 없으니 짧게 기다립니다.
-    holdTimer = setTimeout(finishHold, simMode && !sensorOk ? 450 : FALLBACK_MS);
+    holdTimer = setTimeout(finishHold, FALLBACK_MS);
   }
   function holdStep(v, t) {
     if (!hold.ref || Math.acos(clamp(dot(norm(hold.ref.top), norm(v.top)), -1, 1)) / RD > STILL_DEG) {
@@ -403,8 +393,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
   function finishHold() {
     clearTimeout(holdTimer);
     if (mode !== 'hold') return;
-    if (simMode && !sensorOk) last = simRestPose();
-    calibrate(last || simRestPose());
+    calibrate(last);
     if (!send('address', { phase: 'ready', s0: r3(basis.s0), fc0: r3(basis.fc0), aim, grid })) {
       lostConnection();
       return;
@@ -414,11 +403,8 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
   function enterStroke() {
     mode = 'stroke';
     resetDet(performance.now());
-    $('strokeT').textContent = '톡!';
-    $('strokeB').textContent = '';
-    $('btnRedo').classList.toggle('hidden', tapOnly);
-    $('sim').classList.toggle('hidden', !simMode);
-    if (simMode) presetSim();
+    $('strokeT').textContent = '앞으로 미세요';
+    $('strokeB').textContent = '폰을 살짝 뒤로 뺐다가 홀 쪽으로 미세요. 빠를수록 멀리 굴러가요.';
     drawMeter(0);
     show('vStroke');
     armHint();
@@ -440,34 +426,9 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     }, HINT_AFTER_MS);
   }
   $('btnAddress').addEventListener('click', () => {
-    keepAwake();
-    audio();
-    if (!sensorOk && !simMode) {
-      // 센서가 없는 폰: 버튼으로 칩니다
-      tapOnly = true;
-      if (!send('address', { phase: 'ready', s0: [0, -1, 0], fc0: [0, 0, 1], aim, grid })) { lostConnection(); return; }
-      enterStroke();
-      return;
-    }
+    if (mode !== 'aim') return;
+    if (!motion.ready) { motion.connect(); return; }
     startHold();
-  });
-  // 탭으로 치기: 홀까지 알맞은 세기로 똑바로(큰 화면이 세기를 정합니다)
-  $('btnTap').addEventListener('click', () => {
-    if (mode !== 'stroke' || simRun) return;
-    det.stage = 'done';
-    clearTimeout(hintTimer);
-    if (!send('stroke', { speed: 0, auto: true, face: 0, ago: 0, rtt: Math.round(rtt()) })) {
-      lostConnection();
-      return;
-    }
-    strokeAt = performance.now();
-    buzz(35);
-    tock(0.6);
-    mode = 'result';
-    $('resT').textContent = '굴러가요';
-    $('resB').textContent = '큰 화면을 보세요';
-    $('resChips').innerHTML = '';
-    show('vResult');
   });
   // 조준 화면으로 돌아갑니다(큰 화면도 조준 단계로)
   $('btnBack').addEventListener('click', () => {
@@ -487,10 +448,6 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     mode = 'wait';
     message('연결이 잠깐 끊겼어요', '다시 연결되면 조준 화면으로 돌아가요.');
   }
-  // 센서가 꺼져 있어도 멈추지 않습니다: 버튼으로 칠 수 있고, 켜는 법은 짧게 한 줄만 보여 줍니다.
-  function sensorNote() {
-    $('aimNote').textContent = '동작 접근을 허용해 주세요 (iPhone: Safari 다시 열기 · Android: 사이트 설정)';
-  }
   // 방향 패드·미세 조정은 어려움에서만 처음부터 펼쳐 둡니다. 쉬움·보통은 큰 화면이 정한 방향이 기본입니다.
   function drawAimTools() {
     const hard = state.difficulty === 'hard';
@@ -505,73 +462,6 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
   function keepAwake() {
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
   }
-
-  // ---------- 시험 퍼팅(센서 없는 PC): 진자 모양 움직임을 같은 감지 코드에 흘려 넣습니다 ----------
-  let simRun = null;
-  const TH0 = 3 * RD; // 그립을 살짝 앞으로 기울인 어드레스
-  function simRestPose() {
-    return { top: [0, -Math.cos(TH0), Math.sin(TH0)], face: [0, 0, 1] };
-  }
-  function presetSim() {
-    // 평지 기준으로 홀을 40cm 지나가는 세기
-    const d = Number(state.dist) || 3;
-    const v = Math.sqrt(2 * DECEL * (d + 0.4)) / SMASH;
-    $('simPower').value = clamp(v, 0.3, 3.6).toFixed(2);
-    $('simFace').value = '0';
-    drawSim();
-  }
-  function drawSim() {
-    const v = Number($('simPower').value);
-    const flat = Math.pow(v * SMASH, 2) / (2 * DECEL);
-    $('simV').textContent = `${v.toFixed(2)} m/s · 평지 약 ${flat.toFixed(1)}m`;
-    const f = Number($('simFace').value);
-    $('simFV').textContent = faceText(f);
-  }
-  $('simPower').addEventListener('input', drawSim);
-  $('simFace').addEventListener('input', drawSim);
-  $('btnSim').addEventListener('click', () => {
-    if (mode !== 'stroke' || simRun) return;
-    audio();
-    const putter = Number($('simPower').value);
-    const phi = (Number($('simFace').value) + (Math.random() - 0.5) * 0.6) * RD;
-    const w = putter / PIVOT; // rad/s, 맨 아래에서의 회전 속도
-    const Tf = 0.32;
-    const A = (w * 2 * Tf) / Math.PI; // 백스윙 크기(rad)
-    const t0 = performance.now();
-    // 0.25초 멈춤 → 0.5초 백스윙 → 0.08초 멈춤 → 시계추처럼 내려와 맞힘 → 팔로스루
-    const at = (ms) => {
-      let t = ms / 1000;
-      if (t < 0.25) return [0, 0];
-      t -= 0.25;
-      if (t < 0.5) return [-A * (0.5 - 0.5 * Math.cos((t / 0.5) * Math.PI)), (-A * 0.5 * Math.PI * Math.sin((t / 0.5) * Math.PI)) / 0.5];
-      t -= 0.5;
-      if (t < 0.08) return [-A, 0];
-      t -= 0.08;
-      if (t < Tf) return [-A * Math.cos((Math.PI / 2) * (t / Tf)), (A * (Math.PI / 2) * Math.sin((Math.PI / 2) * (t / Tf))) / Tf];
-      t -= Tf;
-      const T2 = Tf * 1.2;
-      if (t < T2) return [A * Math.sin((Math.PI / 2) * (t / T2)), (A * (Math.PI / 2) * Math.cos((Math.PI / 2) * (t / T2))) / T2];
-      return [A, 0];
-    };
-    // 기준축(r, u, f) 좌표로 만든 움직임을 세계 좌표로 바꿔 실제 센서 값처럼 넣습니다.
-    const b = basis;
-    const toWorld = (v) => [0, 1, 2].map((i) => b.r[i] * v[0] + b.u[i] * v[1] + b.f[i] * v[2]);
-    simRun = setInterval(() => {
-      const ms = performance.now() - t0;
-      const [th, rate] = at(ms);
-      const a = th + TH0;
-      onMotionRate(Math.abs(rate) / RD + Math.random() * 1.5);
-      onSample({
-        top: toWorld([0, -Math.cos(a), Math.sin(a)]),
-        face: toWorld([Math.sin(phi), Math.cos(phi) * Math.sin(th), Math.cos(phi) * Math.cos(th)])
-      }, performance.now());
-      if (ms > 1900 || mode !== 'stroke') {
-        clearInterval(simRun);
-        simRun = null;
-        rotNow = 0;
-      }
-    }, 16);
-  });
 
   // ---------- 화면 상태 ----------
   function renderCard() {
@@ -595,7 +485,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
       $('waitT').textContent = state.phase === 'over' ? '경기 끝' : '대기실';
       $('waitB').textContent = state.phase === 'over' ? '큰 화면에서 순위를 확인하세요.' : '';
       $('btnGo').style.display = '';
-      $('btnGo').textContent = state.phase === 'over' ? '다시 하기' : '게임 시작';
+      $('btnGo').textContent = state.phase === 'over' ? '다시 하기' : '준비';
       show('vWait');
       return;
     }
@@ -723,11 +613,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     // 화면 꺼짐 방지와 권한 요청은 탭 안에서 await 전에 바로 불러야 iPhone 에서 통합니다.
     keepAwake();
     audio();
-    const perm = await requestMotionPermission();
-    window.addEventListener('deviceorientation', onOrientation);
-    window.addEventListener('devicemotion', onMotion);
-    // 거절돼도 멈추지 않고 버튼으로 칠 수 있게 합니다. 센서 없는 PC 는 시험 퍼팅으로 계속합니다.
-    if (perm === 'denied' && isTouch && !DEBUG) tapOnly = true;
+    await motion.connect();
     if (!ROOM) {
       message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.');
       return;
@@ -738,18 +624,6 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     setTimeout(() => {
       if (!socket.connected && !me) message('연결이 안 돼요', '같은 와이파이인지 확인해 주세요');
     }, 8000);
-    setTimeout(() => {
-      if (sensorOk && !DEBUG) return;
-      if (!isTouch || DEBUG) {
-        simMode = true;
-        $('btnAddress').textContent = sensorOk ? '퍼팅하기 (시험)' : '센서 없음 · 시험';
-        debug('동작 센서 값이 들어오지 않아 시험 퍼팅 버튼으로 동작합니다');
-      } else {
-        tapOnly = true;
-        $('btnAddress').textContent = '탭으로 치기';
-        sensorNote();
-      }
-    }, SENSOR_WAIT_MS);
   });
   $('btnGo').addEventListener('click', () => {
     keepAwake();

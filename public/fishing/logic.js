@@ -13,7 +13,7 @@ export const MAX_LINE = 70; // 스풀에 감긴 줄 길이(m). 다 풀리면 끊
 // 예전(4m + 힘의 0.85 제곱)에는 실폰에서 살짝 던져도 15m 넘게 날아가서, 폰이 힘을 부드러운 곡선으로 줄여 보내고 여기서는 그대로(직선) 거리로 바꿉니다.
 export const CAST_MIN = 2.6;
 export const CAST_MAX = 30; // 가장 세게 던졌을 때
-export const NEAR_POWER = 0.03; // 폰의 '살짝 던지기' 버튼(약 3.4m)
+export const NEAR_POWER = 0.03; // 근거리 테스트용 세기(약 3.4m)
 export const AIM_MAX = 35; // 좌우 조준 한계(도)
 export const RETRIEVE_DONE = 3; // 찌가 초릿대에서 이 거리 안으로 들어오면 줄이 다 감긴 것
 export const BAIT_DEPTH = 0.55; // 찌 아래 미끼 깊이(m)

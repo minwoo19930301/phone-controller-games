@@ -1,5 +1,5 @@
-// 테니스 큰 화면: 경기 진행(단식·복식·CPU), 서브와 랠리, 슬로우 모션, 타이밍 판정, 자동 이동, 점수(15·30·40·듀스·어드밴티지),
-// 중계 HUD, 소켓, 시험용 봇과 키보드. 서버는 방과 이벤트만 중계하고 판정은 모두 여기서 합니다.
+// 테니스 큰 화면: 경기 진행(단식·복식·CPU), 서브와 랠리, 타이밍 판정, 자동 이동, 점수(15·30·40·듀스·어드밴티지),
+// 중계 HUD, 소켓, 시험용 봇. 서버는 방과 이벤트만 중계하고 판정은 모두 여기서 합니다.
 import { createScene } from './scene.js';
 import { COURT, clamp, fwdOf, rightOf, simulate, sampleFlight, flightEnd, aimShot, planContact, inCourt, inBox } from './physics.js';
 import { athletePose, blendPose, contactOffset, SERVE_TOSS_LEAD } from './motion.js';
@@ -15,32 +15,30 @@ const WINDOW = 0.14; // 어려움(예전 그대로)의 판정 창(경기 초). C
 const OVER_RAW = 1.25; // 폰 raw 힘이 이 값을 넘으면 너무 세게 친 것(홈런, 어려움에서만)
 // 난이도. 어려움 = 예전 그대로. 보통은 눈에 띄게, 쉬움은 아주 넉넉하게 봐줍니다.
 //   window: 판정 창(경기 초)  perfect/good: 판정 글자 경계  squeeze: 압박 큰 공일수록 창이 좁아지는 정도
-//   pressure: 사람이 받는 공의 압박 배율  retoss: 토스를 놓쳐도 다시 올려 주는 횟수(쉬움은 그 뒤 자동 서브)
-//   lateSnap: 늦게 친 스윙의 타점을 계획한 타점 쪽으로 당기는 한도(경기 초)  floor: 약하게 휘둘러도 나오는 최소 힘
+//   pressure: 사람이 받는 공의 압박 배율  retoss: 토스를 놓쳐도 다시 올려 주는 횟수
+//   lateSnap: 늦게 친 스윙의 타점을 계획한 타점 쪽으로 당기는 한도(경기 초)  timingFloor: 판정 창 안의 최소 정확도
 //   cpu: CPU 가 놓치는 확률(miss + missP·압박^missE), 타구 품질 q, 세기, 조준 폭
 const LEVEL = {
   easy: {
-    window: 0.45, perfect: 0.10, good: 0.22, squeeze: 0, pressure: 0.3, retoss: 4, lateSnap: 0.08, floor: 0.55,
+    window: 0.45, perfect: 0.10, good: 0.22, squeeze: 0, pressure: 0.3, retoss: 4, lateSnap: 0.08, timingFloor: 0.4,
     cpu: { miss: 0.11, missP: 0.6, missE: 1.4, q: [0.38, 0.4], serve: [0.3, 0.35], power: [0.25, 0.4], aim: 0.5 }
   },
   // 보통 = 예전 쉬움과 비슷하게(창 ±0.3초)
   normal: {
-    window: 0.30, perfect: 0.07, good: 0.16, squeeze: 0.15, pressure: 0.45, retoss: 3, lateSnap: 0.05, floor: 0.45,
+    window: 0.30, perfect: 0.07, good: 0.16, squeeze: 0.15, pressure: 0.45, retoss: 3, lateSnap: 0.05, timingFloor: 0.3,
     cpu: { miss: 0.06, missP: 0.55, missE: 1.5, q: [0.45, 0.42], serve: [0.38, 0.45], power: [0.3, 0.5], aim: 0.75 }
   },
   hard: {
-    window: WINDOW, perfect: 0.035, good: 0.08, squeeze: 0.5, pressure: 1, retoss: 1, lateSnap: Infinity, floor: 0,
+    window: WINDOW, perfect: 0.035, good: 0.08, squeeze: 0.5, pressure: 1, retoss: 1, lateSnap: Infinity, timingFloor: 0,
     cpu: { miss: 0.035, missP: 0.5, missE: 1.6, q: [0.5, 0.45], serve: [0.45, 0.5], power: [0.35, 0.55], aim: 1 }
   }
 };
-// 큰 화면이 정하고 기억하는 옵션(종목별 localStorage). 폰 대기 화면에도 같은 알약·질문 카드가 뜹니다.
-// 슬로우는 기본 켜짐이고 묻지 않습니다(?slow=on|off, 예전 ?noslow 도 됨).
-let booted = false; // 아래 코드가 다 준비되기 전에 D·L 키가 눌려도 그리지 않습니다
+// 큰 화면과 폰에서 선택한 난이도를 저장합니다.
+let booted = false; // 아래 코드가 다 준비되기 전에 D 키가 눌려도 그리지 않습니다
 const settings = createSettings({
   game: 'tennis',
   fields: [
-    fields.difficulty({ hints: { easy: '±0.45초 · 알아서 들어가요', normal: '±0.3초 · 조준은 살짝만', hard: '±0.14초 · 세게 치면 홈런' } }),
-    fields.slow()
+    fields.difficulty({ hints: { easy: '±0.45초 · 알아서 들어가요', normal: '±0.3초 · 조준은 살짝만', hard: '±0.14초 · 세게 치면 홈런' } })
   ],
   onChange: () => {
     if (!booted) return;
@@ -48,15 +46,9 @@ const settings = createSettings({
     pushState();
   }
 });
-// 예전 슬로우 기억(tennis.slow): 예전에는 늘 켜짐이 기본이라 'off' 만 사람이 직접 고른 값입니다. 그건 답한 것으로 옮기고 지웁니다.
-try {
-  if (localStorage.getItem('tennis.slow') === 'off' && !settings.isAnswered()) settings.set('slow', false, 'display');
-  localStorage.removeItem('tennis.slow');
-} catch (e) {}
-const slowOn = () => settings.get('slow') === true;
-const SLOW = 0.28; // 슬로우 배율
-const SLOW_LEAD = 0.38; // 타점까지 이 시간(경기 초) 안이면 슬로우
-const SLOW_TAU = 0.05; // 슬로우로 들어갈 때 배율이 내려가는 시간 상수(실제 초)
+// 실시간으로 진행하므로 백스윙 예고와 '지금!' 사이에 반응할 시간을 둡니다.
+const CUE_LEAD = 0.68;
+const EARLY_LIMIT = 0.50; // 이보다 이른 스윙은 연습으로 처리합니다
 // 폰은 스윙을 감지한 뒤 이만큼(실제 ms) 값을 모아서 보냅니다(play/tennis/controller.js 의 WINDOW_MS).
 const PHONE_SWING_MS = 110;
 const LATE_SLACK_MS = 90; // 폰 스윙 도착을 기다릴 때 더하는 여유(전달 시간 흔들림)
@@ -154,7 +146,7 @@ socket.on('players', (p) => {
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
 socket.on('start_game', () => startGame());
-// 난이도·슬로우(폰의 settings), 연습 현황(폰의 tutorial), 모두 준비 현황
+// 난이도(폰의 settings), 연습 현황(폰의 tutorial), 모두 준비 현황
 settings.attach(socket);
 settings.mount($('setBox'));
 settings.mount($('setBoxOver'), { compact: true });
@@ -254,11 +246,11 @@ function newMatch(list, demo) {
   // 난이도는 경기 시작 때 정해 둡니다(경기 중에는 설정이 잠김). 대기실 배경 데모는 예전 그대로.
   const diff = demo ? 'hard' : settings.difficulty();
   const m = {
-    diff, lv: LEVEL[diff] || LEVEL.normal, assistServe: false,
+    diff, lv: LEVEL[diff] || LEVEL.normal,
     demo, teams, doubles: teams[0].players.length > 1,
     games: [0, 0], points: [0, 0], serveTeam: demo ? Math.round(Math.random()) : 0, serverIdx: [0, 0], serveNo: 1,
     state: 'intro', waitReal: nowMs() + (demo ? 900 : 2600), next: null,
-    clock: { gt: 0, scale: 1, hist: [] },
+    clock: { gt: 0, hist: [] },
     flight: null, evIdx: 0, rally: null, plan: null, retoss: 0, box: 'deuce', server: null, receiver: null,
     winner: null, lastShot: null, gameJust: null, rallyLen: 0, camX: 0
   };
@@ -405,9 +397,9 @@ function startToss(m) {
   const auto = !p.human;
   sv.stroke = { type: 'serve', spin: 'none', tPrep: gt, tFwd: auto ? tc - 0.12 : Infinity, tHold: tc - 0.12, tContact: tc };
   if (p.cpuSwing) sv.stroke.spin = p.cpuSwing.spin;
-  // 서브 안내는 서브 준비 동안만 띄웁니다. 화면 아래 가운데라 토스 슬로우 동안 가까운 쪽 서버의 다리를 가립니다.
+  // 서브 안내는 서브 준비 동안만 띄웁니다. 화면 아래 가운데라 토스 동안 가까운 쪽 서버의 다리를 가립니다.
   if (!m.demo) prompt('', '');
-  if (!m.demo && sv.kind === 'human') hudNote(T(p.assisted ? '이번 서브는 자동으로 넣어 줄게요' : m.retoss ? '토스를 다시 올려요' : ''), 2200);
+  if (!m.demo && sv.kind === 'human') hudNote(T(m.retoss ? '토스를 다시 올려요' : ''), 2200);
 }
 
 // ---------- 타점 계획 ----------
@@ -418,15 +410,13 @@ function isAuto(pl) {
   return !info.connected; // 연결이 끊긴 사람은 자동으로 칩니다
 }
 function setPlan(m, pl, plan, kind, pressure = 0) {
-  // 쉬움에서 토스를 여러 번 놓치면 그다음 서브는 자동으로 넣어 줍니다.
-  const assisted = kind === 'serve' && m.assistServe && pl.kind === 'human';
-  const auto = isAuto(pl) || assisted;
+  const auto = isAuto(pl);
   const lv = m.lv;
   const p = {
     pl, t: plan.t, p: plan.p, kind, decided: false, swing: null, cued: false, closeReal: null, confirmReal: null, pressure,
     // 압박이 큰 공(빠르고, 멀리 뛰고, 회전이 많은 공)일수록 판정 창이 좁아집니다. 쉬울수록 덜 좁아집니다.
     window: lv.window * (1 - lv.squeeze * pressure),
-    human: pl.kind === 'human' && !auto && !pl.bot, bot: pl.bot && pl.kind === 'human' && !assisted, auto, assisted,
+    human: pl.kind === 'human' && !auto && !pl.bot, bot: pl.bot && pl.kind === 'human', auto,
     hand: kind === 'serve' ? 'serve' : handFor(m, pl, plan.p), botAt: null, botSwing: null, cpuSwing: null, cpuMiss: false
   };
   if (p.bot) {
@@ -478,26 +468,12 @@ function handFor(m, pl, pos) {
   return lat > -0.35 ? 'fore' : 'back';
 }
 
-// 슬로우: 대기실 질문 카드·알약, 폰, L 키로 정합니다(settings 모듈이 이 화면 브라우저에 기억).
-function slowTarget(m) {
-  if (!slowOn()) return 1;
-  const p = m.plan;
-  if (!p || p.decided || !(p.human || p.bot)) return 1;
-  return p.t - m.clock.gt < SLOW_LEAD ? SLOW : 1;
-}
-// 경기 시간 dG 가 흐르는 데 걸릴 실제 ms. 슬로우 중이거나 배율이 SLOW 로 내려가는 중이라고 봅니다.
-function realMsUntil(m, dG) {
-  const s = m.clock.scale;
-  if (!slowOn()) return (dG / Math.max(s, SLOW)) * 1000;
-  const k = Math.max(0, s - SLOW) * SLOW_TAU; // 배율이 SLOW 까지 내려가는 동안 덤으로 흐르는 경기 시간
-  return (dG > k ? (dG - k) / SLOW : dG / Math.max(s, SLOW)) * 1000;
-}
-// 실제 시각(ms) → 경기 시각. 배율이 바뀌므로 기록을 따라 보간합니다.
+// 느린 프레임은 경기 시계의 진행량을 제한하므로 실제 입력 시각을 기록 사이에서 보간합니다.
 function toGame(m, realMs) {
   const h = m.clock.hist;
   if (!h.length) return m.clock.gt;
   const last = h[h.length - 1];
-  if (realMs >= last[0]) return last[1] + ((realMs - last[0]) / 1000) * m.clock.scale;
+  if (realMs >= last[0]) return last[1] + (realMs - last[0]) / 1000;
   if (realMs <= h[0][0]) return h[0][1] - (h[0][0] - realMs) / 1000;
   let lo = 0;
   let hi = h.length - 1;
@@ -518,11 +494,15 @@ function lateBudgetMs(p) {
 }
 function updatePlan(m, p, now) {
   const gt = m.clock.gt;
-  if ((p.human || p.bot) && !p.cued && p.t - gt < SLOW_LEAD) {
+  const remaining = p.t - gt;
+  const leadMs = p.human && !p.nowCued && remaining <= CUE_LEAD
+    ? (m.diff === 'hard' ? NOW_LEAD_MS : NOW_LEAD_EASY_MS) + displayRtt() / 2 + num(p.pl.rtt, 80) / 2 : 0;
+  if ((p.human || p.bot) && !p.cued && remaining <= CUE_LEAD) {
     p.cued = true;
-    // 예고만 합니다. 타점은 슬로우 때문에 아직 약 1.2초(실제) 뒤입니다. '지금!'은 아래에서 따로 보냅니다.
-    if (p.human) send('cue', { kind: p.kind === 'serve' ? 'serve' : 'incoming', stage: 'soon', hand: p.hand }, p.pl.slot);
-    if (!m.demo) sfx.slow();
+    // 공이 너무 빨리 오는 경우 두 진동이 겹치지 않도록 '지금!'만 보냅니다.
+    if (p.human && remaining * 1000 > leadMs + 100) {
+      send('cue', { kind: p.kind === 'serve' ? 'serve' : 'incoming', stage: 'soon', hand: p.hand }, p.pl.slot);
+    }
     // 사람 차례: 백스윙 자세로 기다립니다.
     if (p.kind !== 'serve' && (!p.pl.stroke || gt > p.pl.stroke.tContact + 0.3)) {
       p.pl.pending = null;
@@ -530,12 +510,9 @@ function updatePlan(m, p, now) {
     }
   }
   // 폰의 '지금!': 타점까지 실제로 남은 시간이 반응 시간 + 화면→서버→폰 전달 시간 안으로 들어오면 보냅니다.
-  if (p.human && p.cued && !p.nowCued) {
-    const lead = (m.diff === 'hard' ? NOW_LEAD_MS : NOW_LEAD_EASY_MS) + displayRtt() / 2 + num(p.pl.rtt, 80) / 2;
-    if (realMsUntil(m, p.t - gt) <= lead) {
-      p.nowCued = true;
-      send('cue', { kind: p.kind === 'serve' ? 'serve' : 'incoming', stage: 'now', hand: p.hand }, p.pl.slot);
-    }
+  if (p.human && p.cued && !p.nowCued && remaining * 1000 <= leadMs) {
+    p.nowCued = true;
+    send('cue', { kind: p.kind === 'serve' ? 'serve' : 'incoming', stage: 'now', hand: p.hand }, p.pl.slot);
   }
   if (p.botAt != null && gt >= p.botAt) {
     p.botAt = null;
@@ -552,7 +529,8 @@ function updatePlan(m, p, now) {
   if (p.swing && gt >= p.t) {
     // 폰 스윙은 타점에 맞춰 휘둘러도 감지 뒤 모으는 시간과 전달 시간만큼 늦게 도착합니다.
     // 먼저 잡힌 스윙(테이크백일 때가 많음)을 바로 확정하지 않고 그만큼 기다립니다. 그동안 onSwing 이 더 나은 스윙으로 바꿉니다.
-    if (!p.swing.local) {
+    // 쉬움·보통은 이미 입력한 스윙으로 바로 받아서 공이 몸을 지나갔다 되돌아가는 현상을 막습니다.
+    if (m.diff === 'hard' && !p.swing.local) {
       if (p.confirmReal == null) p.confirmReal = now + lateBudgetMs(p);
       if (now < p.confirmReal) return;
     }
@@ -569,14 +547,12 @@ function updatePlan(m, p, now) {
   }
 }
 
-// ---------- 스윙(폰·봇·키보드 모두 이 길) ----------
+// ---------- 스윙(폰·봇 모두 이 길) ----------
 function readSwing(d, m) {
-  const lv = m ? m.lv : LEVEL.hard;
   const raw = clamp(num(d.power, 0.6), 0, 1);
   const overBy = clamp(num(d.raw, 0) - OVER_RAW, 0, 2);
   return {
-    // 쉬울수록 살살 휘둘러도 공이 충분히 나갑니다.
-    power: lv.floor + (1 - lv.floor) * raw,
+    power: raw,
     // 만점을 넘긴 만큼(너무 세게). 0 이면 보정 안에서 칩니다. 홈런(아웃)은 어려움에서만.
     over: m && m.diff === 'hard' && overBy > 0 ? overBy + 0.1 : 0,
     spin: d.spin === 'top' || d.spin === 'slice' ? d.spin : 'none',
@@ -606,31 +582,30 @@ function onSwing(d, local) {
     return;
   }
   let err = G - p.t;
-  // 슬로우가 걸리기 훨씬 전의 스윙은 연습 스윙으로 봅니다.
-  if (err < -(SLOW_LEAD + 0.12)) {
+  if (err < -EARLY_LIMIT) {
     practiceSwing(m, pl, sw);
     return;
   }
   // 창보다 이른 스윙(라켓을 뒤로 빼는 테이크백일 때가 많음)은 판정하지 않고 계속 기다립니다.
   // 창이 닫힐 때까지 다른 스윙이 없으면 그때 '빨라요'로 알려 줍니다.
   // 쉬움·보통은 이른 스윙도 받아 줍니다: 창 맨 앞에서 친 것으로 보고 타점에 맞춰 칩니다(휘두르는 시점을 몰라도 공이 맞음).
-  let earlySnap = false;
   if (err < -p.window) {
     if (m.diff === 'hard') {
       p.early = true;
       return;
     }
     err = -p.window;
-    earlySnap = true;
   }
   // 창 안에서 먼저 받은 스윙이 있으면, 타점에 더 가깝고 힘이 크게 모자라지 않은 스윙으로만 바꿉니다(테이크백 → 앞스윙).
-  // 폰 스윙은 타점이 지나도 도착 시간만큼 확정을 미루므로(updatePlan), 그 사이 도착한 앞스윙으로도 바꿉니다.
+  // 어려움에서는 폰 스윙이 타점을 지나도 도착 시간만큼 확정을 미루므로(updatePlan), 그 사이 도착한 앞스윙으로도 바꿉니다.
   const prev = p.swing;
   if (prev && !(Math.abs(err) <= p.window && Math.abs(err) < Math.abs(prev.err) && sw.power >= prev.power * 0.7)) return;
   const type = p.kind === 'serve' ? 'serve' : sw.hand || p.hand;
   sw.hand = type === 'serve' ? 'fore' : type;
   if (Math.abs(err) <= p.window) {
-    p.swing = { ...sw, err, q: Math.max(earlySnap ? 0.3 : 0, 1 - Math.abs(err) / p.window), local: Boolean(local) };
+    // 실제 플레이어가 판정 창에 걸치더라도 쉬움·보통은 최소 반구 정확도를 보장합니다.
+    const q = Math.max(p.human ? m.lv.timingFloor : 0, 1 - Math.abs(err) / p.window);
+    p.swing = { ...sw, err, q, local: Boolean(local) };
     if (type !== 'serve' && type !== p.hand) p.hand = type; // 폰이 정한 손으로(몸이 반대쪽으로 빠르게 비킵니다)
     const late = gt >= p.t;
     const lead = type === 'serve' ? 0.12 : 0.22;
@@ -677,10 +652,9 @@ function onMiss(m, p, why) {
     sfx.whiff();
   }
   if (m.state === 'toss') {
-    // 토스를 놓치면 난이도만큼(어려움 1번) 다시 올리고, 그다음은 폴트입니다. 쉬움은 폴트 대신 자동으로 서브해 줍니다.
+    // 토스를 놓치면 난이도만큼 다시 올리고, 그다음은 폴트입니다.
     if (m.retoss < m.lv.retoss) {
       m.retoss += 1;
-      if (m.diff === 'easy' && m.retoss >= m.lv.retoss && pl.kind === 'human') m.assistServe = true;
       m.state = 'pause';
       m.plan = null;
       m.waitReal = now + 1300;
@@ -705,7 +679,6 @@ function doHit(m, pl, sw, th, p) {
   // 사람 쪽은 난이도만큼 압박을 덜 받습니다(쉬움·보통은 공을 코트 안 안전한 곳으로 보내는 보정도 받음).
   const human = pl.kind === 'human' && !m.demo;
   const qEff = sw.q * (1 - 0.45 * (p.pressure || 0));
-  if (serve) m.assistServe = false;
   game.debug.pressures.push(+(p.pressure || 0).toFixed(2));
   if (game.debug.pressures.length > 400) game.debug.pressures.shift();
   const shot = aimShot({
@@ -749,17 +722,13 @@ function doHit(m, pl, sw, th, p) {
   }
   view.flash([st.p[0], st.p[1], st.p[2]], sw.q > 0.85);
   if (!m.demo) {
-    const slow = m.clock.scale < 0.6;
-    if (serve) sfx.serve(sw.q, slow, sw.power);
-    else sfx.hit(sw.q, slow, sw.power);
+    if (serve) sfx.serve(sw.q, sw.power);
+    else sfx.hit(sw.q, sw.power);
     const kmh = Math.round(shot.speed * 3.6);
     const spinName = SPIN_NAME[shot.kind] || '';
     showSpeed(serve ? `${pl.name} · ${T(spinName)}` : `${pl.name} · ${T(HAND_NAME[sw.hand])} ${T(spinName)}`, kmh, pl.color);
   }
-  if (pl.kind === 'human' && !m.demo && p.assisted) {
-    hitPop(pl, T('자동 서브'), T('넣어 줬어요'), 'good');
-    if (!pl.bot) send('result', { text: '자동 서브', good: true, kmh: Math.round(shot.speed * 3.6) }, pl.slot);
-  } else if (pl.kind === 'human' && !m.demo && !isAuto(pl)) {
+  if (pl.kind === 'human' && !m.demo && !isAuto(pl)) {
     const lv = m.lv;
     const e = Math.abs(sw.err);
     const qLabel = e <= lv.perfect ? 'PERFECT' : e <= lv.good ? 'GOOD' : sw.err < 0 ? '빨라요' : '늦어요'; // 한국어 원문(폰으로 보낼 때 폰이 자기 언어로 바꿉니다)
@@ -1144,10 +1113,10 @@ function startGame() {
   $('hud').classList.remove('hidden');
   $('join').classList.remove('hidden');
   const bd = $('bugDiff');
-  bd.textContent = `${T(DIFF_LABEL[m.diff])}${slowOn() ? ` · ${T('슬로우')}` : ''}`;
+  bd.textContent = T(DIFF_LABEL[m.diff]);
   bd.dataset.lv = m.diff;
   renderBug(true);
-  call('TENNIS', `${T('{a} 대 {b}', { a: teamName(m, 0), b: teamName(m, 1) })} · ${T('{n}게임 선승', { n: GAMES_TO_WIN })} · ${T(DIFF_LABEL[m.diff])}${slowOn() ? ` · ${T('슬로우')}` : ''}`, 'game', 2300, m.teams[0].players[0].color);
+  call('TENNIS', `${T('{a} 대 {b}', { a: teamName(m, 0), b: teamName(m, 1) })} · ${T('{n}게임 선승', { n: GAMES_TO_WIN })} · ${T(DIFF_LABEL[m.diff])}`, 'game', 2300, m.teams[0].players[0].color);
   sfx.win(0.5); // 경기 시작은 짧게 작은 팡파르
   prepareServe(m, true);
   pushState();
@@ -1191,7 +1160,7 @@ function endGame() {
   $('hud').classList.add('hidden');
   $('join').classList.add('hidden');
   clearOverlays();
-  // 결과 화면에서는 다음 판 난이도·슬로우를 바꿀 수 있습니다. 누가 튜토리얼을 다시 하면 그 칸도 여기 뜹니다(다시 하기를 기다리는 이유).
+  // 결과 화면에서는 다음 판 난이도를 바꿀 수 있습니다. 누가 튜토리얼을 다시 하면 그 칸도 여기 뜹니다(다시 하기를 기다리는 이유).
   settings.lock(false);
   boardTo('over');
   $('over').classList.remove('hidden');
@@ -1290,7 +1259,6 @@ function renderLobby() {
     const nm = (t) => teams[t].players.map((p) => (p.kind === 'cpu' ? 'CPU' : p.name)).join('·');
     pairs.innerHTML = `<b>${esc(T(teams[0].players.length > 1 ? '복식' : '단식'))}</b> ${esc(T('{a} 대 {b}', { a: nm(0), b: nm(1) }))}`;
   }
-  // 시작 안내: 슬로우를 아직 안 정했으면 그것부터
   const go = $('goHint');
   if (go) {
     const phones = serverPlayers.length;
@@ -1349,7 +1317,6 @@ function clearOverlays() {
   pop.pl = null;
   prompt('', '');
   ring(null);
-  slowFx(0);
 }
 // 친 사람 머리 위에 떠오르는 판정 글자
 const pop = { pl: null, t0: 0, until: 0 };
@@ -1375,7 +1342,7 @@ function updatePop(now) {
   }
   const pr = view.project([pop.pl.x, 2.15, pop.pl.z]);
   const rise = ((now - pop.t0) / 1400) * 26;
-  // 먼 쪽 선수 위로 뜨면 위쪽 가운데 SLOW 표시와 겹쳐서, 아래 끝을 190px 밑으로는 올리지 않습니다.
+  // 먼 쪽 선수 위로 뜨면 상단의 점수판과 겹치므로, 아래 끝을 190px 밑으로는 올리지 않습니다.
   const y = Math.max(pr.y - rise, 190);
   e.style.transform = `translate(${pr.x.toFixed(0)}px, ${y.toFixed(0)}px) translate(-50%, -100%)`;
 }
@@ -1423,15 +1390,6 @@ function renderBug(force) {
     games: m.games, points: lab, serve: m.serveTeam, status: st ? T(st.text) : ''
   });
 }
-// 슬로우 연출(0~1)
-let slowLast = -1;
-function slowFx(a) {
-  const v = Math.round(a * 100) / 100;
-  if (v === slowLast) return;
-  slowLast = v;
-  $('fx').style.opacity = String(v);
-  $('slowTag').classList.toggle('on', v > 0.35);
-}
 let ringOn = false;
 function ring(r) {
   const svg = $('ring');
@@ -1462,39 +1420,13 @@ function ring(r) {
 // ================================================================
 // 카메라
 // ================================================================
-const cam = { x: 0, look: 0, fov: 34, push: 0 };
-// 당김 k(0~1)일 때 중계 카메라의 높이·거리, 보는 곳, 화각. pz 는 타점의 z 입니다.
-function pushedCam(k, pz) {
-  return { y: 10.2 - k * 0.7, z: 27.4 - k * 1.6, lookY: 0.2 + k * 0.5, lookZ: 2.9 + pz * 0.08 * k, fov: 35.5 - k * 3 };
-}
-// 바닥의 z 지점이 화면 세로 어디에 그려지는지(0 = 가운데, 1 = 아래 끝). 좌우 흔들림은 작아서 뺍니다.
-function groundRow(c, z) {
-  const pitch = Math.atan2(c.y - c.lookY, c.z - c.lookZ);
-  const down = Math.atan2(c.y, c.z - z);
-  return Math.tan(down - pitch) / Math.tan((c.fov * Math.PI) / 360);
-}
-// 가까운 쪽 선수가 베이스라인 뒤 깊은 곳에서 칠 때 당기면 다리가 화면 아래로 잘립니다.
-// 발(zFeet)이 화면 아래 4% 위에 남는 만큼만 당깁니다.
-function pushRoom(zFeet, pz) {
-  for (let k = 1; k > 0.001; k -= 0.05) if (groundRow(pushedCam(k, pz), zFeet) <= 0.92) return k;
-  return 0;
-}
-function broadcastCam(m, ballPos, dtR, now) {
+const cam = { x: 0, look: 0 };
+function broadcastCam(ballPos, dtR) {
   const bx = ballPos ? ballPos[0] : 0;
   cam.x += (bx * 0.2 - cam.x) * (1 - Math.exp(-dtR / 0.6));
   cam.look += (bx * 0.32 - cam.look) * (1 - Math.exp(-dtR / 0.45));
-  // 사람 차례 슬로우 때 살짝 당겨 봅니다.
-  const p = m.plan;
-  const slowAmt = p && (p.human || p.bot) && !p.decided ? clamp((1 - m.clock.scale) / (1 - SLOW), 0, 1) : 0;
-  const pushTo = slowAmt > 0 ? Math.min(slowAmt, pushRoom(p.pl.z + 0.4, p.p[2])) : 0;
-  cam.push += (pushTo - cam.push) * (1 - Math.exp(-dtR / 0.25));
-  let pz = 0;
-  if (p && cam.push > 0.01) pz = p.p[2];
-  const c = pushedCam(cam.push, pz);
-  return { pos: [cam.x, c.y, c.z], look: [cam.look, c.lookY, c.lookZ], fov: c.fov, slowAmt };
+  return { pos: [cam.x, 10.2, 27.4], look: [cam.look, 0.2, 2.9], fov: 35.5 };
 }
-// 높이는 관중석 뒷벽(옆 약 11.2m, 뒤 약 12.2m)과 모서리 조명탑 너머로 코트 가운데·양 베이스라인이
-// 모든 각도에서 보이게 잡았습니다(위아래 흔들림 ±1.4m 포함, 레이캐스트로 확인).
 // 1인칭: 화면의 첫 사람 선수 눈높이에서, 공 쪽으로 고개를 돌립니다. 몸은 숨기고 라켓만 보입니다.
 const fp = { look: null, key: null };
 function eyePlayer(m) {
@@ -1514,9 +1446,7 @@ function firstPersonCam(m, ballPos, dtR) {
   const k = 1 - Math.exp(-dtR / 0.18);
   for (let i = 0; i < 3; i++) fp.look[i] += (want[i] - fp.look[i]) * k;
   fp.key = pl.key;
-  const p = m.plan;
-  const slowAmt = p && p.pl === pl && !p.decided ? clamp((1 - m.clock.scale) / (1 - SLOW), 0, 1) : 0;
-  return { pos, look: fp.look.slice(), fov: 62 - 6 * slowAmt, slowAmt, key: pl.key };
+  return { pos, look: fp.look.slice(), fov: 62, key: pl.key };
 }
 function orbitCam(now, r = 31, h = 18) {
   const a = (now / 1000) * 0.055 + 0.6;
@@ -1530,12 +1460,7 @@ const trailBuf = [];
 const _st = { p: [0, 0, 0], v: [0, 0, 0], w: [0, 0, 0] };
 function updateMatch(m, now, dtR) {
   const c = m.clock;
-  const target = slowTarget(m);
-  const tau = target < c.scale ? SLOW_TAU : 0.12;
-  c.scale += (target - c.scale) * (1 - Math.exp(-dtR / tau));
-  if (Math.abs(c.scale - target) < 0.003) c.scale = target;
-  const dtG = dtR * c.scale;
-  c.gt += dtG;
+  c.gt += dtR;
   c.hist.push([now, c.gt]);
   while (c.hist.length > 2 && now - c.hist[0][0] > 6000) c.hist.shift();
 
@@ -1578,7 +1503,7 @@ function updateMatch(m, now, dtR) {
     startDemo();
     return;
   }
-  updatePlayers(m, dtG, c.gt, now);
+  updatePlayers(m, dtR, c.gt, now);
 
   // 공
   let ball = null;
@@ -1597,7 +1522,7 @@ function updateMatch(m, now, dtR) {
     }
     const w = _st.w;
     const wm = Math.hypot(w[0], w[1], w[2]);
-    ball = { pos: _st.p.slice(), trail: m.state === 'toss' ? [] : trailBuf.slice(), spinAxis: w, spinAngle: wm * dtG * 0.25 };
+    ball = { pos: _st.p.slice(), trail: m.state === 'toss' ? [] : trailBuf.slice(), spinAxis: w, spinAngle: wm * dtR * 0.25 };
   } else if (m.state === 'intro' || (m.state === 'toss' && m.flight && c.gt < m.flight.t0)) {
     // 토스 전: 서버 왼손에 공
     const sv = m.server;
@@ -1646,10 +1571,8 @@ function frame(now, dtR, draw, rawDt = dtR) {
 
   // 카메라
   let camv;
-  let slowAmt = 0;
   if (game.phase === 'playing' && m && m.state !== 'over' && m.state !== 'change') {
-    camv = (!m.demo && !params.has('broadcast') && firstPersonCam(m, ball && ball.pos, dtR)) || broadcastCam(m, ball && ball.pos, dtR, now);
-    slowAmt = camv.slowAmt;
+    camv = (!m.demo && !params.has('broadcast') && firstPersonCam(m, ball && ball.pos, dtR)) || broadcastCam(ball && ball.pos, dtR);
   } else if (game.phase === 'playing' && m && m.state === 'change') {
     camv = orbitCam(now, 26, 14);
   } else {
@@ -1665,14 +1588,13 @@ function frame(now, dtR, draw, rawDt = dtR) {
   // HUD
   if (game.phase === 'playing' && m) {
     renderBug(false);
-    slowFx(slowAmt);
     updatePop(now);
     const p = m.plan;
     if (p && !p.decided && p.cued && m.flight && (p.human || p.bot)) {
       const st = sampleFlight(m.flight, m.clock.gt);
       const pr = view.project(st.p);
       if (pr && !pr.behind) {
-        const left = clamp((p.t - m.clock.gt) / SLOW_LEAD, 0, 1);
+        const left = clamp((p.t - m.clock.gt) / CUE_LEAD, 0, 1);
         const H = window.innerHeight;
         ring({
           x: pr.x, y: pr.y, ball: pr.r, R: pr.r + 4 + left * H * 0.13, p: left, after: m.clock.gt > p.t, color: p.pl.color,
@@ -1681,7 +1603,6 @@ function frame(now, dtR, draw, rawDt = dtR) {
       } else ring(null);
     } else ring(null);
   } else {
-    slowFx(0);
     ring(null);
   }
 }
@@ -1699,31 +1620,20 @@ function watchPlayers(now) {
 }
 
 // ================================================================
-// 키보드(시험용): Enter 시작, Space 플랫, T 탑스핀, S 슬라이스(지금 칠 차례인 사람으로)
-// ================================================================
-// 난이도 D·슬로우 L 은 settings 모듈이 받습니다(경기 중에는 잠김).
+// 경기 전에는 D 키로 난이도를 바꿉니다.
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     // 폰이 들어와 있으면 ready.js 가 모두 준비 전의 Enter 를 먼저 막습니다.
     if (game.phase !== 'playing') startGame();
     return;
   }
-  const spin = e.code === 'Space' ? 'none' : e.code === 'KeyT' ? 'top' : e.code === 'KeyS' ? 'slice' : null;
-  if (!spin) return;
-  e.preventDefault();
-  if (e.repeat || game.phase !== 'playing' || !game.match || !game.humans.length) return;
-  const m = game.match;
-  const due = m.plan && !m.plan.decided && m.plan.pl.kind === 'human' ? m.plan.pl : null;
-  const pl = due || game.humans.find((p) => !p.bot) || game.humans[0];
-  const hand = m.plan && m.plan.pl === pl ? m.plan.hand : 'fore';
-  onSwing({ slot: pl.slot, power: 0.8, ago: 0, rtt: 0, spin, spinAmt: 0.75, aim: 0, hand: hand === 'serve' ? 'fore' : hand }, true);
 });
 
 booted = true;
 startDemo();
 renderLobby();
 requestAnimationFrame(tick);
-// 시험용 자동 시작(봇만, 폰 없이). 슬로우를 아직 안 정했으면 주소의 ?slow=on|off 를 쓰고, 없으면 켜고 시작합니다.
+// 시험용 자동 시작(봇만, 폰 없이).
 if (AUTOSTART && BOTS > 0) {
   setTimeout(() => {
     if (serverPlayers.length) return;
@@ -1733,6 +1643,6 @@ if (AUTOSTART && BOTS > 0) {
 
 // 디버그: 콘솔에서 상태 보기
 window.__tennis = {
-  game, view, settings, board, onSwing, startGame, endGame, backToLobby, toGame, pointLabels, statusCall, lobbyPlayers, fastForward,
-  SLOW, WINDOW, LEVEL, slowOn, level: () => (game.match ? game.match.diff : settings.difficulty())
+  game, view, settings, board, startGame, endGame, backToLobby, toGame, pointLabels, statusCall, lobbyPlayers, fastForward,
+  WINDOW, LEVEL, level: () => (game.match ? game.match.diff : settings.difficulty())
 };

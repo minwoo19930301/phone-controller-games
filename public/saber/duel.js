@@ -1,10 +1,10 @@
 // 로봇 검투 모드: 선수마다 자기 칸(스테이션)에서 로봇 검객 한 대와 1:1 로 싸웁니다.
 //
-// 흐름: 로봇이 칼을 들어 올리며(예고) 어느 쪽으로 벨지 빛 줄과 화면 화살표·폰 글자로 보여 줍니다 → 휙 벱니다(슬로우)
+// 흐름: 로봇이 칼을 들어 올리며(예고) 어느 쪽으로 벨지 빛 줄과 화면 화살표·폰 글자로 보여 줍니다 → 휙 벱니다
 //   → 맞는 쪽으로 칼을 대고 있었으면(막기) 칼끼리 부딪혀 불꽃·번쩍·진동, 로봇이 비틀거립니다(빈틈)
 //   → 빈틈 동안 휘두르면(베기) 로봇 체력이 깎입니다. 못 막으면 내 체력이 깎입니다.
 // 판정은 큰 방향만 봅니다(칼끝이 왼쪽/오른쪽으로 기울었나, 눕혔나, 세웠나, 휘둘렀나). 정확한 각도는 조금만 봅니다.
-// 시간 창·로봇 속도·연속 공격·체력은 난이도(DUEL_LEVEL)로 정합니다. 로봇 동작은 경기 시간(슬로우 반영), 판정 창은 실제 시간(ms)입니다.
+// 시간 창·로봇 속도·연속 공격·체력은 난이도(DUEL_LEVEL)로 정합니다. 로봇 동작은 경기 시간, 판정 창은 실제 시간(ms)입니다.
 import * as THREE from 'three';
 import { makeRobot, makeTelegraph, POSES, ROBOT_Z, R_BLADE, R_HILT, copyPose, mixPose, pose as mkPose } from './robot.js';
 import { HILT, ENEMY } from './models.js';
@@ -17,17 +17,17 @@ export const DUEL_LEVEL = {
   easy: {
     tel: 1.6, telCombo: 1.05, swing: 0.26, gap: [1.9, 2.8], combos: [1, 1, 1, 2], kinds: { left: 1, right: 1, overhead: 0, thrust: 0 },
     side: 4, over: 38, center: 52, hold: 0, pre: 700, post: 300, swingParry: 'any', zk: 0.5, blockCd: 900,
-    open: 2.2, maxHits: 3, robotHp: 100, dmgIn: 6, dmgOut: 20, strikeMin: 160, slow: 0.4, botFail: 0.05
+    open: 2.2, maxHits: 3, robotHp: 100, dmgIn: 6, dmgOut: 20, strikeMin: 160, botFail: 0.05
   },
   normal: {
     tel: 1.45, telCombo: 0.95, swing: 0.24, gap: [1.7, 2.6], combos: [1, 1, 1, 2], kinds: { left: 1, right: 1, overhead: 0, thrust: 0 },
     side: 8, over: 44, center: 46, hold: 0, pre: 520, post: 220, swingParry: 'any', zk: 0.7, blockCd: 700,
-    open: 1.8, maxHits: 3, robotHp: 100, dmgIn: 10, dmgOut: 15, strikeMin: 220, slow: 0.5, botFail: 0.1
+    open: 1.8, maxHits: 3, robotHp: 100, dmgIn: 10, dmgOut: 15, strikeMin: 220, botFail: 0.1
   },
   hard: {
     tel: 0.74, telCombo: 0.48, swing: 0.18, gap: [0.6, 1.25], combos: [1, 2, 2, 3], kinds: { left: 3, right: 3, overhead: 2, thrust: 2 },
     side: 26, over: 60, center: 0, hold: 110, pre: 240, post: 90, swingParry: 'thrust', chainParry: true, zk: 1, blockCd: 450,
-    open: 0.95, maxHits: 2, robotHp: 120, dmgIn: 16, dmgOut: 12, strikeMin: 320, slow: 0.62, botFail: 0.16
+    open: 0.95, maxHits: 2, robotHp: 120, dmgIn: 16, dmgOut: 12, strikeMin: 320, botFail: 0.16
   }
 };
 // 막기 카드는 한 줄(큰 글자)만 보입니다.
@@ -124,7 +124,7 @@ export function createDuel(ctx) {
     return T;
   }
 
-  // ctx.tune(P, lv): 인원 보정(한 공간이면 슬로우 없음·판정 창 넓힘, 8명부터 한 단계 위). 없으면 표 그대로.
+  // ctx.tune(P, lv): 인원 보정(한 공간이면 판정 창 넓힘, 8명부터 한 단계 위). 없으면 표 그대로.
   const tuned = (P, level) => {
     const lv = DUEL_LEVEL[level] || DUEL_LEVEL.normal;
     return ctx.tune ? ctx.tune(P, lv) : lv;
@@ -141,11 +141,14 @@ export function createDuel(ctx) {
     R.state.power = 0;
     R.state.trailInit = false;
     R.root.position.set(P.sx, 0, ROBOT_Z - (o.walk === false ? 0 : 2.8));
+    const core = o.core || {hp:lv.robotHp, max:lv.robotHp};
     const D = {
-      R, tel, level, lv, hp: lv.robotHp, max: lv.robotHp, hpShown: lv.robotHp, name: ROBOT_NAMES[P.station] || 'KR-00',
+      R, tel, level, lv, max:core.max, hpShown:core.hp, name:o.core ? 'VOLT 01' : ROBOT_NAMES[P.station] || 'KR-00',
+      get hp(){ return core.hp; },
+      set hp(n){ core.hp = n; },
       state: o.walk === false ? 'guard' : 'enter', t: 0, dur: o.walk === false ? 1.2 : 2.3, kind: null, attackId: 0, comboLeft: 0, comboN: 0,
       pose: copyPose(o.walk === false ? POSES.guard : POSES.carry), out: copyPose(POSES.guard), anim: null, impact: null,
-      powerT: o.walk === false ? 1 : 0, hurtK: 0, hurtSide: 1, shake: 0, eyeFlash: 0, coreK: 0, stopUntil: 0,
+      powerT: o.walk === false ? 1 : 0, hurtK: 0, hurtSide: 1, shake: 0, eyeFlash: 0, coreK: 0,
       hist: [], lastPoseAt: 0, impactReal: 0, openStartReal: 0, openUntilG: 0, hits: 0, lastBlockAt: 0, blockHints: 0,
       lastKinds: [], telA: 0, telProg: 0, walkPh: 0, downAt: 0, downT: 0, result: null, botPlan: null, botSwings: 0, botNextSwing: 0,
       lastSpark: 0, stagger: 'left', strikeT: 0
@@ -216,7 +219,7 @@ export function createDuel(ctx) {
     D.telA = 0;
     if (!P.demo) {
       sfx.windup(D.kind, dur);
-      const ms = Math.round((dur + lv.swing / lv.slow) * 1000);
+      const ms = Math.round((dur + lv.swing) * 1000);
       ctx.send('cue', { kind: 'duel', dir: D.kind, ms, n: D.comboN, of: D.comboN + D.comboLeft + 1 }, P.slot);
     }
   }
@@ -323,10 +326,7 @@ export function createDuel(ctx) {
     view.flash(C, P.color, 0.55, 0.42, 'ring', 2.6);
     D.shake = 1;
     D.telA = 0;
-    if (P.demo) {
-      D.stopUntil = now + 60;
-    } else {
-      D.stopUntil = now + 150;
+    if (!P.demo) {
       P.parries += 1;
       P.score += PARRY_PTS;
       P.streak += 1;
@@ -380,7 +380,6 @@ export function createDuel(ctx) {
       D.state = 'victory';
       D.comboLeft = 0;
       to(D, POSES.victory, 0.9);
-      sfx.lose();
     } else {
       ctx.hudCall(P, tr('베였어요'), tr('체력 {hp}', { hp: Math.ceil(P.hp) }), 'bad', 700);
     }
@@ -391,9 +390,9 @@ export function createDuel(ctx) {
   function onStrike(P, D, sw, now) {
     const lv = L(P);
     D.hits += 1;
-    const sp = clamp((sw.speed - 300) / 900, 0, 1);
+    const sp = clamp((sw.speed - 200) / 700, 0, 1);
     const mult = [1, 1.1, 1.25][Math.min(2, D.hits - 1)];
-    const dmg = Math.round(lv.dmgOut * (0.85 + 0.3 * sp) * mult);
+    const dmg = Math.round(lv.dmgOut * (0.48 + 0.87 * sp) * mult);
     D.hp = Math.max(0, D.hp - dmg);
     D.hurtK = 1;
     D.hurtSide = Math.random() < 0.5 ? -1 : 1;
@@ -411,7 +410,6 @@ export function createDuel(ctx) {
       P.score += pts;
       P.streak += 1;
       P.bestStreak = Math.max(P.bestStreak, P.streak);
-      sfx.slash(D.hits);
       ctx.hudFx(P, 'dmg', { dmg, hits: D.hits });
       ctx.hudCall(P, D.hits >= 2 ? tr('{n}연타!', { n: D.hits }) : tr('베기!'), `+${pts}`, D.hits >= 2 ? 'streak' : 'good', 650);
       ctx.send('hit', { kind: 'strike', n: D.hits }, P.slot);
@@ -432,15 +430,8 @@ export function createDuel(ctx) {
     D.comboLeft = 0;
     to(D, POSES.down, 1.4, easeOut);
     if (P.demo) return;
-    const left = Math.max(0, ctx.timeLeft());
-    P.result = 'win';
-    P.winAt = ctx.elapsed();
-    const bonus = 300 + left * 4 + Math.ceil(P.hp) * 2;
-    P.score += bonus;
     sfx.robotDown();
-    ctx.onWin(P, bonus);
-    ctx.send('hit', { kind: 'win' }, P.slot);
-    ctx.pushState(true);
+    ctx.onWin();
   }
 
   function robotBlocks(P, D, now) {
@@ -469,13 +460,12 @@ export function createDuel(ctx) {
     while (D.hist.length > 140) D.hist.shift();
   }
 
-  function update(P, dtG, dtR, now, active) {
+  function update(P, dtR, now, active) {
     const D = P.duel;
     if (!D) return;
     const lv = L(P);
     sample(P, D);
-    D.t += dtG;
-    // 공통: 슬로우 중 칼 휘두름 처리
+    D.t += dtR;
     const swings = P.swings;
     switch (D.state) {
       case 'enter': {
@@ -483,7 +473,7 @@ export function createDuel(ctx) {
         const u = clamp(D.t / D.dur, 0, 1);
         const e = easeIO(u);
         D.R.root.position.z = ROBOT_Z - 2.8 * (1 - e);
-        D.walkPh += dtG * 7.2 * (u < 1 ? 1 : 0);
+        D.walkPh += dtR * 7.2 * (u < 1 ? 1 : 0);
         const amp = u < 0.98 ? 1 : 0;
         D.R.w.lift[0] = Math.max(0, Math.sin(D.walkPh)) * 0.08 * amp;
         D.R.w.lift[1] = Math.max(0, -Math.sin(D.walkPh)) * 0.08 * amp;
@@ -535,7 +525,6 @@ export function createDuel(ctx) {
           D.impact = copyPose(POSES.hit[D.kind]);
           aimContact(P, D);
           D.anim = { from: copyPose(D.pose), to: D.impact, t: 0, dur: lv.swing, ease: easeIn };
-          if (!P.demo) sfx.robotSwing(D.kind);
         }
         break;
       case 'strike':
@@ -611,14 +600,14 @@ export function createDuel(ctx) {
         break;
     }
     if (!P.duel) return;
-    animate(P, P.duel, dtG, dtR, now);
+    animate(P, P.duel, dtR, now);
   }
 
   // 자세 보간 + 숨쉬기·흔들림·맞은 반동을 더해 몸에 적용합니다.
-  function animate(P, D, dtG, dtR, now) {
+  function animate(P, D, dtR, now) {
     const a = D.anim;
     if (a) {
-      a.t += dtG;
+      a.t += dtR;
       const u = clamp(a.t / a.dur, 0, 1);
       mixPose(a.from, a.to, a.ease(u), D.pose);
       if (u >= 1 && a.to !== D.impact) D.anim = null;
@@ -642,7 +631,7 @@ export function createDuel(ctx) {
       o.pel[2] += 0.02;
       o.g[2] += 0.02;
     }
-    D.hurtK = Math.max(0, D.hurtK - dtG * 2.6);
+    D.hurtK = Math.max(0, D.hurtK - dtR * 2.6);
     if (D.hurtK > 0) {
       const k = Math.sin(D.hurtK * Math.PI * 0.5);
       o.ch[0] -= 0.22 * k;
@@ -681,15 +670,6 @@ export function createDuel(ctx) {
       D.telA = Math.max(0, D.telA - dtR * 5);
       D.tel.set(D.kind, 1, D.telA, now / 1000, P.sx);
     } else D.tel.hide();
-  }
-
-  // 슬로우: 로봇이 휙 벨 때와 칼이 부딪힌 순간(잠깐 멈춤)
-  function slowTarget(P, now) {
-    const D = P.duel;
-    if (!D || P.down) return 1;
-    if (now < D.stopUntil) return 0.05;
-    if (D.state === 'strike' || D.state === 'contact') return P.demo ? 0.6 : L(P).slow;
-    return 1;
   }
 
   // ---------- 봇·대기실 시연 ----------
@@ -746,17 +726,15 @@ export function createDuel(ctx) {
     };
   }
 
-  /** 시간이 다 됐을 때: 아직 결판이 안 난 사람은 남은 체력 비율로 판정합니다. */
-  function timeUp(P) {
+  function finishTeam(P, win, now) {
     const D = P.duel;
     if (!D) return;
-    if (!P.result) P.result = P.down ? 'ko' : P.hp / 100 >= D.hp / D.max ? 'tw' : 'tl';
-    if (D.state !== 'down' && D.state !== 'victory') {
-      D.state = 'end';
-      D.comboLeft = 0;
-      to(D, P.result === 'tl' ? POSES.victory : POSES.salute, 0.7);
-    }
     D.telA = 0;
+    D.comboLeft = 0;
+    D.t = 0;
+    D.state = win ? 'down' : 'end';
+    if (win) D.downAt = now;
+    to(D, win ? POSES.down : POSES.victory, win ? 1.4 : .7, easeOut);
   }
   /** 경기가 끝나 칼을 끕니다. */
   function retract(P) {
@@ -765,7 +743,7 @@ export function createDuel(ctx) {
   }
 
   return {
-    setup, clear, update, slowTarget, botThink, hudState, timeUp, retract,
+    setup, clear, update, botThink, hudState, finishTeam, retract,
     robots, levels: DUEL_LEVEL,
     /** 시험용: 지금 바로 그 방향으로 공격 */
     force(P, kind) {
@@ -776,7 +754,7 @@ export function createDuel(ctx) {
       if (kind && POSES.wind[kind]) {
         D.kind = kind;
         to(D, POSES.wind[kind], D.dur * 0.72, easeOut);
-        if (!P.demo) ctx.send('cue', { kind: 'duel', dir: kind, ms: Math.round((D.dur + L(P).swing / L(P).slow) * 1000), n: 0, of: 1 }, P.slot);
+        if (!P.demo) ctx.send('cue', { kind: 'duel', dir: kind, ms: Math.round((D.dur + L(P).swing) * 1000), n: 0, of: 1 }, P.slot);
       }
       return true;
     },

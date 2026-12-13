@@ -1,5 +1,5 @@
 // Offsets match scripts/seoul/bake-impacts.mjs. One decode per audio context.
-const kinds=['spark','prism','pulse','frost','arc','gravity','star','bloom','contact']
+const kinds=['spark','prism','pulse','frost','arc','gravity','star','bloom','contact','aurora']
 const seconds=1.3
 const buffers=new WeakMap()
 function load(ctx){
@@ -56,7 +56,7 @@ export function createArenaImpacts(ctx,output){
   if(index<0||level<=0)return
   const rate=[1,.965,1.043,.987,1.018][sequence++%5]
   play(index,time,level,pan,rate)
-  if(hit)play(kinds.length-1,time+.062,level*.61,pan*.65,rate*.95)
+  if(hit)play(kinds.indexOf('contact'),time+.062,level*.61,pan*.65,rate*.95)
  }
  impact.stop=()=>{for(const voice of voices)voice.cancel(ctx.currentTime)}
  impact.ready=load(ctx).then(b=>{bank=b;return true},()=>false)

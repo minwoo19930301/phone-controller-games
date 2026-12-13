@@ -1,5 +1,5 @@
 // 화면 분할 HUD: 칸마다 선수 배지(점수·체력·연속 막기), 웨이브 표시, 판정 글자, 득점 알림, 피격 번쩍임,
-// 슬로우 연출(비네트·채도), 화면 밖에서 충전 중인 드론 방향 화살표, 쓰러짐/끝 배너. 글자 크기는 칸 크기에 맞춰 줄어듭니다.
+// 화면 밖에서 충전 중인 드론 방향 화살표, 쓰러짐/끝 배너. 글자 크기는 칸 크기에 맞춰 줄어듭니다.
 // 로봇 검투에서는 로봇 체력 띠, 공격 예고(방향 화살표 + 남은 시간), 빈틈 시간, 칼 부딪힘 번쩍임, 피해 숫자를 더 그립니다.
 
 import { t as tr } from '/common/i18n.js';
@@ -27,7 +27,6 @@ export function createHud(root) {
   function playerCell(v) {
     const c = el('div', 'vp');
     c.style.setProperty('--c', v.color);
-    const fx = el('div', 'fx');
     const hurt = el('div', 'hurt');
     const arrows = el('div', 'arrows');
     const arrowEls = [];
@@ -46,7 +45,6 @@ export function createHud(root) {
       `<div class="hp"><div class="hp-k">체력</div><div class="hp-bar">${segs}</div></div>` +
       '<div class="streak"><b>0</b><span>연속</span></div>';
     const wave = el('div', 'wave', '<span>WAVE <b class="wn">1</b></span><b class="tm">1:30</b>');
-    const slow = el('div', 'slowtag', '<i></i>SLOW');
     const call = el('div', 'call', '<b></b><span></span>');
     const toast = el('div', 'toast', '<b></b><span></span>');
     const banner = el('div', 'banner', '<b></b><span></span><em></em>');
@@ -59,9 +57,9 @@ export function createHud(root) {
     const open = el('div', 'openx', '<b>지금 베기!</b><span></span><div class="o-bar"><i></i></div><div class="o-pips"></div>');
     const clash = el('div', 'clashfx');
     const dmg = el('div', 'dmgs');
-    c.append(fx, hurt, clash, arrows, badge, wave, rhp, warn, open, dmg, slow, call, toast, banner, note, hint);
+    c.append(hurt, clash, arrows, badge, wave, rhp, warn, open, dmg, call, toast, banner, note, hint);
     return {
-      el: c, kind: 'player', fx, hurt, arrowEls, badge, wave, slow, call, toast, banner, note, hint, rhp, warn, open, clash, dmg,
+      el: c, kind: 'player', hurt, arrowEls, badge, wave, call, toast, banner, note, hint, rhp, warn, open, clash, dmg,
       score: badge.querySelector('.score'), segs: [...badge.querySelectorAll('.hp-bar i')], streak: badge.querySelector('.streak'),
       timers: {}, last: {}
     };
@@ -225,16 +223,6 @@ export function createHud(root) {
       const c = cell(i);
       if (!isP(c)) return;
       flashOn(c, 'hurt', 420);
-    },
-    // 슬로우 연출 세기(0~1)
-    slow(i, amt) {
-      const c = cell(i);
-      if (!isP(c)) return;
-      const a = Math.round(amt * 100) / 100;
-      if (c.last.slow === a) return;
-      c.last.slow = a;
-      c.fx.style.opacity = String(a);
-      c.slow.classList.toggle('on', a > 0.35);
     },
     /** list: [{ x, y, ang(라디안, 화면 기준), hot(0~1) }] — 칸 가장자리 위치 */
     arrows(i, list) {

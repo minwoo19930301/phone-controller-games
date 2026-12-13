@@ -4,12 +4,12 @@ import { speaker } from '/common/sound-output.js';
 // 좌표는 '준비' 때 정한 기준축으로 보냅니다: r = 내 오른쪽, u = 위, f = 화면이 TV 를 보던 방향.
 // 스윙 판별: 회전 속도(rotationRate) 최고값 = 세기, 세계 좌표 가속의 위아래 성분 = 탑스핀(위)/슬라이스(아래),
 // 맞는 순간 화면이 TV 쪽이면 포핸드, 반대면 백핸드.
-// 공통 모듈: 난이도·슬로우(phone-settings), 원할 때만 하는 연습(tutorial), 진동·번쩍임(haptics), 센서 권한(motion).
+// 공통 모듈: 난이도(phone-settings), 원할 때만 하는 연습(tutorial), 진동·번쩍임(haptics), 센서 권한(motion).
 // 기준축(자세)은 '준비'를 누를 때와 경기가 시작될 때 알아서 잡습니다. 따로 맞추는 단계는 없고, '다시 맞추기'만 선택입니다.
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
-import { requestMotionPermission } from '/common/motion.js';
+import { requestMotionPermission, hasRotation, waitForRotation } from '/common/motion.js';
 import { createSamples } from '/common/samples.js';
 import '/tennis/i18n.js';
 import { t as T, mountSwitcher } from '/common/i18n.js';
@@ -50,14 +50,8 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
   const CAL_GUARD_MS = 250; // 자세를 맞춘 직후 흔들림은 스윙으로 보지 않습니다
   const STILL_DPS = 40; // 이보다 느리게 이 시간 동안 가만히 있으면 그 자세를 기준으로 삼습니다(준비 전에 기준이 없을 때)
   const STILL_MS = 500;
-  const SENSOR_WAIT_MS = 1500; // 이 시간 안에 동작 센서 값이 없으면 버튼 모드
 
   const SPIN_NAME = { none: '플랫', top: '탑스핀', slice: '슬라이스' };
-  const PRESETS = {
-    none: { power: 0.75, spin: 'none', spinAmt: 0 },
-    top: { power: 0.8, spin: 'top', spinAmt: 0.8 },
-    slice: { power: 0.6, spin: 'slice', spinAmt: 0.75 }
-  };
 
   let token = null;
   try { token = localStorage.getItem('pcg-token'); } catch (e) {}
@@ -73,8 +67,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     (volatile ? socket.volatile : socket).emit('c2d', { event, data });
     return true;
   }
-  const isTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
-  // 큰 화면이 보내는 진동(공에 맞았을 때 확인), 난이도·슬로우 알약과 질문 카드(준비는 슬로우를 정할 때까지 막힘)
+  // 큰 화면이 보내는 진동(공에 맞았을 때 확인), 난이도 설정
   haptics.listen(socket, { slot: () => me && me.slot });
   const ps = createPhoneSettings();
   ps.attach(socket);
@@ -86,19 +79,15 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
   let mode = 'start'; // start | connecting | msg | wait | cal | count | play | idle
   let gotOri = false;
   let gotMotion = false;
-  let fallback = false;
-  let permDenied = false;
   let pendingCal = false;
   let basisAuto = false; // 기준축을 알아서 잡았는지(true 면 경기 시작 때 한 번 더 잡습니다)
   let noRoomTries = 0;
-  let cueHand = 'fore'; // 큰 화면이 알려 준 다음 타구 손(버튼 모드에서 씀)
-  let forceBack = false;
   let readySt = null; // 서버의 모두 준비 현황 { ready, players, away, need }
 
   function show(id) {
     for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id);
     // 경기 중 '다시 맞추기'는 어려움에서만(실수로 누르지 않게). 나머지는 대기실에서
-    $('btnRecal').classList.toggle('hidden', !(id === 'vPlay' && gotOri && !fallback && ps.difficulty() === 'hard'));
+    $('btnRecal').classList.toggle('hidden', !(id === 'vPlay' && gotOri && ps.difficulty() === 'hard'));
   }
   function message(t, b) {
     mode = 'msg';
@@ -110,9 +99,14 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     $('banner').textContent = text || '';
     $('banner').classList.toggle('hidden', !text);
   }
-  function sensorHelp() {
-    message('동작 센서를 쓸 수 없어요',
-      'iPhone: Safari를 닫고 QR을 다시 찍어 허용해 주세요.\nAndroid: 주소창 자물쇠 → 동작 센서 허용');
+  function sensorHelp(reason) {
+    mode = 'start';
+    const note = $('motionNote');
+    note.textContent = T(reason);
+    note.classList.remove('hidden');
+    $('btnStart').disabled = false;
+    $('btnStart').textContent = T('센서 다시 확인');
+    show('vStart');
   }
 
   // ---------- 작은 벡터·사원수 계산 ----------
@@ -187,7 +181,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     while (oriBuf.length && oriBuf[0].t < t - 400) oriBuf.shift();
     if (!gotOri) {
       gotOri = true;
-      sensorsChanged();
+      render();
     }
     // 경기 중에만 약 40Hz 로 보냅니다(라켓이 폰을 따라 움직임).
     if (basis && state.phase === 'playing' && mode === 'play' && t >= nextPoseAt) {
@@ -198,14 +192,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
 
   function onMotion(e) {
     const rr = e.rotationRate;
-    if (!rr || (rr.alpha == null && rr.beta == null && rr.gamma == null)) return;
+    if (!hasRotation(e)) return;
     const t = evTime(e);
     motCount += 1;
-    if (!gotMotion) {
-      gotMotion = true;
-      fallback = false;
-      sensorsChanged();
-    }
     // 스윙 세기는 회전 속도(자이로)로 잽니다. 방향 표본 차이로 재면 iPhone 에서 두 배로 튑니다.
     const rot = Math.hypot(rr.alpha || 0, rr.beta || 0, rr.gamma || 0);
     const ag = e.accelerationIncludingGravity;
@@ -250,7 +239,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
       lastTrig = t;
       armed = false;
       weakPeak = 0;
-      swingWin = { t0: t };
+      swingWin = { t0: t, mode, practice: tut.isRunning() };
       setTimeout(finishSwing, WINDOW_MS);
     } else if (mode === 'play' && state.phase === 'playing') {
       // 아무 반응이 없던 동작을 알려 줍니다: 너무 작게 휘둘렀거나, 직전 스윙 직후라 막혔을 때
@@ -285,15 +274,14 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
   let lastSwing = null;
 
   function canSwing(t) {
-    if (!me) return false;
-    if (mode === 'start' || mode === 'connecting' || mode === 'count') return false;
+    if (!me || !gotMotion || (mode !== 'play' && mode !== 'wait') || document.hidden) return false;
     return t - calAt > CAL_GUARD_MS;
   }
 
   function finishSwing() {
     const w = swingWin;
     swingWin = null;
-    if (!w) return;
+    if (!w || w.mode !== mode || w.practice !== tut.isRunning() || !canSwing(w.t0)) return;
     const t0 = w.t0;
     const all = motBuf.filter((m) => m.t >= t0 - PRE_MS && m.t <= t0 + WINDOW_MS + 8);
     if (!all.length) return;
@@ -306,11 +294,13 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     for (const m of all) accPeak = Math.max(accPeak, m.acc);
     const hasAcc = all.some((m) => m.accOk);
     const T = th();
-    const rotN = clamp01((rotPeak - T.trig) / (T.full - T.trig));
+    // 손목 회전 속도가 주 신호입니다. 가속도계가 튀어도 약한 스윙이 강타로 바뀌지 않게 합니다.
+    const rate = (rotPeak - T.trig) / (T.full - T.trig);
+    const rotN = clamp01(rate);
     const accN = clamp01(accPeak / ACC_FULL);
-    const power = clamp(0.15 + 0.85 * (hasAcc ? 0.65 * rotN + 0.35 * accN : rotN), 0.1, 1);
-    // 만점을 넘는 힘(너무 세게 휘두름): 회전 속도를 자르지 않고 잽니다. 1.25 를 넘으면 큰 화면에서 홈런(아웃)입니다.
-    const raw = Math.max(power, 0.15 + 0.85 * Math.max(0, (rotPeak - T.trig) / (T.full - T.trig)));
+    const x = hasAcc ? rotN + .12 * clamp(accN - rotN, -.3, .3) : rotN;
+    const power = x * x * (3 - 2 * x);
+    const raw = Math.max(power, rate);
 
     const b = basis || (ori ? makeBasis(ori.top, ori.face) : null);
 
@@ -356,7 +346,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     const data = {
       power: round(power, 3),
       raw: round(raw, 3),
-      ago: Math.max(0, Math.round(performance.now() - t0)),
+      ago: Math.max(0, Math.round(performance.now() - peak.t)),
       rtt: Math.round(rtt()),
       spin,
       spinAmt: round(spinAmt, 2),
@@ -368,7 +358,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     deliverSwing(data, peak.t);
   }
 
-  // 센서 스윙과 버튼 스윙이 같은 길로 나갑니다. hitAt = 공을 맞히는 순간(performance.now 기준)
+  // hitAt은 회전이 가장 빨랐던 순간입니다.
   function deliverSwing(data, hitAt) {
     lastSwing = { data, at: performance.now() };
     swish(data.power);
@@ -378,7 +368,10 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
       return;
     }
     const live = state.phase === 'playing' && myInfo();
-    if (live) send('swing', data);
+    if (live) {
+      send('swing', data);
+      $('forceBar').style.transform = 'scaleX(' + data.power + ')';
+    }
     // 스윙을 잡자마자 가볍게 한 번(지연 없음). 공에 맞으면 큰 화면이 확인 진동을 한 번 더 보냅니다.
     if (mode === 'play') haptics.hit(0.25 + 0.35 * data.power);
     else haptics.tick({ noFlash: true });
@@ -400,14 +393,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     const pw = T('힘 {p}%', { p: Math.round(d.power * 100) });
     return ps.difficulty() === 'hard' ? `${T(d.hand === 'back' ? '백핸드' : '포핸드')} · ${T(SPIN_NAME[d.spin] || '플랫')} · ${pw}` : pw;
   }
-  function presetSwing(kind) {
-    // 쉬움·보통은 스핀 버튼도 평범한 스윙으로(스핀은 어려움에서만)
-    const p = PRESETS[ps.difficulty() === 'hard' ? kind : 'none'];
-    if (!p) return;
-    const hand = forceBack ? 'back' : cueHand === 'back' ? 'back' : 'fore';
-    deliverSwing({ power: p.power, ago: 0, rtt: Math.round(rtt()), spin: p.spin, spinAmt: p.spinAmt, hand, aim: 0 }, performance.now());
-  }
-
   // ---------- 서버까지 왕복 시간 ----------
   const rtts = [];
   function measureRtt() {
@@ -556,7 +541,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
   }
   // 알아서 잡기(소리·진동 없음). 직접 맞춘 기준축은 준비 때 덮어쓰지 않습니다.
   function autoBasis(force) {
-    if (!gotOri || fallback || !ori) return;
+    if (!gotOri || !ori) return;
     if (basis && !basisAuto && !force) return;
     setBasisNow(true);
   }
@@ -632,7 +617,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
   }
   function showPlay() {
     mode = 'play';
-    paintPads();
     idleOrb();
     show('vPlay');
   }
@@ -647,7 +631,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
       chips.push([info.mates && info.mates.length ? '복식' : '단식', info.mates && info.mates.length ? teamLabel(info) : '']);
       chips.push(['상대', info.opps ? info.opps.join('·') : 'CPU']);
     }
-    if (fallback) chips.push(['조작', '버튼']);
     const btn = $('btnGo');
     btn.style.display = '';
     const ready = iAmReady();
@@ -670,7 +653,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     }
     paintWho(phase !== 'playing');
     setChips(chips, 'waitChips');
-    const canCal = gotOri && !fallback;
+    const canCal = gotOri;
     $('btnCalLobby').classList.toggle('hidden', !canCal);
     const p = $('practice');
     const recent = lastSwing && performance.now() - lastSwing.at < 4000;
@@ -702,25 +685,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     }
     showWait(info);
   }
-  // 큰 '치기' 버튼은 센서가 있어도 늘 쓸 수 있습니다. 스핀 버튼과 손 고르기는 어려움에서만 나옵니다.
-  function paintPads() {
-    const hard = ps.difficulty() === 'hard';
-    $('spinPads').classList.toggle('hidden', !hard);
-    $('hands').classList.toggle('hidden', !hard);
-    $('fallbackHint').textContent = fallbackReason();
-    $('fallbackHint').classList.toggle('hidden', !fallback);
-  }
-  function fallbackReason() {
-    if (!fallback) return '';
-    if (!window.isSecureContext) return '센서가 꺼져 있어요. 버튼으로 쳐요.';
-    if (permDenied) return '동작 허용이 거절됐어요. 버튼으로 쳐요.';
-    return '센서가 없어요. 버튼으로 쳐요.';
-  }
-  function sensorsChanged() {
-    if (mode === 'play') paintPads();
-    render();
-  }
-
   // ---------- 소켓 ----------
   const join = () => socket.emit('join', { role: 'controller', room: ROOM, token });
   socket.on('connect', () => {
@@ -782,6 +746,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
       // 경기가 시작되는 지금 쥔 자세를 기준으로(직접 맞춘 기준축은 그대로 둡니다)
       if (!basis || basisAuto) autoBasis(true);
       $('resT').textContent = '';
+      $('forceBar').style.transform = 'scaleX(0)';
       $('resT').className = 't';
       setChips([]);
       cueOn = false;
@@ -793,8 +758,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
 
   socket.on('cue', (c) => {
     c = c || {};
-    if (c.hand === 'fore' || c.hand === 'back') cueHand = c.hand;
-    if (c.kind === 'serve') cueHand = 'fore';
     const orb = $('orb');
     if (c.stage === 'ready') {
       // 서브 차례 예고(아직 '지금'은 아님)
@@ -807,7 +770,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     cueOn = true;
     clearTimeout(cueTimer);
     if (c.stage === 'soon') {
-      // 슬로우가 걸린 순간의 예고입니다. 타점은 아직 약 1.2초 뒤라 휘두르라고 하지 않습니다.
+      // 타점에 앞서 준비 자세를 잡도록 알려 줍니다.
       // '지금!'(stage 'now')이 오지 않고 끝나면 result 가 지우고, 그것도 없으면 시간이 지나 지웁니다.
       cueStage = 'soon';
       cueTimer = setTimeout(clearCue, CUE_MS + 1500);
@@ -853,25 +816,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
 
   // ---------- 연습(튜토리얼) ----------
   // 저절로 시작하지 않습니다. 대기실의 '튜토리얼 다시 하기' 링크를 눌렀을 때만 2단계(한 줄씩).
-  // 판정은 경기와 같은 스윙 감지기(finishSwing)의 값으로 합니다. 단계 안의 '치기' 버튼으로도 할 수 있습니다.
-  const TUT_PAD_LABEL = { now: '치기' };
-  function tutSwing() {
-    audio();
-    deliverSwing({ power: 0.75, ago: 0, rtt: Math.round(rtt()), spin: 'none', spinAmt: 0, hand: 'fore', aim: 0 }, performance.now());
-  }
-  // 단계 안에 큰 '치기' 버튼을 붙입니다(센서가 있어도 쓸 수 있음).
-  function tutPads(stage) {
-    const wrap = document.createElement('div');
-    wrap.innerHTML = `<div class="tut-pads"><button type="button" data-k="now">${TUT_PAD_LABEL.now}</button></div>`;
-    wrap.addEventListener('pointerdown', (e) => {
-      const b = e.target.closest('button[data-k]');
-      if (!b) return;
-      e.preventDefault();
-      tutSwing();
-    });
-    stage.appendChild(wrap);
-    return () => wrap.remove();
-  }
   // 타이밍 연습: 원이 공으로 닫히는 순간(큰 화면의 링과 같음) 휘두릅니다. 허용 폭은 난이도를 따릅니다.
   const RING = { cycle: 1900, close: 1350, t0: 0 };
   const tutTol = () => ps.pick({ easy: 450, normal: 300, hard: 150 });
@@ -886,7 +830,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
       `<g><circle r="17" fill="#d9f24a"/><path d="M-12 -11c7 4 9 13 5 22M12 -11c-7 4-9 13-5 22" fill="none" stroke="#f7ffd0" stroke-width="2.4" stroke-linecap="round"/></g>` +
       `</svg><div class="mark"></div><div class="tag">기다려요</div></div>`;
     stage.appendChild(box);
-    const pads = tutPads(stage);
     const ring = box.querySelector('.ring');
     const tag = box.querySelector('.tag');
     RING.t0 = performance.now();
@@ -913,7 +856,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     loop();
     return () => {
       cancelAnimationFrame(raf);
-      if (pads) pads();
       box.remove();
     };
   }
@@ -940,7 +882,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     socket,
     title: '처음이라 연습해 봐요',
     steps: [
-      { title: '아무 쪽으로나 휘둘러요', waitFor: 'swing', hint: '휘둘러요', check: () => true, render: tutPads },
+      { title: '아무 쪽으로나 휘둘러요', svg: 'swing', waitFor: 'swing', hint: '휘둘러요', check: () => true },
       { title: '링이 닫힐 때 휘둘러요', waitFor: 'swing', count: 2, hint: '링이 닫힐 때 두 번', okText: '타이밍 좋아요!', check: timingCheck, render: timingStage }
     ]
   });
@@ -965,34 +907,37 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     // 화면 꺼짐 방지와 권한 요청은 탭 안에서 await 전에 바로 불러야 iPhone 에서 통합니다.
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
     audio();
-    // 동작 권한은 한 번에(motion.js). 센서 없는 PC 는 거절이 아니라 '지원 안 함'이라 버튼으로 계속합니다.
-    permDenied = (await requestMotionPermission()) === 'denied';
-    window.addEventListener('deviceorientation', onOrientation);
-    window.addEventListener('devicemotion', onMotion);
-    // 폰에서 거절되면 켜는 법을 안내합니다. 센서 없는 PC 는 버튼으로 계속합니다.
-    // https 가 아니면 iPhone 은 묻지도 않고 거절합니다. 안내로는 풀 수 없으니 그대로 들어가 버튼 모드로 칩니다.
-    if (permDenied && isTouch && !DEBUG && window.isSecureContext) {
-      sensorHelp();
-      return;
-    }
+
     if (!ROOM) {
       message('방 코드가 없습니다', '큰 화면의 QR을 찍어 주십시오.');
       return;
     }
-    $('msgT').textContent = '들어가는 중…';
-    $('msgB').textContent = '큰 화면과 연결하고 있습니다.';
+    if (!window.isSecureContext) {
+      sensorHelp('이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.');
+      return;
+    }
+    const permission = await requestMotionPermission();
+    if (permission === 'denied') {
+      sensorHelp('브라우저에서 이 사이트의 동작 및 방향 접근을 허용한 뒤 다시 확인해 주세요.');
+      return;
+    }
+    if (permission !== 'granted' || !window.DeviceMotionEvent) {
+      sensorHelp('회전 센서를 지원하는 폰에서 QR을 다시 찍어 주세요.');
+      return;
+    }
+    $('msgT').textContent = T('동작 센서 확인 중…');
+    $('msgB').textContent = T('폰을 살짝 기울여 주세요.');
     show('vMsg');
+    if (!await waitForRotation()) {
+      sensorHelp('회전값이 없어요. 동작 센서 권한을 확인하고 폰을 살짝 기울여 주세요.');
+      return;
+    }
+    gotMotion = true;
+    window.addEventListener('deviceorientation', onOrientation);
+    window.addEventListener('devicemotion', onMotion);
+    $('msgT').textContent = T('들어가는 중…');
+    $('msgB').textContent = T('큰 화면과 연결하고 있습니다.');
     socket.connect();
-    setTimeout(() => {
-      if (gotMotion && !DEBUG) return;
-      if (isTouch && !DEBUG && !gotMotion) {
-        // 폰인데 값이 안 들어오면 켜는 법을 보여 주되, 버튼으로도 칠 수 있게 합니다(Android 는 권한 창 없이 사이트 설정에서 막힘).
-        banner('센서가 없어 버튼으로 쳐요');
-      }
-      fallback = true;
-      debug('동작 센서 값이 들어오지 않아 버튼으로 칩니다');
-      sensorsChanged();
-    }, SENSOR_WAIT_MS);
   });
   // 준비(다시 하기): 한 번 누르면 '준비 완료 ✓'.
   $('btnGo').addEventListener('click', () => {
@@ -1024,47 +969,11 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     mode = 'idle';
     render();
   });
-  // 버튼 스윙은 손을 뗄 때가 아니라 누르는 순간 보냅니다(타이밍).
-  $('btnHit').addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    audio();
-    presetSwing('none');
-  });
-  for (const btn of document.querySelectorAll('#spinPads button')) {
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      audio();
-      presetSwing(btn.dataset.kind);
-    });
-  }
-  for (const btn of document.querySelectorAll('#hands button')) {
-    btn.addEventListener('click', () => {
-      forceBack = btn.dataset.hand === 'back';
-      for (const b of document.querySelectorAll('#hands button')) b.classList.toggle('on', b === btn);
-    });
-  }
-  document.addEventListener('keydown', (e) => {
-    // 연습 중: Space 치기
-    if (tut.isRunning() && !e.repeat) {
-      if (e.code === 'Space') {
-        e.preventDefault();
-        tutSwing();
-      }
-      return;
-    }
-    if (mode !== 'play' || e.repeat) return;
-    const k = e.code === 'Space' ? 'none' : e.code === 'KeyT' ? 'top' : e.code === 'KeyS' ? 'slice' : null;
-    if (!k) return;
-    e.preventDefault();
-    audio();
-    presetSwing(k);
-  });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && mode !== 'start' && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
   });
 
-  if (!window.isSecureContext) $('httpNote').classList.remove('hidden');
-  paintPads();
+  if (!window.isSecureContext) sensorHelp('이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.');
 
   // ---------- 디버그 (&debug) ----------
   function debug(t) {
@@ -1082,7 +991,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     }, 500);
   }
   window.__tennisPad = {
-    get state() { return state; }, get mode() { return mode; }, presetSwing, get fallback() { return fallback; },
-    tut, ps, haptics, tutSwing, beginTutorial, deliverSwing, get ready() { return iAmReady(); }, get readyState() { return readySt; }
+    get state() { return state; }, get mode() { return mode; }, get motion() { return gotMotion; },
+    tut, ps, haptics, beginTutorial, get ready() { return iAmReady(); }, get readyState() { return readySt; }
   };
 })();

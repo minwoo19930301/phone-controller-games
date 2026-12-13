@@ -1,3 +1,4 @@
+import { createMission } from './coop.mjs';
 // 광선검 큰 화면: 1~4명이 각자 스테이션에서 동시에 싸웁니다. 모드는 대기실에서 고릅니다(M 키·폰 알약).
 //  - 드론 훈련: 드론의 광탄을 막습니다. 폰 방향(pose)이 그대로 칼 방향이 되고, 칼날이 광탄 경로에 닿으면 튕겨 냅니다.
 //    닿는 순간 휘둘렀거나(swing) 튕긴 방향이 드론 쪽이면 그 드론을 격추합니다(난이도에 따라 자동으로 드론을 향함).
@@ -27,19 +28,11 @@ const AUTOSTART = params.has('autostart');
 
 // ---------- 난이도·모드 ----------
 // 큰 화면이 값을 갖고(localStorage 'pcg-settings-saber'), 폰 대기 화면에도 같은 알약이 뜹니다. 경기 중에는 잠깁니다.
-// 주소로 시험: ?mode=duel|drone, ?difficulty=easy|normal|hard
-const MODES = {
-  duel: { label: '로봇 검투', lede: '폰을 칼자루처럼 쥐고, 예고된 쪽으로 기울여 막고 비틀거리면 휘두르세요.', eyebrow: 'DUEL COMPLETE', title: '검투 결과' },
-  drone: { label: '드론 훈련', lede: '날아오는 광탄을 칼로 쳐내세요.', eyebrow: 'TRAINING COMPLETE', title: '훈련 결과' }
-};
+// Only difficulty is selectable. The team faces drones first, then one shared boss.
 let booted = false; // 장면·상태가 다 만들어지기 전(글꼴 기다리는 중)에 설정이 바뀌어도 무시
 const settings = createSettings({
   game: 'saber',
   fields: [
-    fields.choice('mode', '모드', [
-      { value: 'duel', label: '로봇 검투', hint: '로봇 검객의 칼을 막고, 비틀거릴 때 베요' },
-      { value: 'drone', label: '드론 훈련', hint: '광탄을 막고, 휘둘러 드론에 되받아쳐요' }
-    ], { default: 'duel', hotkey: 'm' }),
     fields.difficulty({ hints: { easy: '방향만 맞으면 막혀요 · 아주 넉넉하게', normal: '적당히 봐줘요', hard: '빠른 연속 공격 · 봐주는 것 없이' } })
   ],
   onChange: () => { if (booted) onSettingsChanged(); }
@@ -49,15 +42,15 @@ const settings = createSettings({
 const DRONE_LEVEL = {
   easy: {
     hitR: 0.3, guardR: 0.55, guardMs: 280, preMs: 820, postMs: 420, swingKill: 180, goodAng: 90, assistAng: 180,
-    speed: 0.7, charge: 1.4, gap: 1.4, dmg: 0.55, maxDrones: 3, slow: 0.28, slowLead: 0.56
+    speed: 0.7, charge: 1.4, gap: 1.4, dmg: 0.55, maxDrones: 3, cueLead: 0.56
   },
   normal: {
     hitR: 0.21, guardR: 0.45, guardMs: 240, preMs: 650, postMs: 300, swingKill: 240, goodAng: 30, assistAng: 120,
-    speed: 0.85, charge: 1.15, gap: 1.15, dmg: 0.65, maxDrones: 4, slow: 0.32, slowLead: 0.48
+    speed: 0.85, charge: 1.15, gap: 1.15, dmg: 0.65, maxDrones: 4, cueLead: 0.48
   },
   hard: {
     hitR: 0.13, guardR: 0, guardMs: 0, preMs: 500, postMs: 220, swingKill: 380, goodAng: 13, assistAng: 80,
-    speed: 1, charge: 1, gap: 1, dmg: 1, maxDrones: 5, slow: 0.36, slowLead: 0.42
+    speed: 1, charge: 1, gap: 1, dmg: 1, maxDrones: 5, cueLead: 0.42
   }
 };
 const levelOf = (P) => (P && P.level) || settings.difficulty();
@@ -65,8 +58,8 @@ const levelOf = (P) => (P && P.level) || settings.difficulty();
 const dl = (P) => (P && P.dlv) || DRONE_LEVEL[levelOf(P)] || DRONE_LEVEL.normal;
 
 // ---------- 규칙과 조정 값 ----------
-const ROUND_S = clamp(num(params.get('round'), 90), 10, 600); // 드론 훈련 한 판(초). ?round=20 으로 짧게 시험할 수 있습니다.
-const DUEL_S = clamp(num(params.get('round'), 120), 10, 600); // 로봇 검투 제한 시간(초)
+const ROUND_S = clamp(num(params.get('round'), 36), 10, 600);
+const DUEL_S = clamp(num(params.get('round'), 75), 10, 600);
 const INTRO_S = 3.4; // 카운트다운(드론이 들어오는 시간)
 const END_S = 2.8; // '훈련 끝' 뒤 결과 화면까지
 const AWAY_OUT_MS = 10000; // 다른 사람이 모두 쓰러졌을 때, 폰이 이만큼 넘게 끊긴 사람은 쓰러진 것으로 칩니다
@@ -75,15 +68,12 @@ const DEFLECT_PTS = 10;
 const KILL_BONUS = 40; // 격추 보너스(막기 10 + 40 = 50)
 const HIT_R = 0.13; // 칼날 캡슐 반지름(어려움). 난이도별 값은 DRONE_LEVEL.hitR
 const SUBSTEPS = 4;
-const SLOW = 0.36; // 슬로우 배율
-const SLOW_LEAD = 0.42; // 광탄이 몸에 닿기까지 이 시간(경기 초) 안이면 슬로우
-const SLOW_COOL_MS = 650; // 슬로우가 끝난 뒤 다음 슬로우까지 최소 간격(실제 ms)
 const RAD = Math.PI / 180;
 // 격추 판정(난이도별, DRONE_LEVEL): goodAng = 튕긴 방향이 드론에서 이 각도 안이면 격추, assistAng = 휘둘렀을 때 끌어 줄 드론을 찾는 각도,
 // swingKill = 격추로 인정하는 휘두르기 회전 속도(도/초), preMs/postMs = 닿기 전·후 이만큼 어긋난 휘두르기까지 인정
 const SWING_KILL = DRONE_LEVEL.hard.swingKill;
 const DECIDE_MS = 240; // 격추 여부를 정하기 전, 늦게 도착하는 swing 을 기다리는 시간
-const WAVE_S = 18;
+const WAVE_S = ROUND_S / 3;
 const DRONE_SCALE = 1.7; // 드론 모델 크기 배율(멀리서도 잘 보이게)
 const DRONE_HIT = DRONE_R * DRONE_SCALE + 0.12; // 되돌아간 광탄이 드론에 맞는 거리
 const WAVES = [
@@ -236,7 +226,7 @@ const game = {
   lastCount: 0,
   allGoneSince: 0,
   results: [],
-  mode: settings.get('mode'), // 이번 판의 모드(시작할 때 정해짐)
+  mode: 'drone', mission: null,
   shared: false, // 이번 판이 한 공간(5명 이상)인지. 시작할 때 정하고 판 끝까지 바꾸지 않습니다.
   n: 0, // 이번 판을 시작한 인원(난이도 보정 기준)
   eff: null // { level, plus, bumped } 인원 보정 뒤 난이도
@@ -252,21 +242,20 @@ function newPlayer(p, stationIdx, demo = false, shared = false) {
     bot: demo || Boolean(p.bot), demo, key: demo ? 'demo' : `p${p.slot}`, station: stationIdx, sx,
     hp: MAX_HP, score: 0, deflects: 0, kills: 0, hurts: 0, streak: 0, bestStreak: 0, down: false, downAt: 0,
     drones: [], bolts: [], nextShot: 0, respawn: [],
-    clock: { gt: 0, scale: 1 }, slowOn: false, slowReady: 0, lastCue: 0,
-    pose: null, calibrated: false, manual: false,
+    clock: { gt: 0 }, lastCue: 0,
+    pose: null, calibrated: false,
     q: new THREE.Quaternion(), qInit: false, dir: new THREE.Vector3(0, 1, 0), grip: V(), emitter: V(), tip: V(),
     prevEmitter: V(), prevTip: V(), ign: 0, ignTarget: 0, swingFx: 0, flickT: Math.random() * 100,
     swings: [], az: 0.55, shake: 0, cam: { x: 0, y: 0 },
     botS: new THREE.Vector3(-0.3, 0.8, -0.5).normalize(), botThreat: null, botReactAt: 0, botFail: false, botSwing: false, botSwung: false,
-    botSweep: 0, botSweepAxis: new THREE.Vector3(0, 0, 1), botNextFlourish: 0, manualSweep: 0,
+    botSweep: 0, botSweepAxis: new THREE.Vector3(0, 0, 1), botNextFlourish: 0,
     away: false, awaySince: 0,
     level: settings.difficulty(), duel: null, result: null, winAt: 0, parries: 0, strikes: 0, hurts2: 0,
     // 최근 칼 위치(드론 훈련의 '거의 막음' 보정용 고리 버퍼)
     blades: Array.from({ length: 20 }, () => ({ t: -1e9, e: V(), tip: V(), on: false })), bladeHead: 0,
-    keyDir: null, keyUntil: 0
   };
 }
-// 이번 판 난이도(인원 보정 포함)를 선수에게 겁니다. 8명부터 한 단계 위, 한 공간이면 슬로우 대신 판정 창을 넓힘(arena.js).
+// 이번 판 난이도(인원 보정 포함)를 선수에게 겁니다. 8명부터 한 단계 위, 한 공간이면 판정 창을 넓힘(arena.js).
 function applyLevel(P) {
   const e = game.eff || { level: settings.difficulty(), plus: false };
   P.level = e.level;
@@ -328,11 +317,6 @@ function onPose(d, local) {
   const P = local && d.P ? d.P : playerBySlot(Number(d.slot));
   if (!P) return;
   if (P.bot && !local) return; // 봇 자리에 들어온 폰은 무시
-  if (!local) {
-    // 폰이 움직이면 마우스·자동 막기보다 폰이 우선입니다.
-    P.manual = false;
-    P.autoplay = false;
-  }
   toWorld(d.s, _s);
   toWorld(d.fc, _f);
   if (_s.lengthSq() < 1e-6) return;
@@ -445,11 +429,11 @@ function droneHome(P, dr, gt, out) {
 }
 const eyeOf = (P, out) => out.set(P.sx, EYE_Y, 0);
 const _e = V();
-function updateDrones(P, dtG, now) {
+function updateDrones(P, dtR, now) {
   const gt = P.clock.gt;
   for (const dr of P.drones) {
     if (!dr.alive) continue;
-    dr.t += dtG;
+    dr.t += dtR;
     if (dr.t < 0) continue;
     dr.d.group.visible = true;
     droneHome(P, dr, gt, _t);
@@ -472,13 +456,13 @@ function updateDrones(P, dtG, now) {
       // 스프링으로 자리 따라가기(충전 중엔 거의 멈춤)
       const k = dr.charge > 0 ? 2 : 9;
       const c = 2 * Math.sqrt(k);
-      dr.v.x += ((_t.x - dr.p.x) * k - dr.v.x * c) * dtG;
-      dr.v.y += ((_t.y - dr.p.y) * k - dr.v.y * c) * dtG;
-      dr.v.z += ((_t.z - dr.p.z) * k - dr.v.z * c) * dtG;
-      dr.p.addScaledVector(dr.v, dtG);
+      dr.v.x += ((_t.x - dr.p.x) * k - dr.v.x * c) * dtR;
+      dr.v.y += ((_t.y - dr.p.y) * k - dr.v.y * c) * dtR;
+      dr.v.z += ((_t.z - dr.p.z) * k - dr.v.z * c) * dtR;
+      dr.p.addScaledVector(dr.v, dtR);
     }
     // 반동
-    dr.recoil = Math.max(0, dr.recoil - dtG * 4);
+    dr.recoil = Math.max(0, dr.recoil - dtR * 4);
     // 방향: 선수(또는 조준점)를 봅니다. 옆으로 움직일 때 기울입니다.
     const g = dr.d.group;
     g.position.copy(dr.p);
@@ -490,7 +474,7 @@ function updateDrones(P, dtG, now) {
     dr.d.tick(now / 1000, 1);
     // 충전
     if (dr.charge > 0) {
-      dr.chargeT += dtG;
+      dr.chargeT += dtR;
       const k = clamp(dr.chargeT / dr.chargeDur, 0, 1);
       dr.d.setCharge(k);
       g.updateMatrixWorld(true);
@@ -625,12 +609,12 @@ const _bb = V();
 const _bt = V();
 const _pb = V();
 const _pt = V();
-function updateBolts(P, dtG, dtR, now) {
+function updateBolts(P, dtR, now) {
   for (const b of P.bolts) {
     if (b.state === 'dead') continue;
-    b.age += dtG;
+    b.age += dtR;
     if (b.state === 'in') {
-      const step = (b.speed * dtG) / SUBSTEPS;
+      const step = (b.speed * dtR) / SUBSTEPS;
       for (let k = 1; k <= SUBSTEPS && b.state === 'in'; k++) {
         const f = k / SUBSTEPS;
         _a.copy(b.p);
@@ -648,8 +632,8 @@ function updateBolts(P, dtG, dtR, now) {
         b.traveled += step;
         if (b.traveled >= b.pathLen && !guardCatch(P, b, dtR, now)) hurt(P, b, now);
       }
-      // 첫 경고: 몸에 닿기 직전(슬로우가 걸리는 때) 폰을 울립니다.
-      if (b.state === 'in' && !b.cued && (b.pathLen - b.traveled) / b.speed < dl(P).slowLead) {
+      // 첫 경고: 몸에 닿기 직전 폰을 울립니다.
+      if (b.state === 'in' && !b.cued && (b.pathLen - b.traveled) / b.speed < dl(P).cueLead) {
         b.cued = true;
         if (!P.bot && now - P.lastCue > 220) {
           P.lastCue = now;
@@ -678,12 +662,12 @@ function updateBolts(P, dtG, dtR, now) {
         const rate = b.kill ? 14 : 2.5; // 격추로 정해지면 강하게 끌립니다
         const ang = b.dir.angleTo(_dv);
         if (ang > 1e-4) {
-          const turn = Math.min(ang, rate * dtG);
+          const turn = Math.min(ang, rate * dtR);
           _a.crossVectors(b.dir, _dv);
           if (_a.lengthSq() > 1e-9) b.dir.applyAxisAngle(_a.normalize(), turn).normalize();
         }
       }
-      const step = b.speed * dtG;
+      const step = b.speed * dtR;
       b.p.addScaledVector(b.dir, step);
       // 드론 맞힘(격추로 정해진 것, 또는 우연히 다른 드론에 맞은 것)
       for (const dr of dronesFor(P)) {
@@ -848,18 +832,15 @@ function knockDown(P, now) {
     if (dr.alive) dr.d.setCharge(0);
   }
   if (isDuel()) {
-    P.result = 'ko';
-    hudBanner(P, tr('패배'), scoreText(P.score), tr('막기 {a} · 베기 {b}', { a: P.parries, b: P.strikes }), 'bad');
+    hudBanner(P, tr('쓰러졌어요'), scoreText(P.score), tr('막기 {a} · 베기 {b}', { a: P.parries, b: P.strikes }), 'bad');
   } else hudBanner(P, tr('쓰러졌어요'), scoreText(P.score), tr('막기 {a} · 격추 {b}', { a: P.deflects, b: P.kills }), 'bad');
   pushState(true);
   if (allOut(now)) endRound(now);
 }
-// 판이 끝났는지: 모두 쓰러졌거나(검투는 모두 승패가 났거나), 남은 사람은 폰이 오래 끊겨 있음.
-// 아무도 쓰러지지 않고 모두 끊긴 경우는 tick 의 allGoneSince(대기실로 돌아감)가 맡습니다.
+// A disconnected group with nobody down gets the normal reconnect grace period.
 function allOut(now) {
-  const gone = (x) => x.away && x.awaySince && now - x.awaySince > AWAY_OUT_MS;
-  if (isDuel()) return game.players.some((x) => x.result) && game.players.every((x) => x.result || gone(x));
-  return game.players.some((x) => x.down) && game.players.every((x) => x.down || gone(x));
+  const gone = x => x.away && x.awaySince && now - x.awaySince > AWAY_OUT_MS;
+  return game.players.some(x => x.down) && game.players.every(x => x.down || gone(x));
 }
 
 // P = 튕겨 낸 사람(점수), dr.P = 드론 주인(한 공간에서는 다를 수 있음. 새 드론은 주인 쪽에서 나옵니다)
@@ -881,6 +862,10 @@ function killDrone(P, dr, b) {
   assignSlots(owner);
   if (P.demo) return;
   P.kills += 1;
+  if (game.mission.shootDown()) {
+    for (const mate of game.players) if (!mate.down) mate.hp = Math.min(100, mate.hp + 10);
+    hudAll(tr('팀 회복'), '+10 HP', 'good', 950);
+  }
   P.score += KILL_BONUS;
   sfx.kill();
   hudToast(P, tr('격추!'), tr('+{pts}점 · {n}대째', { pts: DEFLECT_PTS + KILL_BONUS, n: P.kills }), 'kill');
@@ -1056,7 +1041,6 @@ const duel = createDuel({
   tune: (P, lv) => (P.demo ? lv : tuneDuel(lv, game.n || 1, P.plus)),
   live: (P) => P.demo || (game.phase === 'playing' && game.stage === 'live'),
   elapsed: () => (game.stage === 'live' ? (performance.now() - game.liveAt) / 1000 : 0),
-  timeLeft: () => secondsLeft(),
   poseLag: (P) => (P.pose && P.pose.local ? 0 : 55 + displayRtt() / 2),
   hudCall, hudToast, hudNote, hudHurt,
   hudFx: (P, kind, data) => {
@@ -1069,110 +1053,11 @@ const duel = createDuel({
   },
   knockDown, pushState,
   setBotDir, botSwing,
-  onWin: (P, bonus) => {
-    const sec = Math.round(P.winAt);
-    hudBanner(P, tr('승리!'), scoreText(P.score), tr('{t}초 만에 쓰러뜨림 · 보너스 +{b}', { t: sec, b: bonus }), 'good');
-    sfx.win();
-    if (allOut(performance.now())) endRound(performance.now());
-  }
+  onWin: () => endRound(performance.now())
 });
 
-// ---------- 마우스·키보드(시험용): 칸을 클릭(또는 Space)하면 그 칸의 칼을 마우스로 직접 조종 ----------
-// 그냥 마우스가 지나가는 것만으로는 봇을 빼앗지 않습니다. 4초 동안 조작이 없으면 봇은 다시 자동으로 막습니다.
-const mouse = { x: 0, y: 0, at: 0, cell: -1 };
-function takeOver(P) {
-  // 폰 자세가 살아 있으면 폰이 우선입니다.
-  if (!P || (P.pose && !P.pose.local && performance.now() - P.pose.at < 1000)) return false;
-  if (!P.manual) hudNote(P, tr('마우스로 조종 중 · Space 휘두르기 · A 자동 막기'), 2200);
-  P.manual = true;
-  P.manualAt = performance.now();
-  return true;
-}
-window.addEventListener('pointermove', (e) => {
-  mouse.x = e.clientX;
-  mouse.y = e.clientY;
-  mouse.at = performance.now();
-  if (game.phase !== 'playing') return;
-  mouse.cell = cellAt(e.clientX, e.clientY);
-  const P = mouse.cell >= 0 ? cellPlayer(mouse.cell) : null;
-  if (P && P.manual) P.manualAt = mouse.at;
-});
-window.addEventListener('pointerdown', (e) => {
-  if (game.phase !== 'playing') return;
-  mouse.x = e.clientX;
-  mouse.y = e.clientY;
-  mouse.at = performance.now();
-  mouse.cell = cellAt(e.clientX, e.clientY);
-  if (mouse.cell >= 0) takeOver(cellPlayer(mouse.cell));
-});
-function cellAt(x, y) {
-  return lastViews.findIndex((v) => v.kind === 'player' && x >= v.x && x < v.x + v.w && y >= v.y && y < v.y + v.h);
-}
-function cellPlayer(i) {
-  const v = lastViews[i];
-  return v && v.kind === 'player' ? game.players.find((p) => p.key === v.key) : null;
-}
-const KEY_DIR = {
-  ArrowLeft: new THREE.Vector3(-0.72, 0.68, -0.15).normalize(),
-  ArrowRight: new THREE.Vector3(0.72, 0.68, -0.15).normalize(),
-  ArrowUp: new THREE.Vector3(-0.96, 0.2, -0.2).normalize(),
-  ArrowDown: new THREE.Vector3(0.06, 0.92, -0.38).normalize()
-};
-const _ray = V();
-function manualThink(P, i, dtR, now) {
-  const v = lastViews[i];
-  const cam = view.cams[i];
-  if (!v || !cam) return;
-  const nx = ((mouse.x - v.x) / v.w) * 2 - 1;
-  const ny = -(((mouse.y - v.y) / v.h) * 2 - 1);
-  _ray.set(clamp(nx, -1.2, 1.2), clamp(ny, -1.2, 1.2), 0.5).unproject(cam).sub(cam.position).normalize();
-  _I.copy(cam.position).addScaledVector(_ray, 1.25);
-  aimThrough(P, _I, _want);
-  if (P.manualSweep > 0) {
-    _q1.setFromAxisAngle(_ray, -P.manualSweep * 0.9 * Math.sin(P.manualSweep * Math.PI));
-    _want.applyQuaternion(_q1);
-    P.manualSweep = Math.max(0, P.manualSweep - dtR * 4);
-  }
-  _fc.set(0, 0.15, 1);
-  onPose({ P, s: toBasis(_want), fc: toBasis(_fc) }, true);
-}
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    if (game.phase !== 'playing') startGame();
-    return;
-  }
-  if (game.phase !== 'playing') return;
-  const i = mouse.cell >= 0 ? mouse.cell : 0;
-  const P = cellPlayer(i) || game.players[0];
-  if (!P) return;
-  if (e.code === 'Space') {
-    e.preventDefault();
-    if (e.repeat) return;
-    const now = performance.now();
-    if (P.keyUntil > now) {
-      // 방향키로 막는 중이면 그 자세에서 휘두릅니다(검투의 베기·쳐내기 시험).
-      P.botSweep = 1;
-      P.botSweepAxis.set(Math.random() < 0.5 ? -0.35 : 0.35, 0.25, -1).normalize();
-      P.keyUntil = Math.max(P.keyUntil, now + 500);
-    } else {
-      takeOver(P);
-      P.manualSweep = 1;
-    }
-    onSwing({ P, speed: 900, ago: 0, rtt: 0 }, true);
-  } else if (KEY_DIR[e.code]) {
-    // 방향키: 칼을 그 쪽으로 세워 막기(← → 옆으로 기울이기, ↑ 눕혀서 위 막기, ↓ 가운데 세우기). 1.2초 동안 유지합니다.
-    e.preventDefault();
-    if (P.pose && !P.pose.local && performance.now() - P.pose.at < 1000) return;
-    if (!P.keyDir || P.keyUntil < performance.now()) hudNote(P, tr('방향키로 막는 중 · Space 휘두르기'), 1600);
-    P.keyDir = KEY_DIR[e.code];
-    P.keyUntil = performance.now() + 1200;
-    P.manual = false;
-  } else if (e.code === 'KeyA') {
-    // 자동 막기(봇)로 돌리기
-    P.manual = false;
-    P.autoplay = !P.autoplay || P.bot;
-    hudNote(P, tr(P.autoplay ? '자동 막기 켜짐' : '자동 막기 꺼짐'), 1200);
-  }
+  if (e.key === 'Enter' && game.phase !== 'playing' && !e.repeat) startGame();
 });
 
 // ================================================================
@@ -1188,18 +1073,12 @@ function clearField(P) {
 function startDemo() {
   if (game.demo) return;
   const D = newPlayer(null, 1, true);
-  D.mode = settings.get('mode');
+  D.mode = 'duel';
   D.ign = 0;
   D.ignTarget = 1;
   game.demo = D;
-  if (D.mode === 'duel') {
-    // 대기실 시연: 로봇 검객이 자동 칼과 겨룹니다(막고, 비틀거리면 베고, 쓰러지면 새 로봇이 걸어 들어옴).
-    D.level = 'normal';
-    duel.setup(D, { walk: false });
-  } else {
-    D.az = 0.62;
-    topUpDrones(D);
-  }
+  D.level = 'normal';
+  duel.setup(D, { walk: false });
   syncSabers();
 }
 function stopDemo() {
@@ -1219,12 +1098,11 @@ function syncSabers() {
   const shared = playing && game.shared;
   view.setShared(shared ? game.players.map((P) => ({ x: P.sx, color: P.color })) : null);
   view.setStations(shared ? []
-    : playing ? game.players.map((P) => ({ i: P.station, color: P.color, label: P.name, sub: P.bot ? 'BOT' : isDuel() ? 'DUEL' : '' }))
-      : game.demo ? [{ i: game.demo.station, color: DEMO_COLOR, label: 'DEMO', sub: game.demo.mode === 'duel' ? 'DUEL' : 'AUTO' }] : []);
+    : playing ? game.players.map((P) => ({ i: P.station, color: P.color, label: P.name, sub: P.bot ? 'BOT' : isDuel() ? 'BOSS' : '' }))
+      : game.demo ? [{ i: game.demo.station, color: DEMO_COLOR, label: 'DEMO', sub: game.demo.mode === 'duel' ? 'BOSS' : 'AUTO' }] : []);
 }
 
-// Each player has an independent station and opponent, so a late arrival can
-// enter the ongoing round without resetting anyone else's field or score.
+// Each late arrival gets a station and shares the existing team objective.
 function joinLivePlayers() {
   let changed = false;
   for (const player of serverPlayers) {
@@ -1246,11 +1124,10 @@ function joinLivePlayers() {
     const P = newPlayer(player, station, false, game.shared);
     P.calibrated = game.ready.has(P.slot);
     applyLevel(P);
-    P.autoplay = false;
     P.ignTarget = game.stage === 'live' ? 1 : 0;
     game.players.push(P);
     game.players.sort((a, b) => a.slot - b.slot);
-    if (isDuel()) duel.setup(P, { walk: game.stage !== 'live' });
+    if (isDuel()) duel.setup(P, { walk: game.stage !== 'live', core: game.mission.boss });
     else {
       const v = layoutViews().find((x) => x.key === P.key);
       P.az = game.shared ? SHARED_AZ : clamp(((v ? hFov(v) : 90) / 2 - 9) * (Math.PI / 180), 0.32, 0.72);
@@ -1265,20 +1142,7 @@ function joinLivePlayers() {
 const SHARED_AZ = 0.42; // 한 공간에서 드론이 자기 사람 앞에서 좌우로 퍼지는 각(라디안)
 const meanX = () => (game.players.length ? game.players.reduce((a, P) => a + P.sx, 0) / game.players.length : 0);
 
-// 대기실 글: 고른 모드에 맞춰 설명과 결과 화면 제목을 바꿉니다.
-function applyModeCopy() {
-  const m = MODES[settings.get('mode')] || MODES.duel;
-  const lede = $('lede');
-  if (lede && lede.textContent !== m.lede) lede.textContent = m.lede;
-  document.body.dataset.mode = settings.get('mode');
-}
-// 설정(모드·난이도)이 바뀜: 대기실이면 시연을 그 모드로 바꾸고, 폰에 새 값을 보냅니다.
 function onSettingsChanged() {
-  applyModeCopy();
-  if (game.phase !== 'playing' && game.demo && game.demo.mode !== settings.get('mode')) {
-    stopDemo();
-    startDemo();
-  }
   renderLobby();
   pushState(true);
 }
@@ -1297,7 +1161,9 @@ function startGame() {
     clearField(P);
     duel.clear(P);
   }
-  game.mode = settings.get('mode');
+  game.mode = 'drone';
+  game.mission = createMission(list.length);
+  $('mission').classList.remove('hidden');
   settings.lock(true);
   board.hide(true);
   // 1~4명은 화면을 나누고, 5명부터는 한 공간. 8명부터는 난이도 한 단계 위(arena.js).
@@ -1308,7 +1174,6 @@ function startGame() {
   game.players = list.map((p, k) => newPlayer(p, order[k], false, game.shared));
   for (const P of game.players) {
     P.calibrated = game.ready.has(P.slot);
-    P.autoplay = P.bot;
     applyLevel(P);
   }
   game.phase = 'playing';
@@ -1321,11 +1186,6 @@ function startGame() {
   hud.clear();
   const views = layoutViews();
   for (const P of game.players) {
-    if (isDuel()) {
-      // 로봇이 격납구 쪽에서 걸어 들어와 칼을 켜고 인사한 뒤, '시작!' 과 함께 겨눕니다.
-      duel.setup(P);
-      continue;
-    }
     // 칸 모양에 맞춰 드론이 날아다닐 좌우 폭을 정합니다(화면 안에 머물도록).
     const v = views.find((x) => x.key === P.key);
     const hf = v ? hFov(v) : 90;
@@ -1337,8 +1197,27 @@ function startGame() {
   $('lobby').classList.add('hidden');
   $('over').classList.add('hidden');
   $('join').classList.remove('hidden');
-  if (isDuel()) sfx.duelStart();
-  else sfx.wave();
+  sfx.wave();
+  pushState(true);
+}
+
+function summonBoss(now) {
+  const core = game.mission.summon(game.players, DUEL_LEVEL[game.eff.level].robotHp);
+  game.mode = 'duel';
+  game.stage = 'intro';
+  game.introAt = now;
+  game.lastCount = 0;
+  lastSec = -1;
+  hud.clear();
+  for (const P of game.players) {
+    clearField(P);
+    P.swings.length = 0;
+    P.botThreat = null;
+    P.streak = 0;
+    duel.setup(P, {core});
+  }
+  syncSabers();
+  sfx.duelStart();
   pushState(true);
 }
 
@@ -1351,94 +1230,66 @@ function goLive(now) {
     P.nextShot = 0.9 + Math.random() * 0.5;
   }
   sfx.go();
-  sfx.ignite();
-  showCount(tr('시작!'), true);
-  if (isDuel()) {
-    if (arenaOn()) hudAll(tr(DUEL_TEXT[game.eff.level] || DUEL_TEXT.normal), levelTag(), 'duelcall', 1800);
-    else for (const P of game.players) hudCall(P, tr(DUEL_TEXT[P.level] || DUEL_TEXT.normal), '', 'duelcall', 1800);
-  }
+  if (!isDuel()) sfx.ignite();
+  showCount(isDuel() ? tr('보스 등장') : tr('시작!'), true);
+  if (isDuel()) hudAll(tr('보스 체력 공유'), levelTag(), 'duelcall', 1550);
   pushState(true);
 }
-const DUEL_TEXT = { easy: '검투 · 쉬움', normal: '검투 시작', hard: '검투 · 어려움' };
 
 function endRound(now) {
   if (game.phase !== 'playing' || game.stage === 'end') return;
   game.stage = 'end';
   game.endAt = now;
+  const win = game.mission.won();
+  const title = tr(win ? '협동 성공' : '협동 실패');
   for (const P of game.players) {
-    if (isDuel()) {
-      const had = P.result;
-      duel.timeUp(P);
-      if (!had) {
-        const left = P.duel ? Math.ceil(P.duel.hp) : 0;
-        if (P.result === 'tw') hudBanner(P, tr('판정승'), scoreText(P.score), tr('시간 끝 · 로봇 체력 {n} 남음', { n: left }), 'good');
-        else hudBanner(P, tr('판정패'), scoreText(P.score), tr('시간 끝 · 로봇 체력 {n} 남음', { n: left }), 'bad');
-      }
-      continue;
+    P.result = win ? 'win' : 'ko';
+    if (win) {
+      P.winAt = (now - game.liveAt) / 1000;
+      if (!P.bot) sendHit(P.slot, {kind:'win'});
     }
-    for (const b of P.bolts) if (b.state === 'in') b.state = 'dead';
-    for (const dr of P.drones) {
-      dr.charge = 0;
-      if (dr.alive) dr.d.setCharge(0);
-    }
-    if (!P.down) hudBanner(P, tr('훈련 끝!'), scoreText(P.score), tr('막기 {a} · 격추 {b}', { a: P.deflects, b: P.kills }), 'good');
+    if (isDuel()) duel.finishTeam(P, win, now);
+    else for (const bolt of P.bolts) bolt.state = 'dead';
+    if (!arenaOn()) hudBanner(P, title, scoreText(P.score), tr('팀 격추 {n}대', {n:game.mission.status().kills}), win ? 'good' : 'bad');
   }
+  if (arenaOn()) hudAll(title, '', win ? 'good' : 'bad', 2400);
   sfx.retract();
-  showCount(tr('끝!'), false);
   pushState(true);
 }
 
-// 검투 결과 순서: 쓰러뜨림(빠른 순) → 판정승 → 판정패 → 쓰러짐, 같으면 점수
-const RESULT_RANK = { win: 0, tw: 1, tl: 2, ko: 3 };
-const RESULT_TEXT = { win: '승리', tw: '판정승', tl: '판정패', ko: '패배' };
 function showResults() {
   game.phase = 'over';
-  const duelMode = isDuel();
-  const rows = [...game.players].sort((a, b) => duelMode
-    ? (RESULT_RANK[a.result] ?? 4) - (RESULT_RANK[b.result] ?? 4) || (a.result === 'win' ? a.winAt - b.winAt : 0) || b.score - a.score
-    : b.score - a.score || b.kills - a.kills || b.hp - a.hp);
-  game.results = rows.map((P, k) => ({
-    slot: P.slot, rank: k + 1, score: P.score, deflects: P.deflects, kills: P.kills, hp: P.hp, down: P.down,
-    result: P.result, parries: P.parries, strikes: P.strikes, robotHp: P.duel ? Math.ceil((P.duel.hp / P.duel.max) * 100) : null
-  }));
-  const m = MODES[game.mode] || MODES.duel;
-  $('overMeta').textContent = `${m.eyebrow} · ${tr(DIFF_LABEL[settings.difficulty()] || '')}`;
-  $('overTitle').textContent = tr(m.title);
+  $('mission').classList.add('hidden');
+  const win = game.mission.won(), team = game.mission.status();
+  const score = game.players.reduce((sum, p) => sum + p.score, 0);
+  $('overMeta').textContent = 'CO-OP  /  ' + tr('팀 격추 {n}대', {n:team.kills}) + '  ·  ' + tr('팀 점수') + ' ' + score.toLocaleString('ko-KR');
+  $('overTitle').textContent = tr(win ? '협동 성공' : '협동 실패');
   const box = $('podium');
-  box.innerHTML = '';
-  rows.forEach((P, k) => {
-    const e = document.createElement('div');
-    e.className = 'r';
-    e.style.setProperty('--c', P.color);
-    e.style.animationDelay = `${0.15 + k * 0.12}s`;
-    const who = `<span class="rank">${k + 1}</span><span class="who">${P.name}${P.bot ? '<small>BOT</small>' : ''}</span>`;
-    if (duelMode) {
-      const r = P.result || 'tl';
-      const rh = P.duel ? Math.ceil(P.duel.hp) : 0;
-      e.innerHTML = who +
-        `<span class="res ${r}">${tr(RESULT_TEXT[r])}${r === 'win' ? `<small>${tr('{n}초', { n: Math.round(P.winAt) })}</small>` : ''}</span>` +
-        `<span class="num"><b>${P.parries}</b><span>${tr('막기')}</span></span>` +
-        `<span class="num"><b>${P.strikes}</b><span>${tr('베기')}</span></span>` +
-        `<span class="num"><b>${r === 'win' ? Math.ceil(P.hp) : r === 'ko' ? 'KO' : rh}</b><span>${tr(r === 'win' ? '남은 체력' : r === 'ko' ? '쓰러짐' : '로봇 체력')}</span></span>` +
-        `<span class="num big"><b>${P.score.toLocaleString('ko-KR')}</b><span>${tr('점수')}</span></span>`;
-    } else {
-      e.innerHTML = who +
-        `<span class="num"><b>${P.deflects}</b><span>${tr('막기')}</span></span>` +
-        `<span class="num"><b>${P.kills}</b><span>${tr('격추')}</span></span>` +
-        `<span class="num"><b>${P.down ? 'KO' : Math.ceil(P.hp)}</b><span>${tr(P.down ? '쓰러짐' : '남은 체력')}</span></span>` +
-        `<span class="num big"><b>${P.score.toLocaleString('ko-KR')}</b><span>${tr('점수')}</span></span>`;
+  box.replaceChildren();
+  game.results = game.players.map((P, k) => {
+    const row = document.createElement('div');
+    row.className = 'r';
+    row.style.setProperty('--c', P.color);
+    row.style.animationDelay = (k * .05) + 's';
+    const who = document.createElement('span');
+    who.className = 'who';
+    who.textContent = P.name;
+    row.append(who);
+    for (const [label,value] of [['격추',P.kills],['막기',P.deflects+P.parries],['베기',P.strikes],['점수',P.score]]) {
+      const stat = document.createElement('span');
+      stat.className = 'num' + (label === '점수' ? ' big' : '');
+      const number = document.createElement('b'), text = document.createElement('span');
+      number.textContent = value.toLocaleString('ko-KR');
+      text.textContent = tr(label);
+      stat.append(number,text);
+      row.append(stat);
     }
-    box.appendChild(e);
-    if (!P.bot) {
-      const text = duelMode
-        ? `${RESULT_TEXT[P.result] || '끝'} · ${P.score.toLocaleString('ko-KR')}점`
-        : `${k + 1}위 · ${P.score.toLocaleString('ko-KR')}점`;
-      send('result', {
-        text, rank: k + 1, of: rows.length, score: P.score, mode: game.mode, result: P.result || null,
-        deflects: P.deflects, kills: P.kills, parries: P.parries, strikes: P.strikes, down: P.down,
-        winAt: P.result === 'win' ? Math.round(P.winAt) : null
-      }, P.slot);
-    }
+    box.append(row);
+    const result = { slot:P.slot, score:P.score, result:P.result, hp:P.hp, down:P.down, teamScore:score,
+      mode:game.mode, deflects:P.deflects, kills:P.kills, parries:P.parries, strikes:P.strikes,
+      robotHp:team.max ? Math.ceil(team.hp * 100 / team.max) : null };
+    if (!P.bot) send('result', result, P.slot);
+    return result;
   });
   for (const P of game.players) {
     P.ignTarget = 0;
@@ -1452,10 +1303,8 @@ function showResults() {
   $('over').classList.remove('hidden');
   $('join').classList.add('hidden');
   $('count').classList.remove('on');
-  if (duelMode && rows.some((P) => P.result === 'win' || P.result === 'tw')) sfx.win();
-  else if (duelMode) sfx.lose();
-  else sfx.win();
-  sfx.clap(40);
+  if (win) { sfx.win(); sfx.clap(40); }
+  else sfx.lose();
   startDemo();
   pushState(true);
 }
@@ -1475,7 +1324,9 @@ function backToLobby(why) {
   $('join').classList.add('hidden');
   $('count').classList.remove('on');
   $('lobby').classList.remove('hidden');
-  if (game.demo && game.demo.mode !== settings.get('mode')) stopDemo();
+  game.mission = null;
+  game.mode = 'drone';
+  $('mission').classList.add('hidden');
   startDemo();
   syncSabers();
   renderLobby();
@@ -1499,13 +1350,12 @@ function statePlayers() {
     const r = game.results.find((x) => x.slot === P.slot);
     const o = {
       hp: Math.ceil(P.hp), score: P.score, deflects: P.deflects, kills: P.kills, down: P.down, streak: P.streak,
-      rank: r ? r.rank : null
+      result: P.result || null, teamScore: r?.teamScore
     };
     if (game.mode === 'duel') {
       const D = P.duel;
       o.parries = P.parries;
       o.strikes = P.strikes;
-      o.result = P.result || null;
       o.robot = D ? { name: D.name, hp: Math.ceil((D.hp / D.max) * 100), open: D.state === 'stagger' } : r ? { name: '', hp: r.robotHp ?? 0 } : null;
     }
     out[P.slot] = o;
@@ -1527,7 +1377,7 @@ function pushState(force) {
     const playing = game.phase === 'playing';
     send('game_state', {
       phase: game.phase, stage: playing ? game.stage : null, t: secondsLeft(), round: roundS(),
-      wave: game.wave, mode: playing || game.phase === 'over' ? game.mode : settings.get('mode'), level: settings.difficulty(),
+      wave: game.wave, mode: game.mode, team: game.mission?.status(), level: settings.difficulty(),
       players: statePlayers(),
       // 경기 중에는 자주 보내므로 설정 항목 모양(fields)은 빼고 보냅니다(폰이 마지막 모양을 기억함).
       settings: settings.forState({ lite: playing && !force })
@@ -1646,16 +1496,18 @@ function hudAll(main, sub, cls, ms) {
 let lastViews = [];
 function layoutViews() {
   const W = window.innerWidth;
-  const H = window.innerHeight;
-  if (game.phase !== 'playing') return [{ kind: 'overview', x: 0, y: 0, w: W, h: H }];
+  if (game.phase !== 'playing') return [{ kind: 'overview', x: 0, y: 0, w: W, h: window.innerHeight }];
+  const top = Math.round(clamp(window.innerHeight * .061, 34, 58));
+  const H = window.innerHeight - top;
   // 한 공간(5~10명): 칸을 나누지 않고 뒤에서 내려다보는 화면 하나
-  if (game.shared) return [{ kind: 'arena', x: 0, y: 0, w: W, h: H }];
+  if (game.shared) return [{ kind: 'arena', x: 0, y: top, w: W, h: H }];
   const n = game.players.length;
   const hw = Math.floor(W / 2);
   const hh = Math.floor(H / 2);
   const cells = n === 1 ? [[0, 0, W, H]] : n === 2 ? [[0, 0, hw, H], [hw, 0, W - hw, H]] : [[0, 0, hw, hh], [hw, 0, W - hw, hh], [0, hh, hw, H - hh], [hw, hh, W - hw, H - hh]];
   const out = game.players.map((P, i) => ({ kind: 'player', key: P.key, slot: P.slot, color: P.color, name: P.name, duel: Boolean(P.duel), x: cells[i][0], y: cells[i][1], w: cells[i][2], h: cells[i][3] }));
   if (n === 3) out.push({ kind: 'overview', x: cells[3][0], y: cells[3][1], w: cells[3][2], h: cells[3][3] });
+  for (const v of out) v.y += top;
   return out;
 }
 // 좁은 칸에서도 좌우가 충분히 보이도록 세로 화각을 넓힙니다.
@@ -1753,7 +1605,7 @@ function arenaHud(i, timeText, urgent) {
     const st = P.duel && !P.down && game.stage === 'live' ? duel.hudState(P) : null;
     tags.push({
       key: P.key, x: pr ? pr.x : 0, y: pr ? pr.y : 0, show: Boolean(pr && pr.inside), name: P.bot ? `${P.name}·BOT` : P.name, color: P.color,
-      hp: P.hp, down: P.down, away: P.away || (!P.bot && !P.autoplay && game.stage === 'live' && !(P.pose && now - P.pose.at < 1500)),
+      hp: P.hp, down: P.down, away: P.away || (!P.bot && game.stage === 'live' && !(P.pose && now - P.pose.at < 1500)),
       warn: st ? st.warn : null, open: Boolean(st && st.state === 'stagger'), rhp
     });
   }
@@ -1788,49 +1640,17 @@ function edgeArrows(P, i, v) {
 // ================================================================
 // 매 프레임
 // ================================================================
-function slowTarget(P, now) {
-  if (P.down || P.demo) return 1;
-  let ttb = 9;
-  for (const b of P.bolts) if (b.state === 'in') ttb = Math.min(ttb, (b.pathLen - b.traveled) / b.speed);
-  const L = dl(P);
-  if (ttb < L.slowLead && (P.slowOn || now >= P.slowReady)) {
-    if (!P.slowOn) {
-      P.slowOn = true;
-      sfx.slow();
-    }
-    return L.slow;
-  }
-  if (P.slowOn) {
-    P.slowOn = false;
-    P.slowReady = now + SLOW_COOL_MS;
-  }
-  return 1;
-}
 function updatePlayer(P, now, dtR, active) {
   const c = P.clock;
   const duelOn = Boolean(P.duel);
-  // 슬로우: 드론은 광탄이 몸에 닿기 직전, 검투는 로봇이 휙 벨 때와 칼끼리 부딪힌 순간(잠깐 멈춤)
-  // 한 공간이면 세상이 하나라 사람마다 다른 슬로우는 끕니다(대신 판정 창을 넓힘, arena.js).
-  const target = game.shared && !P.demo ? 1 : duelOn ? (active || P.demo ? duel.slowTarget(P, now) : 1) : active ? slowTarget(P, now) : 1;
-  const tau = target < c.scale ? 0.04 : 0.09;
-  c.scale += (target - c.scale) * (1 - Math.exp(-dtR / tau));
-  if (Math.abs(c.scale - target) < 0.003) c.scale = target;
-  const dtG = dtR * c.scale;
-  c.gt += dtG;
-  // 입력: 폰 > 방향키 > 마우스 > 봇(자동)
-  const i = viewIndex(P);
-  const phoneLive = P.pose && !P.pose.local && now - P.pose.at < 1000;
-  // 4초 넘게 마우스·키 조작이 없으면 봇은 다시 자동으로 막습니다.
-  if (P.manual && now - (P.manualAt || 0) > 4000) P.manual = false;
-  if (!phoneLive && P.keyUntil > now && P.keyDir) setBotDir(P, P.keyDir, dtR);
-  else if (P.manual && i >= 0 && game.phase === 'playing' && mouse.cell === i) manualThink(P, i, dtR, now);
-  else if (P.demo || ((P.bot || P.autoplay) && !P.manual)) {
+  c.gt += dtR;
+  if (P.demo || P.bot) {
     if (duelOn) duel.botThink(P, dtR, now);
     else botThink(P, dtR, now);
   }
   updateSaber(P, dtR, now);
   if (duelOn) {
-    duel.update(P, dtG, dtR, now, active || P.demo);
+    duel.update(P, dtR, now, P.demo || (active && game.stage === 'live'));
     return;
   }
   if (P.respawn.length && (active || P.demo)) {
@@ -1842,8 +1662,8 @@ function updatePlayer(P, now, dtR, active) {
     }
   }
   if (active || P.demo) scheduleShots(P);
-  updateDrones(P, dtG, now);
-  updateBolts(P, dtG, dtR, now);
+  updateDrones(P, dtR, now);
+  updateBolts(P, dtR, now);
   if (P.demo && P.hp < MAX_HP) P.hp = MAX_HP;
 }
 
@@ -1867,7 +1687,7 @@ function tick() {
       if (el >= INTRO_S) goLive(now);
     } else if (game.stage === 'live') {
       const el = (now - game.liveAt) / 1000;
-      const wave = isDuel() ? 1 : clamp(1 + Math.floor(el / WAVE_S), 1, WAVES.length);
+      const wave = isDuel() ? game.wave : clamp(1 + Math.floor(el / WAVE_S), 1, 3);
       if (wave !== game.wave) {
         game.wave = wave;
         sfx.wave();
@@ -1881,7 +1701,8 @@ function tick() {
         }
         pushState(true);
       }
-      if (el >= roundS()) endRound(now);
+      if (!isDuel() && game.mission.ready(el, ROUND_S)) summonBoss(now);
+      else if (isDuel() && el >= DUEL_S) endRound(now);
       const sec = Math.ceil(roundS() - el);
       if (sec !== lastSec) {
         lastSec = sec;
@@ -1936,6 +1757,13 @@ function tick() {
   // HUD
   hud.layout(game.phase === 'playing' ? views : []);
   if (game.phase === 'playing') {
+    const team = game.mission.status();
+    const label = isDuel() ? tr('보스 체력 공유') : tr('드론 방어전');
+    const value = isDuel() ? team.hp + ' / ' + team.max + ' HP' : team.kills + ' / ' + team.target;
+    if ($('objective').textContent !== label) $('objective').textContent = label;
+    if ($('teamValue').textContent !== value) $('teamValue').textContent = value;
+    $('mission').classList.toggle('boss', isDuel());
+    $('teamProgress').style.transform = 'scaleX(' + (isDuel() ? team.hp / team.max : Math.min(1,team.kills/team.target)) + ')';
     const left = secondsLeft();
     const timeText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     cams.forEach((v, i) => {
@@ -1953,16 +1781,14 @@ function tick() {
       const P = game.players.find((x) => x.key === v.key);
       hud.player(i, {
         score: P.score, hp: P.hp, streak: P.streak, wave: game.wave, time: timeText, urgent: game.stage === 'live' && left <= 10, away: P.away, down: P.down,
-        tag: P.duel ? `DUEL · ${tr(DIFF_LABEL[P.level] || '')}` : null
+        tag: P.duel ? `BOSS · ${tr(DIFF_LABEL[P.level] || '')}` : null
       });
-      const slowAmt = clamp((1 - P.clock.scale) / (1 - SLOW), 0, 1);
-      hud.slow(i, slowAmt);
       hud.arrows(i, P.down || game.stage !== 'live' || P.duel ? [] : edgeArrows(P, i, v));
       hud.duel(i, P.duel ? duelHud(P) : null);
       // 아직 폰 자세가 안 들어오는 사람에게 안내
-      if (!P.bot && !P.autoplay && !P.manual && game.stage !== 'end' && !P.down) {
+      if (!P.bot && game.stage !== 'end' && !P.down) {
         const fresh = P.pose && now - P.pose.at < 1500;
-        hud.hint(i, P.away ? tr('연결이 끊겼어요. 폰을 다시 켜 주세요') : fresh || P.keyUntil > now ? '' : tr('폰을 움직여 보세요'));
+        hud.hint(i, P.away ? tr('연결이 끊겼어요. 폰을 다시 켜 주세요') : fresh ? '' : tr('폰을 움직여 보세요'));
       } else hud.hint(i, '');
     });
   }
@@ -1970,7 +1796,7 @@ function tick() {
 }
 
 booted = true;
-applyModeCopy();
+
 startDemo();
 renderLobby();
 requestAnimationFrame(tick);
@@ -1979,19 +1805,7 @@ if (AUTOSTART && BOTS > 0) setTimeout(() => { if (!serverPlayers.length) startGa
 
 // 디버그: 콘솔에서 상태 보기·조작
 //   __saber.duel.force(__saber.game.players[0], 'left')  지금 바로 왼쪽 공격
-//   __saber.press(0, 'ArrowLeft')  0번 칸 선수가 방향키로 막기
 window.__saber = {
   game, view, hud, duel, settings, board, startGame, endRound: () => endRound(performance.now()), showResults, backToLobby, onPose, onSwing,
-  lobbyPlayers, displayRtt, constants: { ROUND_S, DUEL_S, HIT_R, SLOW, SLOW_LEAD, SWING_KILL, WAVES, DRONE_LEVEL, DUEL_LEVEL },
-  press(i, code) {
-    const P = cellPlayer(i) || game.players[i];
-    if (!P) return false;
-    if (code === 'Space') onSwing({ P, speed: 900, ago: 0, rtt: 0 }, true);
-    else if (KEY_DIR[code]) {
-      P.keyDir = KEY_DIR[code];
-      P.keyUntil = performance.now() + 1200;
-      P.manual = false;
-    }
-    return true;
-  }
+  lobbyPlayers, displayRtt, constants: { ROUND_S, DUEL_S, HIT_R, SWING_KILL, WAVES, DRONE_LEVEL, DUEL_LEVEL }
 };

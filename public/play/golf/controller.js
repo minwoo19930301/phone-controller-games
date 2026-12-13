@@ -1,10 +1,10 @@
 import { speaker } from '/common/sound-output.js';
 import { haptics } from '/common/haptics.js';
 import { CLUBS as BAG } from '/golf/clubs.js';
-import { createSwingCapture, synthSwing, feedSwing } from './swing-capture.js';
+import { createSwingCapture } from './swing-capture.js';
 import { resolveSwingSpeed } from './swing-speed.mjs';
 import { phoneMaySendFollow } from '/golf/follow-through.mjs';
-import { requestMotionPermission } from '/common/motion.js';
+import { setupMotion } from './motion.js';
 import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
 // 골프 컨트롤러. 폰의 방향을 계속 큰 화면으로 흘려보내고, 임팩트는 폰에서 직접 잡습니다.
 // 좌표는 어드레스 때 정한 기준축으로 보냅니다: r = 목표 오른쪽(공 쪽), u = 위, f = 목표 쪽.
@@ -37,7 +37,6 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
   let lastSwing=null, analysisPanel=null, analysisData=null, analysisMod=null;
   const loadAnalysis = () => analysisMod || (analysisMod = import('/golf/analysis.js'));
   const capture=createSwingCapture({send:(event,data)=>send(event,data),club:()=>club,onDone:packet=>{lastSwing=packet}});
-  const isTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
   let impactAt = 0;
   let turnShot = -1;
   let holdTimer = null;
@@ -47,14 +46,11 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
   let club = '7i';
   let aim = 0;
   let mode = 'start'; // start | wait | aim | hold | swing | result
-  let sensorOk = false;
-  let tapOnly = false; // 동작 센서가 없거나 거절돼서 버튼으로만 치는 폰
+  const motion = setupMotion({ onOrientation, onMotion });
   let recClub = '7i'; // 이번 차례에 큰 화면이 골라 둔 클럽
   let showPad = true; // 방향 패드는 늘 보입니다(11/22 예전 화면으로 되돌림)
   let clubMode = 2; // 클럽도 늘 전부 보입니다
   let hintTimer = null;
-  let swingStartAt = 0;
-  let burst = null;
   const level = () => levelOf(state.difficulty);
   const detect = () => swingDetect(level(), club === 'pt');
 
@@ -104,7 +100,6 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
   const swing = { stage: 'ready', phi: 0, prev: null, prevT: 0, prevD: 0, top: 0, backAt: 0, gyroPeak: 0, orientationPeak: 0, samples: [] };
   function resetSwing() {
     Object.assign(swing, { stage: 'ready', phi: 0, prev: null, prevT: 0, prevD: 0, top: 0, backAt: 0, gyroPeak: 0, orientationPeak: 0, samples: [] });
-    burst = null;
   }
 
   function calibrate(v) {
@@ -202,10 +197,10 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     swing.stage = 'done';
     capture.impact(performance.now());
     setTimeout(()=>capture.finish(),1800);
-    // back: 백스윙 크기(도, 소수 한 자리). 큰 화면이 짧은 스냅 스윙의 세기를 줄이고, 퍼터는 세기의 대부분을 이 값으로 정합니다.
+    // 회전 속도가 주된 세기이고 백스윙 각도는 손목 스냅을 보정합니다.
     sendImpact({ speed: Math.round(speed), face: +face.toFixed(1), path: +path.toFixed(1), miss: +miss.toFixed(1), back: +(-swing.top).toFixed(1), club, aim });
   }
-  // 임팩트를 큰 화면에 보내고 결과 화면으로 넘어갑니다(스윙·돌발 회전·탭으로 치기 모두 같은 길).
+  // 센서에서 확인한 임팩트만 큰 화면에 보냅니다.
   function sendImpact(data) {
     clearTimeout(hintTimer);
     if (!send('impact', data)) {
@@ -217,27 +212,12 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     ting();
     mode = 'result';
     $('resT').textContent = '굿 샷!';
-    $('resChips').innerHTML = '';
+    $('resChips').innerHTML = `<span class="chip">스윙 속도<b>${data.speed}°/s</b></span>`;
     $('resB').textContent = '큰 화면을 보세요';
     analysisData = null;
     $('btnAnalysis').classList.add('hidden');
     show('vResult');
     debug(`impact ${JSON.stringify(data)}`);
-  }
-  // 방향 읽기가 안 맞아도 회전이 크게 튀었으면 한 번 친 것으로 칩니다(쉬움·보통). 방향은 똑바로, 세기는 튄 값.
-  function burstShot(peak) {
-    if (mode !== 'swing' || swing.stage !== 'ready') { burst = null; return; }
-    swing.stage = 'done';
-    burst = null;
-    capture.cancel();
-    sendImpact({ speed: Math.round(peak), face: 0, path: 0, miss: 0, club, aim });
-  }
-  // 탭으로 치기: 보통 세기로 똑바로. 큰 화면이 클럽에 맞는 세기를 정합니다.
-  function tapShot() {
-    if (mode !== 'swing') return;
-    swing.stage = 'done';
-    capture.cancel();
-    sendImpact({ speed: 0, auto: true, face: 0, path: 0, miss: 0, club, aim });
   }
   // 스윙이 안 잡히는 동안 짧은 힌트와 진동 한 번
   function hint(text) {
@@ -273,29 +253,18 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
   }
 
   // ---------- 센서 ----------
-  let lastOri = null;
   function onOrientation(e) {
-    if (e.alpha == null && e.beta == null) return;
-    sensorOk = true;
-    lastOri = deviceVectors(e.alpha || 0, e.beta || 0, e.gamma || 0);
-    last = lastOri;
-    onSample(lastOri, performance.now());
+    last = deviceVectors(e.alpha || 0, e.beta || 0, e.gamma || 0);
+    onSample(last, performance.now());
   }
   function onMotion(e) {
     capture.motion(e);
     const r = e.rotationRate;
     if (r && (r.alpha != null || r.beta != null || r.gamma != null)) {
-      hasGyro = true;
       rotNow = Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0);
+      if (!Number.isFinite(rotNow)) return;
+      if (rotNow > 0) hasGyro = true;
       if (swing.stage === 'down') swing.gyroPeak = Math.max(swing.gyroPeak, rotNow);
-      // 돌발 회전: 방향 읽기와 상관없이 큰 회전이 튀면 한 번 친 것으로 봅니다
-      const B = detect().burst;
-      if (mode === 'swing' && B && swing.stage === 'ready' && rotNow > B && performance.now() - swingStartAt > 700) {
-        if (!burst) {
-          burst = { peak: rotNow };
-          setTimeout(() => burst && burstShot(burst.peak), 150);
-        } else burst.peak = Math.max(burst.peak, rotNow);
-      }
     }
   }
 
@@ -446,29 +415,18 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
   }
   function enterSwing() {
     mode = 'swing';
-    swingStartAt = performance.now();
     $('swingT').textContent = '스윙!';
-    $('swingB').textContent = '';
-    $('btnRedo').classList.toggle('hidden', tapOnly);
+    $('swingB').textContent = club === 'pt' ? '폰을 뒤로 뺐다가 홀 쪽으로 가볍게 미세요.' : '폰을 뒤로 들었다가 휘두르세요. 빠를수록 멀리 나가요.';
     show('vSwing');
     armHint();
     buzz([30, 40, 30]);
     ting();
   }
   $('btnAddress').addEventListener('click', () => {
-    keepAwake();
-    if (!sensorOk) {
-      if (!isTouch || params.has('debug')) { fakeSwing(); return; }
-      // 센서가 없는 폰: 버튼으로 칩니다
-      tapOnly = true;
-      const shaft0 = norm([0.55, -0.83, 0.02]);
-      if (!send('address', { shaft0, club, aim })) { lostConnection(); return; }
-      enterSwing();
-      return;
-    }
+    if (mode !== 'aim') return;
+    if (!motion.ready) { motion.connect(); return; }
     startHold();
   });
-  $('btnTap').addEventListener('click', tapShot);
   // 조준 화면으로 돌아갑니다(큰 화면도 조준 단계로)
   $('btnBack').addEventListener('click', () => {
     clearInterval(holdTimer); clearTimeout(hintTimer);
@@ -487,56 +445,8 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     mode = 'wait';
     message('연결이 잠깐 끊겼어요', '다시 연결되면 조준 화면으로 돌아가요.');
   }
-  // 센서가 꺼져 있어도 멈추지 않습니다: 버튼으로 칠 수 있고, 켜는 법은 짧게 한 줄만 보여 줍니다.
-  function sensorNote() {
-    $('aimNote').textContent = '동작 접근을 허용해 주세요 (iPhone: Safari 다시 열기 · Android: 사이트 설정)';
-  }
   function keepAwake() {
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
-  }
-
-  // 센서가 없는 PC 에서 시험할 수 있게, 정해진 궤적으로 스윙을 흉내 냅니다.
-  function fakeSwing() {
-    const shaft0 = norm([0.55, -0.83, 0.02]);
-    const faceOpen = (Math.random() - 0.5) * 6 * RD;
-    const plane = (phi) => {
-      const c = Math.cos(phi * RD);
-      const s = Math.sin(phi * RD);
-      return norm([shaft0[0] * c, shaft0[1] * c, shaft0[2] * c + s]);
-    };
-    const faceAt = (phi) => [Math.sin(faceOpen + Math.max(0, phi) * 0.004), 0, Math.cos(faceOpen)];
-    basis = { r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1], shaft0 };
-    basis.back = norm(cross(shaft0, [0, 0, -1]));
-    resetSwing();
-    capture.begin({shaft0,club});
-    basis.faceYaw0 = 0;
-    send('address', { shaft0, club, aim, fake: true });
-    mode = 'swing';
-    show('vSwing');
-    const t0 = performance.now();
-    // 0.9초 백스윙, 0.15초 멈춤, 0.24초 다운스윙, 0.4초 피니시
-    const phiAt = (ms) => {
-      if (ms < 300) return 0;
-      ms -= 300;
-      if (ms < 900) return -250 * (0.5 - 0.5 * Math.cos((ms / 900) * Math.PI));
-      ms -= 900;
-      if (ms < 150) return -250;
-      ms -= 150;
-      if (ms < 300) return -250 + 250 * Math.pow(ms / 300, 1.3);
-      ms -= 300;
-      if (ms < 420) return 230 * Math.sin((ms / 420) * Math.PI / 2);
-      return 230;
-    };
-    const run = () => {
-      const ms = performance.now() - t0;
-      const phi = phiAt(ms);
-      rotNow = ms > 1350 && ms < 1650 ? 1150 : 0;
-      onSample({ top: plane(phi), face: faceAt(phi) }, performance.now());
-      if (ms < 2400) requestAnimationFrame(run);
-    };
-    requestAnimationFrame(run);
-    // 느린 PC에서도 센서 없는 연습 샷은 끝까지 진행합니다.
-    setTimeout(()=>{if(mode==='swing'&&swing.stage!=='done'){send('impact',{speed:club==='pt'?140:1150,face:0,path:0,miss:1,club,aim});impactAt=performance.now();mode='result';$('resT').textContent='연습 샷';$('resB').textContent='큰 화면을 보세요';show('vResult');feedSwing(capture,synthSwing({shaft0,seed:7}).events,{begin:{shaft0,club}});}},2700);
   }
 
   // ---------- 화면 상태 ----------
@@ -655,11 +565,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     keepAwake();
     audio();
     loadAnalysis().catch(() => {}); // 분석 모듈을 미리 받아 둡니다
-    const perm = await requestMotionPermission();
-    window.addEventListener('deviceorientation', onOrientation);
-    window.addEventListener('devicemotion', onMotion);
-    // 거절돼도 멈추지 않고 버튼으로 칠 수 있게 합니다. 센서 없는 PC 는 시험 스윙으로 계속합니다.
-    if (perm === 'denied' && isTouch && !params.has('debug')) tapOnly = true;
+    await motion.connect();
     if (!ROOM) {
       message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.');
       return;
@@ -669,18 +575,6 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     setTimeout(() => {
       if (!socket.connected && !me) message('연결이 안 돼요', '같은 와이파이인지 확인해 주세요');
     }, 8000);
-    setTimeout(() => {
-      if (!sensorOk) {
-        if (isTouch && !params.has('debug')) {
-          tapOnly = true;
-          $('btnAddress').textContent = '탭으로 치기';
-        } else {
-          $('btnAddress').textContent = '센서 없음 · 시험 스윙';
-          debug('동작 센서 값이 들어오지 않아 시험 스윙으로 동작합니다');
-        }
-      }
-      if (tapOnly) sensorNote();
-    }, 1500);
   });
   $('btnGo').addEventListener('click', () => {
     keepAwake();

@@ -4,7 +4,7 @@
 //   startBtn.onclick = async () => {                       // 반드시 탭(사용자 동작) 안에서 부르세요
 //     const perm = await requestMotionPermission();        // 'granted' | 'denied' | 'unsupported'
 //     const ok = perm === 'granted' && (await waitForSensor(1500));
-//     ...ok 가 false 면 화면 버튼으로 하는 방식으로 넘어갑니다
+//     회전 속도로만 스윙을 판별하는 게임은 waitForSensor 대신 waitForRotation을 사용합니다.
 //   };
 //
 // iOS 13+ 는 움직임(devicemotion)과 방향(deviceorientation)을 각각 허락받아야 해서 두 요청을 한 번의 탭에서 같이 보냅니다.
@@ -60,4 +60,26 @@ export function waitForSensor(ms = 1500) {
   });
 }
 
-export default { requestMotionPermission, waitForSensor };
+// 방향이나 가속도만으로는 자이로를 쓰는 게임의 타격을 판별할 수 없습니다.
+// 가만히 쥐었을 때의 0도 정상적인 측정값입니다.
+export function hasRotation(event) {
+  const r = event?.rotationRate;
+  return Boolean(r && [r.alpha, r.beta, r.gamma].some(Number.isFinite));
+}
+
+/** 권한 요청 후 새 회전값을 기다립니다. 실패하면 재시도할 수 있습니다. */
+export function waitForRotation(ms = 2500) {
+  if (typeof window === 'undefined' || !window.DeviceMotionEvent) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const finish = (ok) => {
+      clearTimeout(timer);
+      window.removeEventListener('devicemotion', check);
+      resolve(ok);
+    };
+    const check = (e) => { if (hasRotation(e)) finish(true); };
+    const timer = setTimeout(() => finish(false), ms);
+    window.addEventListener('devicemotion', check);
+  });
+}
+
+export default { requestMotionPermission, waitForSensor, hasRotation, waitForRotation };

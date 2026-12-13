@@ -376,16 +376,24 @@ export function inBox(x, z, recv, box) {
 export const ASSIST = {
   hard: null,
   normal: {
-    aim: 0.25, time: 0.3, hand: 1.2, margin: 0.75, depth: [7.7, 2.1, 0.3], deep: [5.6, 0.9],
+    aim: 0.25, time: 0.3, hand: 1.2, margin: 0.75, depth: [4.7, 6.1, 0.22], deep: [4.4, 0.9],
     risk: (q) => (q < 0.2 ? ((0.2 - q) / 0.2) * 0.14 : 0), clear: 0.08, speed: 0.95,
     serveAim: 0.55, serveRisk: (q) => (q < 0.2 ? ((0.2 - q) / 0.2) * 0.16 : 0), serveDeep: [4.4, 0.45]
   },
   easy: {
-    aim: 0.1, time: 0, hand: 1.2, margin: 1.05, depth: [8.1, 1.5, 0.2], deep: [6.2, 1.3],
+    aim: 0.1, time: 0, hand: 1.2, margin: 1.05, depth: [5.0, 5.5, 0.18], deep: [4.8, 1.3],
     risk: () => 0, clear: 0.16, speed: 0.88,
     serveAim: 0.25, serveRisk: () => 0, serveDeep: [4.6, 0.7]
   }
 };
+// 폰의 속도에 따라 예상 비행 시간과 착지 깊이를 함께 바꿉니다. 짧은 공은
+// 높은 포물선을 허용하고 강타는 네트 위 여유를 조금 줄여 낮고 빠르게 보냅니다.
+function servePace(kind, power) {
+  return kind === 'flat' ? 16 + 30 * power : kind === 'kick' ? 15 + 21 * power : 15 + 25 * power;
+}
+function rallyPace(spin, power) {
+  return spin === 'slice' ? 12 + 14 * power : spin === 'top' ? 14 + 19 * power : 14 + 20 * power;
+}
 export const assistFor = (level) => ASSIST[level] || null;
 
 /**
@@ -413,7 +421,7 @@ export function aimShot(o) {
     const aimLat = clamp((o.aim || 0) / 28, -1, 1) * 1.5 * Rx; // 세계 x 변화
     let lat = sideSign * 2.05 + (aimLat * Rr) + (rng() - 0.5) * 0.5; // 받는 사람 기준 x
     lat = sideSign > 0 ? clamp(lat, 0.35, COURT.halfWS - 0.3) : clamp(lat, -(COURT.halfWS - 0.3), -0.35);
-    let depth = clamp(5.0 + (o.power || 0.6) * 0.8 + (rng() - 0.5) * 0.35, 4.2, COURT.svc - 0.25);
+    let depth = clamp(5.0 + (o.power ?? 0.6) * 0.8 + (rng() - 0.5) * 0.35, 4.2, COURT.svc - 0.25);
     let risk = o.q < 0.4 ? ((0.4 - o.q) / 0.4) * 0.65 : 0;
     if (!o.second && spin === 'none' && o.power > 0.85) risk += 0.12;
     if (o.second) risk *= 0.45;
@@ -432,6 +440,7 @@ export function aimShot(o) {
     const dir = [dx / dist, dz / dist];
     const kind = spin === 'top' || o.second ? 'kick' : spin === 'slice' ? 'sslice' : 'flat';
     let speed = kind === 'flat' ? 34 + 19 * o.power : kind === 'kick' ? 26 + 11 * o.power : 29 + 14 * o.power;
+    if (o.assist === 'hard') speed = servePace(kind, o.power);
     if (o.second) speed *= 0.86;
     speed *= 0.86 + 0.14 * o.q;
     const w = spinVector(kind, amt, dir);
@@ -443,7 +452,7 @@ export function aimShot(o) {
 
   // ----- 스트로크 -----
   const hw = (o.doubles ? COURT.halfWD : COURT.halfWS) - 0.45;
-  let depth = 7.3 + (o.power ?? 0.6) * 2.9;
+  let depth = o.assist === 'hard' ? 4.8 + (o.power ?? 0.6) * 6 : 7.3 + (o.power ?? 0.6) * 2.9;
   if (spin === 'top') depth += 0.25;
   if (spin === 'slice') depth -= 0.9;
   depth = clamp(depth + (rng() - 0.5) * 0.7, 4.8, COURT.halfL - 0.35);
@@ -471,6 +480,7 @@ export function aimShot(o) {
   const dir = [dx / dist, dz / dist];
   const pw = o.power ?? 0.6;
   let speed = spin === 'top' ? 25 + 12 * pw : spin === 'slice' ? 17 + 8 * pw : 25 + 15 * pw;
+  if (o.assist === 'hard') speed = rallyPace(spin, pw);
   speed *= 0.84 + 0.16 * o.q;
   const w = spinVector(spin, amt, dir);
   const minClear = spin === 'top' ? 0.5 + 0.3 * amt : spin === 'slice' ? 0.2 : 0.3;
@@ -500,7 +510,7 @@ function assistedShot(o, A) {
     const aimLat = clamp((o.aim || 0) / 28, -1, 1) * 1.5 * Rx * A.serveAim;
     let lat = sideSign * 2.05 + aimLat * Rr + (rng() - 0.5) * 0.5 * A.serveAim;
     lat = sideSign > 0 ? clamp(lat, 0.7, COURT.halfWS - 0.75) : clamp(lat, -(COURT.halfWS - 0.75), -0.7);
-    const depth = clamp(5.0 + pw * 0.7 + (rng() - 0.5) * 0.25, A.serveDeep[0], COURT.svc - A.serveDeep[1]);
+    const depth = clamp(4.55 + pw * 1.18 + (rng() - 0.5) * 0.25, A.serveDeep[0], COURT.svc - A.serveDeep[1]);
     let risk = A.serveRisk(q);
     if (o.second) risk *= 0.45;
     if (rng() < risk) outcome = rng() < 0.55 ? 'net' : 'long';
@@ -511,11 +521,11 @@ function assistedShot(o, A) {
     const dist = Math.hypot(dx, dz) || 1;
     const dir = [dx / dist, dz / dist];
     const kind = spin === 'top' || o.second ? 'kick' : spin === 'slice' ? 'sslice' : 'flat';
-    let speed = kind === 'flat' ? 32 + 15 * pw : kind === 'kick' ? 25 + 9 * pw : 28 + 11 * pw;
+    let speed = servePace(kind, pw);
     if (o.second) speed *= 0.88;
     speed *= (0.9 + 0.1 * q) * A.speed;
     const w = spinVector(kind, amt, dir);
-    const sol = solveShot(p, [tx, tz], w, dist / speed, { minClear: (kind === 'kick' ? 0.35 : 0.12) + A.clear, maxClear: kind === 'flat' ? 0.9 : 1.6 });
+    const sol = solveShot(p, [tx, tz], w, dist / speed, { minClear: ((kind === 'kick' ? 0.35 : 0.12) + A.clear) * (1 - .55 * pw), maxClear: 1.65 });
     let v = sol ? sol.v : [dir[0] * speed, -1, dir[1] * speed];
     if (outcome === 'net') v = sinkToNet(p, v, w, o.end);
     return { v, w, target: [tx, tz], outcome, kind: kind === 'flat' ? 'none' : kind, speed: Math.hypot(v[0], v[1], v[2]) };
@@ -540,11 +550,11 @@ function assistedShot(o, A) {
   const dz = tz - p[2];
   const dist = Math.hypot(dx, dz) || 1;
   const dir = [dx / dist, dz / dist];
-  let speed = spin === 'top' ? 24 + 10 * pw : spin === 'slice' ? 17 + 7 * pw : 24 + 12 * pw;
+  let speed = rallyPace(spin, pw);
   speed *= (0.88 + 0.12 * q) * A.speed;
   const w = spinVector(spin, amt, dir);
-  const minClear = (spin === 'top' ? 0.5 + 0.3 * amt : spin === 'slice' ? 0.25 : 0.32) + A.clear;
-  const sol = solveShot(p, [tx, tz], w, dist / speed, { minClear, maxClear: spin === 'top' ? 1.8 : 1.3 });
+  const minClear = ((spin === 'top' ? 0.5 + 0.3 * amt : spin === 'slice' ? 0.25 : 0.32) + A.clear) * (1 - .62 * pw);
+  const sol = solveShot(p, [tx, tz], w, dist / speed, { minClear, maxClear: spin === 'top' ? 2.2 : 1.95 });
   let v = sol ? sol.v : [dir[0] * speed, 3, dir[1] * speed];
   if (outcome === 'net') v = sinkToNet(p, v, w, o.end);
   return { v, w, target: [tx, tz], outcome, kind: spin, speed: Math.hypot(v[0], v[1], v[2]) };

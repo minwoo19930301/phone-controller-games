@@ -8,6 +8,7 @@ export const gear={
  arc:['번개 부채','#ffe54e','M12 21L2 9Q12-2 22 9L12 21M12 21L7 6M12 21L17 6M12 17L14 10H10L13 3'],
  gravity:['중력 구슬','#a18aff','M5 12a7 7 0 1 0 14 0a7 7 0 1 0-14 0M2 17Q3 12 17 7Q27 4 19 12Q8 21 2 17Z'],
  star:['별빛 왕관','#ff86ca','M3 8L8 13L12 4L16 13L21 8L19 18H5ZM6 21H18M3 4V5M21 4V5'],
+ aurora:['극광 저격기','#60ebff','M12 2V7M12 17V22M2 12H7M17 12H22M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M11 12L12 10L13 12L12 14Z'],
  bloom:['생명 연꽃','#67f3a1','M12 20Q1 20 2 10Q12 11 12 20Q23 20 22 10Q12 11 12 20ZM8 12Q7 7 12 3Q17 7 16 12M12 20V15'],
  heal:['힐팩','#60faac','M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z'],
  shield:['보호막','#5bbaff','M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6Z M8 12L11 15L16 9'],
@@ -59,7 +60,18 @@ export function mount(phone){
   </aside>
  </section>
  <section id="hud" hidden>
-  <div id="damage"></div><div id="cells"></div>
+  <div id="scope" hidden aria-hidden="true"><div class="scope-lens">
+   <svg viewBox="-100 -100 200 200" fill="none" stroke="currentColor">
+    <circle r="97" stroke-width=".55"/><circle r="95" stroke-width="1.5" pathLength="240" stroke-dasharray=".25 3.75"/>
+    <g stroke-width=".48"><path d="M-97 0H-4M4 0H97M0 -97V-4M0 4V97"/>
+     <path d="M-95 0H-55M55 0H95M0 55V95" stroke-width="1.8"/>
+     <path d="M-40 -3V3M-30 -2V2M-20 -3V3M-10 -2V2M10 -2V2M20 -3V3M30 -2V2M40 -3V3M-2 10H2M-3 20H3M-2 30H2M-3 40H3"/>
+    </g>
+    <g stroke="#61eaff" stroke-width="1"><path d="M-18 -91Q0 -94 18 -91M-18 91Q0 94 18 91"/><circle r="2.5" stroke-width=".35"/></g>
+   </svg>
+   <b>4×</b><i id="charge" hidden></i>
+  </div></div>
+  <div id="damage"></div><div id="damageRing" hidden aria-hidden="true"></div><div id="cells"></div>
   <div id="air" hidden>
    <svg id="wires" aria-hidden="true"></svg><div id="bubbles"></div>
    <button id="extras" aria-pressed="false" hidden>AI 시점</button>
@@ -115,7 +127,8 @@ export function mount(phone){
    <h2>광장에서 살아남기</h2>
    <p>휴대폰에서 캐릭터를 고르고 준비를 누르세요. 전원이 준비되면 메인 화면에서만 경기를 시작할 수 있어요.</p>
    <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 오른쪽에서 조준을 누르면 시야가 확대돼요. 발사 버튼을 눌러 쏘고, 누른 채로 밀어 방향을 조절하세요. 조준을 다시 누르면 원래 시점으로 돌아가요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
-   <div class="gear-guide">${['spark','prism','pulse','frost','arc','gravity','star','bloom'].map((id,i)=>`<span style="color:${gear[id][1]}">${icon(id)} ${gear[id][0]} <small>${['연속 불꽃','긴 사거리','에너지 파동','주변 감속','연쇄 번개','주변을 한곳으로','부채꼴 별빛','체력 흡수'][i]}</small></span>`).join('')}</div>
+   <div class="gear-guide">${['spark','prism','pulse','frost','arc','gravity','star','bloom','aurora'].map((id,i)=>`<span style="color:${gear[id][1]}">${icon(id)} ${gear[id][0]} <small>${['연속 불꽃','긴 사거리','에너지 파동','주변 감속','연쇄 번개','주변을 한곳으로','부채꼴 별빛','체력 흡수','4배 확대'][i]}</small></span>`).join('')}</div>
+   <p>극광 저격기를 주워 조준하면 4배로 확대돼요. 피격 시 붉은 테두리와 화살표가 공격이 온 방향을 가리켜요. 위는 앞, 아래는 뒤예요.</p>
    <p>HP가 0이 되면 탈락하고 다른 선수를 관전해요. 파란 경계 안으로 이동하세요. 차가 멈춰 있을 때 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
    <p>차에 타면 내 HP 아래에 차량 HP가 표시돼요. 빠르게 달리는 차와 부딪히면 선수와 차량 모두 피해를 입어요. 차량 HP가 0이 되면 자동으로 내리고 차는 폭발해 잔해로 남아요.</p>
    <dl><dt>휴대폰</dt><dd>가로로 들고 빈 곳을 쓸어 시점을 돌려요. 왼쪽 아래 스틱을 살짝 밀면 걷고, 중간은 조깅, 끝까지 밀면 전력 질주해요.</dd>

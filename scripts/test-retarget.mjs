@@ -44,7 +44,7 @@ function setup(t,slug='bear'){
  const stride=createStride(h),hold=createGrip(h),pose=createRetarget(h,model,bones)
  const p={x:0,z:0,a:.87,speed:0,slot:1}
  let time=0
- function step(speed=0,gear,angle=0,fire=false){
+ function step(speed=0,gear,angle=0,fire=false,follow=false){
   const dt=1/60
   time+=dt
   p.speed=speed
@@ -52,9 +52,10 @@ function setup(t,slug='bear'){
   p.x+=Math.sin(p.a-angle)*dt*speed
   p.z-=Math.cos(p.a-angle)*dt*speed
   h.root.position.set(p.x,0,p.z)
-  h.root.rotation.y=Math.PI-p.a
+  const facing=follow?p.a-angle:p.a
+  h.root.rotation.y=Math.PI-facing
   hold(p,dt,time,{time,effects:fire?[{time,slot:1,type:gear}]:[]})
-  stride(p,dt)
+  stride(p,dt,{facing})
   pose(dt,p)
   h.root.updateMatrixWorld(true)
   return h.params
@@ -91,6 +92,28 @@ test('Hood avatar plants both feet, runs, and keeps sleeves clear of the torso',
   assert.ok(samples.L>0&&samples.R>0,'each foot should make stationary contact at '+speed)
  }
 })
+test('Knees and ankles travel forward under the hips, including angled runs carrying gear',t=>{
+ const {step,h,bones}=setup(t)
+ const point=name=>h.root.worldToLocal(bones[name].getWorldPosition(V()))
+ for(const gear of [null,'spark'])for(const speed of Object.values(SPEED)){
+  for(const angle of [0,.46,-Math.PI/2,Math.PI]){
+   const advance=()=>step(speed,gear,angle,false,true)
+   for(let i=0;i<70;i++)advance()
+   let stride=0,drive=0
+   for(let i=0;i<70;i++){
+    advance()
+    const knee=point('leftLowerLeg').sub(point('rightLowerLeg'))
+    const foot=point('leftFoot').sub(point('rightFoot'))
+    assert.ok(knee.x>.115&&knee.x<.19,'knees should stay under the hip sockets')
+    assert.ok(foot.x>.115&&foot.x<.17,'ankles crossed or splayed')
+    stride=Math.max(stride,Math.abs(foot.z))
+    drive=Math.max(drive,Math.abs(knee.z))
+   }
+   assert.ok(stride>.45&&drive>.28,'leg swing lost its fore-aft travel')
+  }
+ }
+})
+
 test('Support leg stays tall and the hood moves smoothly through each step',t=>{
  const {step,bones}=setup(t)
  for(const speed of [SPEED.walk,SPEED.jog,SPEED.run]){
@@ -114,7 +137,7 @@ test('Hands follow each prop grip when standing or sprinting',t=>{
    for(let i=0;i<180;i++){
     step(speed,gear,i*Math.PI/90,i===80)
     assert.ok(h.grips.R)
-    assert.equal(Boolean(h.grips.L),['prism','pulse','gravity'].includes(gear))
+    assert.equal(Boolean(h.grips.L),['prism','pulse','gravity','aurora'].includes(gear))
     for(const [side,sd,s] of sides){
      const grip=h.grips[sd]
      if(!grip)continue

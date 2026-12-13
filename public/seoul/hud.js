@@ -1,3 +1,4 @@
+import {incoming,screenHit} from './incoming.mjs'
 import {GEAR} from './arena.mjs'
 import {viewport} from './viewport.js'
 import {makeCover} from './ruin-layout.mjs'
@@ -97,7 +98,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   seen.clear();$('feed').replaceChildren();oldRound=s.round;handle=-1;expires=0;previousHP=null;oldGear=null
  }
  if(handle!==p.slot){
-  previousHP=null;handle=p.slot;document.body.style.setProperty('--player',colors[p.slot-1])
+  previousHP=null;damagedUntil=hitUntil=0;handle=p.slot;document.body.style.setProperty('--player',colors[p.slot-1])
  }
  say($('clock'),s.wait||'')
  say($('standing'),s.players.filter(n=>n.alive).length)
@@ -158,7 +159,9 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
     instruction=(Math.abs(angle)<.44?'↑':Math.abs(angle)>2.6?'↶':angle>0?'→':'←')+'  '+gear[g.type][0]+'   '+Math.ceil(m)+' m'
    }
   }
-  if(p.hp+ p.shield<previousHP)damagedUntil=now+290
+  if(p.hp+p.shield<previousHP){
+   damagedUntil=now+255
+  }
   previousHP=p.hp+p.shield
   if(outside>0){
    const angle=wrap(Math.atan2(s.zone.x-p.x,p.z-s.zone.z)-p.a)
@@ -194,7 +197,8 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   }
  }
  if(now>expires)say($('toast'),'')
- $('damage').style.opacity=now<damagedUntil?'1':warning?'.44':'0'
+ $('vitals').classList.toggle('hurt',playing&&now<damagedUntil)
+ $('damage').style.opacity=playing&&now<damagedUntil?'.75':warning?'.44':'0'
  $('cross').classList.toggle('hit',now<hitUntil)
  say($('warning'),warning);say($('hint'),instruction)
  for(const n of s.players){
@@ -218,6 +222,41 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
    let status=cell.querySelector('em')
    if(!status)status=cell.querySelector('span').appendChild(document.createElement('em'))
    say(status,n.alive?motor||n.kills+' KO':'')
+  }
+ }
+}
+
+// The direction follows local camera input at frame rate, including a vehicle's
+// free look. Network updates supply only fresh damage events and HP.
+export function createPlayerOverlay(){
+ const ring=$('damageRing'),scope=$('scope'),charge=$('charge'),events=incoming()
+ const marks=Array.from({length:4},()=>{
+  const el=document.createElement('div')
+  el.className='incoming'
+  el.innerHTML='<svg viewBox="-100 -100 200 200"><path d="M-48 -69 Q0 -101 48 -69 Q0 -85 -48 -69" fill="#ff261f"/><path d="M-10 -86 L0 -97 L10 -86 L0 -89Z" fill="#fff4de"/></svg>'
+  el.hidden=true;ring.append(el)
+  return el
+ })
+ return function draw(s,p,yaw,aiming,now){
+  const scoped=!!(p?.gear==='aurora'&&aiming&&!p.car)
+  scope.hidden=!scoped
+  events.read(s,p,now)
+  const left=events.remaining(now)
+  charge.hidden=!scoped||!left
+  if(!charge.hidden)charge.style.setProperty('--ready',1-left/(GEAR.aurora.delay*1000))
+  const hits=events.active(now)
+  ring.hidden=!hits.length
+  if(ring.hidden)return
+  for(const [i,el] of marks.entries()){
+   const h=hits[i]
+   el.hidden=!h
+   if(!h)continue
+   const hit=screenHit(h.bearing,yaw,viewport.width,viewport.height)
+   el.dataset.side=hit.side
+   el.style.opacity=String(clamp((h.time+1050-now)/560,0,1))
+   el.style.setProperty('--hx',hit.x.toFixed(2)+'%')
+   el.style.setProperty('--hy',hit.y.toFixed(2)+'%')
+   el.style.setProperty('--ha',hit.angle.toFixed(4)+'rad')
   }
  }
 }

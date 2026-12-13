@@ -6,6 +6,7 @@ const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const X=vec(1),Y=vec(0,1),Z=vec(0,0,1),PI=Math.PI,TAU=2*PI
 const {cos,sin}=Math
 const data={
+ aurora:{title:'Aurora',color:0x60ebff,tip:[0,.17,1.046],core:[0,.17,.61],pair:true},
  spark:{title:'Phoenix',color:0xff6135,tip:[0,.11,.51],core:[0,.118,.322]},
  prism:{title:'Moon gate',color:0xea79ff,tip:[0,.132,.56],core:[0,.146,.377],pair:true},
  pulse:{title:'Orrery',color:0x21eeff,tip:[0,.165,.684],core:[0,.165,.415],pair:true},
@@ -401,7 +402,55 @@ function lotus(part){
  }
 }
 
-const art={spark:phoenix,prism:moon,pulse:orrery,frost:snow,arc:thunderFan,gravity:eclipse,star:crown,bloom:lotus}
+function aurora(part){
+ const m=part('astrolabe'),c=data.aurora.core
+ const dusk=body(0x223b64,.69,.22),jade=body(0x0b6679,.54,.24)
+ const ray=shine(0x36ecff,1.76),iris=shine(0x9476ff,1.05),mint=shine(0x97ffe4,1.1)
+ handle(m,gold,ray,true)
+ // Long, split enamel ribbons curve around a floating crystal.
+ m.leaf([[0,.12,-.176,.006],[0,.122,-.065,.079],[0,.118,.129,.074],[0,.095,.338,.036],[0,.162,.51,.002]],Y,.038,dusk,gold,jade)
+ m.gem([0,.116,-.105],[0,0,-1],.043,.195,jade,ray,8)
+ for(const s of [-1,1]){
+  const ribbon=[[s*.023,.13,-.115,.008],[s*.085,.13,.025,.046],[s*.061,.14,.261,.037],
+   [s*.121,.162,.437,.064],[s*.138,.174,.629,.031],[s*.084,.191,.908,.002]]
+  m.leaf(ribbon,X,.018,pearl,gold,dusk)
+  m.leaf(ribbon.map(([x,y,z,w])=>[x+s*.018,y,z,w*.63]),X,.009,jade,silver)
+  m.line(ribbon.slice(1,-1).map(([x,y,z])=>[x+s*.026,y,z]),.006,ray)
+  m.gem([s*.117,.149,.413],[s*.14,.02,-1],.032,.264,dusk,iris)
+  m.gem([s*.133,.161,.621],[s*-.15,.06,1],.022,.23,ray,bright)
+  m.line([[s*.064,.161,.037],[s*.096,.228,.029],[s*.086,.30,.067]],.018,gold,6)
+ }
+ // A star map set in a blue cabochon, framed by gilded meridians.
+ const eye=[0,.276,.058]
+ m.ring(eye,Z,.094,.024,dusk,28,7)
+ m.ring([0,.276,.038],Z,.097,.007,gold,28)
+ m.ring([0,.276,.036],Z,.077,.005,ray,28)
+ m.bead(eye,[.084,.084,.038],body(0x072a70,.26,.13,.5),2)
+ for(let i=0;i<8;i++){
+  const a=i*PI/4,u=cos(a),v=sin(a)
+  m.gem([u*.1,.276+v*.1,.033],[u,v,0],.008,i%2?.018:.043,gold,bright,4)
+  m.bead([u*.053,.276+v*.053,.024],i%2?.003:.005,mint)
+ }
+ m.gem([0,.276,.018],Y,.01,.083,mint,bright,4)
+ m.gem([0,.276,.018],X,.008,.055,ray,bright,4)
+ const wheel=part('wheel',c)
+ wheel.ring(c,Z,.186,.01,gold,28)
+ wheel.ring(c,Z,.168,.004,mint,28,4)
+ for(let i=0;i<4;i++){
+  const a=i*PI/2,u=cos(a),v=sin(a)
+  wheel.gem([u*.187,c[1]+v*.187,c[2]],[u,v,0],.023,.111,dusk,ray)
+  wheel.ring(c,Z,.199,.006,ray,6,4,.88,a+.32)
+ }
+ const satellite=part('satellite',c)
+ satellite.ring(c,Z,.127,.008,iris,23,4)
+ for(const s of [-1,1])satellite.gem([s*.128,c[1],c[2]],Z,.022,.15,iris,bright)
+ const spirit=part('spirit',c)
+ spirit.gem(c,Z,.075,.751,ray,iris,8)
+ spirit.gem([0,c[1],.424],[0,0,-1],.039,.229,jade,mint)
+ spirit.ring(c,Z,.077,.009,silver,16)
+}
+
+const art={aurora,spark:phoenix,prism:moon,pulse:orrery,frost:snow,arc:thunderFan,gravity:eclipse,star:crown,bloom:lotus}
 function prepare(type,fixed=false){
  const key=type+Number(fixed)
  if(pools.has(key))return pools.get(key)
@@ -469,6 +518,15 @@ export function makeRelic(type,{static:fixed=false}={}){
     wing.rotation.z=s*(.042+.05*drift+.39*f)
     wing.rotation.y=-s*(.045+.19*f)
    }
+  }else if(type==='aurora'){
+   spirit.rotation.z=t*1.71
+   spirit.scale.z=1+.24*spring
+   tip.z=spec.tip[2]+.178*spring
+   tip.y=spirit.position.y
+   wheel.rotation.z=t*.59-.74*spring
+   wheel.scale.setScalar(1+.23*spring)
+   satellite.rotation.z=-t*1.68+spring
+   satellite.position.z=spec.core[2]+.18+.046*drift+.092*spring
   }else if(type==='prism'){
    spirit.rotation.y=.39*sin(t*1.9)
    for(const s of [-1,1])pieces['arc'+s].rotation.y=s*(.023*drift+.21*f-.18*spring)

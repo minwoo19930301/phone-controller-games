@@ -1,14 +1,13 @@
 // 볼링 컨트롤러. 폰이 볼링공입니다.
-// 손가락으로 레인 그림을 밀어 서는 자리(aim{x}, -1..1)를 고른 뒤, 폰을 휙 휘두르면(또는 큰 버튼을 누르면)
+// 손가락으로 레인 그림을 밀어 서는 자리(aim{x}, -1..1)를 고른 뒤, 폰을 휙 휘두르면
 // 속도가 정점을 지나는 순간 throw{speed(km/h), dir(도), spin(-1..1), quality(0..1)} 를 보냅니다.
 // - 휘두름 신호: 세 축 각속도의 크기 hypot(alpha,beta,gamma). 축 이름·잡는 방향에 상관없이 반응하고 뒤로 빼는 동작도 필요 없습니다.
-// - 쉬움·보통: 방향·훅은 큰 화면이 알아서 잡습니다(폰 방향은 쓰지 않음). 큰 버튼을 누르면 똑바로 굴러갑니다.
+// - 쉬움·보통: 방향·훅은 큰 화면이 알아서 잡습니다(폰 방향은 쓰지 않음).
 // - 어려움: dir 은 놓는 순간의 방향(deviceorientation.alpha)과 정면 값의 차이, spin 은 앞스윙 동안 긴 축(beta)으로 비튼 각도의 합.
-// 센서가 없으면 큰 버튼으로 굴립니다. 시험 투구 슬라이더는 ?debug 에서만 보입니다(키보드: Space 굴리기, 좌우 방향키 자리).
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
-import { requestMotionPermission } from '/common/motion.js';
+import { requestMotionPermission, hasRotation, waitForRotation } from '/common/motion.js';
 import { t, mountSwitcher } from '/common/i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,17 +25,20 @@ const SWING = {
   hard: { start: 100, peak: 170, maxMs: 900 } // 예전 값 그대로(뒤로 빼기만 빠짐)
 };
 const MISS_HINT_MS = 1200; // '더 크게!' 안내 최소 간격
-const TAP_SPEED = 24; // 큰 버튼으로 굴릴 때 속도(km/h)
 const AIM_SNAP = 0.12; // 가운데 근처는 0 으로 붙여 줍니다
 const RELEASE_FRAC = 0.65; // 최고 각속도의 이 비율 아래로 내려오면 놓은 것(정점 직후)
-const KMH_BASE = 12, KMH_PER_DPS = 0.05; // 속도(km/h) = 12 + 최고 각속도 × 0.05, 12~40
+// 스윙을 잡는 기준부터 720도/초까지 연속으로 세기를 구분합니다.
+const FULL_DPS = 720;
+function swingSpeed(peak, threshold) {
+  const x = clamp((peak - threshold) / (FULL_DPS - threshold), 0, 1);
+  return 16 + 24 * x;
+}
 const TWIST_FULL_DEG = 70; // 이만큼 비틀면 훅 최대(1)
 const SPIN_SIGN = 1; // 비튼 방향 → 훅 방향이 반대로 느껴지면 -1
 const DIR_SIGN = -1; // deviceorientation.alpha 는 왼쪽으로 돌릴수록 커집니다
 const STILL_DPS = 25, STILL_MS = 450; // 이 정도로 가만히 있으면 지금 방향을 정면으로 삼음
 const COOLDOWN_MS = 700;
 const AIM_MS = 40;
-const SENSOR_WAIT_MS = 1500;
 const TURN_LOCK_MS = 200; // 차례 시작 직후 잠깐만 무시
 const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1' };
 const PLAY_URL = (g) => (g === 'baseball' ? '/play/' : `/play/${g}/`);
@@ -55,11 +57,10 @@ function send(event, data, volatile) {
   (volatile ? socket.volatile : socket).emit('c2d', { event, data });
   return true;
 }
-const isTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
 let me = null;
 let state = { phase: 'lobby' };
 let mode = 'start'; // start | connecting | msg | wait | play | idle | tut
-let gotMotion = false, fallback = false, permDenied = false, helpOn = false;
+let gotMotion = false;
 let thrown = false; // 이번 차례에 이미 굴렸는지
 let lastHintAt = 0;
 let readyList = [], readyInfo = null, roster = [];
@@ -70,10 +71,10 @@ let lastThrowAt = -1e9;
 
 function show(id) {
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id);
-  $('btnRecal').classList.toggle('hidden', !(id === 'vPlay' && gotMotion && !fallback && isHard()));
+  $('btnRecal').classList.toggle('hidden', !(id === 'vPlay' && gotMotion && isHard()));
 }
 function message(t, b, btn) {
-  helpOn = false; mode = 'msg';
+  mode = 'msg';
   $('msgT').textContent = t; $('msgB').textContent = b || '';
   $('btnMsg').classList.toggle('hidden', !btn);
   if (btn) { $('btnMsg').textContent = btn.label; $('btnMsg').onclick = btn.onClick; }
@@ -121,12 +122,6 @@ function dragLane(el) {
 }
 dragLane($('lane'));
 dragLane($('laneWait'));
-document.addEventListener('keydown', (e) => {
-  if (!fallback && !DEBUG) return;
-  if (e.key === 'ArrowLeft') setAim(aimX - 0.08);
-  else if (e.key === 'ArrowRight') setAim(aimX + 0.08);
-  else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) (DEBUG ? fbThrow() : tapThrow()); }
-});
 
 // ---------- 센서: 스윙 감지 ----------
 let yawNow = 0, yawRef = null, gotOri = false;
@@ -155,9 +150,8 @@ function missHint() {
 }
 function onMotion(e) {
   const rr = e.rotationRate;
-  if (!rr || (rr.alpha == null && rr.beta == null && rr.gamma == null)) return;
+  if (!hasRotation(e) || document.hidden) return;
   const t = e.timeStamp > 0 && Math.abs(performance.now() - e.timeStamp) < 1000 ? e.timeStamp : performance.now();
-  if (!gotMotion) { gotMotion = true; fallback = false; render(); }
   const dt = lastMotionT ? clamp((t - lastMotionT) / 1000, 0, 0.05) : 1 / 60;
   lastMotionT = t;
   const p = rr.alpha || 0;
@@ -185,7 +179,7 @@ function onMotion(e) {
     const calm = !enough && m < C.start * 0.5; // 모자란 채로 잦아듦
     if (past || (timeout && enough)) {
       const hard = isHard();
-      const out = { speed: clamp(KMH_BASE + sw.peak * KMH_PER_DPS, KMH_BASE, 40), spin: hard ? clamp(sw.twist / TWIST_FULL_DEG, -1, 1) : 0, peak: sw.peak };
+      const out = { speed: swingSpeed(sw.peak, C.peak), spin: hard ? clamp(sw.twist / TWIST_FULL_DEG, -1, 1) : 0, peak: sw.peak };
       const yawRate = sw.n ? sw.yawE / sw.n : 0;
       out.quality = hard ? clamp(1 - yawRate / Math.max(150, sw.peak * 0.6), 0, 1) : 0.9;
       out.dir = hard && gotOri && yawRef !== null ? DIR_SIGN * wrap180(yawNow - yawRef) : 0;
@@ -199,52 +193,32 @@ function deliver(d) {
   lastThrowAt = performance.now();
   const data = { speed: r2(d.speed), dir: r2(clamp(d.dir, -40, 40)), spin: r2(d.spin), quality: r2(d.quality), x: Math.round(aimX * 1000) / 1000 };
   haptics.hit(clamp(d.speed / 40, 0.3, 1));
-  $('readout').textContent = `${data.speed} km/h`;
   if (tut.signal('swing', { ...data })) return;
   if (mode === 'tut') return;
+  $('readout').textContent = `${data.speed} km/h`;
   thrown = true;
   send('throw', data);
-  setSwingBtn('굴렸어요!', '', 'idle');
+  showSwingCue('굴렸어요!', '', 'idle');
 }
-// 큰 버튼: 똑바로, 보통 속도로 굴립니다(휘두름과 똑같이 인정)
-function tapThrow() {
-  if (!swingActive()) { if (mode === 'play') { haptics.tick(); } return; }
-  deliver({ speed: TAP_SPEED, dir: 0, spin: 0, quality: 0.9, peak: 300 });
-}
-// 시험 투구(센서 없음)
-function fbThrow() {
-  if (!swingActive() && mode !== 'tut') return;
-  deliver({ speed: Number($('fbSpeed').value), dir: Number($('fbDir').value), spin: Number($('fbSpin').value) / 100, quality: 0.8, peak: 300 });
-}
-$('fbThrow').addEventListener('click', fbThrow);
-$('swingBtn').addEventListener('click', tapThrow);
 
 // ---------- 튜토리얼 (원할 때만, 한 단계) ----------
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-function stageSwing(stage) {
-  // 큰 버튼은 휘두름과 똑같이 인정합니다.
-  const b = el('button', 'gt-btn', '굴리기');
-  b.type = 'button';
-  b.addEventListener('click', () => deliver({ speed: TAP_SPEED, dir: 0, spin: 0, quality: 0.9, peak: 300 }));
-  const box = el('div', 'gt-col'); box.appendChild(b); stage.appendChild(box);
-  return () => {};
-}
 const tut = createTutorial({
   key: 'bowling',
   socket,
   title: '처음이라 연습해 봐요',
   steps: [
-    { id: 'swing', title: '휘둘러 굴리기', body: '앞으로 휙!', svg: 'swing', waitFor: 'swing', hint: '폰을 휙', okText: '좋아요!', render: stageSwing }
+    { id: 'swing', title: '휘둘러 굴리기', body: '앞으로 휙!', svg: 'swing', waitFor: 'swing', hint: '폰을 휙', okText: '좋아요!' }
   ],
   onDone: () => { if (mode === 'tut') mode = 'idle'; render(); }
 });
 tut.link($('tutLink'), { before: () => { if (state.phase === 'playing' || !me) return false; mode = 'tut'; return true; } });
 
 // ---------- 화면 ----------
-function setSwingBtn(t, s, cls) {
+function showSwingCue(t, s, cls) {
   $('swingT').textContent = t; $('swingS').textContent = s || '';
-  const b = $('swingBtn');
-  b.className = `swingbtn ${cls || 'idle'}`;
+  const b = $('swingCue');
+  b.className = `swing-cue ${cls || 'idle'}`;
 }
 const PIN_UI = (() => { const a = []; for (let r = 0; r < 4; r++) for (let k = 0; k <= r; k++) a.push([42 + (k - r / 2) * 19, 9 + r * 17]); return a; })();
 function drawPins(pins) {
@@ -257,25 +231,24 @@ function showPlay() {
   const tn = state.turn;
   const mine = Boolean(tn && me && tn.slot === me.slot && state.stage === 'aim');
   const sp = state.players && me ? state.players[me.slot] : null;
-  $('fb').classList.toggle('on', DEBUG && fallback);
   drawPins(tn ? tn.pins : null);
   if (sp && sp.pending) {
     $('tTitle').textContent = '다음 프레임부터';
     $('tSub').textContent = '지금 프레임이 끝나면 같이 해요';
-    setSwingBtn('구경 중', '곧 내 차례가 와요', 'idle');
+    showSwingCue('구경 중', '곧 내 차례가 와요', 'idle');
   } else if (tn && me && tn.slot === me.slot) {
     $('tTitle').textContent = mine ? '내 차례!' : '굴리는 중…';
     $('tSub').textContent = t('프레임 {f} / {n} · {b}번째 공', { f: tn.frame, n: state.frames, b: tn.ball });
-    if (mine) setSwingBtn(fallback ? '눌러서 굴리기' : '휙 휘둘러요', fallback ? '' : '또는 눌러서 굴리기', 'live');
-    else setSwingBtn('결과를 기다려요', '', 'idle');
+    if (mine) showSwingCue('휙 휘둘러요', '빠르게 휘두를수록 공이 빨라져요', 'live');
+    else showSwingCue('결과를 기다려요', '', 'idle');
   } else if (tn) {
     $('tTitle').textContent = t('{p} 차례', { p: `${tn.slot}P` });
     $('tSub').textContent = t('프레임 {f} / {n}', { f: tn.frame, n: state.frames });
-    setSwingBtn('기다려요', '내 차례가 오면 알려 줘요', 'idle');
+    showSwingCue('기다려요', '내 차례가 오면 알려 줘요', 'idle');
   } else {
     $('tTitle').textContent = '곧 시작해요';
     $('tSub').textContent = '';
-    setSwingBtn('기다려요', '', 'idle');
+    showSwingCue('기다려요', '', 'idle');
   }
   $('laneLbl').textContent = '밀어서 자리 고르기';
   // 점수 요약
@@ -311,7 +284,7 @@ function showWait() {
   go.style.display = ''; go.disabled = false; go.classList.remove('waiting', 'ready');
   const chips = [];
   if (roster.length) chips.push([t('참가 인원'), t('{n}명', { n: roster.length })]);
-  chips.push([t('조작'), t(fallback ? '버튼' : '스윙')]);
+  chips.push([t('조작'), t('스윙')]);
   if (phase === 'over') {
     if (lastResult) { $('waitT').textContent = lastResult.rank === 1 ? t('1위!') : t('{n}위', { n: lastResult.rank }); $('waitB').textContent = t('{score}점 · 스트라이크 {x} · 스페어 {s}', { score: lastResult.score, x: lastResult.strikes, s: lastResult.spares }); }
     else { $('waitT').textContent = '경기 끝'; $('waitB').textContent = ''; }
@@ -325,8 +298,7 @@ function showWait() {
   const box = $('waitChips'); box.textContent = '';
   for (const [k, v] of chips) { const c = el('span', 'chip'); c.append(k); const b = document.createElement('b'); b.textContent = v; c.append(b); box.append(c); }
   paintReadyRow();
-  $('btnCalLobby').classList.toggle('hidden', !(gotMotion && !fallback && isHard()));
-  $('fb').classList.remove('on');
+  $('btnCalLobby').classList.toggle('hidden', !(gotMotion && isHard()));
   tut.setLinkVisible(true);
   paintBall();
   show('vWait');
@@ -357,7 +329,7 @@ socket.on('assigned', (p) => {
   tut.setColor(p.color);
   haptics.config({ color: p.color });
   $('me').textContent = p.name;
-  if (mode === 'connecting' || (mode === 'msg' && !helpOn)) mode = 'idle';
+  if (mode === 'connecting' || mode === 'msg') mode = 'idle';
   send('calibrate', {});
   render();
 });
@@ -404,29 +376,34 @@ socket.on('cue', (c) => {
 });
 socket.on('result', (r) => { lastResult = r || null; render(); });
 
-// ---------- 버튼 ----------
-$('btnStart').addEventListener('click', async () => {
-  if (mode !== 'start') return;
-  mode = 'connecting'; $('btnStart').disabled = true;
+// 회전 센서를 실제로 받을 때만 참가합니다. 권한이 없으면 준비 자리를 차지하지 않습니다.
+function sensorHelp(reason) {
+  message(t('동작 센서를 확인해 주세요'), t(reason), { label: t('센서 다시 확인'), onClick: connectMotion });
+}
+async function connectMotion() {
+  if (mode !== 'start' && mode !== 'msg') return;
+  mode = 'connecting';
   keepAwake(); haptics.unlock();
-  const perm = await requestMotionPermission();
-  permDenied = perm !== 'granted';
+  if (!ROOM) { message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.'); return; }
+  if (!window.isSecureContext) return sensorHelp('이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.');
+  const permission = await requestMotionPermission();
+  if (permission === 'denied') return sensorHelp('브라우저에서 이 사이트의 동작 및 방향 접근을 허용한 뒤 다시 확인해 주세요.');
+  if (permission !== 'granted' || !window.DeviceMotionEvent) return sensorHelp('회전 센서를 지원하는 폰에서 QR을 다시 찍어 주세요.');
+  $('msgT').textContent = t('동작 센서 확인 중…');
+  $('msgB').textContent = t('폰을 살짝 기울여 주세요.');
+  $('btnMsg').classList.add('hidden');
+  show('vMsg');
+  if (!await waitForRotation()) return sensorHelp('회전값이 없어요. 동작 센서 권한을 확인하고 폰을 살짝 기울여 주세요.');
+  gotMotion = true;
   window.addEventListener('deviceorientation', onOrientation);
   window.addEventListener('devicemotion', onMotion);
-  if (!ROOM) { message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.'); return; }
   join();
-  setTimeout(() => {
-    if (gotMotion) return;
-    fallback = true; // 센서가 없으면 큰 버튼으로 굴립니다(막는 화면 없음)
-    banner('버튼으로 굴려요');
-    setTimeout(() => banner(''), 4000);
-    render();
-  }, SENSOR_WAIT_MS);
-});
+}
+$('btnStart').addEventListener('click', connectMotion);
 $('btnGo').addEventListener('click', () => {
   keepAwake();
   if (me && readyList.includes(me.slot) && state.phase !== 'playing') return;
-  if (!gotMotion && !fallback) return;
+  if (!gotMotion) return;
   if (gotOri) yawRef = yawNow; // 준비를 누를 때 정면을 자동으로 잡음
   if (send('start_game', {})) {
     haptics.tick();
@@ -437,15 +414,18 @@ $('btnGo').addEventListener('click', () => {
 function recal() { if (gotOri) { yawRef = yawNow; haptics.buzz([30, 40, 30], { noFlash: true }); $('readout').textContent = '다시 맞췄어요'; } }
 $('btnCalLobby').addEventListener('click', recal);
 $('btnRecal').addEventListener('click', recal);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (mode !== 'start') keepAwake(); render(); } });
+document.addEventListener('visibilitychange', () => {
+  resetSwing();
+  if (!document.hidden) { if (mode !== 'start') keepAwake(); render(); }
+});
 paintBall();
 drawPins(null);
 if (DEBUG) {
   document.body.classList.add('dbg');
-  setInterval(() => { $('debug').textContent = `rate ${rateDbg.toFixed(0)} sw ${sw.st} yaw ${(yawNow - (yawRef ?? 0)).toFixed(0)} mode ${mode} fb ${fallback ? 'Y' : 'N'} lv ${level()}`; }, 300);
+  setInterval(() => { $('debug').textContent = `rate ${rateDbg.toFixed(0)} sw ${sw.st} yaw ${(yawNow - (yawRef ?? 0)).toFixed(0)} mode ${mode} lv ${level()}`; }, 300);
 }
 window.__bowlingPhone = {
-  get state() { return state; }, get mode() { return mode; }, get fallback() { return fallback; }, get aimX() { return aimX; },
-  setAim, fbThrow, tapThrow, deliver, setMode(m) { mode = m; }, onMotion, onOrientation, tut, ps, haptics, send, socket,
+  get state() { return state; }, get mode() { return mode; }, get motion() { return gotMotion; }, get aimX() { return aimX; },
+  setAim, tut, ps, haptics,
   get sw() { return sw; }
 };

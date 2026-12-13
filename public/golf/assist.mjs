@@ -1,7 +1,7 @@
 // 골프·니어핀·퍼팅 난이도 보정표와 순수 계산 함수. 큰 화면과 폰이 같은 값을 씁니다.
 // easy 가 기본이고 아주 넉넉합니다. normal 은 예전 쉬움 정도, hard 는 예전 그대로입니다.
 // 단, 골프·퍼팅의 약한 샷 끌어올리기는 난이도와 따로 '세기 보정' 설정(BOOST, 기본 보통)이 정합니다. 어려움에도 걸리고, '끔'이면 그대로입니다.
-// 니어핀은 예전처럼 난이도의 shapePower·limitPower 를 씁니다.
+// 니어핀은 난이도에 맞춰 세기 보정 단계를 고릅니다.
 
 export const LEVELS = ['easy', 'normal', 'hard'];
 export const levelOf = (v) => (LEVELS.includes(v) ? v : 'easy');
@@ -13,9 +13,6 @@ export const FACE_SCALE = { easy: 0.375, normal: 0.625, hard: 1 };
 export const FACE_DEAD = { easy: 3, normal: 2, hard: 0 };
 // 페이스·궤도 최대값(도)
 export const FACE_MAX = { easy: 10, normal: 15, hard: 25 };
-// 샷 세기 하한 비율: 약한 스윙도 이 비율만큼은 나갑니다(hard 는 보정 없음).
-export const POWER_FLOOR = { easy: 0.55, normal: 0.35, hard: 0 };
-export const POWER_CAP = 1.15; // 이 비율보다 세게 휘둘러도 더 늘어나지 않습니다(easy·normal)
 // 바람 세기 상한(m/s)
 export const WIND_MAX = { easy: 1.5, normal: 3, hard: 4.5 };
 
@@ -26,12 +23,10 @@ export function nominalSwing(club, near = false) {
   return head / arm / (Math.PI / 180);
 }
 
-/** 샷 세기 보정: nominal 에 가까워지도록 끌어올립니다. hard 는 그대로. */
-export function shapePower(raw, nominal, level) {
-  const f = POWER_FLOOR[levelOf(level)];
-  if (!f || !(nominal > 0)) return raw;
-  const ratio = Math.min(POWER_CAP, Math.max(0, raw) / nominal);
-  return nominal * (f + (1 - f) * ratio);
+/** 니어핀은 쉬움에서 보통 보정, 보통에서 약한 보정, 어려움에서 보정 끔. */
+export function shapePower(raw, nominal, level, back) {
+  const boost = { easy: 'mid', normal: 'low', hard: 'off' }[levelOf(level)];
+  return assistSwingPower(raw, nominal, back, boost);
 }
 
 // 백스윙 크기(도)에 따른 세기 상한(모든 난이도). 웨지를 손목만 탁 꺾어 치면 회전 속도는 높게 나와도
@@ -47,7 +42,9 @@ export function limitPower(speed, nominal, back) {
   if (r > 1) r = Math.min(BACKSWING.hi, 1 + (r - 1) * OVER_GAIN);
   if (back > 0) {
     const u = Math.max(0, Math.min(1, (back - BACKSWING.short) / (BACKSWING.full - BACKSWING.short)));
-    r = Math.min(r, BACKSWING.lo + (BACKSWING.hi - BACKSWING.lo) * u);
+    // 같은 길이로 휘둘러도 느린 스윙과 빠른 스윙이 상한에 함께 붙지 않도록 전체 속도 범위를 줄입니다.
+    const cap = BACKSWING.lo + (BACKSWING.hi - BACKSWING.lo) * u;
+    r *= cap / BACKSWING.hi;
   }
   return nominal * r;
 }
@@ -125,7 +122,6 @@ export function assistAim(planYaw, level) {
 // ---------- 세기 보정(설정, 난이도와 따로) ----------
 // 약하게 휘두른 샷·퍼팅을 기대 세기 쪽으로 얼마나 끌어올릴지 고릅니다. 기대 세기보다 약할 때만 끌어올리고, 0 이면 그대로입니다.
 // swing: 풀스윙에서 기대 세기와의 차이를 메우는 비율, putt: 퍼팅에서 이상적인 세기와의 차이를 메우는 비율.
-// 보통(기본)의 풀스윙 0.55 는 예전 '쉬움'의 POWER_FLOOR 와 같습니다(기본 난이도에서 예전보다 약해지지 않게).
 export const BOOST_STEPS = ['off', 'low', 'mid', 'high'];
 export const BOOST = {
   off: { swing: 0, putt: 0 },
@@ -143,42 +139,23 @@ export function liftToward(value, target, k) {
   return v + Math.min(1, k) * (target - v);
 }
 
-// 백스윙 상한 위 무릎: 상한을 넘는 부분을 이 비율 × 백스윙 크기 비율(u)만큼 반영합니다.
-// 60도(폰이 잡는 가장 작은 백스윙)에서는 0 이라 손목 스냅은 예전처럼 0.5배에서 멈추고, 백스윙이 클수록 속도가 조금씩 더 반영됩니다.
-export const BACKSWING_KNEE = 0.5;
+// 정지 상태에서 보정으로 공을 보내지 않습니다. 실제 속도가 느릴수록 보정량도 줄여
+// 부드러운 샷과 풀스윙이 같은 속도에 가까워지는 현상을 막습니다.
+function liftMeasured(speed, nominal, gain) {
+  return liftToward(speed, nominal, gain * Math.min(1, speed / nominal));
+}
 
-/**
- * 풀스윙 세기(자이로 최고 속도 → 샷 세기). 약한 쪽 보정은 난이도와 상관없이 세기 보정 단계만 씁니다.
- * 1) 보통 세기를 넘는 부분은 OVER_GAIN 만큼만, 1.1배까지 2) 백스윙이 작으면 상한(cap)을 두되 그 위는 무릎(BACKSWING_KNEE × u)으로 조금 더
- * 3) 그 결과가 min(1, cap) 보다 약하면 보정 단계만큼 그쪽으로 끌어올립니다.
- * 상한을 먼저 적용하고 상한 쪽으로 끌어올리므로, 작은 백스윙에서도 속도가 계속 세기를 바꿉니다
- * (예전 순서는 먼저 1 쪽으로 올린 뒤 상한에서 잘라서, 백스윙 80도면 속도 0.2~2배가 모두 0.63배였습니다).
- * 백스윙 150도 이상이면 상한이 1.1배라 예전 순서와 값이 같습니다. back 이 없으면 상한 없이 1 쪽으로 끌어올립니다.
- */
 export function assistSwingPower(raw, nominal, back, boost) {
   if (!(nominal > 0)) return raw;
-  let r = Math.max(0, Number(raw) || 0) / nominal;
-  if (r > 1) r = Math.min(BACKSWING.hi, 1 + (r - 1) * OVER_GAIN);
-  let target = 1;
-  if (back > 0) {
-    const u = Math.max(0, Math.min(1, (back - BACKSWING.short) / (BACKSWING.full - BACKSWING.short)));
-    const cap = BACKSWING.lo + (BACKSWING.hi - BACKSWING.lo) * u;
-    if (r > cap) r = cap + (r - cap) * BACKSWING_KNEE * u;
-    target = Math.min(1, cap);
-  }
-  return nominal * liftToward(r, target, BOOST[boostOf(boost)].swing);
+  const speed = liftMeasured(Math.max(0, Number(raw) || 0), nominal, BOOST[boostOf(boost)].swing);
+  return limitPower(speed, nominal, back);
 }
 
 // ---------- 퍼팅 세기: 백스트로크 각도 + 자이로 ----------
-// 실제 퍼팅 거리는 대부분 백스트로크 길이로 정해지고 템포는 거의 일정합니다. 그래서 각도로 퍼터 속도를 추정합니다.
-// 맨 아래 회전 속도(도/초) = 백스트로크 각 × PUTT_ANGLE_K. 8 은 0.25초 동안 고르게 가속해 내려오는 스트로크(2/0.25)와 같고,
-// 평지에서 2m 에 약 10도, 7.4m(퍼팅 챌린지 홀) 에 약 19도, 10m 에 약 22도입니다(실제 퍼팅 수치와 비슷).
-// 실기기 데이터 없이 정한 값이라 모자라기보다 넉넉한 쪽으로 잡았습니다. 큰 화면 콘솔의 [putt] 로그로 맞춰 볼 수 있습니다.
-export const PUTT_ANGLE_K = 8; // 1/초
-// weight: 각도 비중(나머지는 자이로). 자이로는 각도 추정의 lo~hi 배로 잘라서 섞습니다(튀거나 약하게 잡힌 값).
-// floorBack: 이보다 작은 백스트로크도 자이로를 자를 때는 이 각도 기준으로 봅니다(백스트로크 없이 톡 친 퍼팅도 자이로 몫은 살리고, 끊김 없이).
-// maxBack: 잘못 부풀려진 각도가 그대로 세게 치지 않도록 자르는 값. liftFrom~liftFull: 이 사이에서 세기 보정이 0 → 전부로 늘어납니다(지금은 톡 친 퍼팅도 다 받도록 -1~0).
-export const PUTT_BLEND = { weight: 0.6, lo: 0.6, hi: 1.8, floorBack: 10, maxBack: 45, liftFrom: -1, liftFull: 0 };
+// 센서 속도를 중심으로, 백스트로크 각도는 잡음 완화에만 작게 반영합니다.
+// 1초에 8배는 0.25초 동안 고르게 가속한 경우의 최고 각속도입니다.
+export const PUTT_ANGLE_K = 8;
+export const PUTT_BLEND = { weight: 0.15, hi: 2.5, floorBack: 10, maxBack: 45 };
 
 /** 백스트로크 각도(도)로 추정한 퍼터 회전 속도(도/초). */
 export const puttRateFromAngle = (back) => Math.max(0, Number(back) || 0) * PUTT_ANGLE_K;
@@ -205,28 +182,15 @@ export function blendPutterSpeed(gyro, back, unit = 1) {
   const a = puttRateFromAngle(b) * unit;
   if (!gOk) return a;
   const ref = Math.max(a, puttRateFromAngle(P.floorBack) * unit);
-  const gc = Math.max(ref * P.lo, Math.min(ref * P.hi, g));
+  const gc = Math.min(ref * P.hi, g);
   return P.weight * a + (1 - P.weight) * gc;
 }
 
-const smoothstep = (e0, e1, x) => {
-  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
-  return t * t * (3 - 2 * t);
-};
-
-/**
- * 퍼터 세기 보정. 약한 쪽(ideal 보다 약함)은 세기 보정 단계(boost)로 끌어올리고,
- * 센 쪽은 난이도 자석(ideal 의 1~hi 배)으로 ideal 쪽으로 당기되 1.2배부터 hi 까지 서서히 약해집니다(hi 에서 뚝 끊기지 않게).
- * back(도)을 주면 백스트로크가 거의 없는 스트로크는 덜 끌어올립니다(liftFrom~liftFull). back 이 없으면(예전 폰) 그대로 다 씁니다.
- */
-export function assistPutterSpeed(raw, ideal, level, boost, back) {
+// 약한 퍼팅은 센서 속도에 비례해 보정합니다. 센 쪽은 기존 난이도별 거리 보정을 유지합니다.
+export function assistPutterSpeed(raw, ideal, level, boost) {
   const v = Math.max(0, Number(raw) || 0);
   if (!(ideal > 0)) return v;
-  if (v < ideal) {
-    const b = puttBack(back);
-    const scale = b === null ? 1 : smoothstep(PUTT_BLEND.liftFrom, PUTT_BLEND.liftFull, b);
-    return liftToward(v, ideal, BOOST[boostOf(boost)].putt * scale);
-  }
+  if (v < ideal) return liftMeasured(v, ideal, BOOST[boostOf(boost)].putt);
   const p = putt(level);
   const r = v / ideal;
   if (!p.magnet || r >= p.hi) return v;
@@ -241,8 +205,8 @@ export function boostField() {
     options: [
       { value: 'off', label: '끔', hint: '휘두른 세기 그대로', tone: '#ff7a59', level: 0 },
       { value: 'low', label: '약하게', hint: '약한 스윙을 조금 올려 줘요', tone: '#8fd8ff', level: 1 },
-      { value: 'mid', label: '보통', hint: '약한 스윙을 절반쯤 올려 줘요', tone: '#5ee07a', level: 2 },
-      { value: 'high', label: '강하게', hint: '약하게 쳐도 꽤 나가요', tone: '#ffc93c', level: 3 }
+      { value: 'mid', label: '보통', hint: '스윙 속도에 맞춰 보정해요', tone: '#5ee07a', level: 2 },
+      { value: 'high', label: '강하게', hint: '약한 스윙을 더 도와줘요', tone: '#ffc93c', level: 3 }
     ]
   };
 }

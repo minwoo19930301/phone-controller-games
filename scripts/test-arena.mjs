@@ -1,3 +1,4 @@
+import { incoming, screenHit } from '../public/seoul/incoming.mjs'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -7,7 +8,8 @@ import { district, dist, wrap } from '../public/seoul/drive.mjs'
 
 const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json',import.meta.url)))
 const city=district(plan)
-const make=(slots=[1,2],seed=1)=>createArena(plan,slots,{bots:false,seed})
+// These deterministic pickup sequences start on prism, arc, gravity, star, aurora and bloom.
+const make=(slots=[1,2],seed=2501)=>createArena(plan,slots,{bots:false,seed})
 const all=Array.from({length:10},(_,i)=>i+1)
 const get=(a,slot=1)=>a.snapshot().players.find(p=>p.slot===slot)
 function advance(a,slot,m,ticks){
@@ -422,7 +424,7 @@ test('중력 구슬은 같은 중심으로 주위 참가자를 당겼다가 놓�
 })
 
 test('별빛 왕관은 부채꼴 중앙에서 더 강하고 조준할 때 범위가 좁아진다',()=>{
-  const a=cluster(1401)
+  const a=cluster(1260)
   const hp=()=>[2,9,10].map(slot=>get(a,slot).hp)
   advance(a,1,{fire:true},1)
   assert.deepEqual(hp(),[73,80,80])
@@ -503,4 +505,51 @@ test('정면을 조준하면 기본 사거리보다 먼 상대에게 닿는다',
   a.step(GEAR.bloom.delay)
   advance(a,1,{aim:true,fire:true},1)
   assert.equal(get(a,2).hp,85)
+})
+
+test('피격 방향을 화면 비율과 회전에 맞춰 표시하고 같은 이벤트는 한 번만 반영한다',()=>{
+  const h=incoming(),p={slot:2,car:11},s={round:1,effects:[]}
+  h.read(s,p,0)
+  const hit={id:1,slot:1,target:2,x:22,z:5,tx:0,tz:5,type:'pulse'}
+  s.effects.push(hit)
+  h.read(s,p,20)
+  h.read(s,p,50)
+  const [a]=h.active(60)
+  assert.equal(a.time,20)
+  assert.equal(h.active(60).length,1)
+  const right=screenHit(a.bearing,0,850,350)
+  assert.equal(right.side,'right')
+  assert.equal(right.x,100)
+  assert.equal(screenHit(a.bearing,Math.PI/2,850,350).side,'front')
+  assert.equal(screenHit(a.bearing,-Math.PI/2,850,350).side,'back')
+  assert.equal(screenHit(a.bearing,Math.PI,850,350).side,'left')
+  for(let i=0;i<8;i++){
+    const {x,y}=screenHit(i*Math.PI/4,0,811,375)
+    assert.ok(x>=-.001&&x<=100.001&&y>=-.001&&y<=100.001)
+    assert.ok(Math.min(x,y,100-x,100-y)<.001)
+  }
+  s.effects.push({...hit,id:2,target:3},{...hit,id:3,slot:2})
+  h.read(s,p,1000)
+  assert.equal(h.active(1070).length,0)
+  s.effects.push({...hit,id:4,target:null,car:11})
+  h.read(s,{slot:2},1100)
+  assert.equal(h.active(1100).length,1)
+  h.read({...s,round:2},p,1150)
+  assert.deepEqual(h.active(1150),[])
+})
+
+test('극광은 조준 시 한 명에게만 적용되고 재충전 중에는 다시 발동하지 않는다',()=>{
+  const a=cluster(1501)
+  const p=get(a), q=get(a,2)
+  assert.equal(p.gear,'aurora')
+  const yaw=Math.atan2(q.x-p.x,p.z-q.z)
+  advance(a,1,{fire:true,aim:true,yaw},1)
+  assert.deepEqual([2,9,10].map(i=>get(a,i).hp),[36,100,100])
+  const h=incoming()
+  h.read({...a.snapshot(),effects:[]},p,0)
+  h.read(a.snapshot(),p,40)
+  assert.equal(h.remaining(140),1550)
+  advance(a,1,{fire:true,aim:true,yaw},12)
+  assert.equal(get(a,2).hp,36)
+  assert.equal(h.remaining(1690),0)
 })

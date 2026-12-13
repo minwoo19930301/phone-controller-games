@@ -1,4 +1,4 @@
-// 화면 분할 HUD: 뷰포트마다 점수 배지, 서브 표시, 타구 판정, 득점 알림, 슬로우 연출(비네트·채도), 타이밍 링.
+// 화면 분할 HUD: 뷰포트마다 점수 배지, 서브 표시, 타구 판정, 득점 알림, 타이밍 링.
 // 뷰포트 하나 = DOM 칸 하나. 글자 크기는 칸 크기(container query)에 맞춰 줄어듭니다.
 
 function el(tag, cls, html) {
@@ -16,7 +16,6 @@ export function createHud(root) {
   function playerCell(v) {
     const c = el('div', 'vp');
     c.style.setProperty('--c', v.color);
-    const fx = el('div', 'fx');
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('class', 'ring');
@@ -33,15 +32,15 @@ export function createHud(root) {
       '<div class="sc"><b class="me">0</b><i>:</i><b class="op">0</b></div>' +
       '<div class="opp"><span class="opn"></span><span class="tbl"></span></div>' +
       '<div class="srv"><i></i>서브</div>';
-    const slow = el('div', 'slowtag', '<i></i>SLOW');
+
     const call = el('div', 'call', '<b></b><span></span>');
     const toast = el('div', 'toast', '<b></b><span></span>');
     const banner = el('div', 'banner', '<b></b><span></span>');
     const note = el('div', 'note');
     const handtag = el('div', 'handtag');
-    c.append(fx, svg, handtag, badge, slow, call, toast, banner, note);
+    c.append(svg, handtag, badge, call, toast, banner, note);
     return {
-      el: c, kind: 'player', fx, svg, halo, outer, inner, handtag, badge, slow, call, toast, banner, note,
+      el: c, kind: 'player', svg, halo, outer, inner, handtag, badge, call, toast, banner, note,
       me: badge.querySelector('.me'), op: badge.querySelector('.op'), opn: badge.querySelector('.opn'),
       tbl: badge.querySelector('.tbl'), srv: badge.querySelector('.srv'), timers: {}, last: {}
     };
@@ -147,16 +146,6 @@ export function createHud(root) {
       c.note.textContent = text;
       flashOn(c, 'note', ms);
       c.note.classList.add('on');
-    },
-    // 슬로우 연출 세기(0~1): 비네트, 채도 낮춤, SLOW 표시
-    slow(i, amt) {
-      const c = cell(i);
-      if (!c || c.kind !== 'player') return;
-      const a = Math.round(amt * 100) / 100;
-      if (c.last.slow === a) return;
-      c.last.slow = a;
-      c.fx.style.opacity = String(a);
-      c.slow.classList.toggle('on', a > 0.35);
     },
     /**
      * 타이밍 링: 공 둘레에서 줄어들다가 이상적인 타점에 공 크기와 같아집니다.

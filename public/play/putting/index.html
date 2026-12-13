@@ -60,12 +60,6 @@
   .chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   .chip { padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: 14px; color: var(--dim); }
   .chip b { color: var(--fg); font-size: 18px; margin-left: 4px; }
-  .sim { width: 100%; padding: 14px; border-radius: 18px; background: rgba(255,255,255,.06); border: 1px dashed rgba(255,255,255,.22); text-align: left; }
-  .sim h3 { margin: 0 0 8px; font-size: 14px; color: var(--accent); letter-spacing: .04em; }
-  .sim label { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); font-weight: 700; margin-top: 6px; }
-  .sim label b { color: var(--fg); }
-  .sim input[type=range] { width: 100%; accent-color: var(--c); touch-action: pan-x; }
-  .sim .primary { margin-top: 10px; padding: 15px; font-size: 18px; }
   .card { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; max-width: 320px; }
   .card div { padding: 8px 0; border-radius: 12px; background: rgba(255,255,255,.06); text-align: center; }
   .card span { display: block; font-size: 11px; color: var(--dim); font-weight: 700; }
@@ -75,6 +69,17 @@
   @keyframes flash { from { background-color: var(--c); } }
   .debug { position: fixed; left: 8px; bottom: calc(env(safe-area-inset-bottom) + 4px); font: 11px ui-monospace, monospace; color: rgba(255,255,255,.4);
     white-space: pre; pointer-events: none; }
+  #sensorNote { max-width: 30em; }
+  #btnSensor { max-width: 270px; }
+  #btnAddress:disabled { opacity: .65; }
+  @media (max-height: 690px) {
+    .view { overflow-y: auto; touch-action: pan-y; }
+    .center { gap: 8px; justify-content: safe center; }
+    .pad { min-height: 100px; }
+    .clubs button { padding: 5px 0; }
+    .primary { padding: 14px; }
+    .meter, .art, .grip { max-height: 32vh; }
+  }
 </style>
 <script type="module" src="/common/i18n-common.js"></script>
 </head>
@@ -91,7 +96,8 @@
       <path d="M62 168h28" stroke="#d9dde2" stroke-width="7"/>
       <circle cx="104" cy="168" r="6" fill="#fff"/>
     </svg>
-    <h1>뒤로 뺀 만큼 굴러가요</h1>
+    <h1>폰을 퍼터처럼 움직이세요</h1>
+    <p>동작 접근을 허용해 주세요.<br>주변을 비우고 폰을 단단히 쥐세요.</p>
     <button class="primary" id="btnStart" style="margin-top:10px">시작하기</button>
   </section>
 
@@ -103,7 +109,9 @@
     <div class="big" id="waitT">대기실</div>
     <p id="waitB"></p>
     <div class="card" id="myCard"></div>
-    <button class="primary" id="btnGo" style="margin-top:14px">게임 시작</button>
+    <p class="note" id="sensorNote" role="status"></p>
+    <button class="ghost" id="btnSensor" hidden>동작 센서 다시 연결</button>
+    <button class="primary" id="btnGo">준비</button>
   </section>
 
   <!-- 내 차례: 조준 -->
@@ -126,9 +134,9 @@
       <button id="btnGrid" class="on">경사 보기 켜짐</button>
       <button id="btnRight">0.5° ▶</button>
     </div>
-    <p class="note" id="aimNote"></p>
+    <p class="note" id="aimNote" role="status"></p>
     <button class="link hidden" id="btnPadToggle">방향 바꾸기</button>
-    <button class="primary" id="btnAddress">퍼팅하기</button>
+    <button class="primary" id="btnAddress">기준 자세 잡기</button>
   </section>
 
   <!-- 어드레스 잡는 중 -->
@@ -148,17 +156,8 @@
       <text x="-112" y="176" fill="rgba(255,255,255,.5)" font-size="13" font-weight="700" text-anchor="middle">뒤</text>
       <text x="112" y="176" fill="rgba(255,255,255,.5)" font-size="13" font-weight="700" text-anchor="middle">홀</text>
     </svg>
-    <div class="big" id="strokeT">톡!</div>
+    <div class="big" id="strokeT">앞으로 미세요</div>
     <p id="strokeB"></p>
-    <button class="primary" id="btnTap" style="max-width:300px">탭으로 치기</button>
-    <div class="sim hidden" id="sim">
-      <h3>센서 없음 · 시험 퍼팅</h3>
-      <label>세기 <b id="simV">1.50 m/s</b></label>
-      <input type="range" id="simPower" min="0.3" max="3.6" step="0.05" value="1.5">
-      <label>페이스 <b id="simFV">스퀘어</b></label>
-      <input type="range" id="simFace" min="-6" max="6" step="0.5" value="0">
-      <button class="primary" id="btnSim">시험 스트로크</button>
-    </div>
     <button class="ghost" id="btnRedo" style="max-width:260px">다시 맞추기</button>
     <button class="link" id="btnBack">조준으로</button>
   </section>

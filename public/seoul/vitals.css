@@ -112,3 +112,43 @@
 @media(max-width:760px),(max-height:560px){
  .cell>span{font-size:10px;padding:4px;gap:4px}
 }
+
+/* The lens and attack cues share the rotated landscape surface with the game.
+   Keep the touch regions and HP text above them and fully operable. */
+#damageRing,#scope,.incoming{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#damageRing{contain:strict}
+.incoming{
+ background:radial-gradient(ellipse 27% 40% at var(--hx) var(--hy),#ff2314fa 0%,#ed0014b8 21%,#da001050 46%,transparent 78%);
+}
+.incoming::before{
+ content:"";position:absolute;inset:0;
+ background:radial-gradient(ellipse 22% 31% at var(--hx) var(--hy),#fff4de,#ff3528 17%,#e90000b8 44%,transparent 75%);
+ clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 0,4px 4px,4px calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 4px,4px 4px);
+}
+.incoming svg{
+ position:absolute;top:50%;left:50%;width:auto;height:clamp(128px,calc(var(--sh)*.49),400px);
+ transform:translate(-50%,-50%) rotate(var(--ha));
+ filter:drop-shadow(0 1px 2px #570300) drop-shadow(0 0 5px #ff2115);
+}
+#hud #damage{box-shadow:inset 0 0 calc(var(--sh)*.17) #fa1808b3;transition:opacity .16s}
+#hud:has(#damageRing:not([hidden])) #damage{transition:none}
+#vitals.hurt #amount{color:#ff8979}
+#vitals.hurt .tracks{background:#da5555}
+#scope{display:grid;place-items:center}
+.scope-lens{
+ width:min(calc(var(--sh)*.94),calc(var(--sw)*.92));aspect-ratio:1;
+ position:relative;color:#06191d;border-radius:50%;border:3px solid #051014;
+ box-shadow:0 0 0 1px #9be7ee7a,0 0 0 6px #02090cf0,0 0 0 125vmax #02080ce0,inset 0 0 28px #020d15ab;
+ background:radial-gradient(circle,transparent 60%,#24636b19 67%,#08171999 73%);
+}
+.scope-lens svg{width:100%;height:100%;filter:drop-shadow(0 0 1px #d5ffffa1)}
+.scope-lens b,.scope-lens i{position:absolute;left:50%;transform:translateX(-50%)}
+.scope-lens b{
+ top:13%;background:#020e12c7;color:#81f3ff;
+ font:800 clamp(11px,calc(var(--sh)*.03),19px)/1.15 "Pretendard Variable",sans-serif;
+ border-radius:3px;letter-spacing:.08em;padding:.13em .48em;
+}
+.scope-lens i{width:18%;top:74%;height:4px;background:#0a161fbb;box-shadow:0 0 0 1px #fff5}
+.scope-lens i::after{content:"";display:block;transform-origin:left;transform:scaleX(var(--ready));height:100%;background:#60ebff}
+#hud.aiming:has(#scope:not([hidden])) #cross{transform:translate(-50%,-50%) scale(.71)}
+#hud.aiming:has(#scope:not([hidden])) #cross:not(.hit)::before,#hud.aiming:has(#scope:not([hidden])) #cross:not(.hit)::after{display:none}

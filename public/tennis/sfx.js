@@ -1,5 +1,5 @@
 import { speaker } from '/common/sound-output.js';
-// 테니스 소리: 라켓 타구음, 바운드, 네트, 벽, 슬로우 진입, 관중 박수·함성, 심판 콜 효과음.
+// 테니스 소리: 라켓 타구음, 바운드, 네트, 벽, 관중 박수·함성, 심판 콜 효과음.
 // 실제 녹음(/common/sfx)을 먼저 틀고, 아직 못 받았거나 맞는 녹음이 없는 소리만 WebAudio 합성음으로 냅니다.
 import { modal, grit, organ, marimba, bell, chip, pluck, brass, phrase } from '/common/voice.js';
 import { createSamples } from '/common/samples.js';
@@ -23,7 +23,7 @@ export function audio() {
       samples = createSamples(actx, master);
       actx.addEventListener('statechange', updateChip);
       // 대기실에서 이 종목 소리를 미리 받아 둡니다(디코딩은 멈춘 상태에서도 됨).
-      samples.preload(['ball/tennis-', 'ui/', 'swing/swoosh-', 'crowd/', 'perc/whistle-short']);
+      samples.preload(['ball/tennis-', 'ui/', 'swing/swoosh-light', 'crowd/', 'perc/whistle-short']);
     }
   }
   if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
@@ -183,20 +183,19 @@ export function crowd(level, sec = 0.8) {
 }
 
 export const sfx = {
-  // 라켓에 맞는 소리: 낮은 '퐁' + 줄 울림. 세게 칠수록 단단하고, 슬로우 중이면 늘어집니다.
-  hit(q, slow, power = 0.6) {
+  // 라켓에 맞는 소리: 낮은 '퐁' + 줄 울림. 세게 칠수록 단단하게 들립니다.
+  hit(q, power = 0.6) {
     if (!ready() || muted) return;
-    // 녹음: 세게 칠수록 크고 높게, 슬로우 중이면 늘어진 소리(속도 0.75)
-    if (play('ball/tennis-hit', { gain: HIT_GAIN * (0.6 + 0.4 * power) * (0.9 + 0.1 * q), rate: (slow ? 0.75 : 1) * (0.94 + 0.12 * power) })) return;
-    const r = slow ? 0.6 : 1;
+    // 녹음: 세게 칠수록 크고 높게
+    if (play('ball/tennis-hit', { gain: HIT_GAIN * (0.6 + 0.4 * power) * (0.9 + 0.1 * q), rate: 0.94 + 0.12 * power })) return;
     // 펠트 공이 줄에 박히는 낮은 '퍽' + 줄이 잠깐 '팅' 울림
-    modal(actx, master, [[340, 1, 0.07], [610, 0.5, 0.05]], { gain: 0.45 + power * 0.25, pitch: r, drop: 0.25 });
-    modal(actx, master, [[1180, 0.5, 0.16], [1770, 0.25, 0.12]], { gain: 0.08 + q * 0.06, pitch: r });
+    modal(actx, master, [[340, 1, 0.07], [610, 0.5, 0.05]], { gain: 0.45 + power * 0.25, drop: 0.25 });
+    modal(actx, master, [[1180, 0.5, 0.16], [1770, 0.25, 0.12]], { gain: 0.08 + q * 0.06 });
     grit(actx, master, { sec: 0.03, freq: 1100, q: 0.6, gain: 0.25 + power * 0.2 });
   },
-  serve(q, slow, power = 0.6) {
-    if (ready() && !muted && play('ball/tennis-serve', { gain: HIT_GAIN * (0.7 + 0.3 * power), rate: (slow ? 0.75 : 1) * (0.96 + 0.08 * power) })) return;
-    this.hit(q, slow, power);
+  serve(q, power = 0.6) {
+    if (ready() && !muted && play('ball/tennis-serve', { gain: HIT_GAIN * (0.7 + 0.3 * power), rate: 0.96 + 0.08 * power })) return;
+    this.hit(q, power);
     noise(0.12, 700, 0.6, 0.25, 0);
   },
   bounce(vol = 1) {
@@ -211,13 +210,6 @@ export const sfx = {
   wall() {
     noise(0.12, 260, 0.7, 0.35, 0);
     tone(110, 0.16, 0.18, 'triangle', 0.7);
-  },
-  // 슬로우 진입: 낮게 떨어지는 바람 소리
-  slow() {
-    // 어두운 바람 소리를 느리게(낮게) 틀어 슬로우 진입처럼
-    if (play('swing/swoosh-heavy', { gain: 0.35, rate: 0.7 })) return;
-    noise(0.6, 480, 0.5, 0.3, 0.25, 'lowpass');
-    tone(300, 0.5, 0.07, 'sine', 0.5);
   },
   whiff() {
     if (play('swing/swoosh-light', { gain: 0.6, rate: 0.9 + Math.random() * 0.15 })) return;

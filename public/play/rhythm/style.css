@@ -149,7 +149,7 @@ p b { color: var(--fg); }
 
 .motion-box { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 18px; background: var(--glass); border: 1px solid var(--line); }
 .mb-live { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.mb-live b { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 800; line-height: 1.35; }
+.mb-live b { flex: 1; min-width: 0; word-break: keep-all; font-size: 13.5px; font-weight: 800; line-height: 1.35; }
 .mb-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #5d6577; }
 .mb-dot.live { background: #5ef0a0; box-shadow: 0 0 0 0 rgba(94, 240, 160, 0.7); animation: ping 1.2s infinite; }
 .mb-dot.off { background: #ffb34a; }
@@ -229,8 +229,6 @@ p b { color: var(--fg); }
 .cx.mid { position: relative; background: none; border: 0; }
 .cx.mid svg { width: 62%; height: 62%; fill: color-mix(in srgb, var(--c) 30%, #0c0f1c); stroke: #fff; stroke-width: 2.2; stroke-linecap: round; }
 .mo-ring { position: absolute; inset: 6%; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--c) 55%, transparent); animation: spin 8s linear infinite; }
-.motion.fallback .cx:not(.mid) { pointer-events: auto; cursor: pointer; color: #fff; }
-.motion.fallback .cx:not(.mid):active { background: var(--c); transform: scale(0.96); }
 .mo-tip { font-size: 14px; font-weight: 700; text-align: center; }
 
 .cd { position: absolute; z-index: 6; left: 50%; top: 46%; transform: translate(-50%, -50%) scale(0.6); opacity: 0; pointer-events: none; font-family: var(--display);
@@ -291,10 +289,6 @@ p b { color: var(--fg); }
 .tut-hold { width: 100%; height: 10px; margin-top: 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
 .tut-hold i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 60%, #000), var(--c)); }
 .tut-hold.full i { background: linear-gradient(90deg, #2bc47c, #5ef0a0); }
-.tut-mo { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 6px; }
-.tut-mo small { grid-column: 1 / -1; font-size: 12.5px; font-weight: 700; color: var(--dim); text-align: center; }
-.tut-mo button { min-height: 52px; border-radius: 14px; font-size: 24px; font-weight: 900; background: color-mix(in srgb, var(--c) 20%, rgba(255, 255, 255, 0.05)); border: 1.5px solid color-mix(in srgb, var(--c) 50%, transparent); }
-.tut-mo button:active { background: var(--c); color: #0b0f17; }
 
 /* ---------- 알림 ---------- */
 .toast { position: fixed; z-index: 60; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 70px); transform: translate(-50%, 12px); opacity: 0; pointer-events: none;

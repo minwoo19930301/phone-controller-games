@@ -30,7 +30,7 @@
   main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .view { flex: 1; display: none; flex-direction: column; min-height: 0; }
   .view.on { display: flex; }
-  /* 대기실은 슬로우 질문·난이도가 들어가 길어질 수 있어 넘치면 스크롤합니다 */
+  /* 대기실은 난이도 설정이 들어가 길어질 수 있어 넘치면 스크롤합니다 */
   .view.scroll { overflow-y: auto; justify-content: safe center; padding: 6px 0 10px; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
   .center { align-items: center; justify-content: center; text-align: center; gap: 14px; }
   h1 { margin: 0; font-size: 30px; line-height: 1.25; letter-spacing: -.02em; }
@@ -59,7 +59,7 @@
   .who-wait b.on { background: var(--pc); color: #0b0f17; box-shadow: none; }
   .who-wait b.away { opacity: .45; }
   #tutLink:empty { display: none; }
-  /* 튜토리얼 안의 연습 단계(타이밍 링·버튼) */
+  /* 튜토리얼 안의 연습 단계(타이밍 링) */
   .tut-ring { position: relative; width: min(64vw, 240px, 30vh); aspect-ratio: 1; margin: 0 auto; }
   .tut-ring svg { width: 100%; height: 100%; overflow: visible; }
   .tut-ring .halo { fill: none; stroke: rgba(255,255,255,.12); stroke-width: 10; }
@@ -75,11 +75,6 @@
   .tut-ring .mark.bad { color: #ffcf8a; }
   @keyframes tutmark { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.6); } 18% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); } 30% { transform: translate(-50%, -50%) scale(1); }
     75% { opacity: 1; transform: translate(-50%, -95%); } 100% { opacity: 0; transform: translate(-50%, -125%); } }
-  .tut-pads { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
-  .tut-pads button { flex: 1; max-width: 170px; padding: 13px 0; border-radius: 14px; background: rgba(255,255,255,.08); color: var(--fg);
-    border: 1.5px solid var(--line); font-size: 16px; font-weight: 800; }
-  .tut-pads button:active { transform: scale(.97); background: var(--c); color: #0b0f17; }
-  .tut-pads-note { margin-top: 6px; font-size: 12px; color: var(--dim); text-align: center; }
   .count { font-family: Anton, Impact, sans-serif; font-size: 96px; line-height: 1; color: var(--c); }
 
   /* 점수판 */
@@ -115,23 +110,34 @@
   .res .t { font-size: 28px; font-weight: 900; letter-spacing: -.02em; }
   .res .t.good { color: #7ef0a0; }
   .res .t.bad { color: #ff9a9d; }
-  /* 큰 '치기' 버튼: 센서가 있어도 늘 쓸 수 있음. 스핀·손 고르기는 어려움에서만 */
-  .hit { width: 100%; min-height: 84px; padding: 22px 0; border-radius: 20px; background: var(--c); color: #0b0f17; font-size: 28px; font-weight: 900; touch-action: manipulation; }
-  .hit:active { transform: scale(.98); filter: brightness(1.1); }
-  .pads { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
-  .pads button { padding: 18px 0; border-radius: 16px; background: rgba(255,255,255,.08); color: var(--fg); border: 1.5px solid var(--line);
-    font-size: 17px; font-weight: 800; }
-  .hands { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-  .hands button { padding: 14px 0; border-radius: 12px; background: transparent; color: var(--dim); border: 1.5px solid var(--line); font-size: 15px; font-weight: 800; }
+  .force { margin: 0 auto; width: min(100%, 370px); padding: 8px 6px 42px; pointer-events: none; }
+  .force p { text-align: center; font-size: 15px; }
+  .force div { background: #ffffff1a; border-radius: 5px; overflow: hidden; margin-top: 12px; }
+  .force i { display: block; height: 8px; transform-origin: left; transform: scaleX(0); transition: transform .16s ease-out;
+    background: linear-gradient(90deg, #82d8ff, var(--ball), #ff9853); }
   /* 스윙이 안 잡혔을 때 잠깐 뜨는 한 줄 */
   .hintbar { min-height: 30px; padding: 4px 16px; border-radius: 999px; font-size: 18px; font-weight: 900; color: #1a1300; background: #ffd23a; opacity: 0; }
   .hintbar.on { animation: hintin 1.1s ease-out forwards; }
   @keyframes hintin { 0% { opacity: 0; transform: scale(.8); } 12% { opacity: 1; transform: scale(1.06); } 20% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
-  .hands button.on { color: var(--fg); border-color: var(--fg); background: rgba(255,255,255,.08); }
-  .pads-hint { margin-top: 8px; font-size: 12px; text-align: center; }
-
   .debug { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 4px); font: 11px ui-monospace, monospace;
     color: rgba(255,255,255,.4); white-space: pre-wrap; pointer-events: none; }
+  @media (max-height: 640px) {
+    .stage { gap: 9px; }
+    .orb { width: min(54vw, 30vh); font-size: 25px; }
+    .orb.cue { font-size: 36px; }
+    .res { min-height: 68px; }
+    .res .t { font-size: 21px; }
+    .force p { font-size: 13px; }
+  }
+  @media (orientation: landscape) and (max-height: 580px) {
+    .art { height: 20vh; }
+    .center { gap: 8px; }
+    #vPlay.on { display: grid; grid-template-columns: 46% 1fr; grid-template-rows: 1fr auto; gap: 0 14px; align-items: center; }
+    .stage { grid-column: 2; grid-row: 1 / 3; }
+    .orb { width: min(37vh, 174px); }
+    .force { padding-bottom: 14px; }
+    .score { grid-column: 1; padding: 8px; }
+  }
 </style>
 </head>
 <body>
@@ -143,7 +149,7 @@
 <div class="banner hidden" id="banner"></div>
 <main>
   <!-- 처음 -->
-  <section class="view center on" id="vStart">
+  <section class="view center scroll on" id="vStart">
     <svg class="art" viewBox="0 0 150 190" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <ellipse cx="75" cy="64" rx="50" ry="60" stroke="var(--c)" stroke-width="7"/>
       <path d="M45 40h60M38 64h74M45 88h60M60 12v104M75 6v116M90 12v104" stroke="rgba(255,255,255,.35)" stroke-width="2"/>
@@ -155,7 +161,8 @@
     </svg>
     <h1>폰이 라켓이에요</h1>
     <p>링이 닫힐 때 휘두르세요.</p>
-    <p class="note hidden" id="httpNote">센서가 꺼질 수 있어요. 버튼으로 쳐요.</p>
+    <p>폰을 꽉 잡고 동작 센서를 허용해 주세요.</p>
+    <p class="note hidden" id="motionNote" role="alert"></p>
     <button class="primary" id="btnStart" style="margin-top:10px">시작하기</button>
     <div id="langBox" class="lang-box"></div>
   </section>
@@ -212,17 +219,9 @@
         <div class="chips" id="resChips"></div>
       </div>
     </div>
-    <div id="fallback">
-      <button class="hit" id="btnHit" type="button">치기</button>
-      <div class="pads hidden" id="spinPads">
-        <button data-kind="top">탑스핀</button>
-        <button data-kind="slice">슬라이스</button>
-      </div>
-      <div class="hands hidden" id="hands">
-        <button data-hand="auto" class="on">손 자동</button>
-        <button data-hand="back">백핸드로</button>
-      </div>
-      <p class="pads-hint hidden" id="fallbackHint"></p>
+    <div class="force">
+      <p>살살 휘두르면 짧게, 빠르게 휘두르면 깊게</p>
+      <div aria-hidden="true"><i id="forceBar"></i></div>
     </div>
   </section>
 </main>

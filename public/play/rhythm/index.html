@@ -64,7 +64,7 @@
         </button>
       </div>
       <div class="motion-box hidden" id="motionBox">
-        <div class="mb-live"><span class="mb-dot" id="mbDot"></span><b id="mbText">위·아래·좌·우로 휙</b>
+        <div class="mb-live"><span class="mb-dot" id="mbDot"></span><b id="mbText" role="status">위·아래·좌·우로 휙</b>
           <span class="mb-dirs" id="mbDirs"><i data-d="left">←</i><i data-d="down">↓</i><i data-d="up">↑</i><i data-d="right">→</i></span></div>
         <div class="mb-btns">
           <button type="button" class="ghost small hidden" id="btnMotionPerm">동작 센서 켜기</button>
@@ -112,13 +112,14 @@
     <div class="pads" id="pads"></div>
     <div class="motion hidden" id="motionView">
       <div class="cross" id="cross">
-        <button type="button" class="cx up" data-dir="up">↑</button>
-        <button type="button" class="cx left" data-dir="left">←</button>
+        <span class="cx up" data-dir="up">↑</span>
+        <span class="cx left" data-dir="left">←</span>
         <div class="cx mid" id="moMid"><i class="mo-ring" id="moRing"></i><svg viewBox="0 0 40 40"><rect x="12" y="5" width="16" height="30" rx="4"/><path d="M17 9h6"/></svg></div>
-        <button type="button" class="cx right" data-dir="right">→</button>
-        <button type="button" class="cx down" data-dir="down">↓</button>
+        <span class="cx right" data-dir="right">→</span>
+        <span class="cx down" data-dir="down">↓</span>
       </div>
       <p class="mo-tip" id="moTip">화살표 쪽으로 휙</p>
+      <button type="button" class="ghost small hidden" id="btnMotionRetry">동작 센서 켜기</button>
     </div>
     <div class="cd" id="cd"></div>
   </section>
@@ -160,8 +161,7 @@
     <h2 id="calT">폰을 세워 들어요</h2>
     <p id="calB">세워 들고 잠깐 가만히 있어요.</p>
     <div class="cal-btns">
-      <button type="button" class="ghost small hidden" id="calFallback">센서 없이 버튼으로 하기</button>
-      <button type="button" class="ghost small" id="calCancel">나중에</button>
+      <button type="button" class="ghost small" id="calCancel">취소</button>
     </div>
   </div>
 </div>

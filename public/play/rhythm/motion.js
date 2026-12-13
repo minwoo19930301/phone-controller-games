@@ -148,13 +148,6 @@ export function createStepDetector(opts = {}) {
     setThreshold(v) { o.threshold = Math.max(3, Math.min(16, v)); },
     setOpposite(ms) { o.oppositeMs = ms; },
     setRefractory(ms) { o.refractoryMs = ms; },
-    /** 센서가 없을 때 시험 버튼으로 스텝을 흉내 냅니다 */
-    emit(dir, t = 0) {
-      const step = { dir, lane: DIR_LANE[dir], t, peak: o.threshold * 1.4, r: 0, u: 0, sim: true };
-      last = { t, dir };
-      if (typeof o.onStep === 'function') o.onStep(step);
-      return step;
-    },
     reset() { win = null; last = { t: -1e9, dir: null }; }
   };
 }

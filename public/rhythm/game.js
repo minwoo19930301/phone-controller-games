@@ -1,6 +1,6 @@
 // 리듬 스텝 큰 화면: DDR·펌프처럼 화살표 노트에 맞춰 밟는(누르는) 리듬 게임. 1~10명.
 // 사람마다 폰에서 입력을 고릅니다: 패드(폰 화면의 큰 화살표를 누름) 또는 모션(폰을 들고 위·아래·왼쪽·오른쪽으로 휙).
-// 노래는 큰 화면이 공용 합성기(/common/music/synth.js)로 연주하고, 판정은 오디오 시계로 합니다.
+// 노래는 큰 화면이 전용 음원으로 재생하고, 판정은 오디오 시계로 합니다.
 //   폰이 누른 실제 순간 = 도착 시각 − 폰이 잰 이벤트 지연(ago) − 폰 왕복/2 − 화면 왕복/2  (다른 종목과 같은 지연 보정)
 //   그 순간을 '스피커에서 그 소리가 나온 오디오 시각'으로 바꿔(getOutputTimestamp) 노트 시각과 비교합니다.
 // 단계: select(대기실 겸 CD 고르기, 모두 준비하면 서버가 start_game) → playing → over(결과, 잠시 뒤 다시 select)
@@ -9,8 +9,9 @@ import { createStage } from './stage.js';
 import { createHighways, newFx, LANE_GLYPH } from './highway.js';
 import { notesForLateJoin, rankFinishers } from './late-join.mjs';
 import { createJudge } from './judge.js';
-import { SONGS, getSong, beatToSec, secToBeat, songTitle, songComposer } from '/common/music/songs.js';
-import { createSynth, createTransport, playPreview } from '/common/music/synth.js';
+import { SONGS, getSong } from './album.mjs';
+import { beatToSec, secToBeat, songTitle, songComposer } from '/common/music/songs.js';
+import { createDeck } from './deck.js';
 import { genChart, chartInfo } from '/common/music/charts.js';
 import { createRhythmSounds } from './sounds.js';
 import { createDiscPicker, drawCover } from '/common/disc-picker.js';
@@ -64,9 +65,9 @@ const stage = createStage($('stage'));
 const highways = createHighways($('lanes'));
 
 // ================================================================
-// 소리: 공용 합성기. 스피커로 나가는 소리를 분석기로도 받아 무대 이퀄라이저를 움직입니다.
+// 소리: 리듬 전용 음원. 스피커로 나가는 소리를 분석기로도 받아 무대 이퀄라이저를 움직입니다.
 // ================================================================
-const synth = createSynth({ volume: 0.9 });
+const synth = createDeck();
 const analyser = synth.ctx.createAnalyser();
 analyser.fftSize = 256;
 analyser.smoothingTimeConstant = 0.6;
@@ -74,7 +75,7 @@ analyser.minDecibels = -92;
 analyser.maxDecibels = -18;
 synth.output.connect(analyser);
 const bands = new Uint8Array(analyser.frequencyBinCount);
-const transport = createTransport(synth);
+const transport = synth;
 // 실제 녹음 효과음(박자 소리·카운트다운·환호·결과). 못 받았으면 조용히 건너뜁니다.
 const sounds = createRhythmSounds(synth.ctx, analyser);
 sounds.preload();
@@ -235,7 +236,10 @@ socket.on('step', (d) => onRemoteStep(d));
 socket.on('release', (d) => onRemoteRelease(d));
 socket.on('nav', (d) => onNav(d));
 socket.on('pick', (d) => onPhonePick(d));
-socket.on('calibrate', (d) => { const P = roster.get(Number(d && d.slot)); if (P) { P.motionOk = true; P.motionFallback = Boolean(d && d.fallback); renderRoster(); } });
+socket.on('calibrate', (d) => {
+  const P = roster.get(Number(d?.slot));
+  if (P) { P.motionOk = d.motion === true; renderRoster(); }
+});
 const tutState = {};
 socket.on('tutorial', (d) => {
   if (!d || d.slot == null) return;
@@ -318,7 +322,7 @@ picker = createDiscPicker($('picker'), {
   chartInfo: (s, d) => chartInfo(s, d, { lanes: 4, input: 'pad' }),
   preview: (s) => {
     if (!audioRunning() || game.phase !== 'select') return null;
-    const stop = playPreview(synth, s, { seconds: 15, gain: 0.8 });
+    const stop = synth.preview(s);
     previewStop = stop;
     return stop;
   },
@@ -450,9 +454,7 @@ function renderRoster() {
     else chip = `<span class="pc-chip">${t('준비 전')}</span>`;
     const lanes = cfg.lanes;
     const arrows = LANE_GLYPH[lanes].map((g, i) => `<i data-l="${i}">${g}</i>`).join('');
-    const sub = cfg.input === 'motion'
-      ? (P.motionFallback ? t('화면 버튼으로') : '')
-      : '';
+    const sub = cfg.input === 'motion' && P.motionOk ? t('동작 센서 연결됨') : '';
     html += `<div class="pc${ready ? ' ready' : ''}${P.connected ? '' : ' away'}" data-slot="${s}" style="--c:${P.color}">` +
       `<div class="pc-badge">${P.name}</div>` +
       `<div class="pc-mode">${MODE_SVG[cfg.input]}${modeTxt}</div>` +
@@ -560,12 +562,24 @@ function startGame() {
   $('sbTitle').textContent = songTitle(song);
   $('sbSub').textContent = songSub(song);
   pushState();
-  whenAudio(() => {
-    if (game.phase !== 'playing' || game.song !== song) return;
+  const round = game.players;
+  const current = () => game.phase === 'playing' && game.players === round;
+  const loading = $('loadingTrack');
+  loading.querySelector('span').textContent = songTitle(song);
+  loading.classList.remove('hidden');
+  const master = transport.prepare(song);
+  master.catch(() => { if (current()) goSelect(t('음원을 불러오지 못했어요. 다시 선택해 주세요.')); });
+  whenAudio(async () => {
+    if (!current()) return;
     $('hold').classList.add('hidden');
+    loading.classList.remove('hidden');
+    let audio;
+    try { audio = await master; } catch { return; }
+    if (!current()) return;
+    loading.classList.add('hidden');
     syncClock();
     const at = synth.ctx.currentTime + LEAD_S;
-    transport.load(song, { gain: 0.95 });
+    transport.load(song, audio);
     transport.start({ at });
     // 곡 0초 = 이 오디오 시각의 소리가 스피커에서 나오는 순간(audioAt 이 스피커 기준이라 그대로 비교합니다)
     game.t0 = at;
@@ -577,6 +591,7 @@ function startGame() {
     pushState();
   });
   if (!audioRunning()) {
+    loading.classList.add('hidden');
     $('hold').classList.remove('hidden');
     send('cue', { type: 'audio' });
   }
@@ -636,13 +651,16 @@ function onRemoteStep(d) {
   if (!d) return;
   const slot = Number(d.slot);
   const lane = Number(d.lane) | 0;
+  const motion = d.motion === true && Number.isFinite(d.peak) && d.peak > 0;
   if (game.phase !== 'playing') {
-    // 대기실에서는 시험 삼아 누른 화살표를 카드에 보여 줍니다
+    if ((settings.get('input', slot) === 'motion') !== motion) return;
+    // 대기실의 모션 연습도 센서로 움직인 방향만 표시합니다.
     flashCard(slot, lane);
     return;
   }
   const p = game.players.find((x) => x.slot === slot);
   if (!p || p.bot || p.keys || game.t0 == null || lane < 0 || lane >= p.lanes) return;
+  if ((p.input === 'motion') !== motion) return;
   const lag = clamp(num(d.ago, 0), 0, 200) + clamp(num(d.rtt, 80), 0, 800) / 2 + displayRtt() / 2;
   const t = songTimeAt(performance.now() - lag);
   if (p.input === 'pad') p.held.add(lane);
@@ -651,7 +669,7 @@ function onRemoteStep(d) {
 function onRemoteRelease(d) {
   if (!d || game.phase !== 'playing') return;
   const p = game.players.find((x) => x.slot === Number(d.slot));
-  if (!p || p.bot || p.keys || game.t0 == null) return;
+  if (!p || p.bot || p.keys || p.input !== 'pad' || game.t0 == null) return;
   const lane = Number(d.lane) | 0;
   p.held.delete(lane);
   const lag = clamp(num(d.ago, 0), 0, 200) + clamp(num(d.rtt, 80), 0, 800) / 2 + displayRtt() / 2;
@@ -682,6 +700,7 @@ function runBots(songT) {
   }
 }
 
+let fadeTimer;
 function finishGame() {
   if (game.phase !== 'playing') return;
   game.phase = 'over';
@@ -690,7 +709,8 @@ function finishGame() {
   $('count').className = 'count';
   // 소리를 부드럽게 줄이고 멈춥니다
   synth.setVolume(0, 0.25);
-  setTimeout(() => { transport.stop(); synth.setVolume(0.9, 0.02); }, 900);
+  clearTimeout(fadeTimer);
+  fadeTimer = setTimeout(() => { transport.stop(); synth.setVolume(0.9, 0.02); }, 900);
   const rows = game.players.map((p) => ({ p, s: p.judge.summary() }));
   rankFinishers(rows);
   game.results = rows;
@@ -742,7 +762,9 @@ function renderResults() {
 function goSelect(msg) {
   for (const t of game.countTimers) clearTimeout(t);
   clearTimeout(game.overTimer);
-  if (game.phase === 'playing') { transport.stop(); }
+  clearTimeout(fadeTimer);
+  transport.stop();
+  synth.setVolume(0.9, 0.02);
   game.phase = 'select';
   game.players = [];
   game.t0 = null;
@@ -750,6 +772,7 @@ function goSelect(msg) {
   game.chosenBy = null;
   $('count').className = 'count';
   $('hold').classList.add('hidden');
+  $('loadingTrack').classList.add('hidden');
   settings.lock(false);
   board.hide(false);
   stage.setMood('select');
@@ -888,9 +911,9 @@ window.__rhythm = {
   finish: finishGame,
   goSelect,
   /** 사람 자리를 봇처럼 자동으로 치게(화면 시험) */
-  autoplay(slot) { const p = game.players.find((x) => x.slot === slot); if (p) p.auto = true; return Boolean(p); },
+  autoplay(slot) { const p = game.players.find((x) => x.slot === slot && (x.input === 'pad' || x.bot)); if (p) p.auto = true; return Boolean(p); },
   /** 키보드 1P 처럼 레인 누르기 */
-  step(slot, lane) { const p = game.players.find((x) => x.slot === slot); if (p && game.t0 != null) applyStep(p, lane, songTimeAt(performance.now())); },
+  step(slot, lane) { const p = game.players.find((x) => x.slot === slot && x.input === 'pad'); if (p && game.t0 != null) applyStep(p, lane, songTimeAt(performance.now())); },
   /** 곡 중간으로 건너뛰기(스크린샷용). 지나간 노트는 봇·자동만 친 것으로 셉니다 */
   seek(sec) {
     if (game.phase !== 'playing' || game.t0 == null) return false;

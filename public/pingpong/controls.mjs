@@ -1,3 +1,14 @@
+// Sensor thresholds in degrees per second. Difficulty affects detection and
+// aim assistance, but the same physical swing has the same power at every level.
+export const TRIGGER_DPS = { easy: 150, normal: 210, hard: 300 };
+export function swingPower(peakDps, peakAcceleration) {
+  const speed = Math.max(0, Math.min(1, (peakDps - TRIGGER_DPS.easy) / (880 - TRIGGER_DPS.easy)));
+  // Linear acceleration refines the middle of the range. A wrist flick can
+  // still reach full power on a phone without an accelerometer reading.
+  const acceleration = Number.isFinite(peakAcceleration) ? Math.max(0, Math.min(1, peakAcceleration / 24)) : speed;
+  return 0.05 + 0.95 * (speed + (acceleration - speed) * 0.6 * speed * (1 - speed));
+}
+
 // Player-relative position: -1 is left and +1 is right, for either end of the table.
 export const CONTROL_WIDTH = 0.9;
 export function positionMetres(position) {

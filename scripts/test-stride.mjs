@@ -201,3 +201,17 @@ test('Rounded server packets keep a steady sprint on low and uneven phone frame 
   }
  }
 })
+
+test('Body turns across ±π without turning the camera or altering network snapshots',()=>{
+ const raw={slot:1,x:0,z:0,a:.4,face:3.13,speed:SPEED.run,alive:true}
+ let p=smooth(null,raw,1/60,true,0)
+ const next={...raw,face:-3.13,z:.5}
+ for(let i=0;i<24;i++){
+  const prev=p
+  p=smooth(prev,next,1/60,false,1/15)
+  assert.equal(p.a,raw.a)
+  assert.ok(p.face>prev.face&&p.face-prev.face<.01)
+ }
+ assert.equal(next.face,-3.13)
+ assert.equal(smooth(p,raw,1/60,true,0).face,raw.face)
+})

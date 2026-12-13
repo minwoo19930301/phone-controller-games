@@ -20,16 +20,6 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
   background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.2); border-bottom-width: 2px; }
 .dot { width: 4px; height: 4px; border-radius: 50%; background: rgba(255, 255, 255, 0.3); display: inline-block; }
 
-/* ---------- 슬로우 ---------- */
-.fx { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.1s linear;
-  background: radial-gradient(ellipse 72% 64% at 50% 56%, transparent 42%, rgba(6, 14, 30, 0.42) 80%, rgba(2, 6, 14, 0.85) 100%);
-  -webkit-backdrop-filter: saturate(0.5) contrast(1.06); backdrop-filter: saturate(0.5) contrast(1.06); }
-.slowtag { position: fixed; top: 22px; left: 50%; margin-left: -1.6em; display: flex; align-items: center; gap: 0.3em; pointer-events: none;
-  font-family: var(--display); font-size: 58px; letter-spacing: 0.16em; color: #fff;
-  text-shadow: 0 0 22px rgba(217, 242, 74, 0.8), 0 4px 18px rgba(0, 0, 0, 0.6); opacity: 0; transform: translateX(16px);
-  transition: opacity 0.14s, transform 0.2s; }
-.slowtag.on { opacity: 1; transform: none; }
-.slowtag i { width: 0.42em; height: 0.42em; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); animation: blink 0.45s infinite alternate; }
 @keyframes blink { to { opacity: 0.25; } }
 
 /* ---------- 타이밍 링 ---------- */
@@ -205,12 +195,12 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
   .steps, .spins { grid-template-columns: 1fr; }
   .qr-card { width: 280px; }
   .bug { min-width: 0; }
-  .slowtag { right: 30px; top: auto; bottom: 120px; font-size: 40px; }
+
   .call-main { font-size: 72px; }
   .call.game .call-main { font-size: 92px; }
 }
 
-/* ---------- 난이도·슬로우·연습 현황 (공통 모듈) ---------- */
+/* ---------- 난이도·연습 현황 (공통 모듈) ---------- */
 /* 대기실: 위 가운데 '준비 n/m' 띠(ready.js)와 겹치지 않게 위를 비우고, 설정·연습 칸이 들어갈 만큼 제목을 줄입니다 */
 #lobby { padding-top: 78px; padding-bottom: 28px; }
 #lobby .wordmark { font-size: clamp(64px, 7.6vw, 112px); }

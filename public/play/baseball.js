@@ -1,6 +1,7 @@
 import { speaker } from '/common/sound-output.js';
 // 홈런 더비 폰 컨트롤러: 타자 스윙 감지, 투타 대결 투구(조준·구질), 대기실(난이도·모드·준비), 처음 하는 사람 연습.
 // 공통 모듈: 진동·번쩍임(haptics), 난이도 알약(phone-settings), 연습(tutorial). ready.js 는 이 파일보다 먼저 일반 스크립트로 붙습니다.
+import { hasRotation } from '/common/motion.js';
 import { haptics } from '/common/haptics.js';
 import { createSamples } from '/common/samples.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
@@ -121,79 +122,91 @@ function flashBody() {
 
 // ---------- 스윙 감지 ----------
 // 회전 속도(도/초)가 문턱을 넘으면 스윙 시작으로 보고, 직후 90ms 동안 가장 센 값을 힘으로 씁니다.
-// 문턱은 난이도를 따라 낮아집니다(쉬울수록 작은 스윙도 스윙). 어려움이 처음 낸 값, 보통은 예전 쉬움 값입니다. 실폰으로 맞춘 값이 아닙니다.
+// 문턱은 난이도를 따라 낮아집니다(쉬울수록 작은 스윙도 스윙).
 // trig: 창을 여는 회전(°/s) / real: 창 안 최댓값이 이보다 작으면 준비 동작으로 보고 버림 / acc: 자이로가 없는 폰의 가속 문턱(m/s²)
 const SWING = {
-  easy: { trig: 220, real: 320, acc: 12 },
-  normal: { trig: 300, real: 470, acc: 16 },
-  hard: { trig: 380, real: 650, acc: 22 }
+  easy: { trig: 170, real: 230, acc: 8 },
+  normal: { trig: 230, real: 320, acc: 11 },
+  hard: { trig: 310, real: 440, acc: 15 }
 };
 const swingCfg = () => ps.pick(SWING);
-const POWER_BASE_DEG = 380; // 힘 계산의 바닥(난이도와 상관없이 같은 스윙은 같은 힘)
+// 회전이 있으면 각속도로 세기를 구합니다. 가속도만 있는 폰도 같은 강약 범위를 씁니다.
+function swingPower(rot, acc, gyro) {
+  const speed = gyro ? (rot - 220) / 810 : (acc - 10) / 25;
+  return 0.07 + 0.93 * clamp(speed, 0, 1);
+}
 const COOLDOWN_MS = 600;
-let swingAt = 0;
+let swingAt = -Infinity;
 let window_ = null;
-let hasGyro = false;
+let sensorTimer;
+function acceleration(e) {
+  const a = e.acceleration;
+  if (a && [a.x, a.y, a.z].some(Number.isFinite)) return Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+  const g = e.accelerationIncludingGravity;
+  if (g && [g.x, g.y, g.z].some(Number.isFinite)) return Math.max(0, Math.hypot(g.x || 0, g.y || 0, g.z || 0) - 9.81);
+  return null;
+}
 
 function onMotion(e) {
   const r = e.rotationRate;
-  const acc = e.acceleration;
-  const gyro = r && (r.alpha != null || r.beta != null || r.gamma != null);
-  if (gyro) hasGyro = true;
-  if (!gyro && !(acc && acc.x != null)) return;
-  // 자이로가 있거나 가속도가 들어올 때만 센서가 있다고 봅니다.
-  gotMotion = true;
-  // 던질 차례(또는 투구 연습 중)에는 스윙을 잡지 않습니다(투구는 onPitchMotion 이 봅니다).
-  if (role === 'pitch' || tutPitch.isRunning()) return;
+  const gyro = hasRotation(e);
+  const acc = acceleration(e);
+  if (!gyro && acc === null) return;
+  if (!gotMotion) {
+    clearTimeout(sensorTimer);
+    gotMotion = true;
+    started = true;
+    message('들어가는 중…', '큰 화면과 연결하고 있습니다.');
+    socket.connect();
+  }
+  // 대기 중이나 투구할 때는 타격 판정을 열지 않습니다.
+  if (!tutBat.isRunning() && !(me && state.phase === 'playing' && state.batter === me.slot)) return;
   const rot = gyro ? Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0) : 0;
-  const a = acc ? Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0) : 0;
+  const a = acc ?? 0;
   const now = performance.now();
   if (window_) {
-    if (rot > window_.rot || (!hasGyro && a > window_.acc)) window_.peakT = now;
+    if (rot > window_.rot || (!window_.gyro && a > window_.acc)) window_.peakT = now;
     window_.rot = Math.max(window_.rot, rot);
     window_.acc = Math.max(window_.acc, a);
     return;
   }
   const cfg = swingCfg();
-  const trig = hasGyro ? rot > cfg.trig : a > cfg.acc;
+  const useGyro = gyroSeen || rot > 0;
+  const trig = useGyro ? rot > cfg.trig : a > cfg.acc;
   if (trig && now - swingAt > COOLDOWN_MS) {
     swingAt = now;
-    window_ = { start: now, peakT: now, rot, acc: a };
+    window_ = { peakT: now, rot, acc: a, gyro: useGyro, practice: tutBat.isRunning() };
     setTimeout(() => {
       const w = window_;
       window_ = null;
       // 백스윙·로드 같은 느린 동작이면 보내지 않고 쿨다운도 풀어서 진짜 스윙을 놓치지 않게 합니다.
-      const real = hasGyro ? w.rot > cfg.real : w.acc > cfg.acc + 6;
+      if (w.practice !== tutBat.isRunning() || (!w.practice && !(me && state.phase === 'playing' && state.batter === me.slot))) return;
+      const real = w.gyro ? w.rot >= cfg.real : w.acc >= cfg.acc + 4;
       if (!real) {
-        swingAt = 0;
+        swingAt = -Infinity;
         weakSwing();
         return;
       }
-      // 회전 1500도/초, 가속 35m/s² 정도면 아주 센 스윙입니다.
-      const rotPart = hasGyro ? clamp((w.rot - POWER_BASE_DEG) / 1100, 0, 1) : Math.min(1, w.acc / 40);
-      const p = Math.min(1, 0.55 * rotPart + 0.45 * Math.min(1, w.acc / 35));
-      // 판정 시각은 가장 세게 돈 순간(정점)으로 보냅니다.
-      sendSwing(Math.max(0.15, p), performance.now() - w.peakT, Math.round(w.rot));
+      sendSwing(swingPower(w.rot, w.acc, w.gyro), performance.now() - w.peakT, Math.round(w.rot), Math.round(w.acc));
     }, 90);
   }
 }
 
 // ago: 가장 세게 돈 순간이 몇 ms 전이었는지. 연습 중이면 큰 화면에 보내지 않고 연습 판정에 씁니다.
-function sendSwing(power, ago, peak) {
+function sendSwing(power, ago, peak, acc) {
   const at = performance.now() - (Number(ago) || 0);
+  $('powerLabel').textContent = `스윙 강도 ${Math.round(power * 100)}%`;
   $('power').style.width = `${Math.round(power * 100)}%`;
-  $('bat').style.transform = 'rotate(-35deg)';
+  $('bat').style.transform = `rotate(${-15 - 30 * power}deg)`;
   setTimeout(() => ($('bat').style.transform = ''), 250);
   // 휘두른 순간 아주 짧게 '틱'(지연 없는 손맛). 맞으면 큰 화면이 진동을 따로 보냅니다.
   haptics.tick({ noFlash: true });
-  if (tutBat.signal('swing', { power, at, peak })) return;
-  if (tutPitch.isRunning()) return;
-  // 내 타석이 아니면 큰 화면이 버리는 스윙입니다. 말없이 사라지지 않게 알려 줍니다.
-  if (state.phase === 'playing' && me && state.batter !== me.slot) {
-    hintResult('내 차례가 아니에요', 1200);
+  if (tutBat.isRunning()) {
+    tutBat.signal('swing', { power, at, peak });
     return;
   }
-  if (!send('swing', { power, ago, rtt: rtt(), peak })) hintResult('연결 중이에요', 1500);
+  if (tutPitch.isRunning()) return;
+  if (!send('swing', { power, ago, rtt: rtt(), peak, acc })) hintResult('연결 중이에요', 1500);
 }
 // 결과 글자 자리에 짧은 안내를 잠깐 띄웁니다(경기 결과가 오면 덮어씁니다).
 let hKeep = 0;
@@ -215,11 +228,6 @@ function weakSwing() {
   haptics.tick({ noFlash: true });
   hintResult('더 크게!', 900);
 }
-// 화면의 큰 스윙 버튼(센서 없이도, 어떤 자세로도 칠 수 있는 동등한 방법). 힘은 0.7~0.95 사이.
-function buttonSwing() {
-  sendSwing(0.7 + Math.random() * 0.25, 0, 0);
-}
-
 // ---------- 기기 축 맞추기 ----------
 // rotationRate 의 alpha/beta/gamma 가 기기의 어느 축 회전인지는 실폰으로 확인한 기록이 없습니다.
 // 이 파일은 MDN 표기(beta=X 짧은 축, gamma=Y 긴 축, alpha=Z 화면 수직)를 기본값으로 두지만,
@@ -407,12 +415,10 @@ const tutThrow = () => {
 };
 const PITCH_NAMES = { fastball: '직구', slider: '슬라이더', curve: '커브', fork: '포크볼' };
 const pitchName = (type, side) => (type === 'slider' && side < 0 ? '역슬라이더' : PITCH_NAMES[type]);
-// 센서가 없을 때 버튼으로 던지는 속도 범위(km/h)
-const PRESET = { fastball: [140, 150], slider: [126, 136], curve: [106, 118], fork: [124, 134] };
-
-// 구질 고르기. f = throwFeatures(...) 결과. 자이로가 없는 폰은 고른 구질(pick)로 던집니다.
+// 어려움은 기본적으로 손목 동작을 읽되, 직접 고른 구질이 있으면 그 구질을 사용합니다.
 function classifyThrow(f, pick) {
-  if (!f.gyro || !strictThrow()) return { type: PITCH_NAMES[pick] ? pick : 'fastball', side: 1 };
+  if (Object.hasOwn(PITCH_NAMES, pick)) return { type: pick, side: 1 };
+  if (!f.gyro || !strictThrow()) return { type: 'fastball', side: 1 };
   const ratio = f.peak / Math.max(f.acc, 1);
   if (f.acc >= PT.FORK_ACC && (ratio < PT.FORK_RATIO || f.total < PT.FORK_ANGLE)) return { type: 'fork', side: 1 };
   const sum = Math.abs(f.ang[0]) + Math.abs(f.ang[1]) + Math.abs(f.ang[2]) || 1;
@@ -494,7 +500,22 @@ let thrownN = null;
 let gyroSeen = false; // 0 이 아닌 회전 값이 한 번이라도 들어왔는지(자이로 없는 폰은 늘 0 이나 null)
 let motionN = 0;
 let lastRot = 0;
-let pickType = 'fastball'; // 휘둘러 던질 때 쓰는 구질(직구). 구질 버튼은 누르는 즉시 던집니다
+let pickType = null;
+function pitchOptions(row) {
+  const chosen = pickType || (strictThrow() ? null : 'fastball');
+  for (const b of row.querySelectorAll('[data-type]')) b.setAttribute('aria-pressed', String(chosen === b.dataset.type));
+}
+function choosePitch(row) {
+  pitchOptions(row);
+  row.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-type]');
+    if (!b) return;
+    pickType = strictThrow() && pickType === b.dataset.type ? null : b.dataset.type;
+    pitchOptions(row);
+    if (role === 'pitch') renderPitch();
+    haptics.tick({ noFlash: true });
+  });
+}
 let dbgThrow = '';
 const aim = { x: 0, y: 0 }; // 조준판에 보이는 코스(-1~1). 큰 화면과 같은 포수 시점: 오른쪽 +, 위 +
 const aimSet = { x: 0, y: 0 }; // 던질 때 쓰는 코스. 조준판에서 손을 떼야 바뀝니다.
@@ -508,14 +529,10 @@ function canThrow() {
 
 function onPitchMotion(e) {
   const r = e.rotationRate;
-  const gyro = r && (r.alpha != null || r.beta != null || r.gamma != null);
-  let acc = 0;
-  const la = e.acceleration;
-  const ag = e.accelerationIncludingGravity;
-  if (la && la.x != null) acc = Math.hypot(la.x || 0, la.y || 0, la.z || 0);
-  else if (ag && ag.x != null) acc = Math.max(0, Math.hypot(ag.x || 0, ag.y || 0, ag.z || 0) - 9.81);
-  else if (!gyro) return;
-  gotMotion = true;
+  const gyro = hasRotation(e);
+  const measured = acceleration(e);
+  if (measured == null && !gyro) return;
+  const acc = measured ?? 0;
   const now = performance.now();
   calStep(e, now);
   const [x, y, z] = gyro ? devAxes(r) : [0, 0, 0];
@@ -550,7 +567,7 @@ function onPitchMotion(e) {
   const trig = gyroSeen ? s.rot > PT.TRIGGER_DEG * throwEase() || s.acc > PT.FORK_ACC : s.acc > PT.ACC_TRIGGER * throwEase();
   if (!trig) return;
   const id = ++winSeq;
-  throwWin = { id, start: now, peak: gyroSeen ? s.rot : s.acc, peakT: now, aim: { x: aimSet.x, y: aimSet.y } };
+  throwWin = { id, pick: pickType, practice: tutThrow(), n: state.n, start: now, peak: gyroSeen ? s.rot : s.acc, peakT: now, aim: { x: aimSet.x, y: aimSet.y } };
   // 센서 값이 끊겨도 창은 닫습니다.
   setTimeout(() => { if (throwWin && throwWin.id === id) finishThrow(); }, PT.MAX_WIN + 200);
 }
@@ -573,13 +590,13 @@ function rejectThrow(f, w, sure) {
 function finishThrow() {
   const w = throwWin;
   throwWin = null;
-  if (!w) return;
+  if (!w || w.practice !== tutThrow() || (!w.practice && w.n !== state.n)) return;
   const samples = motionBuf.filter((s) => s.t >= w.start - PT.BEFORE - 120);
   if (samples.length < 2) return;
   const sure = axesSure();
   const f = throwFeatures(samples, sure, w.start - 50);
   const why = rejectThrow(f, w, sure);
-  const c = why ? null : classifyThrow(f, pickType);
+  const c = why ? null : classifyThrow(f, w.pick);
   if (DEBUG) {
     const ax = 'xyz';
     dbgThrow = `정점 ${Math.round(f.peak)}°/s · 가속 ${f.acc.toFixed(1)}m/s² · 비 ${(f.peak / Math.max(f.acc, 1)).toFixed(1)} · 늦은 꺾기 ${f.late.toFixed(2)}\n` +
@@ -611,7 +628,7 @@ function finishThrow() {
   }
   lastThrowAt = performance.now();
   if (!canThrow()) return;
-  sendThrow(c.type, throwSpeed(f, c.type), c.side, performance.now() - f.peakT, Math.round(f.peak), w.aim);
+  sendThrow(c.type, throwSpeed(f, c.type), c.side, performance.now() - f.peakT, Math.round(f.peak), Math.round(f.acc), w.aim);
 }
 
 function renderDbg() {
@@ -636,14 +653,14 @@ function pitchMsg(text, ms) {
 }
 
 // at: 던질 때 쓸 코스(창을 연 순간의 확정 코스). 없으면 지금 확정 코스.
-function sendThrow(type, speed, side, ago, peak, at) {
+function sendThrow(type, speed, side, ago, peak, acc, at) {
   if (!canThrow()) {
     pitchMsg(state.sub === 'await' ? '이미 던졌어요' : '아직이에요', 1200);
     return false;
   }
   const a = at || aimSet;
   const ok = send('throw', { type, speed, side, aimX: Math.round(a.x * 1000) / 1000, aimY: Math.round(a.y * 1000) / 1000,
-    ago: Math.round(ago), rtt: rtt(), n: state.n, peak: peak || 0 });
+    ago: Math.round(ago), rtt: rtt(), n: state.n, peak, acc });
   // 끊겨 있어 못 보냈으면 던진 것으로 치지 않습니다(같은 공을 다시 던질 수 있게).
   if (!ok) {
     pitchMsg('연결 중이에요 · 다시 던지세요', 2000);
@@ -802,8 +819,10 @@ function renderPitch() {
   if (!$('pState').dataset.keep) {
     $('pState').textContent = ready ? '던지세요!' : state.sub === 'pitch' ? '투구!' : '기다려요';
   }
-  // 구질 버튼은 늘 보이고, 누르면 바로 던집니다(휘둘러 던지기와 동등한 방법). 안내는 한 줄.
-  $('pHint').textContent = '코스를 누르고 구질을 눌러요';
+  pitchOptions($('pTypes'));
+  $('pHint').textContent = strictThrow() && !pickType
+    ? '손목으로 구질을 정하거나 아래에서 직접 골라요.'
+    : '코스와 구질을 고른 뒤 폰을 쥐고 투구 동작을 해요.';
   drawPad();
   renderDbg();
 }
@@ -811,40 +830,19 @@ function renderPitch() {
 // ---------- 연습(튜토리얼) ----------
 // 저절로 시작하지 않습니다. 대기실의 '튜토리얼 다시 하기' 링크를 눌렀을 때만(또는 주소에 ?tut=1) 열립니다.
 // 타격 연습은 1단계('휘둘러요'), 투구 연습(투타 대결)도 1단계('던져요')뿐입니다. 진행 상황은 큰 화면 대기실에 뜹니다.
-const SENSOR_WAIT = 1500;
-
-// 연습 단계 안의 큰 '휘두르기' 버튼: 센서 없이도 늘 누를 수 있습니다.
-function swingFallback(stage, power = 0.85) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'tutBtn';
-  b.textContent = '눌러서 휘두르기';
-  b.addEventListener('click', () => sendSwing(power, 0, 0));
-  stage.appendChild(b);
-  return () => {};
-}
-
-// 투구 연습 단계 안의 구질 버튼(누르면 던짐). 늘 보입니다.
-function throwFallback(stage) {
-  const row = document.createElement('div');
-  row.className = 'tutTypes';
-  row.innerHTML = Object.entries(PITCH_NAMES).map(([k, v]) => `<button type="button" class="tutBtn sm" data-type="${k}">${v}</button>`).join('');
-  row.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    const [lo, hi] = PRESET[b.dataset.type];
-    tutPitch.signal('throw', { type: b.dataset.type, side: 1, speed: Math.round(lo + Math.random() * (hi - lo)) });
-  });
+// 연습에서도 구질 선택은 투구와 분리합니다.
+function practiceTypes(stage) {
+  const row = $('pTypes').cloneNode(true);
+  row.removeAttribute('id');
+  choosePitch(row);
   stage.appendChild(row);
-  return () => {};
 }
-
 const tutBat = createTutorial({
   key: 'baseball',
   socket,
   title: '타격 연습',
   steps: [
-    { title: '휘둘러요', svg: 'swing', waitFor: 'swing', hint: '폰을 휘둘러요', render: (st) => swingFallback(st) }
+    { title: '휘둘러요', svg: 'swing', waitFor: 'swing', hint: '폰을 단단히 쥐고 가볍게 휘둘러요' }
   ]
 });
 
@@ -853,8 +851,8 @@ const tutPitch = createTutorial({
   socket,
   title: '투구 연습',
   steps: [
-    { title: '코스 정하고 던져요', svg: 'cast', waitFor: 'throw', hint: '구질을 눌러요',
-      check: (d) => ({ ok: true, msg: `${pitchName(d.type, d.side)} ${shownKmh(d.speed)}km/h` }), render: throwFallback }
+    { title: '구질을 고르고 투구해요', svg: 'cast', waitFor: 'throw', hint: '폰을 놓지 말고 투구 동작을 해요',
+      check: (d) => ({ ok: true, msg: `${pitchName(d.type, d.side)} ${shownKmh(d.speed)}km/h` }), render: practiceTypes }
   ]
 });
 
@@ -938,8 +936,7 @@ function render() {
   }
   $('lobbyBox').classList.toggle('hidden', !pre);
   $('meter').classList.toggle('hidden', pre);
-  // 큰 스윙 버튼: 내 타석일 때만 보입니다(센서가 있어도 늘 같이 쓸 수 있는 방법).
-  $('btnSwing').classList.toggle('hidden', pre || !myTurn);
+  $('powerLabel').classList.toggle('hidden', pre);
   $('derbyStats').classList.toggle('hidden', duel || phase === 'lobby');
   $('duelStats').classList.toggle('hidden', !duel || phase === 'lobby');
   paintReady();
@@ -963,7 +960,7 @@ function render() {
     $('hint').textContent = '';
   } else if (myTurn) {
     if (!$('result').dataset.keep) $('result').textContent = '내 차례!';
-    $('hint').textContent = '휘둘러요';
+    $('hint').textContent = '폰을 휘둘러요. 빠를수록 멀리 날아가요.';
   } else if (duel) {
     if (!$('result').dataset.keep) $('result').textContent = state.batter ? `${nameOf(state.batter)} 타석` : '대기';
     $('hint').textContent = '기다려요';
@@ -1018,7 +1015,11 @@ socket.on('game_state', (s) => {
     roleHint = null;
   }
   // 경기가 시작되거나 대기실로 돌아가면 준비 표시를 지웁니다(서버도 지움).
-  if (s.phase !== prevPhase && (s.phase === 'playing' || s.phase === 'lobby')) readyPressed = false;
+  if (s.phase !== prevPhase && (s.phase === 'playing' || s.phase === 'lobby')) {
+    readyPressed = false;
+    $('power').style.width = '0';
+    $('powerLabel').textContent = '스윙 강도';
+  }
   // 투타 대결은 공마다 상태가 자주 와서, 결과 글자는 시간이 지나야 지웁니다.
   if (s.mode !== 'duel' || s.phase !== 'playing') delete $('result').dataset.keep;
   render();
@@ -1067,35 +1068,38 @@ socket.on('result', (r) => {
   }, 2500);
 });
 
-// 센서가 없는 폰(1.5초 동안 값이 없음)
-let noSensor = false;
+function motionNotice(text) {
+  clearTimeout(sensorTimer);
+  window.removeEventListener('devicemotion', onMotion);
+  window.removeEventListener('devicemotion', onPitchMotion);
+  $('sensorHelp').textContent = text;
+  $('btnStart').textContent = '다시 시도';
+  $('btnStart').disabled = false;
+  show('vStart');
+}
 $('btnStart').addEventListener('click', async () => {
-  // 화면 꺼짐 방지와 권한 요청은 탭 안에서 await 전에 바로 불러야 iPhone 에서 통합니다.
+  if (!ROOM) { message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.'); return; }
+  if (!window.isSecureContext) { motionNotice('폰의 동작 센서를 사용하려면 HTTPS 주소에서 열어 주세요.'); return; }
+  const missing = '동작 센서가 감지되지 않아요. 센서가 있는 폰에서 Safari나 Chrome으로 열어 주세요.';
+  const DM = window.DeviceMotionEvent;
+  if (!DM) { motionNotice(missing); return; }
+  $('btnStart').disabled = true;
   keepAwake();
   audio();
   haptics.unlock();
-  // iPhone 은 탭 안에서 바로 권한을 물어야 합니다.
-  const DM = window.DeviceMotionEvent;
-  if (DM && typeof DM.requestPermission === 'function') {
-    // 거절돼도 버튼 스윙으로는 할 수 있게 계속 진행합니다.
+  // iOS의 직접 탭 안에서 실제 쓰는 모션 권한만 요청합니다.
+  if (typeof DM.requestPermission === 'function') {
     let res = 'denied';
     try { res = await DM.requestPermission(); } catch (e) {}
     if (res !== 'granted') {
-      noSensor = true;
-      $('sensorHelp').classList.remove('hidden');
+      motionNotice('브라우저에서 이 사이트의 동작 센서 접근을 허용한 뒤 다시 시도해 주세요.');
+      return;
     }
   }
+  message('동작 센서 확인 중', '폰을 살짝 기울여 주세요.');
+  sensorTimer = setTimeout(() => motionNotice(missing), 3000);
   window.addEventListener('devicemotion', onMotion);
   window.addEventListener('devicemotion', onPitchMotion);
-  started = true;
-  if (!ROOM) { message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.'); return; }
-  socket.connect();
-  // 1.5초 동안 센서 값이 안 들어오면(PC, http 주소) 버튼 안내를 띄웁니다. 스윙·구질 버튼은 센서와 상관없이 늘 쓸 수 있습니다.
-  setTimeout(() => {
-    if (gotMotion) return;
-    noSensor = true;
-    $('sensorHelp').classList.remove('hidden');
-  }, SENSOR_WAIT);
 });
 $('btnGo').addEventListener('click', () => {
   keepAwake();
@@ -1110,18 +1114,7 @@ $('btnGo').addEventListener('click', () => {
   haptics.play('success', 1, { noFlash: true });
   paintReady();
 });
-// 큰 스윙 버튼은 누르는 순간 바로 보냅니다(지연 없음).
-$('btnSwing').addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  buttonSwing();
-});
-for (const b of document.querySelectorAll('#pTypes button')) {
-  b.addEventListener('click', () => {
-    const [lo, hi] = PRESET[b.dataset.type];
-    // 조준판을 누르고 있는 중이면 지금 보이는 코스로, 아니면 확정한 코스로 던집니다.
-    sendThrow(b.dataset.type, Math.round(lo + Math.random() * (hi - lo)), 1, 0, 0, aimTouch ? { x: aim.x, y: aim.y } : null);
-  });
-}
+choosePitch($('pTypes'));
 
 // 대기 화면: 난이도·모드 알약, 준비 버튼 막기(물어볼 항목이 생기면), 튜토리얼 다시 하기
 ps.mount($('setBox'));
@@ -1135,9 +1128,9 @@ tutPitch.setLinkVisible(false);
 if (DEBUG) $('dbg').classList.remove('hidden');
 // 시험용: 콘솔에서 구질 판정과 축 보정을 바로 볼 수 있게 둡니다.
 window.__pitch = { PT, CAL, AXMAPS, cal, calStep, devAxes, axesSure, classifyThrow, throwSpeed, throwFeatures,
-  aim, aimSet, sendThrow, state: () => state, role: () => role };
+  aim, aimSet, state: () => state, role: () => role };
 // 시험용: 스윙·연습·설정
-window.__bat = { ps, tutBat, tutPitch, sendSwing, weakSwing, buttonSwing, swingCfg, maybeTutorial,
+window.__bat = { ps, tutBat, tutPitch, swingCfg, swingPower, maybeTutorial,
   state: () => state, ready: () => ({ readyPressed, readySt }) };
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && started && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});

@@ -1052,7 +1052,7 @@ export function makeScoreboard() {
   }
   legs.push(cyl(0.01, 0.01, 0.56, 8, 0, 0.12, 0.2, 0, 0, Math.PI / 2), cyl(0.01, 0.01, 0.56, 8, 0, 0.12, -0.2, 0, 0, Math.PI / 2));
   g.add(new THREE.Mesh(mergeAll(skirtFaces), skirtMat), solid(frame, wood), solid(legs, legM));
-  // 심판 의자(탁자 바깥 −x 쪽, 테이블을 봄). 좌판 윗면 0.5m 는 심판 키트 자세의 앉은 높이와 맞춥니다.
+  // 심판 의자(탁자 바깥 −x 쪽, 테이블을 봄).
   const chairShell = new THREE.MeshStandardMaterial({ color: '#273a6e', roughness: 0.55 });
   const cx = -0.58;
   g.add(solid([
@@ -1279,7 +1279,7 @@ export function makeArena(tableXs) {
     }
   }
   g.add(solid(fence.frame, edgeM), solid(fence.face[0], fenceMats[0], false), solid(fence.face[1], fenceMats[1], false), solid(fence.foot, footM));
-  // 관중석: 계단식 단 + 의자 + 사람 실루엣(인스턴스)
+  // 관중석: 계단식 단 + 의자(인스턴스)
   const standMat = new THREE.MeshStandardMaterial({ color: '#141a26', roughness: 0.9 });
   const seats = [];
   const xMin = tableXs[0] - 9;
@@ -1309,7 +1309,7 @@ export function makeArena(tableXs) {
       // 단 앞 모서리 논슬립 띠(밝은 알루미늄) + 통로 계단 표시
       nosing.push(rbox(xMax - xMin, 0.022, 0.05, 0.008, (xMin + xMax) / 2, h + 0.001, z - sz * 0.41));
       for (const ax of aisles) nosing.push(rbox(0.9, 0.006, 0.8, 0.003, ax, h + 0.004, z));
-      for (let x = xMin + 0.4; x < xMax - 0.3; x += 0.56) if (!inAisle(x)) seats.push({ x: x + (hash2(i, Math.round(x * 10), 5) - 0.5) * 0.04, y: h, z: z + sz * 0.1, rot: sz > 0 ? 0 : Math.PI, row: i, stand: sz > 0 ? 'N' : 'S', front: i === 0 && tableXs.some((tx) => Math.abs(x - tx) < 2.5) });
+      for (let x = xMin + 0.4; x < xMax - 0.3; x += 0.56) if (!inAisle(x)) seats.push({ x: x + (hash2(i, Math.round(x * 10), 5) - 0.5) * 0.04, y: h, z: z + sz * 0.1, rot: sz > 0 ? 0 : Math.PI, row: i });
     }
   }
   for (const sx of [-1, 1]) {
@@ -1319,7 +1319,7 @@ export function makeArena(tableXs) {
       const h = 0.45 + i * 0.42;
       standGeo.push(new THREE.BoxGeometry(0.86, h, 16.6).translate(x, h / 2, 0));
       nosing.push(rbox(0.05, 0.022, 16.6, 0.008, x - sx * 0.41, h + 0.001, 0));
-      for (let z = -7.6; z < 7.7; z += 0.56) seats.push({ x: x + sx * 0.1, y: h, z, rot: sx > 0 ? Math.PI / 2 : -Math.PI / 2, row: i, stand: sx > 0 ? 'E' : 'W' });
+      for (let z = -7.6; z < 7.7; z += 0.56) seats.push({ x: x + sx * 0.1, y: h, z, rot: sx > 0 ? Math.PI / 2 : -Math.PI / 2, row: i });
     }
   }
   // 수건 상자: 테이블마다 두 끝 쪽 펜스 앞(선수가 점수 사이에 땀을 닦는 상자). 몸통 + 위에 걸친 수건.
@@ -1338,7 +1338,7 @@ export function makeArena(tableXs) {
   const stands = new THREE.Mesh(mergeAll(standGeo), standMat);
   stands.receiveShadow = true;
   g.add(stands, solid(nosing, metal('#8a929c', 0.35, 0.8), false));
-  // 의자: 경기장 좌석(둥근 좌판 + 살짝 누운 등판 + 받침 쇠). 좌판 윗면 0.445m 는 사람 키트의 앉은 높이에 맞춥니다.
+  // 의자: 경기장 좌석(둥근 좌판 + 살짝 누운 등판 + 받침 쇠).
   // 가까이 보이는 앞 두 줄만 모서리를 둥글리고, 뒷줄은 같은 꼴의 낮은 다각형으로 그립니다.
   const shellHi = mergeAll([
     rbox(0.44, 0.05, 0.42, 0.02, 0, 0.42, -0.05),
@@ -1373,16 +1373,11 @@ export function makeArena(tableXs) {
     shellMesh.receiveShadow = true;
     g.add(shellMesh, bracketMesh);
   }
-  // 사람: 의자마다 68% 가 앉습니다. 모양은 scene.js 가 사람 키트(관중·앞줄)로 만듭니다.
-  // 사람 앞(+Z)은 의자 앞(의자 rot 0 이면 −z)을 봅니다.
-  // 옆 관중석(화면 옆쪽, 거의 안 보임)은 덜 채웁니다.
-  const people = seats.filter((s, i) => hash2(i, 3, 9) < (s.stand === 'E' || s.stand === 'W' ? 0.5 : 0.68) || (s.front && hash2(i, 4, 2) < 0.85)).map((s) => ({ x: s.x, y: s.y, z: s.z, yaw: s.rot + Math.PI, front: !!s.front, stand: s.stand, seatH: 0.445 }));
-  const crowdUpdate = () => {};
   // 관중석 앞 LED 띠(빛나는 광고판)
   const ledTex = tex(canvas(2048, 128, (c, w, h) => {
     c.fillStyle = '#05070c';
     c.fillRect(0, 0, w, h);
-    const items = [['PHONE CONTROLLER GAMES', '#ffffff'], ['TABLE TENNIS', '#3ab4ff'], [tr('탁구 · 1~4인'), '#ffc93c'], ['SLOW · TIMING · SPIN', '#ff5a5f'], ['PCG ARENA', '#5ee07a']];
+    const items = [['PHONE CONTROLLER GAMES', '#ffffff'], ['TABLE TENNIS', '#3ab4ff'], [tr('탁구 · 1~4인'), '#ffc93c'], ['RALLY · TIMING · SPIN', '#ff5a5f'], ['PCG ARENA', '#5ee07a']];
     c.textBaseline = 'middle';
     let x = 30;
     let i = 0;
@@ -1484,7 +1479,7 @@ export function makeArena(tableXs) {
     }
   }
   g.add(dots);
-  return { group: g, update: crowdUpdate, courtW, courtL, people };
+  return { group: g, courtW, courtL };
 }
 function towelBoxTex() {
   return tex(canvas(256, 256, (g, w, h) => {

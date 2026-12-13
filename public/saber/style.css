@@ -29,10 +29,6 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .vp.ov::after { box-shadow: none; }
 .vp.down { filter: saturate(0.25) brightness(0.9); }
 
-/* 슬로우: 비네트 + 채도 낮춤(이 칸에만) */
-.fx { position: absolute; inset: 0; opacity: 0; transition: opacity 0.1s linear;
-  background: radial-gradient(ellipse 72% 64% at 50% 52%, transparent 42%, rgba(10, 6, 30, 0.45) 78%, rgba(3, 2, 12, 0.88) 100%);
-  -webkit-backdrop-filter: saturate(0.5) contrast(1.08); backdrop-filter: saturate(0.5) contrast(1.08); }
 /* 맞았을 때 붉은 번쩍임 */
 .hurt { position: absolute; inset: 0; opacity: 0;
   background: radial-gradient(ellipse 80% 70% at 50% 55%, rgba(255, 40, 80, 0.05) 30%, rgba(255, 30, 70, 0.55) 85%, rgba(255, 20, 60, 0.85) 100%); }
@@ -78,12 +74,6 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .wave.on { animation: wavepop 1.6s; }
 @keyframes wavepop { 0% { box-shadow: 0 0 0 0 var(--accent); transform: scale(1.12); } 40% { box-shadow: 0 0 30px 6px color-mix(in srgb, var(--accent) 40%, transparent); } 100% { transform: none; } }
 
-.slowtag { position: absolute; top: 15cqh; left: 50%; display: flex; align-items: center; gap: 0.3em;
-  font-family: var(--display); font-size: clamp(20px, 6.5cqh, 60px); letter-spacing: 0.16em; color: #fff;
-  text-shadow: 0 0 22px var(--c), 0 4px 18px rgba(0, 0, 0, 0.6); opacity: 0; transform: translate(-50%, -10px);
-  transition: opacity 0.12s, transform 0.18s; }
-.slowtag.on { opacity: 1; transform: translate(-50%, 0); }
-.slowtag i { width: 0.42em; height: 0.42em; border-radius: 50%; background: var(--enemy); box-shadow: 0 0 14px var(--enemy); animation: blink 0.4s infinite alternate; }
 @keyframes blink { to { opacity: 0.3; } }
 
 /* 화면 밖 드론(충전 중) 방향 화살표 */
@@ -112,9 +102,8 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .call.duelcall b { font-weight: 900; letter-spacing: -0.03em; color: #fff; font-size: clamp(30px, 10cqh, 100px);
   text-shadow: 0 0 30px rgba(255, 61, 223, 0.7), 0 6px 26px rgba(0, 0, 0, 0.55); }
 .call.duelcall span { font-family: var(--sans); font-weight: 800; color: #ffd6f6; font-size: clamp(13px, 3.4cqh, 30px); }
-/* 검투: 로봇 체력 띠 아래로 판정 글자를 내리고, 슬로우 글자는 숨깁니다(로봇이 벨 때마다 잠깐 느려지는 것은 연출) */
+/* 검투: 로봇 체력 띠 아래로 판정 글자를 내립니다. */
 .vp.duel .call { top: 27%; }
-.vp.duel .slowtag { display: none; }
 
 /* 격추 알림 */
 .toast { position: absolute; left: 50%; bottom: 9cqh; transform: translate(-50%, 18px); opacity: 0; display: flex; flex-direction: column;
@@ -337,10 +326,6 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .podium { display: flex; flex-direction: column; gap: 12px; margin: 30px 0 26px; }
 .podium .r { display: flex; align-items: center; gap: 18px; padding: 16px 24px; border-radius: 18px; background: var(--glass-2);
   border: 1px solid var(--line); text-align: left; animation: rise 0.5s backwards cubic-bezier(.2, 1.2, .4, 1); }
-.podium .r:first-child { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 35%, transparent), var(--glass-2)); border-color: var(--c); padding: 22px 24px;
-  box-shadow: 0 0 40px color-mix(in srgb, var(--c) 25%, transparent); }
-.podium .rank { font-family: var(--display); font-size: 40px; width: 1.2em; color: var(--dim); }
-.podium .r:first-child .rank { color: var(--gold); font-size: 52px; }
 .podium .who { font-family: var(--display); font-size: 34px; flex: 1; color: var(--c); display: flex; align-items: baseline; gap: 10px; }
 .podium .who small { font-family: var(--sans); font-size: 12px; font-weight: 800; color: var(--dim); letter-spacing: 0.1em; }
 .podium .num { text-align: right; min-width: 82px; }
@@ -417,3 +402,22 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .slots.many { grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .slots.many .slot { height: 56px; }
 .slots.many .slot b { font-size: 22px; }
+
+#mission {
+  --accent: #5bfbd8;
+  position: fixed; inset: 0 0 auto; height: clamp(34px, 6.1vh, 58px); z-index: 8;
+  display: flex; align-items: center; justify-content: center; gap: clamp(8px, 1.5vw, 28px);
+  font-size: clamp(12px, 1.25vw, 22px); font-weight: 800;
+  background: linear-gradient(90deg, #080c19, #142039, #080c19);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  pointer-events: none;
+}
+#mission.boss { --accent: #ff679b; background: linear-gradient(90deg, #080c19, #391530, #080c19); }
+#mission strong { font: 1em var(--display); letter-spacing: .09em; color: var(--accent); }
+#teamValue { min-width: 5.3em; font-variant-numeric: tabular-nums; }
+#mission .gauge { width: min(33vw, 550px); height: .52em; background: #050912; transform: skew(-16deg); }
+#teamProgress { display: block; height: 100%; background: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 50%, transparent);
+  transform-origin: left; transition: transform .2s ease-out; }
+.podium:has(.r:nth-child(5)) { gap: 4px; margin: 12px 0; }
+.podium:has(.r:nth-child(5)) .r { padding: 4px 18px; }
+.podium:has(.r:nth-child(5)) :is(.who,.num b) { font-size: clamp(14px, 2.6vh, 28px); }

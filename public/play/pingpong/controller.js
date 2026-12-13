@@ -2,9 +2,11 @@ import { speaker } from '/common/sound-output.js';
 // 탁구 컨트롤러. 폰이 탁구채입니다.
 // 폰 방향(pose)을 계속 큰 화면으로 흘려보내고, 스윙은 폰에서 직접 잡아 swing 으로 보냅니다.
 // 좌표는 '준비' 때 정한 기준축으로 보냅니다: r = 내 오른쪽, u = 위, f = 화면이 TV(탁구대)를 보던 방향.
-// 대기 화면: 난이도·슬로우(큰 화면이 정한 값, 공통 phone-settings), 준비 버튼(모두 준비하면 시작), 연습은 링크로만(공통 tutorial).
-// 기본(쉬움·보통)은 한 가지 동작만 씁니다: 공이 오면 휘두르거나 화면을 누르기. 포·백핸드, 회전, 세기, 좌우 위치는 자동이고 어려움에서만 직접 합니다.
+// 대기 화면: 난이도(큰 화면이 정한 값, 공통 phone-settings), 준비 버튼(모두 준비하면 시작), 연습은 링크로만(공통 tutorial).
+// 모든 난이도에서 실제 센서로 스윙과 세기를 측정합니다. 쉬움·보통에서는 타점과 방향을 보정합니다.
 // 진동: 휘두르는 순간 폰이 스스로 울리고, 큰 화면이 맞혔다고 확인하면 d2c haptic 으로 한 번 더(220ms 안이면 한 번만).
+import { hasRotation, requestMotionPermission } from '/common/motion.js';
+import { swingPower, TRIGGER_DPS } from '/pingpong/controls.mjs';
 import { haptics } from '/common/haptics.js';
 import { createSamples } from '/common/samples.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
@@ -27,17 +29,11 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
 
   // ---------- 조정 값 (실폰 검증 전이라 바뀔 수 있습니다) ----------
   const POSE_MS = 25; // pose 전송 간격, 약 40Hz
-  // 회전 속도(도/초)가 이 값을 넘으면 스윙 시작. 쉬움·보통은 살짝 휘둘러도 잡히게 낮췄습니다.
-  const TRIGGER_DPS = { easy: 150, normal: 210, hard: 300 };
   // 스윙 사이 최소 간격. 쉬움·보통은 너무 일찍 휘둘렀을 때 다시 휘두를 수 있게 조금 짧습니다.
   const COOLDOWN = { easy: 380, normal: 420, hard: 500 };
   const WINDOW_MS = 100; // 시작 뒤 값을 모으는 시간
   const PRE_MS = 60; // 회전 판별에는 시작 직전 값도 씁니다(가속은 회전보다 먼저 붙습니다)
-  const ROT_FULL_DPS = 1200; // 이 회전 속도면 회전 쪽 힘이 만점(어려움만 힘을 가립니다)
-  const POWER_EASY = [0.5, 0.75]; // 쉬움·보통은 힘을 이 안으로 모읍니다(세게 쳐도 약하게 쳐도 안전한 가운데 깊이)
-  const TAP_GAP_MS = 220; // 누르기 스윙은 이 간격 안에 다시 보내지 않습니다(두 번 인식 방지)
   const HINT_MS = 1600; // 힌트 문구 유지 시간
-  const ACC_FULL = 26; // 이 가속(m/s²)이면 가속 쪽 힘이 만점
   const VERT_MIN = 0.5; // 위아래 속도 변화(m/s)가 이 이상이어야 드라이브/커트
   const VERT_RATIO = 0.45; // 그리고 수평 속도 변화의 이 비율 이상이어야 '분명히' 위아래
   const VERT_FULL = 2.0; // 위아래 속도 변화가 이 값이면 스핀 양 최대
@@ -53,16 +49,10 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   // 아니면 뒤로 빼는 동작(백스윙)이라 버립니다. 버리면 쿨다운도 걸지 않아 바로 이어지는 앞스윙을 잡습니다.
   const FWD_MIN = { easy: 0.03, normal: 0.06, hard: 0.1 };
   const AIM_MAX = 60; // 조준 각도 한계(도)
-  const CUE_MS = 3200; // '지금!' 표시 유지 시간(슬로우로 느려진 시간까지 덮도록 예전 1800 보다 늘림)
+  const CUE_MS = 1800; // '지금!' 표시 유지 시간
   const CAL_GUARD_MS = 400; // 자세를 맞춘 직후 흔들림은 스윙으로 보지 않습니다
-  const SENSOR_WAIT_MS = 1500; // 이 시간 안에 동작 센서 값이 없으면 버튼 모드
-
+  const SENSOR_WAIT_MS = 3000;
   const PLAY_URL = { baseball: '/play/', golf: '/play/golf/', pingpong: '/play/pingpong/' };
-  const PRESETS = {
-    flat: { power: 0.75, spin: 'none', spinAmt: 0 },
-    top: { power: 0.8, spin: 'top', spinAmt: 0.8 },
-    back: { power: 0.55, spin: 'back', spinAmt: 0.8 }
-  };
 
   let token = null;
   try { token = localStorage.getItem('pcg-token'); } catch (e) {}
@@ -80,8 +70,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   let mode = 'start'; // start | connecting | msg | wait | cal | count | play
   let gotOri = false;
   let gotMotion = false;
-  let fallback = false;
-  let permDenied = false;
+  let sensorTimer;
   let pendingCal = false;
   let dominantHand = 'right';
   let handOverride = 'auto';
@@ -90,7 +79,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
 
   function show(id) {
     for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id);
-    $('btnRecal').classList.toggle('hidden', !(id === 'vPlay' && gotOri && !fallback));
+    $('btnRecal').classList.toggle('hidden', !(id === 'vPlay' && gotOri));
     if (id !== 'vPlay') hideHint();
   }
   function message(t, b) {
@@ -192,13 +181,16 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
 
   function onMotion(e) {
     const rr = e.rotationRate;
-    if (!rr || (rr.alpha == null && rr.beta == null && rr.gamma == null)) return;
+    if (!hasRotation(e)) return;
     const t = evTime(e);
     motCount += 1;
     if (!gotMotion) {
       gotMotion = true;
-      fallback = false;
-      sensorsChanged();
+      clearTimeout(sensorTimer);
+      // 실제 회전값을 확인하고 자리를 잡아, 센서가 없는 폰 때문에 다른 사람이 기다리지 않게 합니다.
+      $('msgT').textContent = '들어가는 중…';
+      $('msgB').textContent = '큰 화면과 연결하고 있습니다.';
+      socket.connect();
     }
     // 폰 긴 축(윗부분 방향 = 기기 y축) 둘레 회전. 지금 W3C 명세(크롬·사파리 구현)는 rotationRate 의
     // alpha = x축, beta = y축, gamma = z축(화면에 수직) 회전 속도입니다(deviceorientation 의 각도 이름과 다름).
@@ -254,7 +246,6 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   let lastTrig = -1e9;
   let rearm = false;
   let lastSwing = null; // { data, at }
-  let lastTapAt = -1e9;
   let cueMaxRot = 0; // 이번 '지금!' 동안 가장 컸던 회전(휘둘렀는데 안 잡혔는지 가르는 데 씁니다)
   let cueStartAt = 0;
 
@@ -281,13 +272,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     for (const m of all) accPeak = Math.max(accPeak, m.acc);
     const hasAcc = all.some((m) => m.accOk);
 
-    // 힘: 회전 최고값과 가속 최고값
-    const rotN = clamp01((rotPeak - 300) / (ROT_FULL_DPS - 300));
-    const accN = clamp01(accPeak / ACC_FULL);
-    // 가속 값을 주지 않는 기기는 회전만으로 힘을 정합니다.
-    let power = clamp(0.12 + 0.88 * (hasAcc ? 0.6 * rotN + 0.4 * accN : rotN), 0.1, 1);
-    // 쉬움·보통: 세게든 약하게든 안전한 가운데 깊이로 모읍니다(힘 조절을 가르칠 필요가 없게).
-    if (!isHard()) power = POWER_EASY[0] + (POWER_EASY[1] - POWER_EASY[0]) * clamp01((power - 0.12) / 0.88);
+    const power = swingPower(rotPeak, hasAcc ? accPeak : null);
 
     // 기준축. 아직 자세를 안 맞췄으면 지금 방향으로 임시 기준을 만듭니다.
     const b = basis || (ori ? makeBasis(ori.top, ori.face) : null);
@@ -378,7 +363,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     }
 
     const data = {
-      power: round(power, 3),
+      power: round(power, 3), rotPeak: round(rotPeak, 2),
       ago: Math.max(0, Math.round(performance.now() - t0)),
       rtt: Math.round(rtt()),
       spin,
@@ -392,7 +377,6 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     deliverSwing(data);
   }
 
-  // 센서 스윙과 버튼 스윙이 같은 길로 나갑니다.
   function deliverSwing(data) {
     // 쉬움·보통: 포·백핸드, 회전, 조준은 자동입니다. 어려움만 폰이 가린 값(또는 고른 손)을 그대로 보냅니다.
     const hard = isHard();
@@ -414,7 +398,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     const cueWas = cueOn;
     if (mode === 'play') {
       // 휘두르는 순간 바로 진동(지연 없음). 큰 화면이 맞혔다고 알려 오면 haptics 가 같은 진동을 한 번으로 합칩니다.
-      haptics.hit(0.55 + 0.4 * data.power);
+      haptics.hit(0.3 + 0.7 * data.power);
       clearCue();
       const orb = $('orb');
       orb.classList.remove('hit');
@@ -424,18 +408,8 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
       if (!cueWas && state.phase === 'playing') giveHint('아직이에요');
     } else if (mode === 'wait') {
       haptics.tick();
-      $('practice').textContent = '좋아요!';
+      $('practice').textContent = tr('스윙 강도 {n}%', { n: Math.round(data.power * 100) });
     }
-  }
-  // 누르기 스윙: 화면(원이나 '치기' 버튼)을 누르면 센서 없이도 같은 길로 칩니다. 모션 스윙과 두 번 잡히지 않게 간격을 둡니다.
-  function tapSwing() {
-    if (mode !== 'play') return;
-    const now = performance.now();
-    if (now - lastTapAt < TAP_GAP_MS || now - lastTrig < TAP_GAP_MS) return;
-    lastTapAt = now;
-    lastTrig = now;
-    audio();
-    presetSwing('flat');
   }
   // 힌트: 입력이 무시됐을 때 짧은 글과 진동 한 번
   let hintTimer = null;
@@ -457,13 +431,6 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     clearTimeout(expectTimer);
     expectTimer = setTimeout(() => { if (mode === 'play' && cueOn) giveHint(text); }, ms);
   }
-  // 버튼 스윙: 손을 가릴 수 없으니 'auto'(공 쪽 손)로 보냅니다.
-  function presetSwing(kind, hand = 'auto') {
-    const p = PRESETS[kind];
-    if (!p) return;
-    deliverSwing({ power: p.power, ago: 0, rtt: Math.round(rtt()), spin: p.spin, spinAmt: p.spinAmt, side: 1, aim: 0, hand });
-  }
-
   // ---------- 서버까지 왕복 시간 ----------
   const rtts = [];
   function measureRtt() {
@@ -741,10 +708,6 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
 
   function showPlay() {
     mode = 'play';
-    $('fallbackHint').classList.toggle('hidden', !fallback);
-    $('fallbackHint').textContent = fallbackReason();
-    // 회전 버튼은 센서가 없고 어려움일 때만, 포·백핸드 고르기는 어려움에서만 보입니다.
-    $('fallback').classList.toggle('hidden', !(fallback && isHard()));
     $('handButtons').classList.toggle('hidden', !isHard());
     $('touchSteer').classList.toggle('hidden', steering.mode !== 'touch');
     idleOrb();
@@ -797,7 +760,6 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     const phase = state.phase;
     const chips = [];
     if (roster.length) chips.push([tr('참가'), tr('{n}명', { n: roster.length })]);
-    if (fallback) chips.push(['조작', '버튼']);
     $('btnGo').style.display = '';
     $('setBox').classList.remove('hidden');
     // 내 경기는 끝났는데 다른 테이블이 아직 치는 중이면 결과를 보여 주고 기다립니다.
@@ -827,7 +789,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     }
     paintReady();
     setChips(chips, 'waitChips');
-    const canCal = gotOri && !fallback;
+    const canCal = gotOri;
     $('btnCalLobby').classList.toggle('hidden', !canCal || phase === 'playing');
     $('btnSteerLobby').classList.toggle('hidden', phase === 'playing');
     $('adv').classList.toggle('hidden', phase === 'playing');
@@ -844,60 +806,34 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     if (mode === 'cal' || mode === 'count' || mode === 'steer') return;
     if (state.phase === 'playing' && info && !matchDone(info)) {
       // 기준축은 따로 맞추지 않습니다. 비어 있으면 지금 자세로 조용히 잡습니다(다시 맞추기는 선택).
-      if (!basis && gotOri && !fallback) captureBasis(true);
+      if (!basis && gotOri) captureBasis(true);
       showPlay();
       return;
     }
     showWait(info);
   }
 
-  function fallbackReason() {
-    return '버튼으로 칩니다.';
-  }
-
   function sensorsChanged() {
-    if (mode === 'play') { $('fallback').classList.toggle('hidden', !(fallback && isHard())); $('fallbackHint').classList.toggle('hidden', !fallback); }
     maybeTutorial();
     render();
   }
 
-  // ---------- 난이도·슬로우(큰 화면이 정하고, 아무 폰이나 바꿀 수 있음) ----------
+  // ---------- 난이도(큰 화면이 정하고, 아무 폰이나 바꿀 수 있음) ----------
   const ps = createPhoneSettings();
   // 어려움에서만 포·백핸드, 회전, 조준을 직접 합니다(쉬움·보통은 자동).
   const isHard = () => ps.difficulty() === 'hard';
   ps.attach(socket);
   ps.mount($('setBox'));
-  // 슬로우 모드를 아직 아무도 안 정했으면 준비 버튼을 막고 질문 카드를 흔듭니다.
-  ps.bindReady($('btnGo'));
   // 큰 화면이 '맞혔다'고 알려 오는 진동(내 자리 것만)
   haptics.listen(socket, { slot: () => (me ? me.slot : null) });
 
   // ---------- 처음 하는 사람 연습(튜토리얼) ----------
   const HAND_KO = { fore: '포핸드', back: '백핸드' };
   let tutChecked = false; // 처음 연습을 띄울지 이미 따져 봤는지
-  // 버튼 모드(센서 없음)에서 연습 단계를 마칠 수 있는 버튼들
-  function fallbackButtons(stage, list) {
-    const row = document.createElement('div');
-    row.className = 'tut-row';
-    for (const [label, kind, hand, alt] of list) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = `tut-btn${alt ? ' alt' : ''}`;
-      b.textContent = label;
-      b.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        audio();
-        presetSwing(kind, hand);
-      });
-      row.append(b);
-    }
-    stage.append(row);
-  }
   // 링 타이밍 연습: 공이 다가오고 링이 줄어들어 공에 닿는 순간이 치는 순간입니다.
   const timing = { closeAt: 0, lastClose: -1e9 };
   function timingStage(stage) {
-    const slowRoom = ps.get('slow') !== false; // 아직 안 정했으면 느린 쪽으로 연습
-    const P = slowRoom ? 1500 : 850; // 링이 닫히는 데 걸리는 시간(ms)
+    const P = 850; // 링이 닫히는 데 걸리는 시간(ms)
     const GAP = 1000;
     stage.insertAdjacentHTML('beforeend',
       `<svg class="tut-timing" viewBox="0 0 240 150" aria-hidden="true">` +
@@ -962,14 +898,10 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
         title: '링이 닫힐 때',
         body: '링이 닫힐 때 휘둘러요.',
         waitFor: 'swing',
-        hint: '휘두르거나 치기를 눌러요',
+        hint: '천천히 휘두르면 짧게, 빠르게 휘두르면 깊게 날아가요.',
         okText: '좋아요!',
         check: (d) => timingCheck(d),
-        render(stage) {
-          const stop = timingStage(stage);
-          fallbackButtons(stage, [['치기', 'flat', 'auto']]);
-          return stop;
-        }
+        render: timingStage
       }
     ],
     onDone: () => render()
@@ -980,7 +912,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   });
   // 처음이면(이 폰 브라우저에 기록이 없으면) 자리를 받고 센서 여부가 정해진 뒤 연습을 띄웁니다.
   function maybeTutorial() {
-    if (tutChecked || !me || !(gotMotion || fallback)) return;
+    if (tutChecked || !me || !gotMotion) return;
     if (mode === 'start' || mode === 'connecting' || mode === 'msg') return;
     tutChecked = true;
     if (!tut.firstTime()) return; // 주소에 ?tut=1 이 있을 때만(시험용)
@@ -1102,11 +1034,15 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     clearCue();
     const chips = [];
     const SPIN_KO = { top: '드라이브', back: '커트', side: '사이드 스핀', smash: '스매시' };
+    if (r.kind === 'hit' && Number.isFinite(r.kmh)) {
+      chips.push([tr('스윙'), Math.round(r.power * 100) + '%']);
+      chips.push(['', r.kmh + ' km/h']);
+    }
     if (r.spin) chips.push([SPIN_KO[r.spin] || r.spin, '']);
     setChips(chips);
     // 휘두르지 않았거나 센서가 못 잡은 채 지나갔으면 다음엔 어떻게 하면 되는지 알려 줍니다.
     if (r.kind === 'miss' && !(lastSwing && lastSwing.at >= cueStartAt)) {
-      giveHint(cueMaxRot > 40 ? '더 크게!' : '화면을 눌러도 쳐요');
+      giveHint(cueMaxRot > 40 ? '더 크게!' : '폰을 앞으로 휘둘러요');
     }
     if (r.kind === 'point') {
       // 득점·실점: 진동 무늬로 바로 알 수 있게
@@ -1121,40 +1057,48 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   });
 
   // ---------- 버튼 ----------
+  function motionNotice(text) {
+    clearTimeout(sensorTimer);
+    window.removeEventListener('devicemotion', onMotion);
+    window.removeEventListener('deviceorientation', onOrientation);
+    mode = 'start';
+    $('motionNotice').textContent = tr(text);
+    $('btnStart').disabled = false;
+    $('btnStart').textContent = tr('다시 시도');
+    show('vStart');
+  }
   $('btnStart').addEventListener('click', async () => {
     if (mode !== 'start') return;
-    mode = 'connecting';
-    $('btnStart').disabled = true;
-    audio();
-    haptics.unlock();
-    // iPhone 은 탭 안에서, await 전에 두 권한을 함께 물어야 합니다.
-    const asks = [];
-    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      asks.push(DeviceOrientationEvent.requestPermission().catch(() => 'denied'));
-    }
-    if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') {
-      asks.push(DeviceMotionEvent.requestPermission().catch(() => 'denied'));
-    }
-    const res = await Promise.all(asks);
-    permDenied = res.some((x) => x !== 'granted');
-    window.addEventListener('deviceorientation', onOrientation);
-    window.addEventListener('devicemotion', onMotion);
-    if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
     if (!ROOM) {
       message('방 코드가 없습니다', '큰 화면의 QR을 찍어 주십시오.');
       return;
     }
-    $('msgT').textContent = '들어가는 중…';
-    $('msgB').textContent = '큰 화면과 연결하고 있습니다.';
+    if (!window.isSecureContext) {
+      motionNotice('이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.');
+      return;
+    }
+    mode = 'connecting';
+    $('btnStart').disabled = true;
+    audio();
+    haptics.unlock();
+    // iOS 권한 요청은 시작을 누른 시점에 합니다. 방향 센서만으로는 타격할 수 없습니다.
+    const permission = await requestMotionPermission();
+    if (permission === 'denied') {
+      motionNotice('브라우저에서 이 사이트의 동작 및 방향 접근을 허용한 뒤 다시 시도해 주세요.');
+      return;
+    }
+    const missing = '회전 센서가 감지되지 않아요. 센서가 있는 폰에서 Safari나 Chrome으로 열어 주세요.';
+    if (permission !== 'granted' || !window.DeviceMotionEvent) {
+      motionNotice(missing);
+      return;
+    }
+    $('msgT').textContent = tr('동작 센서 확인 중');
+    $('msgB').textContent = tr('폰을 살짝 기울여 주세요.');
     show('vMsg');
-    socket.connect();
-    setTimeout(() => {
-      if (!gotMotion) {
-        fallback = true;
-        debug('동작 센서 값이 들어오지 않아 버튼으로 칩니다');
-      }
-      sensorsChanged();
-    }, SENSOR_WAIT_MS);
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+    sensorTimer = setTimeout(() => motionNotice(missing), SENSOR_WAIT_MS);
+    window.addEventListener('deviceorientation', onOrientation);
+    window.addEventListener('devicemotion', onMotion);
   });
   // 준비: 모두 누르면 큰 화면이 시작합니다. 탁구채 자세가 아직이면 먼저 맞추고 바로 준비 완료로 넘어갑니다.
   // (서버에 준비 취소가 없어서, 누른 뒤에는 '준비 완료 ✓ · 다른 사람을 기다려요'로 남습니다.)
@@ -1165,7 +1109,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
       return;
     }
     // 자세는 따로 맞추지 않고 준비를 누른 그 자세로 잡습니다.
-    if (!basis && gotOri && !fallback && state.phase !== 'playing') captureBasis(true);
+    if (!basis && gotOri && state.phase !== 'playing') captureBasis(true);
     sendReady();
   });
   $('dominantHand').addEventListener('change', (e) => { dominantHand = e.target.value === 'left' ? 'left' : 'right'; emitPosition(); });
@@ -1212,31 +1156,6 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     mode = 'idle';
     render();
   });
-  // 누르기 스윙(원·무대 어디든, 큰 '치기' 버튼): 모션과 같은 무게의 또 하나의 길입니다. 누르는 순간 보냅니다(타이밍).
-  for (const el of [document.querySelector('#vPlay .stage'), $('btnSwing')]) {
-    el.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      tapSwing();
-    });
-  }
-  // 센서 없는 어려움: 회전 버튼
-  for (const btn of document.querySelectorAll('#fallback button')) {
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      audio();
-      presetSwing(btn.dataset.kind);
-    });
-  }
-  document.addEventListener('keydown', (e) => {
-    if (mode !== 'play' || e.repeat) return;
-    if (e.code === 'Space') { e.preventDefault(); tapSwing(); return; }
-    if (!fallback || !isHard()) return;
-    const k = e.key === 't' || e.key === 'T' ? 'top' : e.key === 'b' || e.key === 'B' ? 'back' : null;
-    if (!k) return;
-    e.preventDefault();
-    audio();
-    presetSwing(k);
-  });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && mode !== 'start' && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
   });
@@ -1246,11 +1165,10 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     if (DEBUG) $('debug').textContent = t;
   }
   if (DEBUG) document.body.classList.add('dbg');
-  // 시험용: 콘솔·헤드리스에서 상태 보기와 스윙 넣기
+  // 시험용: 센서와 판정 상태 확인
   window.__ppc = {
     tut, ps, haptics, timing,
-    state: () => ({ mode, hint: $('hint').textContent, phase: state.phase, me: me && me.slot, basis: Boolean(basis), fallback, ready: iAmReady(), cue: cueOn, tut: tut.isRunning() ? tut.current() && tut.current().title : null, steering: { ...steering }, dominantHand, handOverride }),
-    swing: (o = {}) => deliverSwing({ power: 0.7, ago: 0, rtt: Math.round(rtt()), spin: 'none', spinAmt: 0, side: 1, aim: 0, hand: 'fore', ...o })
+    state: () => ({ mode, hint: $('hint').textContent, phase: state.phase, me: me && me.slot, basis: Boolean(basis), gotMotion, power: lastSwing?.data.power, ready: iAmReady(), cue: cueOn, tut: tut.isRunning() ? tut.current() && tut.current().title : null, steering: { ...steering }, dominantHand, handOverride }),
   };
   if (DEBUG) window.__ppc.debugOrientation = (alpha, beta, gamma) => onOrientation({ alpha, beta, gamma });
   if (DEBUG) {

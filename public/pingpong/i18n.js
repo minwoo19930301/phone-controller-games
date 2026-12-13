@@ -29,8 +29,6 @@ const ROWS = [
   ['테이블 A: {a}', 'Table A: {a}', 'テーブルA: {a}', 'A台: {a}'],
   ['테이블 B: {a}', 'Table B: {a}', 'テーブルB: {a}', 'B台: {a}'],
   ['폰을 먼저 연결해 주세요. QR을 찍고 시작하기를 누르면 자리가 생겨요.', 'Connect a phone first. Scan the QR and tap Start to get a spot.', 'まずスマホをつないでください。QRを読み取ってスタートを押すと席ができます。', '请先连接手机。扫描二维码并点“开始”就会有位置。'],
-  ['슬로우 모드를 켤지 먼저 골라 주세요 · 폰이나 여기서 고르거나 L 키', 'Choose whether to turn on Slow mode first · on a phone, here, or press L', 'まずスローモードを使うか選んでください · スマホかここで選ぶか、Lキー', '请先选择是否开启慢动作模式 · 在手机或这里选，或按L键'],
-  ['슬로우 모드를 고르면 바로 시작해요', 'Starts as soon as you choose Slow mode', 'スローモードを選ぶとすぐ始まります', '选好慢动作模式后立即开始'],
   ['서버가 다시 시작돼서 대기실로 돌아왔어요', 'The server restarted, so we are back in the lobby', 'サーバーが再起動したのでロビーに戻りました', '服务器重启了，已回到大厅'],
 
   // ----- 큰 화면: 경기 중 HUD -----
@@ -84,7 +82,7 @@ const ROWS = [
   ['득실', 'Diff', '得失点', '净胜分'],
   ['타구 · PERFECT {n}', 'Hits · PERFECT {n}', 'ヒット · PERFECT {n}', '击球 · PERFECT {n}'],
   ['테이블 {table}', 'Table {table}', 'テーブル{table}', '{table}台'],
-  ['FINAL · {diff} · 슬로우 {state}', 'FINAL · {diff} · Slow {state}', 'FINAL · {diff} · スロー{state}', 'FINAL · {diff} · 慢动作{state}'],
+  ['FINAL · {diff}', 'FINAL · {diff}', '結果 · {diff}', '结果 · {diff}'],
 
   // ----- 3D 장면 글자 -----
   ['TABLE TENNIS · 탁구', 'TABLE TENNIS', 'TABLE TENNIS · 卓球', 'TABLE TENNIS · 乒乓球'],
@@ -100,6 +98,18 @@ const ROWS = [
   ['큰 화면과 연결하고 있습니다.', 'Connecting to the big screen.', '大画面につないでいます。', '正在连接大屏幕。'],
   ['방 코드가 없습니다', 'No room code', 'ルームコードがありません', '没有房间码'],
   ['큰 화면의 QR을 찍어 주십시오.', 'Scan the QR code on the big screen.', '大画面のQRを読み取ってください。', '请扫描大屏幕上的二维码。'],
+
+  ['동작 센서 접근을 허용해 주세요. 서브와 타격은 폰을 직접 휘둘러요.', 'Allow motion access. Swing your phone to serve and return.', 'モーションへのアクセスを許可してください。スマホを振ってサーブとレシーブをします。', '请允许访问动作传感器。挥动手机发球和接球。'],
+  ['동작 센서 확인 중', 'Checking motion sensor', 'モーションセンサーを確認中', '正在检测动作传感器'],
+  ['폰을 살짝 기울여 주세요.', 'Tilt your phone slightly.', 'スマホを少し傾けてください。', '请轻轻倾斜手机。'],
+  ['다시 시도', 'Try again', '再試行', '重试'],
+  ['브라우저에서 이 사이트의 동작 및 방향 접근을 허용한 뒤 다시 시도해 주세요.', 'Allow motion and orientation access for this site in your browser, then try again.', 'ブラウザでこのサイトのモーションと方向へのアクセスを許可してから、もう一度お試しください。', '请在浏览器中允许此网站访问动作和方向传感器，然后重试。'],
+  ['회전 센서가 감지되지 않아요. 센서가 있는 폰에서 Safari나 Chrome으로 열어 주세요.', 'No gyroscope detected. Open this page in Safari or Chrome on a phone with a gyroscope.', 'ジャイロセンサーを検出できません。センサー搭載のスマホでSafariまたはChromeから開いてください。', '未检测到陀螺仪。请在配有陀螺仪的手机上使用 Safari 或 Chrome 打开。'],
+  ['폰을 앞으로 휘둘러요', 'Swing your phone forward', 'スマホを前に振ろう', '向前挥动手机'],
+  ['터치로 좌우 이동', 'Slide left or right', 'タッチで左右に移動', '触摸左右移动'],
+  ['스윙', 'Swing', 'スイング', '挥拍'],
+  ['스윙 강도 {n}%', 'Swing power {n}%', 'スイングの強さ {n}%', '挥拍力度 {n}%'],
+  ['천천히 휘두르면 짧게, 빠르게 휘두르면 깊게 날아가요.', 'Swing gently for a short shot or quickly for a deep one.', 'ゆっくり振ると短く、速く振ると深く飛びます。', '轻挥打短球，快挥打深球。'],
 
   // ----- 폰: 대기실 -----
   ['대기실', 'Lobby', 'ロビー', '大厅'],
@@ -117,7 +127,6 @@ const ROWS = [
   ['참가', 'Players', '参加', '参赛'],
   ['{n}명', '{n}', '{n}人', '{n}人'],
   ['조작', 'Controls', '操作', '操作'],
-  ['버튼', 'Buttons', 'ボタン', '按钮'],
   ['옵션', 'Options', 'オプション', '选项'],
   ['잡는 손', 'Dominant hand', '利き手', '持拍手'],
   ['오른손', 'Right hand', '右手', '右手'],
@@ -139,7 +148,6 @@ const ROWS = [
   ['왼쪽 확인', 'Confirm left', '左を確認', '确认左侧'],
   ['오른쪽 확인', 'Confirm right', '右を確認', '确认右侧'],
   ['적용', 'Apply', '適用', '应用'],
-  ['터치로 조작', 'Use touch slider', 'タッチで操作', '用触摸操作'],
   ['자동 보정 사용', 'Use auto assist', '自動補正を使う', '使用自动校正'],
   ['폰을 좌우로 기울여 조작해요. 몸의 실제 위치는 측정하지 않아요.', 'Tilt the phone left and right to steer. Your real body position is not measured.', 'スマホを左右に傾けて操作します。体の実際の位置は測りません。', '左右倾斜手机来操作，不会测量身体的实际位置。'],
   ['폰을 세워 쥐고 다시 시도하거나, 터치 조작 또는 자동 보정을 선택해 주세요.', 'Hold the phone upright and try again, or choose touch control or auto assist.', 'スマホを立てて持ってもう一度試すか、タッチ操作か自動補正を選んでください。', '请竖着拿手机重试，或选择触摸操作或自动校正。'],
@@ -170,20 +178,16 @@ const ROWS = [
   ['다시!', 'Again!', 'もう一度！', '再来！'],
   ['← 백핸드', '← Backhand', '← バックハンド', '← 反手'],
   ['포핸드 →', 'Forehand →', 'フォアハンド →', '正手 →'],
-  ['치기', 'Hit', '打つ', '击球'],
   ['드라이브', 'Drive', 'ドライブ', '弧圈'],
   ['스매시', 'Smash', 'スマッシュ', '扣杀'],
-  ['버튼으로 칩니다.', 'Use the buttons to hit.', 'ボタンで打ちます。', '用按钮击球。'],
   ['아직이에요', 'Not yet', 'まだです', '还没到'],
   ['더 크게!', 'Swing bigger!', 'もっと大きく！', '再大点！'],
-  ['화면을 눌러도 쳐요', 'You can tap the screen too', '画面をタップしても打てます', '点屏幕也能击球'],
   ['득점! {me} : {op}', 'Point! {me} : {op}', 'ポイント！ {me} : {op}', '得分！ {me} : {op}'],
   ['실점 · {reason} {me} : {op}', 'Point lost · {reason} {me} : {op}', '失点 · {reason} {me} : {op}', '失分 · {reason} {me} : {op}'],
 
   // ----- 폰: 연습·연결 안내 -----
   ['링이 닫힐 때', 'When the ring closes', 'リングが閉じたら', '圆环收拢时'],
   ['링이 닫힐 때 휘둘러요.', 'Swing when the ring closes.', 'リングが閉じたら振ろう。', '圆环收拢时挥拍。'],
-  ['휘두르거나 치기를 눌러요', 'Swing, or tap Hit', '振るか、打つを押そう', '挥动手机，或点“击球”'],
   ['서버 연결이 끊겼습니다. 다시 잇는 중…', 'Disconnected from the server. Reconnecting…', 'サーバーとの接続が切れました。再接続中…', '与服务器断开了，正在重新连接…'],
   ['큰 화면이 꺼져 있습니다. 다시 열리면 이어서 합니다.', 'The big screen is off. We continue once it reopens.', '大画面が閉じています。開き直すと続きから始まります。', '大屏幕已关闭，重新打开后会继续。'],
   ['방에 다시 연결하는 중', 'Reconnecting to the room', 'ルームに再接続中', '正在重新连接房间'],

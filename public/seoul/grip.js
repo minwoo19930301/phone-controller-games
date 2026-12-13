@@ -106,6 +106,7 @@ export function createFirstPerson(){
  // Offsets are in camera space. Keep a clear centre and leave room for
  // the lower right action pad on narrower landscape screens.
  const poses={
+  aurora:{size:.59,x:.211,y:-.304,pitch:.106,yaw:.315,roll:-.08},
   spark:{size:.57,x:.122,y:-.25,pitch:.099,yaw:.67,roll:.06},
   prism:{size:.54,x:.124,y:-.276,pitch:.076,yaw:.48,roll:.14},
   pulse:{size:.58,x:.166,y:-.282,pitch:.15,yaw:.438,roll:-.08},

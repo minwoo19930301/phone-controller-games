@@ -68,17 +68,8 @@
   body.pre .bat { width: 84px; height: 84px; font-size: 40px; border-width: 5px; }
   body.pre .result { font-size: 34px; }
   body.pre main { gap: 12px; justify-content: flex-start; padding-top: 4px; }
-  /* 연습(튜토리얼) 안의 종목 화면: 센서 없을 때 버튼, 타이밍 연습 그림, 조준판 */
-  button.tutBtn { display: block; width: auto; max-width: none; margin: 8px auto 0; padding: 12px 20px; border-radius: 14px; font-size: 16px; font-weight: 800;
-    background: rgba(255, 255, 255, .08); color: #f3f4f7; border: 1.5px dashed rgba(255, 255, 255, .3); }
-  .tutBtn[hidden], .tutTypes[hidden] { display: none; }
-  button.tutBtn.sm { margin: 0; padding: 10px 4px; font-size: 14px; border-style: solid; }
-  .tutTypes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; max-width: 340px; margin: 8px auto 0; }
-  .tutCv { display: block; width: min(82vw, 320px); aspect-ratio: 16 / 10; margin: 0 auto; border-radius: 18px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .08); }
-  .tutPad { width: min(62vw, 250px, 34vh); aspect-ratio: 1; margin: 4px auto 0; border-radius: 18px; overflow: hidden; touch-action: none;
-    border: 3px solid var(--c); box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 22%, transparent); }
-  .tutPad canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #sensorHelp { margin: 0 auto 20px; color: #ffcf8a; font-size: 15px; max-width: 26em; word-break: keep-all; }
+  #powerLabel { color: var(--fg); margin-top: -10px; font-variant-numeric: tabular-nums; font-size: 15px; }
   /* 투수 화면 */
   #vPitch { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; }
   .ptop { width: 100%; max-width: 360px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
@@ -90,11 +81,9 @@
   .pad canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   .pstate { font-size: 30px; font-weight: 900; min-height: 1.25em; }
   .ptypes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; max-width: 360px; }
-  .ptypes button { font-size: 16px; padding: 22px 2px; border-radius: 14px; min-height: 64px; }
-  /* 내 타석에서 늘 쓸 수 있는 큰 스윙 버튼 */
-  button.swing { width: 100%; max-width: 380px; min-height: 120px; font-size: 34px; font-weight: 900; border-radius: 26px; touch-action: manipulation;
-    box-shadow: 0 10px 30px color-mix(in srgb, var(--c) 32%, transparent); }
-  button.swing:active { transform: scale(.98); }
+  .ptypes button[data-type] { font-size: 16px; padding: 18px 2px; border-radius: 14px; color: var(--fg); background: #183046; border: 1px solid #34506a; }
+  .ptypes button[aria-pressed="true"] { background: var(--c); color: #091727; border-color: var(--c); }
+  #pHint { word-break: keep-all; }
   #dbg { margin: 0; max-width: 360px; font-size: 11px; color: var(--dim); text-align: left; white-space: pre-wrap; }
 </style>
 <script type="module" src="/common/i18n-common.js"></script>
@@ -108,6 +97,7 @@
   <div id="vStart">
     <h1>홈런 더비</h1>
     <p style="margin:14px 0 26px">폰을 방망이처럼 휘두르세요.</p>
+    <p id="sensorHelp" role="status">동작 센서 접근을 허용해 주세요. 폰은 손에서 놓지 마세요.</p>
     <button id="btnStart">시작하기</button>
   </div>
 
@@ -121,6 +111,7 @@
     <div class="result" id="result">준비</div>
     <p id="hint"></p>
     <div class="meter" id="meter"><i id="power"></i></div>
+    <span id="powerLabel">스윙 강도</span>
     <div class="stats" id="derbyStats">
       <div>남은 공<b id="sLeft">-</b></div>
       <div>홈런<b id="sHr">0</b></div>
@@ -137,8 +128,6 @@
       <div class="chips" id="readyChips" hidden></div>
       <div class="tutLinks" id="tutLinks"></div>
     </div>
-    <button id="btnSwing" class="swing hidden">휘두르기</button>
-    <p id="sensorHelp" class="hidden" style="font-size:13px">센서 허용이 필요해요</p>
   </div>
 
   <!-- 투타 대결: 내가 던질 차례 -->
@@ -146,8 +135,8 @@
     <div class="ptop"><b id="pTitle">투구 차례</b><span id="pCount"></span></div>
     <div class="pad" id="pad"><canvas id="padCv"></canvas></div>
     <div class="pstate" id="pState">기다려요</div>
-    <p id="pHint" style="font-size:15px">코스를 누르고 구질을 눌러요</p>
-    <div class="ptypes" id="pTypes">
+    <p id="pHint" style="font-size:15px">코스와 구질을 고른 뒤 폰을 쥐고 투구 동작을 해요.</p>
+    <div class="ptypes" id="pTypes" role="group" aria-label="구질 선택">
       <button data-type="fastball">직구</button><button data-type="slider">슬라이더</button><button data-type="curve">커브</button><button data-type="fork">포크볼</button>
     </div>
     <pre id="dbg" class="hidden"></pre>

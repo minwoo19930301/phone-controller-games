@@ -21,6 +21,7 @@ const UA = NAV.userAgent || '';
 const IS_IOS = !/Android/i.test(UA) && (/iP(hone|ad|od)/.test(UA) || (/Macintosh/.test(UA) && NAV.maxTouchPoints > 1));
 const IS_TOUCH = (NAV.maxTouchPoints || 0) > 0 || (W && 'ontouchstart' in W);
 const HAS_VIBRATE = typeof NAV.vibrate === 'function';
+const HAS_SWITCH = IS_IOS && typeof document !== 'undefined' && 'switch' in document.createElement('input');
 const clamp01 = (x) => Math.max(0, Math.min(1, Number.isFinite(+x) ? +x : 1));
 
 // 어떤 방식으로 손에 느낌을 줄지
@@ -53,14 +54,23 @@ const KINDS = {
 const FAMILY = { hit: 'hit', strong: 'hit', block: 'hit', clash: 'hit', perfect: 'judge', great: 'judge', good: 'judge', miss: 'judge' };
 
 const CSS = `
-.pcgh-vibration{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+.pcgh-controls{display:inline-flex;flex:none;align-items:center;gap:5px;max-width:100%}
+.pcgh-vibration,.pcgh-test{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;
   flex:none;width:max-content;min-height:36px;padding:6px 11px;margin:0;border-radius:999px;cursor:pointer;touch-action:manipulation;
   font:700 13px/1.15 "Pretendard Variable",Pretendard,-apple-system,system-ui,sans-serif;letter-spacing:0;white-space:nowrap;
   color:#f3f4f7;background:#172133;border:1px solid rgba(255,255,255,.18);-webkit-tap-highlight-color:transparent;}
-.pcgh-vibration:focus-visible{outline:2px solid #fff;outline-offset:2px;}
-.pcgh-vibration::after{content:"";width:32px;height:18px;border-radius:99px;
+.pcgh-vibration:focus-visible,.pcgh-test:focus-visible{outline:2px solid #fff;outline-offset:2px;}
+.pcgh-vibration[role="switch"]::after{content:"";width:32px;height:18px;border-radius:99px;
   background:radial-gradient(circle at 9px 50%,#fff 6px,transparent 7px) #627087;}
 .pcgh-vibration[aria-checked="true"]::after{background:radial-gradient(circle at 23px 50%,#101928 6px,transparent 7px) #67e8b1;}
+.pcgh-controls .pcgh-test{font-size:12px;padding:6px 10px;color:#a4f4cf;background:#15372f}
+.pcgh-vibration[role="switch"][data-blocked]{color:#ffd281}
+.pcgh-vibration[role="switch"][data-blocked]::after{background:radial-gradient(circle at 23px 50%,#101928 6px,transparent 7px) #ffd281}
+.pcgh-vibration input{appearance:auto;cursor:pointer;margin:0;touch-action:manipulation}
+.pcgh-result{position:fixed;z-index:2147483002;top:calc(env(safe-area-inset-top) + 12px);left:50%;transform:translateX(-50%);
+  box-sizing:border-box;padding:12px 16px;border:1px solid #ffffff38;background:#081422f5;color:#fff;border-radius:15px;
+  width:max-content;max-width:min(90vw,390px);pointer-events:none;word-break:keep-all;box-shadow:0 3px 24px #0005;
+  font:700 14px/1.45 "Pretendard Variable",Pretendard,system-ui,sans-serif;text-align:center;}
 .pcgh-flash{position:fixed;inset:0;pointer-events:none;opacity:0;z-index:2147483000;background:#fff;}
 .pcgh-torchbadge{position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 12px);z-index:2147483001;pointer-events:none;
   padding:6px 10px;border-radius:999px;background:#fff6c9;color:#2a2100;font:800 12px/1 "Pretendard Variable",Pretendard,system-ui,sans-serif;opacity:0;}
@@ -129,7 +139,8 @@ function tone(spec, strength) {
 let lastIos = -Infinity;
 function iosTap() {
   const now = performance.now();
-  if (now - lastIos < 45) return;
+  // Synthetic clicks never prove that a device produced tactile feedback.
+  if ((!HAS_SWITCH && FORCE !== 'ios') || NAV.userActivation?.isActive === false || now - lastIos < 45) return;
   lastIos = now;
   try {
     const label = document.createElement('label');
@@ -194,7 +205,7 @@ const lastLocal = new Map(); // 계열 -> { at, strength }
 const VIBRATION_KEY = 'pcg-vibration';
 let enabled = true;
 try { if (W) enabled = localStorage.getItem(VIBRATION_KEY) !== 'off'; } catch (e) {}
-let vibratingUntil = 0, activeDuration = 0;
+let vibratingUntil = 0;
 let away = false;
 
 function stopVibration() {
@@ -206,11 +217,54 @@ function stopVibration() {
   lastLocal.clear();
 }
 
-function paintToggle(button) {
+const copy = {
+  ko: ['진동','테스트','진동 미지원','스위치 햅틱 테스트','두 번 진동을 요청했어요. 느껴지지 않으면 기기의 진동·방해 금지 설정을 확인해 주세요.','브라우저가 진동 요청을 거절했어요. 기본 브라우저에서 다시 테스트해 보세요.','이 브라우저는 게임 진동을 지원하지 않아요. 화면과 소리로 알려드려요.','스위치를 누를 때만 느낌이 날 수 있어요. 자동 진동은 지원하지 않아요.','진동을 먼저 켜 주세요.','진동 제한'],
+  en: ['Vibration','Test','No vibration','Test switch haptics','Two pulses requested. If you felt nothing, check vibration and Do Not Disturb settings.','Vibration request denied. Try your main browser.','Game vibration is unavailable in this browser. Use the visual and audio cues.','Only the switch itself may give feedback. No automatic vibration.','Enable vibration first.','Restricted'],
+  ja: ['振動','テスト','振動非対応','スイッチの触覚テスト','振動を2回リクエストしました。感じない場合は端末の振動・集中モードの設定をご確認ください。','振動が拒否されました。標準ブラウザをお試しください。','振動非対応です。画面と音でお知らせします。','スイッチ操作時のみ触覚がある場合があります。自動振動は非対応です。','先に振動をオンにしてください。','振動制限'],
+  zh: ['振动','测试','不支持振动','测试开关触感','已请求两次振动。若没感觉，请检查振动和勿扰设置。','振动请求被拒，请尝试默认浏览器。','此浏览器不支持游戏振动，请留意画面和声音。','仅开关操作可能有触感，不支持自动振动。','请先开启振动。','振动受限']
+};
+function labels() {
   const lang = W.PCG?.i18n?.lang?.() || document.documentElement.lang?.slice(0, 2) || 'ko';
-  button.textContent = ({ ko: '진동', ja: '振動', zh: '振动' })[lang] || 'Vibration';
-  button.title = ({ ko: '이 기기에서 지원하는 경우 진동합니다', ja: '対応する端末で振動します', zh: '仅在支持的设备上振动' })[lang] || 'Vibrates on supported devices';
+  return copy[lang] || copy.en;
+}
+function capability() {
+  if (cfg.mode === 'vibrate' && HAS_VIBRATE) return 'vibrate';
+  if (cfg.mode === 'ios' && HAS_SWITCH) return 'switch';
+  return 'visual';
+}
+let blocked = false, result, resultTimer;
+function message(outcome) {
+  return labels()[({ vibrate:4, blocked:5, unsupported:6, switch:7, off:8 })[outcome] ?? 6];
+}
+function announce(outcome) {
+  if (!result) {
+    result = document.createElement('div');
+    result.className = 'pcgh-result';
+    result.setAttribute('role','status');
+    result.setAttribute('data-i18n','off');
+    document.body.appendChild(result);
+  }
+  result.textContent = message(outcome);
+  result.hidden = false;
+  clearTimeout(resultTimer);
+  resultTimer = setTimeout(() => { result.hidden = true; }, 3800);
+}
+function paintToggle(button) {
+  const l = labels(), mode = capability();
+  if (mode !== 'vibrate') {
+    const label = button.querySelector('span') || button;
+    label.textContent = l[mode === 'switch' ? 3 : 2];
+    button.title = message(mode);
+    return;
+  }
+  button.textContent = l[blocked && enabled ? 9 : 0];
   button.setAttribute('aria-checked', String(enabled));
+  button.toggleAttribute('data-blocked', blocked && enabled);
+  const test = button.parentElement?.querySelector('.pcgh-test');
+  if (test) {
+    test.textContent = l[1];
+    test.setAttribute('aria-label', l[0] + ' ' + l[1]);
+  }
 }
 function paintToggles() {
   if (W) document.querySelectorAll('.pcgh-vibration').forEach(paintToggle);
@@ -227,19 +281,55 @@ function setEnabled(on, save = true) {
 /** 이 브라우저에서 모든 종목이 공유하는 진동 스위치. 게임 설정 전송이나 권한 요청이 없습니다. */
 function mountToggle(container, { preview = true } = {}) {
   injectCss();
-  const button = document.createElement('button');
-  button.type = 'button';
+  const mode = capability();
+  const button = document.createElement(mode === 'switch' ? 'label' : 'button');
   button.className = 'pcgh-vibration';
-  button.setAttribute('role', 'switch');
-  button.addEventListener('pointerdown', (e) => e.stopPropagation());
-  button.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setEnabled(!enabled);
-    if (enabled && preview) play('tick', 1, { pattern: [20], noFlash: true, noTone: true });
-  });
+  button.setAttribute('data-i18n','off');
+  button.addEventListener('pointerdown', e => e.stopPropagation());
+  if (mode !== 'switch') button.type = 'button';
+  if (mode === 'switch') {
+    // A visible switch can be directly manipulated on supporting iOS versions.
+    // Do not present it as an automatic game vibration toggle.
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.setAttribute('switch','');
+    button.appendChild(document.createElement('span'));
+    button.appendChild(input);
+    input.addEventListener('change', () => announce('switch'));
+  } else if (mode === 'visual') {
+    button.addEventListener('click', e => { e.stopPropagation(); announce('unsupported'); });
+  } else {
+    button.setAttribute('role', 'switch');
+    button.addEventListener('click', e => {
+      e.stopPropagation();
+      setEnabled(!enabled);
+      if (enabled && preview) play('tick', 1, { pattern: [35], noFlash: true, noTone: true });
+    });
+    if (container) {
+      const group = document.createElement('div'), test = document.createElement('button');
+      group.className = 'pcgh-controls';
+      group.setAttribute('data-i18n','off');
+      test.type = 'button';
+      test.className = 'pcgh-test';
+      test.addEventListener('pointerdown', e => e.stopPropagation());
+      test.addEventListener('click', e => { e.stopPropagation(); announce(testVibration()); });
+      group.appendChild(button); group.appendChild(test);
+      container.appendChild(group);
+    }
+  }
+  if (container && mode !== 'vibrate') container.appendChild(button);
   paintToggle(button);
-  if (container) container.appendChild(button);
   return button;
+}
+
+// Run only inside a test button's user gesture. A browser's return value
+// confirms API acceptance, never a physical motor response.
+function testVibration() {
+  if (capability() !== 'vibrate') return 'unsupported';
+  if (!enabled) return 'off';
+  if (away || document.hidden) return 'blocked';
+  stopVibration();
+  return play('tick', 1, { pattern: [120,75,120], noFlash: true, noTone: true });
 }
 
 function emitDebug(info) {
@@ -259,11 +349,12 @@ function vibrate(pattern) {
   const duration = p.reduce((sum, v) => sum + v, 0);
   if (p.some((v) => !Number.isFinite(v) || v < 0) || duration <= 0 || duration > 1500) return 'invalid';
   const now = performance.now();
-  if (now < vibratingUntil && duration <= activeDuration) return 'busy';
+  // A short follow-up must not cancel a longer pattern, but a previous
+  // sequence with just a few milliseconds left must not swallow a fresh hit.
+  if (duration <= vibratingUntil - now) return 'busy';
   try {
     if (NAV.vibrate(p.length === 1 ? p[0] : p)) {
       vibratingUntil = now + duration;
-      activeDuration = duration;
       return 'vibrate';
     }
   } catch (e) {}
@@ -295,7 +386,13 @@ function play(kind, strength = 1, opts = {}) {
   let did = 'none';
   if (mode === 'off') did = 'off';
   else if (mode === 'vibrate') {
-    if (enabled && pattern.length) did = vibrate(pattern);
+    if (enabled && pattern.length) {
+      did = vibrate(pattern);
+      if ((did === 'blocked' || did === 'vibrate') && blocked !== (did === 'blocked')) {
+        blocked = did === 'blocked';
+        paintToggles();
+      }
+    }
     // 진동 불가 시 기존 화면 피드백으로 대신합니다. 사용자가 끈 경우에는 효과를 추가하지 않습니다.
     if (k === 'shot' && canFlash) flash('muzzle', 0.7, 140);
     else if ((did === 'blocked' || did === 'unsupported') && canFlash) {
@@ -311,7 +408,9 @@ function play(kind, strength = 1, opts = {}) {
     did = mode;
   }
   if (def.torch && torchState.enabled && !opts.noTorch) torch.pulse(opts.torchMs || 70);
+  if (did === 'blocked' && !opts.remote) lastLocal.delete(fam);
   emitDebug({ kind: k, strength: s, mode, did, pattern, remote: Boolean(opts.remote) });
+  return did;
 }
 
 // ---------- 손전등 ----------
@@ -565,6 +664,9 @@ function listen(socket, opts = {}) {
 
 export const haptics = {
   mountToggle,
+  testVibration,
+  testMessage: message,
+  get capability() { return capability(); },
   get enabled() { return enabled; },
   setEnabled(on) { setEnabled(on); },
   /** 공을 쳤을 때. strength 0~1 이 진동 길이(12~50ms)가 됩니다. */
@@ -579,7 +681,7 @@ export const haptics = {
   /** 화면 전체를 한 번 번쩍입니다(진동과 상관없이). color 없으면 내 색. */
   flash(color, opts = {}) { flash(color, opts.opacity ?? 0.55, opts.ms ?? 240); },
   /** 진동 무늬를 그대로(진동이 없는 폰은 번쩍+틱으로 바꿈). */
-  buzz(pattern, opts = {}) { play('hit', 0.8, { ...opts, pattern: Array.isArray(pattern) ? pattern : [pattern] }); },
+  buzz(pattern, opts = {}) { return play('hit', 0.8, { ...opts, pattern: Array.isArray(pattern) ? pattern : [pattern] }); },
   unlock() { installAutoUnlock(); return unlock(); },
   listen,
   torch,

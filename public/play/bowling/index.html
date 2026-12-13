@@ -64,8 +64,6 @@
   .practice-pad:active, .practice-pad.on { transform: scale(.985); background: color-mix(in srgb, var(--c) 34%, rgba(255,255,255,.04)); }
   .practice-pad.on svg { animation: kickp .14s ease-out; }
   @keyframes kickp { from { transform: scale(1.25) rotate(8deg); } }
-  /* 버튼 모드(센서 없음): 대기실에서도 끌어서 조준 */
-  .wait .fallback .pad { height: 15vh; min-height: 96px; margin-top: 0; }
 
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; }
   #flash.go { animation: flash .4s ease-out; }
@@ -119,29 +117,33 @@
   .turnrow .t { text-align: left; }
   .turnrow .t b { display: block; font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
   .turnrow .t span { color: var(--dim); font-size: 14px; font-weight: 700; }
-  .swingbtn { margin-top: 10px; flex: 1; min-height: 120px; border-radius: 26px; background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--c) 85%, #fff 10%), color-mix(in srgb, var(--c) 70%, #000)); color: #0b0f17;
-    font-size: 26px; font-weight: 900; box-shadow: 0 0 40px color-mix(in srgb, var(--c) 35%, transparent), inset 0 -10px 0 rgba(0,0,0,.2); touch-action: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
-  .swingbtn small { font-size: 14px; font-weight: 700; opacity: .75; }
-  .swingbtn.idle { background: rgba(255,255,255,.08); color: var(--fg); box-shadow: none; border: 1.5px solid var(--line); }
-  .swingbtn.live { animation: pulse 1.2s infinite alternate; }
-  @keyframes pulse { to { filter: brightness(1.18); } }
-  .fb { display: none; margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.06); border: 1px dashed rgba(255,255,255,.25); font-size: 12px; color: var(--dim); }
-  .fb.on { display: block; }
-  .fb label { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
-  .fb label span { width: 38px; font-weight: 800; }
-  .fb input[type=range] { flex: 1; accent-color: var(--c); }
-  .fb button { width: 100%; margin-top: 6px; padding: 12px; border-radius: 12px; background: var(--c); color: #0b0f17; font-weight: 900; font-size: 16px; }
+  .swing-cue { flex: 1; min-height: 105px; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 8px; text-align: center; font-size: 28px; font-weight: 900; color: var(--dim); pointer-events: none; }
+  .swing-cue small { font-size: 15px; font-weight: 600; color: var(--fg); }
+  .swing-cue.live { color: var(--c); background: radial-gradient(ellipse, color-mix(in srgb, var(--c) 15%, transparent), transparent 72%); }
+  .swing-cue.live::before { content: '↑'; font-size: 38px; line-height: 1; animation: up 1s ease-in-out infinite alternate; }
+  @keyframes up { to { transform: translateY(-8px); } }
+  #vPlay, #vMsg, #vStart { overflow-y: auto; touch-action: pan-y; justify-content: safe center; }
   .readout2 { text-align: center; font-size: 15px; font-weight: 800; color: var(--fg); min-height: 22px; }
-  .mini { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+  .mini { padding-right: 46px; display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
   .mini div { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.06); font-weight: 800; font-size: 15px; }
   .mini div.me { box-shadow: inset 0 0 0 1.5px var(--c); }
-  .mini b { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 20px; }
+  .mini b { color: var(--fg); font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 20px; }
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; }
   #flash.go { animation: flash .4s ease-out; }
   @keyframes flash { from { opacity: .85; } to { opacity: 0; } }
   .pcgt .pcgt-card.gt-compact .pcgt-art { width: min(56vw, 210px, 24vh); }
-  .gt-col { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
-  .gt-btn { width: min(100%, 340px); padding: 14px; border-radius: 16px; border: 0; background: var(--c); color: #0b0f17; font: 900 17px/1.1 "Pretendard Variable", Pretendard, sans-serif; }
+  @media (orientation: landscape) and (max-height: 580px) {
+    .art { height: 22vh; }
+    .center { gap: 8px; }
+    #vPlay.on { display: grid; grid-template-columns: 44% 1fr; grid-template-rows: auto 1fr auto; gap: 4px 16px; }
+    .turnrow { grid-column: 1; padding: 0; }
+    #lane { grid-column: 1; grid-row: 2 / 4; height: auto; min-height: 100px; }
+    .swing-cue { grid-row: 1 / 3; grid-column: 2; font-size: 22px; gap: 4px; }
+    .readout2 { grid-column: 2; grid-row: 3; }
+    .mini { grid-column: 1 / 3; display: grid; grid-template-columns: repeat(6, 1fr); }
+    .mini div { padding: 5px 8px; }
+  }
 </style>
 <script type="module" src="/common/i18n-common.js"></script>
 </head>
@@ -159,6 +161,7 @@
       <path d="M60 60C60 30 78 14 100 12"/><path d="M92 6l10 6-8 9"/>
     </svg>
     <h1>폰을 쥐고 휙 휘둘러 굴려요</h1>
+    <p>폰을 꽉 잡고 동작 센서를 허용해 주세요.</p>
     <button class="primary" id="btnStart" style="margin-top:4px">시작하기</button>
     <div id="langBox" style="margin-top:14px"></div>
   </section>
@@ -179,14 +182,8 @@
   <section class="view" id="vPlay">
     <div class="turnrow"><div class="pinmap" id="pinmap"></div><div class="t"><b id="tTitle">내 차례</b><span id="tSub">프레임 1 / 5</span></div></div>
     <div class="lanebox" id="lane"><div class="lbl" id="laneLbl">밀어서 자리 고르기</div><div class="ball" id="ball"></div></div>
-    <button class="swingbtn idle" id="swingBtn"><span id="swingT">차례를 기다려요</span><small id="swingS"></small></button>
+    <div class="swing-cue idle" id="swingCue" role="status"><span id="swingT">차례를 기다려요</span><small id="swingS"></small></div>
     <div class="readout2" id="readout"></div>
-    <div class="fb" id="fb">
-      <label><span>속도</span><input id="fbSpeed" type="range" min="12" max="38" value="26"></label>
-      <label><span>방향</span><input id="fbDir" type="range" min="-20" max="20" value="0"></label>
-      <label><span>훅</span><input id="fbSpin" type="range" min="-100" max="100" value="-30"></label>
-      <button id="fbThrow">시험 투구</button>
-    </div>
     <div class="mini" id="mini"></div>
   </section>
 </main>

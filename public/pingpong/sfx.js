@@ -41,7 +41,7 @@ function syncChip() {
 }
 
 // 대기실에서 미리 받아 둘 녹음 묶음(이 종목에서 쓰는 것만)
-export const PRELOAD = ['ball/pingpong', 'swing/swoosh-light', 'ui/whoosh-ui', 'ui/success', 'ui/pop', 'ui/fanfare-win', 'ui/sting-lose', 'perc/whistle-short', 'crowd/cheer-small', 'crowd/aww', 'crowd/applause', 'crowd/murmur-loop'];
+export const PRELOAD = ['ball/pingpong', 'swing/swoosh-light', 'ui/success', 'ui/pop', 'ui/fanfare-win', 'ui/sting-lose', 'perc/whistle-short', 'crowd/cheer-small', 'crowd/aww', 'crowd/applause', 'crowd/murmur-loop'];
 export function preload() { audio(); return samples ? samples.preload(PRELOAD) : Promise.resolve(); }
 
 // 디버그: 어떤 녹음이 몇 번 울렸는지(window.__pingpongSfx.played)
@@ -112,15 +112,14 @@ export const sfx = {
   // 경기 중 관중 바탕 소리 켜기/끄기, 랠리 길이에 맞춰 세기 조절
   ambience(on) { ambWant = on; if (on) { audio(); ambStart(); } else ambStop(); },
   rally(n) { ambStart(); if (amb) amb.set({ gain: AMB_BASE + Math.min(10, n) * 0.012, glide: 0.5 }); },
-  // 라켓에 맞는 소리. 슬로우 중이면 낮고 길게 늘어집니다.
-  hit(q, slow, smash) {
+  // 라켓에 맞는 소리.
+  hit(power, smash) {
     if (!ready()) return;
-    const r = slow ? 0.55 : 1;
-    // 실제 녹음: 세게 칠수록 크고 높게, 스매시는 낮고 묵직하게(1.15배 세기), 슬로우 중에는 낮게 늘어집니다.
-    if (sample('ball/pingpong-paddle', { gain: (0.55 + 0.45 * q) * (smash ? 1.2 : 1), rate: (smash ? 0.86 : 0.96 + 0.08 * q) * (slow ? 0.7 : 1) })) return;
+    // 실제 녹음: 세게 칠수록 크고 높게, 스매시는 낮고 묵직하게.
+    if (sample('ball/pingpong-paddle', { gain: (0.42 + 0.58 * power) * (smash ? 1.2 : 1), rate: smash ? 0.86 : 0.91 + 0.19 * power })) return;
     fb('hit');
     // 속이 빈 셀룰로이드 공: 높고 짧은 '틱' + 라켓 나무판 '톡'
-    modal(actx, (master || speaker(actx)), [[3900, 1, 0.025], [6100, 0.5, 0.018], [1450, 0.6, 0.05]], { gain: 0.35 + q * 0.25, pitch: r });
+    modal(actx, (master || speaker(actx)), [[3900, 1, 0.025], [6100, 0.5, 0.018], [1450, 0.6, 0.05]], { gain: 0.28 + power * 0.32 });
     grit(actx, (master || speaker(actx)), { sec: 0.012, freq: 7000, q: 0.7, gain: 0.25 });
     if (smash) modal(actx, (master || speaker(actx)), [[520, 1, 0.09]], { gain: 0.4, drop: 0.3 });
   },
@@ -140,13 +139,6 @@ export const sfx = {
     fb('floor');
     noise(0.05, 1100, 1, 0.3, 0);
     tone(620, 0.06, 0.08, 'triangle');
-  },
-  // 슬로우 진입: 낮게 떨어지는 바람 소리
-  slow() {
-    if (sample('ui/whoosh-ui', { gain: 0.4, rate: 0.7 })) return;
-    fb('slow');
-    noise(0.55, 520, 0.5, 0.32, 0.25, 'lowpass');
-    tone(330, 0.45, 0.08, 'sine', 0.5);
   },
   whiff() {
     if (sample('swing/swoosh-light', { gain: 0.7, rate: 0.9 })) return;

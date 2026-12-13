@@ -1,7 +1,7 @@
 // 광선검 인원별 규칙(DOM·three 없이 node 에서도 시험할 수 있게 따로 둡니다).
 //  - 1~4명: 예전처럼 스테이션마다 화면을 나눕니다(split).
 //  - 5~10명: 한 공간(shared)에 1.7m 간격으로 나란히 서고, 큰 화면은 뒤에서 내려다보는 카메라 하나로 그립니다.
-//    한 공간이라 사람마다 다른 슬로우는 끄고(세상이 하나), 대신 판정 창을 15% 넓힙니다.
+//    한 공간에서는 판정 창을 15% 넓힙니다.
 //  - 8명부터는 난이도를 한 단계 올립니다(쉬움→보통, 보통→어려움, 어려움은 피해 ×1.2·판정 좁게 = '어려움+').
 
 export const MAX_SABER = 10;
@@ -9,7 +9,7 @@ export const SHARED_MIN = 5;
 export const ARC_GAP = 1.7; // 한 공간에서 옆 사람과의 간격(m)
 export const BUMP_AT = 8; // 이 인원부터 난이도 한 단계 위
 export const DRONE_CAP = 18; // 한 공간에 동시에 떠 있는 드론 상한(성능)
-export const WIDEN = 1.15; // 한 공간(슬로우 없음)에서 판정 창 배율
+export const WIDEN = 1.15; // 한 공간에서 판정 창 배율
 
 export const isShared = (n) => n >= SHARED_MIN;
 
@@ -45,7 +45,6 @@ export function tuneDrone(L, n, plus) {
   if (isShared(n)) {
     o.preMs = Math.round(o.preMs * WIDEN);
     o.postMs = Math.round(o.postMs * WIDEN);
-    o.slow = 1;
     o.maxDrones = droneCap(L.maxDrones, n);
   }
   return o;
@@ -61,7 +60,6 @@ export function tuneDuel(L, n, plus) {
   if (isShared(n)) {
     o.pre = Math.round(o.pre * WIDEN);
     o.post = Math.round(o.post * WIDEN);
-    o.slow = 1;
   }
   return o;
 }

@@ -2,7 +2,7 @@ import {viewport,syncViewport} from './viewport.js'
 import {hoodNames} from './hoods.js'
 import {mount,$,colors} from './shell.js'
 import {createView} from './view.js'
-import {layout,say,radar,update,scoreboard,name,toast} from './hud.js'
+import {createPlayerOverlay,layout,say,radar,update,scoreboard,name,toast} from './hud.js'
 import {controls} from '/play/seoul/controller.js'
 import {setupTouchFeedback} from '/play/seoul/tactile.js'
 import {arenaFeedback} from '/play/seoul/feedback.mjs'
@@ -13,6 +13,7 @@ import {createBroadcastAudio,createPlayerAudio} from './broadcast-audio.js'
 const phone=location.pathname.startsWith('/play/'),query=new URLSearchParams(location.search)
 const hasTouch=phone||matchMedia('(pointer:coarse)').matches
 mount(phone)
+const playerOverlay=createPlayerOverlay()
 const loading=loadingScreen(),feedback=arenaFeedback()
 const sound=phone?createPlayerAudio():createBroadcastAudio()
 const pulse=hasTouch?setupTouchFeedback(notice):()=>{}
@@ -283,6 +284,9 @@ function loop(now){
   if(mode==='director'&&(!actor()?.alive||now-choiceAt>8500))cycle()
   if(mode==='follow'&&!actor()?.alive)cycle()
   setLayout()
+  const own=mode==='solo'&&interactive()&&latest.phase==='playing'&&!latest.wait&&me()?.alive?me():null
+  const yaw=own?.car?own.a+inputs.offset:inputs.heading??own?.a
+  playerOverlay(latest,own,yaw,inputs.aiming,now)
   if(pending){
    const current=actor(),heading=inputs.heading
    update(latest,mode==='solo'&&!current.car&&Number.isFinite(heading)?{...current,a:heading}:current,arena,mode,{phone,playing:!!(interactive()&&me()?.alive),watching,hasTouch,drawMap,tagTone})

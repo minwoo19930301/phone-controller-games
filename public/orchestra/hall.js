@@ -14,6 +14,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { INSTRUMENTS, patternOf, T, MAX_PLAYERS } from './parts.js';
 const PSLOTS = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1);
 import { props } from './props.js';
+import { perform, stagePortrait } from './performer.js';
 import { makeHuman as spectator } from '/common/human.js';
 import { makeHuman } from '/common/cast.js';
 
@@ -480,6 +481,7 @@ export function createHall(canvas) {
       for (const it of p.held) (it.bone ? h.bones[it.bone] : h.socket(it.socket)).add(it.obj);
       if (old) old.dispose();
       darkCloth(h);
+      p.expression = stagePortrait(h);
       p.wrap.add(h.root);
       h.skin.receiveShadow = true;
       p.h = h;
@@ -596,20 +598,24 @@ export function createHall(canvas) {
   }
 
   // 금속 안경과 귀걸이는 머리 소켓에 연결해 고개를 돌릴 때도 얼굴을 따라갑니다.
-  const frames = [], earrings = [];
+  const frames = [], lenses = [], earrings = [];
   for (const side of [-1, 1]) {
     frames.push(
-      new THREE.TorusGeometry(0.023, 0.00145, 6, 22).scale(1.14, 0.8, 1).rotateY(side * 0.13).translate(side * 0.033, 0.01, 0.096),
-      new THREE.CylinderGeometry(0.00145, 0.00145, 0.107, 6).rotateX(Math.PI / 2).rotateY(-side * 0.183).translate(side * 0.068, 0.018, 0.042),
+      new THREE.TorusGeometry(0.023, 0.00115, 7, 32).scale(1.14, 0.8, 1).rotateY(side * 0.13).translate(side * 0.033, 0.014, 0.102),
+      new THREE.SphereGeometry(0.002, 8, 5).scale(1, 1.6, 1).translate(side * 0.059, 0.021, 0.098),
+      new THREE.SphereGeometry(0.0017, 8, 5).scale(1, 2.1, 1).translate(side * 0.009, 0.012, 0.104),
+      new THREE.CylinderGeometry(0.00125, 0.00125, 0.112, 6).rotateX(Math.PI / 2).rotateY(-side * 0.183).translate(side * 0.068, 0.021, 0.044),
     );
+    lenses.push(new THREE.SphereGeometry(0.023, 24, 10).scale(1.13, 0.8, 0.07).rotateY(side * 0.13).translate(side * 0.033, 0.014, 0.102));
     earrings.push(
       new THREE.SphereGeometry(0.0042, 10, 7).translate(side * 0.075, -0.022, -0.002),
       new THREE.CylinderGeometry(0.0009, 0.0009, 0.022, 6).translate(side * 0.075, -0.033, -0.002),
       new THREE.SphereGeometry(0.0054, 10, 7).scale(1, 1.47, 1).translate(side * 0.075, -0.045, -0.002),
     );
   }
-  frames.push(new THREE.CylinderGeometry(0.0013, 0.0013, 0.016, 6).rotateZ(Math.PI / 2).translate(0, 0.014, 0.1));
+  frames.push(new THREE.CylinderGeometry(0.0013, 0.0013, 0.016, 6).rotateZ(Math.PI / 2).translate(0, 0.018, 0.105));
   const glasses = new THREE.Mesh(mergeGeometries(frames), new THREE.MeshStandardMaterial({ color: 0x8c6649, roughness: 0.21, metalness: 0.86 }));
+  glasses.add(new THREE.Mesh(mergeGeometries(lenses), new THREE.MeshStandardMaterial({ color: 0xa7c4d8, roughness: 0.09, transparent: true, depthWrite: false, opacity: 0.044 })));
   const drops = new THREE.Mesh(mergeGeometries(earrings), new THREE.MeshPhysicalMaterial({ color: 0xf9debb, metalness: 0.45, roughness: 0.25, clearcoat: 1 }));
 
   // ───────── 단원 배치 ─────────
@@ -1417,7 +1423,8 @@ export function createHall(canvas) {
       case 'voice': {
         const open = clamp(a * 1.4, 0, 1);
         m.sing = open;
-        m.p.h.sing?.(open);
+        const vowel = .84 + .16 * Math.cos(beatPos * Math.PI * 3 + m.phase);
+        m.p.h.sing?.(open * vowel);
         const B = m.body;
         for (const [sd, s, sh] of [['R', -1, B.shR], ['L', 1, B.shL]]) {
           const mk = X.h[sd];
@@ -1430,6 +1437,7 @@ export function createHall(canvas) {
       }
       default: break;
     }
+    perform(m, t, beatPos, a, hit);
   }
 
   // ───────── 카메라 ─────────
@@ -1546,14 +1554,21 @@ export function createHall(canvas) {
       }
       const d = m.dtAcc;
       m.dtAcc = 0;
-      if (m.kind === 'conductor') animConductor(m, t, d);
-      else {
+      if (m.kind === 'conductor') {
+        animConductor(m, t, d);
+        perform(m, t, beatPos, m.level, 0);
+      } else {
         m.ready = lerp(m.ready, ready, clamp(d * 3, 0, 1));
         animMusician(m, t, d);
       }
       // 손 표시를 옮긴 뒤 자세를 풉니다(숨은 사람은 건너뜀)
       if (m.g.visible) {
         m.p.h.update(d);
+        // 지휘봉을 움직일 때 시선도 악기군 쪽으로 옮깁니다. 인사·입퇴장 자세는 보존합니다.
+        if (m.kind === 'conductor' && mode === 'perform' && !intro && !outro) {
+          const turn = (m.extra.bx || 0) * .17 + Math.sin(t * .83) * .065;
+          m.p.h.bones.head.quaternion.multiply(_q1.setFromEuler(_e1.set(.025 - (m.extra.by || 0) * .042, turn, -.18 * turn)));
+        }
         // 독창자: 노래 세기만큼 고개·가슴을 뒤로 젖힙니다. 풀린 자세 위에 곱하므로(update 가 매번 새로 씀) 쌓이지 않고 IK 도 그대로입니다
         if (m.kind === 'voice' && m.sing > 0.01) {
           const B = m.p.h.bones;

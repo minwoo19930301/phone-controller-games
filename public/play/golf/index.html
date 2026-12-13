@@ -64,6 +64,17 @@
   .flash { animation: flash .5s; }
   @keyframes flash { from { background: var(--c); } }
   .debug { position: fixed; left: 8px; bottom: calc(env(safe-area-inset-bottom) + 4px); font: 11px ui-monospace, monospace; color: rgba(255,255,255,.35); }
+  #sensorNote { max-width: 30em; }
+  #btnSensor { max-width: 270px; }
+  #btnAddress:disabled { opacity: .65; }
+  @media (max-height: 690px) {
+    .view { overflow-y: auto; touch-action: pan-y; }
+    .center { gap: 8px; justify-content: safe center; }
+    .pad { min-height: 100px; }
+    .clubs button { padding: 5px 0; }
+    .primary { padding: 14px; }
+    .meter, .art, .grip { max-height: 32vh; }
+  }
 </style>
 <script type="module" src="/common/i18n-common.js"></script>
 </head>
@@ -80,6 +91,7 @@
       <path d="M66 172h22" stroke="#9aa" stroke-width="7"/>
     </svg>
     <h1>폰을 골프채처럼 휘두르세요</h1>
+    <p>동작 접근을 허용해 주세요.<br>주변을 비우고 폰을 단단히 쥐세요.</p>
     <button class="primary" id="btnStart" style="margin-top:10px">시작하기</button>
   </section>
 
@@ -91,7 +103,9 @@
     <div class="big" id="waitT">대기실</div>
     <p id="waitB"></p>
     <div class="chips" id="myStats"></div>
-    <button class="primary" id="btnGo" style="margin-top:14px">게임 시작</button>
+    <p class="note" id="sensorNote" role="status"></p>
+    <button class="ghost" id="btnSensor" hidden>동작 센서 다시 연결</button>
+    <button class="primary" id="btnGo">준비</button>
   </section>
 
   <!-- 내 차례: 조준 -->
@@ -109,9 +123,9 @@
       <div class="deg" id="aimDeg">0°</div>
     </div>
     <div class="clubs hidden" id="clubs"></div>
-    <p class="note" id="aimNote"></p>
+    <p class="note" id="aimNote" role="status"></p>
     <div class="links"><button class="link hidden" id="btnPadToggle">방향 바꾸기</button><button class="link hidden" id="btnClubToggle">클럽 바꾸기</button></div>
-    <button class="primary" id="btnAddress">스윙하기</button>
+    <button class="primary" id="btnAddress">기준 자세 잡기</button>
   </section>
 
   <!-- 기준 자세를 잡는 중(3초) -->
@@ -131,7 +145,6 @@
     </svg>
     <div class="big" id="swingT">스윙!</div>
     <p id="swingB"></p>
-    <button class="primary" id="btnTap" style="margin-top:6px">탭으로 치기</button>
     <button class="ghost" id="btnRedo" style="max-width:260px">다시 맞추기</button>
     <button class="link" id="btnBack">조준으로</button>
   </section>

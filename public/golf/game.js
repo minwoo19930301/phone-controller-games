@@ -161,6 +161,7 @@ socket.on('club', (d) => {
   renderShotInfo();
 });
 socket.on('address', (d) => {
+  if (d.fake) return;
   if (!isTurn(d.slot) || (game.sub !== 'aim' && game.sub !== 'swing')) return;
   if (CLUBS[d.club] && d.club !== game.club) {
     game.club = d.club;
@@ -197,6 +198,7 @@ socket.on('swing_data', (d) => {
   catch(e){console.warn('스윙 분석을 표시하지 못했습니다',e)}
 });
 socket.on('impact', (d) => {
+  if (d.auto || d.fake || !Number.isFinite(d.speed) || d.speed <= 0) return;
   if (!isTurn(d.slot) || game.sub !== 'swing') return;
   hitShot(d);
 });
@@ -557,19 +559,12 @@ function assistShot(d, club) {
   const putter = club === 'pt';
   const level = difficulty;
   const boost = boostOf(settings.get('boost'));
-  const auto = Boolean(d.auto); // 폰의 '탭으로 치기': 보통 세기로 똑바로
   const nominal = putter ? idealPuttSwing() : nominalSwing(CLUBS[club]);
-  const back = Number(d.back) || 0;
-  let speed = auto ? nominal : Math.max(0, Number(d.speed) || 0);
-  if (!auto && putter) {
-    // back 은 그대로 넘깁니다(없음과 0 을 구분: 없으면 예전 폰이라 자이로 그대로).
-    const blended = blendPutterSpeed(speed, d.back, 1);
-    const out = assistPutterSpeed(blended, nominal, level, boost, d.back);
-    console.debug('[putt]', { gyro: speed, back: d.back, blended: +blended.toFixed(1), ideal: +nominal.toFixed(1), out: +out.toFixed(1), boost });
-    speed = out;
-  } else if (!auto) speed = assistSwingPower(speed, nominal, back, boost);
-  const face = auto ? 0 : Number(d.face) || 0;
-  const path = auto ? 0 : Number(d.path) || 0;
+  const speed = putter
+    ? assistPutterSpeed(blendPutterSpeed(d.speed, d.back), nominal, level, boost)
+    : assistSwingPower(d.speed, nominal, d.back, boost);
+  const face = Number(d.face) || 0;
+  const path = Number(d.path) || 0;
   // 시뮬레이터는 0.8·0.2·0.16 계수를 쓰므로 배율만 미리 곱해 넘기고, 화면에 보이는 값은 원래 값으로 되돌립니다.
   return { shown: { face, path }, speed, face: shapeAngle(face, level), path: shapeAngle(path, level) };
 }

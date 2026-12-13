@@ -140,8 +140,12 @@ socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
 socket.on('start_game', () => {}); // 늘 열린 호수: 시작 버튼이 없습니다
 socket.on('pose', (d) => onPose(d.slot, d));
 socket.on('calibrate', (d) => onCalibrate(d.slot, d));
-socket.on('cast', (d) => onCast(d.slot, d));
-socket.on('hookset', (d) => onHookset(d.slot, d, performance.now()));
+socket.on('cast', (d) => {
+  if (Number.isFinite(d.speed) && d.speed > 0 && Number.isFinite(d.power)) onCast(d.slot, d);
+});
+socket.on('hookset', (d) => {
+  if (d.motion && Number.isFinite(d.speed) && d.speed > 0) onHookset(d.slot, d, performance.now());
+});
 socket.on('reel', (d) => onReel(d.slot, d));
 // 폰 튜토리얼: 진행 칸(tutorial)과, 지금 연습 단계(msg {type:'tut', stage})
 socket.on('tutorial', (d) => onTutorial(d && d.slot, d || {}));
@@ -330,7 +334,7 @@ function snapCast(a, nt, power, aim) {
   if (!best) return null;
   // 물고기 바로 위가 아니라 가는 방향 앞쪽(첨벙 소리에 놀라지 않게)
   const ai = aimFor(nt[0], nt[1], best.x + Math.sin(best.yaw) * 1.8, best.z + Math.cos(best.yaw) * 1.8);
-  return { aim: ai.aim, power: ai.power };
+  return { aim: ai.aim };
 }
 
 function onCast(slot, d) {
@@ -339,16 +343,15 @@ function onCast(slot, d) {
   if (a.state !== 'ready' && a.state !== 'wait') return;
   if (typeof d.rtt === 'number') a.rtt = clamp(d.rtt, 0, 1500);
   const now = performance.now();
-  let power = clamp(Number(d.power) || 0, 0, 1);
+  const power = clamp(Number(d.power) || 0, 0, 1);
   // 폰이 겨누던 방향(던지기 직전)을 우선 씁니다. 보이는 조준선과 같은 쪽으로 날아갑니다.
   let aim = clamp(Number(d.aim) || 0, -AIM_MAX, AIM_MAX);
   if (!d.exact && a.pose && now - a.aimAt < 1500) aim = a.aimYaw;
   const nt = nominalTip(a);
-  // 쉬움·보통: 던진 방향·거리 근처에 물고기가 있으면 그 앞으로 살짝 끌어 줍니다('살짝 던지기'와 봇은 그대로).
+  // 쉬움·보통에서 방향은 물고기 쪽으로 보정하되, 실제 속도로 정한 거리는 유지합니다.
   if (!d.exact && !d.near && !a.bot) {
     const sn = snapCast(a, nt, power, aim);
     if (sn) {
-      power = sn.power;
       aim = sn.aim;
     }
   }
@@ -1048,26 +1051,13 @@ function botReelBurst(a, turns) {
 }
 
 // ================================================================
-// 키보드(시험용): 1P 자리(없으면 첫 자리)를 조종합니다. Space 물고기 쪽으로 던지기, N 살짝 던지기(바로 앞), H 챔질, T 툭, J 누르고 있으면 감기.
+// 키보드로 릴 감기(J)와 툭(T)을 조작할 수 있습니다.
 // R 은 조과 초기화, F 는 전체 화면, D 는 난이도(공통 설정 모듈).
 // ================================================================
 const keys = new Set();
 const kb = { reelTotal: 0, lastReel: 0 };
 function kbAngler() {
   return game.players.get(1) || anglers()[0] || null;
-}
-function nearestFish(a) {
-  const nt = nominalTip(a);
-  let best = null;
-  let bd = 1e9;
-  for (const f of visibleTargets(a)) {
-    const d = Math.hypot(f.x - nt[0], f.z - nt[1]);
-    if (d < bd) {
-      bd = d;
-      best = f;
-    }
-  }
-  return best;
 }
 window.addEventListener('keydown', (e) => {
   audio();
@@ -1084,16 +1074,8 @@ window.addEventListener('keydown', (e) => {
   }
   const a = kbAngler();
   if (!a) return;
-  const now = performance.now();
-  a.manualUntil = now + 10000;
-  if (e.code === 'Space') {
-    e.preventDefault();
-    const f = nearestFish(a);
-    if (f) castFor(a.slot, f.x + Math.sin(f.yaw) * 2.2, f.z + Math.cos(f.yaw) * 2.2);
-    else onCast(a.slot, { power: 0.45, aim: 0, exact: true, rtt: 0 });
-  } else if (e.code === 'KeyN') onCast(a.slot, { power: NEAR_POWER, aim: 0, exact: true, rtt: 0, near: true });
-  else if (e.code === 'KeyH') onHookset(a.slot, { speed: 650, ago: 0, rtt: 0 }, now);
-  else if (e.code === 'KeyT') {
+  if (e.code === 'KeyT') {
+    a.manualUntil = performance.now() + 10000;
     kb.reelTotal += 0.5;
     onReel(a.slot, { rate: 1.6, turns: 0.5, total: kb.reelTotal });
   }
@@ -1139,7 +1121,7 @@ function rodPose(a, now, dt) {
     const ft = now - r.followAt;
     if (a.state === 'cast' && ft >= 0 && ft < 450) elev = Math.min(elev, 30 - 24 * Math.sin((ft / 450) * Math.PI));
   } else {
-    // 센서가 없을 때(봇·버튼)는 단계에 맞는 자세를 그립니다.
+    // 센서가 없을 때(봇)는 단계에 맞는 자세를 그립니다.
     let te = 16 + Math.sin(now / 1100 + a.slot) * 2;
     let ty = 0;
     if (a.state === 'ready') ty = a.pose ? a.aimYaw : Math.sin(now / 2300 + a.slot * 2) * 6;

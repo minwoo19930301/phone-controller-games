@@ -18,6 +18,10 @@
 <body>
 <canvas id="cv"></canvas>
 <div id="views" class="views"></div>
+<div id="mission" class="hidden">
+  <strong>CO-OP</strong><b id="objective"></b>
+  <span class="gauge"><i id="teamProgress"></i></span><span id="teamValue"></span>
+</div>
 <div id="count" class="count"></div>
 
 <div id="join" class="join hidden">
@@ -29,9 +33,9 @@
   <div class="lang-box" id="langBox"></div>
   <div class="lobby">
     <div class="lobby-copy">
-      <div class="eyebrow">PHONE CONTROLLER GAMES · 1~10인 · 4인까지 화면 분할</div>
+      <div class="eyebrow">CO-OP · 1~10인 협동</div>
       <h1 class="wordmark">BEAM<br>BLADE</h1>
-      <p class="lede" id="lede">폰을 칼자루처럼 쥐고, 예고된 쪽으로 기울여 막고 비틀거리면 휘두르세요.</p>
+      <p class="lede" id="lede">드론을 막아내고 광선검 보스를 함께 쓰러뜨리세요. 드론을 세 대 격추할 때마다 팀이 회복해요.</p>
       <div class="setbox" id="setBox"></div>
       <div class="slots" id="slots"></div>
       <div class="tutbox" id="tutBoard"></div>
@@ -49,8 +53,8 @@
 
 <section id="over" class="screen over-screen hidden">
   <div class="over">
-    <div class="eyebrow" id="overMeta">DUEL COMPLETE</div>
-    <h1 class="wordmark sm" id="overTitle">검투 결과</h1>
+    <div class="eyebrow" id="overMeta">CO-OP</div>
+    <h1 class="wordmark sm" id="overTitle">협동 결과</h1>
     <div class="podium" id="podium"></div>
     <div class="setbox over-set" id="setBoxOver"></div>
     <div class="hint"><span>폰에서 모두 다시 하기를 누르면 한 판 더</span></div>

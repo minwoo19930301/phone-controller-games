@@ -51,3 +51,25 @@ test('튜토리얼은 저절로 시작하지 않고 2단계 이하', () => {
   assert.ok(steps <= 2, `steps ${steps}`);
   assert.doesNotMatch(ctrlSrc, /openCal|startCountdown/);
 });
+
+test('드론 팀 목표와 회복 주기, 보스 등장 시 부활, 참가자 전체의 공동 승리', async () => {
+  const { createMission } = await import('../public/saber/coop.mjs');
+  const team = createMission(2);
+  assert.equal(team.won(), false);
+  assert.equal(team.ready(36, 36), true);
+  for (let i = 1; i <= 6; i++) {
+    assert.equal(team.shootDown(), i % 3 === 0);
+    assert.equal(team.ready(10, 36), i >= 6);
+  }
+  const players = [{ hp: 83, down: false }, { hp: 0, down: true }];
+  const boss = team.summon(players, 100);
+  assert.deepEqual(players.map(p => [p.down, p.hp]), [[false, 100], [false, 50]]);
+  boss.hp -= 55;
+  assert.strictEqual(team.summon(players, 100), boss);
+  assert.equal(team.status().hp, boss.max - 55);
+  boss.hp = 0;
+  assert.equal(team.won(), true);
+  assert.equal(createMission(1).won(), false);
+  assert.doesNotMatch(ctrlSrc, /fakeSwing|btnSwing|qSwing|whoosh|slashHit/);
+  assert.doesNotMatch(duelSrc, /sfx\.(slash|robotSwing)/);
+});

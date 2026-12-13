@@ -7,7 +7,8 @@
 // 판정은 큰 화면이 오디오 시계로 합니다. 폰은 누른 순간부터 보낼 때까지 걸린 시간(ago)과 왕복 시간(rtt)을 같이 보냅니다.
 // 튜토리얼(rhythm-pad / rhythm-motion)은 저절로 시작하지 않고 '튜토리얼 다시 하기' 링크를 누를 때만 합니다(한 단계).
 // 모션은 자세 맞추기 없이 준비 한 번으로 됩니다(자세는 감지기가 늘 스스로 읽음). 다시 맞추기는 옵션 안에 남아 있습니다.
-// 시험: &debug(센서 값·버튼), ?tut=1, 키보드 D F J K / 화살표(패드), window.__rhythmPhone
+// 시험: &debug(센서 값), ?tut=1, 키보드 D F J K / 화살표(패드), window.__rhythmPhone
+import { requestMotionPermission } from '/common/motion.js';
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
@@ -26,7 +27,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 // ---------- 조정 값 ----------
-const SENSOR_WAIT_MS = 1500; // 이 안에 동작 센서 값이 안 오면 버튼으로 대신합니다
+const SENSOR_WAIT_MS = 2500;
 const STILL_MS = 700; // 자세 맞추기: 이만큼 가만히
 // 모션 스텝 문턱(m/s²). 감도로 곱합니다. 쉬움·보통은 가볍게 휙 해도 잡히게 낮춥니다(어려움은 예전 그대로 7.5).
 const THRESHOLD = { easy: 4.5, normal: 5.5, hard: 7.5 };
@@ -141,7 +142,9 @@ function ensurePad() {
   pad = createPad($('pads'), {
     lanes: lanesOf(),
     color: me ? me.color : '#ff5a5f',
-    onPress: (lane, info) => sendStep(lane, info.t),
+    onPress: (lane, info) => {
+      if (view === 'vPlay' && myInfo()?.input === 'pad') sendStep(lane, info.t);
+    },
     onRelease: (lane, info) => c2d('release', { lane, ago: Math.round(Math.max(0, performance.now() - info.t)), rtt: Math.round(rtt()) })
   });
   applyDiff();
@@ -169,9 +172,10 @@ let sensorsOn = false;
 let gotMotion = false;
 let motionCount = 0;
 let lastMotionAt = 0;
-let fallback = false; // 센서가 없어서 화면 버튼으로
 let calibrated = false;
-let motionPerm = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function' ? 'ask' : 'ok';
+let motionPerm = 'ask';
+let waitingSample = null;
+const motionLive = () => gotMotion && performance.now() - lastMotionAt < SENSOR_WAIT_MS;
 const ori = { beta: null, gamma: null };
 let lastStep = null;
 
@@ -188,49 +192,73 @@ function onOrientation(e) {
 function onMotion(e) {
   const a = e.acceleration;
   const ag = e.accelerationIncludingGravity;
-  const A = a && a.x != null ? [a.x, a.y, a.z] : null;
-  const AG = ag && ag.x != null ? [ag.x, ag.y, ag.z] : null;
+  const A = a && [a.x, a.y, a.z].every(Number.isFinite) ? [a.x, a.y, a.z] : null;
+  const AG = ag && [ag.x, ag.y, ag.z].every(Number.isFinite) ? [ag.x, ag.y, ag.z] : null;
   if (!A && !AG) return;
-  if (!gotMotion) {
-    gotMotion = true;
-    if (fallback && !DEBUG) { fallback = false; paint(); }
-  }
+  const wasLive = motionLive();
   motionCount += 1;
   lastMotionAt = performance.now();
+  gotMotion = true;
+  motionPerm = 'ok';
+  if (waitingSample) waitingSample(true);
+  if (!wasLive) {
+    det.reset();
+    if (me && inputMode() === 'motion') c2d('calibrate', { motion: true });
+    paint();
+    if (view === 'vPlay') paintPlay();
+  }
+  if (inputMode() !== 'motion' && !tutMotion.isRunning()) return;
   det.feed({ t: stampOf(e), a: A, ag: AG, beta: ori.beta, gamma: ori.gamma });
   if (calRun) calTick();
 }
-/** 탭 안에서 부릅니다(iPhone 권한). 센서 듣기를 붙이고, 1.5초 안에 값이 없으면 버튼으로 대신합니다. */
+// 권한 창이 없는 브라우저에서도 실제 가속도 값이 있어야 모션으로 준비할 수 있습니다.
 let sensorsReady = null;
-function enableSensors() {
-  // iPhone 은 권한을 탭 안에서, await 전에 물어야 합니다.
-  const asks = [];
-  if (motionPerm === 'ask') {
-    asks.push(DeviceMotionEvent.requestPermission().catch(() => 'denied'));
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      asks.push(DeviceOrientationEvent.requestPermission().catch(() => 'denied'));
-    }
+async function checkMotion() {
+  motionPerm = 'checking';
+  paint();
+  const granted = window.isSecureContext && window.DeviceMotionEvent ? await requestMotionPermission() : 'unsupported';
+  if (granted !== 'granted') {
+    motionPerm = granted === 'denied' ? 'denied' : 'missing';
+    return false;
   }
-  if (sensorsReady && !asks.length) return sensorsReady;
-  sensorsReady = Promise.all(asks).then((res) => {
-    if (asks.length) motionPerm = res.every((x) => x === 'granted') ? 'ok' : 'denied';
-    if (!sensorsOn) {
-      sensorsOn = true;
-      window.addEventListener('deviceorientation', onOrientation);
-      window.addEventListener('devicemotion', onMotion);
-    }
-    return new Promise((r) => setTimeout(() => {
-      if (!gotMotion) {
-        fallback = true;
-        dbg(motionPerm === 'denied' ? '동작 센서 권한이 꺼져 있어서 버튼으로 해요' : '동작 센서 값이 안 들어와서 버튼으로 해요');
-        if (calRun) useButtons();
-      }
-      paint();
-      r(gotMotion);
-    }, gotMotion ? 0 : SENSOR_WAIT_MS));
+  if (!sensorsOn) {
+    sensorsOn = true;
+    window.addEventListener('deviceorientation', onOrientation);
+    window.addEventListener('devicemotion', onMotion);
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => waitingSample(false), SENSOR_WAIT_MS);
+    waitingSample = (ok) => {
+      clearTimeout(timer);
+      waitingSample = null;
+      if (!ok) motionPerm = 'missing';
+      resolve(ok);
+    };
+  });
+}
+function enableSensors() {
+  if (motionLive()) return Promise.resolve(true);
+  if (!sensorsReady) sensorsReady = checkMotion().finally(() => {
+    sensorsReady = null;
+    paint();
+    if (view === 'vPlay') paintPlay();
   });
   return sensorsReady;
 }
+
+// 권한이 철회되거나 센서가 중단되면 준비와 모션 입력을 함께 잠급니다.
+setInterval(() => {
+  if (motionPerm !== 'ok' || motionLive()) return;
+  motionPerm = 'missing';
+  calibrated = false;
+  c2d('calibrate', { motion: false });
+  if (calRun) finishCal(false);
+  if (tutMotion.isRunning()) tutMotion.cancel();
+  if (inputMode() === 'motion') {
+    paint();
+    if (view === 'vPlay') paintPlay();
+  }
+}, 1000);
 
 function flashDir(dir) {
   for (const el of document.querySelectorAll(`[data-dir="${dir}"], #mbDirs i[data-d="${dir}"]`)) {
@@ -255,35 +283,35 @@ function onWeakMotion() {
   hint('더 크게!');
 }
 function onMotionStep(step) {
-  if (inputMode() !== 'motion' && !tutMotion.isRunning()) return;
+  if (calRun || !motionLive() || (inputMode() !== 'motion' && !tutMotion.isRunning())) return;
   lastStep = step;
   flashDir(step.dir);
   // 감지하자마자 짧게(판정은 큰 화면이 따로 보냄)
   haptics.tick({ noFlash: true, silent: true });
   $('mbText').textContent = t('{d} 휙 ✓', { d: DIR_TO[step.dir] });
-  if (tutMotion.isRunning() && tutMotion.signal('step', step)) return;
-  if (inputMode() !== 'motion') return;
-  sendStep(step.lane, step.t, { dir: step.dir, peak: step.peak });
+  if (tutMotion.isRunning()) {
+    tutMotion.signal('step', step);
+    return;
+  }
+  if (view !== 'vLobby' && !(view === 'vPlay' && myInfo()?.input === 'motion')) return;
+  sendStep(step.lane, step.t, { dir: step.dir, peak: step.peak, motion: true });
 }
 
 // ---------- 자세 맞추기 ----------
-let calRun = null; // { still, last, after }
-function openCal(after) {
-  if (fallback) {
-    calibrated = true;
-    c2d('calibrate', { fallback: true });
-    if (after) after();
-    return;
-  }
-  calRun = { still: 0, last: performance.now(), after, started: performance.now() };
+let calRun = null;
+function openCal() {
+  if (calRun || !motionLive()) return;
+  calRun = { still: 0, last: performance.now() };
   $('calT').textContent = '폰을 세워 들어요';
   $('calB').textContent = '세워 들고 잠깐 가만히 있어요.';
-  $('calFallback').classList.toggle('hidden', !DEBUG);
   setCalProg(0);
   $('cal').classList.remove('hidden');
-  // 값이 계속 안 오면 버튼으로 하자고 알려 줍니다
-  clearTimeout(calRun.helpT);
-  calRun.helpT = setTimeout(() => { if (calRun) $('calFallback').classList.remove('hidden'); }, 4500);
+  calRun.helpT = setTimeout(() => {
+    if (!motionLive()) {
+      motionPerm = 'missing';
+      finishCal(false);
+    }
+  }, 4500);
 }
 function setCalProg(k) {
   const c = 2 * Math.PI * 52;
@@ -313,40 +341,24 @@ function finishCal(ok) {
     calibrated = true;
     det.reset();
     haptics.success();
-    c2d('calibrate', { fallback });
+    c2d('calibrate', { motion: true });
     $('calT').textContent = '맞췄어요 ✓';
     setCalProg(1);
     setTimeout(() => $('cal').classList.add('hidden'), 450);
     paint();
-    if (r.after) setTimeout(r.after, 480);
   } else {
     $('cal').classList.add('hidden');
     paint();
   }
 }
 $('calCancel').addEventListener('click', () => finishCal(false));
-/** 센서 없이 화면 버튼으로(자세 맞추기를 건너뜀) */
-function useButtons() {
-  fallback = true;
-  const r = calRun;
-  calRun = null;
-  if (r) clearTimeout(r.helpT);
-  $('cal').classList.add('hidden');
-  calibrated = true;
-  c2d('calibrate', { fallback: true });
-  paint();
-  if (r && r.after) r.after();
-}
-$('calFallback').addEventListener('click', useButtons);
 
-/** 모션을 쓸 수 있게: 권한 → 센서 확인. 자세 맞추기는 하지 않습니다(감지기가 매 샘플 '위쪽'을 스스로 읽음). 탭 안에서 부릅니다. */
-function readyMotion(then) {
-  enableSensors().then(() => {
-    calibrated = true;
-    c2d('calibrate', { fallback });
-    paint();
-    if (then) then();
-  });
+async function readyMotion(then) {
+  const ok = await enableSensors();
+  if (!ok || inputMode() !== 'motion' || view !== 'vLobby') return;
+  calibrated = true;
+  c2d('calibrate', { motion: true });
+  if (then) then();
 }
 
 // ================================================================
@@ -383,26 +395,10 @@ const padSteps = [
   }
 ];
 
-function motionButtons(stage, api) {
-  if (!fallback && !DEBUG) return null;
-  const box = document.createElement('div');
-  box.className = 'tut-mo';
-  box.innerHTML = `<small>${fallback ? '버튼으로 해 봐요' : '시험: 버튼으로 흉내'}</small>` +
-    DIRS.map((d) => `<button type="button" data-d="${d}">${GLYPH[4][DIRS.indexOf(d)]}</button>`).join('');
-  box.addEventListener('pointerdown', (e) => {
-    const b = e.target.closest('button[data-d]');
-    if (!b) return;
-    e.preventDefault();
-    det.emit(b.dataset.d, performance.now());
-  });
-  stage.appendChild(box);
-  return () => box.remove();
-}
 const motionSteps = [
   {
     title: '화살표 쪽으로 휙', body: '폰을 위로 휙 해 봐요.', svg: 'flick', svgOpts: { dir: 'up' }, waitFor: 'step', hint: '위로 휙',
-    check: () => true, // 어느 방향이든 한 번 휙 하면 통과
-    render: motionButtons
+    check: (step) => step.dir === 'up' || '위로 휙'
   }
 ];
 const tutPad = createTutorial({
@@ -416,7 +412,7 @@ const tutMotion = createTutorial({
 const linkPad = tutPad.link($('tutLinks'));
 const linkMotion = tutMotion.link($('tutLinks'), {
   before: () => {
-    if (sensorsOn) return true;
+    if (motionLive()) return true;
     readyMotion(() => { if (!tutMotion.isRunning()) tutMotion.run().then(paint); });
     return false;
   }
@@ -442,7 +438,7 @@ function show(id) {
   for (const v of VIEWS) $(v).classList.toggle('on', v === id);
   document.body.dataset.view = id;
   if (id === 'vPlay' && pad) pad.resize();
-  if (pad) pad.setEnabled(id === 'vPlay');
+  if (pad) pad.setEnabled(id === 'vPlay' && myInfo()?.input === 'pad');
 }
 function message(t, b, spin = false) {
   mode = 'msg';
@@ -504,16 +500,20 @@ function paint() {
   // 모션 상자
   const mo = im === 'motion';
   $('motionBox').classList.toggle('hidden', !mo);
+  $('btnRecal').classList.toggle('hidden', !mo || !motionLive());
   if (mo) {
-    const live = gotMotion && performance.now() - lastMotionAt < 1500;
-    $('mbDot').className = 'mb-dot' + (live ? ' live' : fallback ? ' off' : '');
-    if (!lastStep || performance.now() - lastStep.t > 2500) {
-      $('mbText').textContent = motionPerm === 'ask' ? '동작 센서를 켜 주세요' : motionPerm === 'denied' ? '센서가 꺼져 있어서 화면 버튼으로 해요' : fallback ? '센서가 없어서 화면 버튼으로 해요'
-        : !sensorsOn ? '준비를 누르면 센서가 켜져요' : '위·아래·좌·우로 휙';
+    const live = motionLive();
+    const pending = motionPerm === 'checking';
+    $('mbDot').className = 'mb-dot' + (live ? ' live' : pending ? '' : ' off');
+    $('mbDirs').classList.toggle('hidden', !live);
+    if (!live || !lastStep || performance.now() - lastStep.t > 2500) {
+      $('mbText').textContent = live ? '위·아래·좌·우로 휙'
+        : pending ? '동작 센서 확인 중'
+        : motionPerm === 'denied' ? '브라우저에서 동작 센서를 허용하거나 패드 모드를 선택해 주세요.'
+        : motionPerm === 'ask' ? '동작 센서를 켜 주세요'
+        : '동작 센서가 감지되지 않아요. 다시 시도하거나 패드 모드를 선택해 주세요.';
     }
-    $('btnMotionPerm').classList.toggle('hidden', !(motionPerm === 'ask' || (!sensorsOn && !fallback)));
-    $('btnMotionPerm').textContent = '동작 센서 켜기';
-    $('btnRecal').classList.toggle('hidden', !sensorsOn || fallback);
+    $('btnMotionPerm').classList.toggle('hidden', live || pending);
     for (const b of document.querySelectorAll('#sens button')) b.classList.toggle('on', Number(b.dataset.s) === sens);
   }
   // 난이도 칩
@@ -564,11 +564,17 @@ function paintReady() {
   const btn = $('btnGo');
   const ready = iAmReady();
   btn.classList.toggle('done', ready);
+  const needsMotion = inputMode() === 'motion' && !motionLive();
+  btn.disabled = needsMotion && motionPerm === 'checking';
+  if (ready) for (const b of document.querySelectorAll('.mode')) b.disabled = true;
   const st = readySt;
   const others = st ? st.players.filter((s) => s !== (me && me.slot) && !st.ready.includes(s)) : [];
   if (ready) {
     $('goT').textContent = '준비 완료 ✓';
     $('goS').textContent = others.length ? t('{who} 기다리는 중', { who: others.map((s) => `${s}P`).join('·') }) : t('곧 시작해요');
+  } else if (needsMotion) {
+    $('goT').textContent = motionPerm === 'checking' ? '동작 센서 확인 중' : '준비';
+    $('goS').textContent = '센서가 켜지면 준비할 수 있어요';
   } else {
     $('goT').textContent = '준비';
     $('goS').textContent = st && st.ready.length ? t('{n}명 준비 · 모두 준비하면 시작', { n: st.ready.length }) : t('모두 준비하면 시작해요');
@@ -592,7 +598,8 @@ function paintPlay() {
   const motion = mi ? mi.input === 'motion' : inputMode() === 'motion';
   $('pads').classList.toggle('hidden', motion);
   $('motionView').classList.toggle('hidden', !motion);
-  $('motionView').classList.toggle('fallback', motion && (fallback || DEBUG));
+  if (motion && pad) pad.setEnabled(false);
+  $('btnMotionRetry').classList.toggle('hidden', !motion || motionLive() || motionPerm === 'checking');
   if (!motion) {
     const p = ensurePad();
     p.setLanes(mi && mi.lanes === 5 ? 5 : 4);
@@ -600,7 +607,7 @@ function paintPlay() {
     p.setEnabled(true);
     p.resize();
   }
-  $('moTip').textContent = fallback ? '화살표 버튼을 눌러요' : '화살표 쪽으로 휙';
+  $('moTip').textContent = motionLive() ? '화살표 쪽으로 휙' : motionPerm === 'checking' ? '동작 센서 확인 중' : '동작 센서를 켜 주세요';
 }
 function resetHud() {
   hud.score = 0; hud.shown = 0; hud.combo = 0; hud.life = 60;
@@ -656,7 +663,7 @@ function onStray() {
   if (now - strayAt < 1500 || view !== 'vPlay') return;
   strayAt = now;
   haptics.tick({ noFlash: true, silent: true });
-  hint('노트가 올 때 눌러요');
+  hint(inputMode() === 'motion' ? '노트가 올 때 폰을 움직여요' : '노트가 올 때 눌러요');
 }
 let cdTimers = [];
 function countdown(inSec) {
@@ -794,7 +801,7 @@ for (const b of document.querySelectorAll('.mode')) {
     const m = b.dataset.mode;
     haptics.unlock();
     if (inputMode() === m) {
-      if (m === 'motion' && !sensorsOn) readyMotion(null);
+      if (m === 'motion' && !motionLive()) readyMotion(null);
       return;
     }
     if (!choose('input', m)) return;
@@ -813,17 +820,21 @@ for (const b of document.querySelectorAll('#sens button')) {
   });
 }
 $('btnMotionPerm').addEventListener('click', () => readyMotion(null));
-$('btnRecal').addEventListener('click', () => openCal(null));
+$('btnMotionRetry').addEventListener('click', enableSensors);
+$('btnRecal').addEventListener('click', openCal);
 $('btnGo').addEventListener('click', () => {
   haptics.unlock();
   if (!me || state.phase !== 'select') return;
   if (iAmReady()) { haptics.tick(); toast('준비 완료 · 다른 사람을 기다려요'); return; }
-  // 준비 한 번이면 끝: 모션이면 센서 권한만 같이 받고(탭 안), 기다리지 않고 바로 준비를 보냅니다.
-  if (inputMode() === 'motion' && !sensorsOn) readyMotion(null);
+  if (inputMode() === 'motion' && !motionLive()) {
+    readyMotion(sendReady);
+    return;
+  }
   sendReady();
 });
 function sendReady() {
-  if (!me || state.phase !== 'select' || iAmReady()) return;
+  if (!me || state.phase !== 'select' || iAmReady() || calRun) return;
+  if (inputMode() === 'motion' && !motionLive()) return;
   c2d('start_game', {});
   haptics.success();
   // 서버 확인 전에도 눌렀다는 것이 보이게
@@ -833,24 +844,12 @@ function sendReady() {
 $('btnNext').addEventListener('click', () => { c2d('nav', { next: 1 }); haptics.tick(); });
 $('btnMsg').addEventListener('click', () => location.reload());
 
-// 모션 화면 버튼(센서 없음·디버그)
-$('cross').addEventListener('pointerdown', (e) => {
-  const b = e.target.closest('button[data-dir]');
-  if (!b || !$('motionView').classList.contains('fallback')) return;
-  e.preventDefault();
-  det.emit(b.dataset.dir, stampOf(e));
-});
-
 // 키보드(PC 에서 시험): 패드는 D F J K / 화살표
 const keyHeld = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.repeat || view !== 'vPlay') return;
   const mi = myInfo();
-  if (mi && mi.input === 'motion') {
-    const dir = { ArrowLeft: 'left', ArrowDown: 'down', ArrowUp: 'up', ArrowRight: 'right', KeyD: 'left', KeyF: 'down', KeyJ: 'up', KeyK: 'right' }[e.code];
-    if (dir) { e.preventDefault(); det.emit(dir, stampOf(e)); }
-    return;
-  }
+  if (!mi || mi.input !== 'pad') return;
   if (!pad) return;
   const map = KEYMAP[pad.lanes];
   if (!(e.code in map)) return;
@@ -872,7 +871,7 @@ $('btnStart').addEventListener('click', () => {
   $('btnStart').disabled = true;
   haptics.unlock();
   // 지난번에 모션으로 했으면 지금(탭 안에서) 센서 권한을 같이 받습니다.
-  if (pref.input === 'motion' || DEBUG) enableSensors();
+  if (pref.input === 'motion') enableSensors();
   if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
   if (!ROOM) { message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.'); return; }
   message('들어가는 중…', '큰 화면과 연결하고 있어요.', true);
@@ -908,7 +907,7 @@ socket.on('assigned', (p) => {
   if (pad) pad.setColor(p.color);
   $('me').textContent = p.name;
   mode = 'in';
-  if (calibrated) c2d('calibrate', { fallback });
+  if (calibrated && motionLive()) c2d('calibrate', { motion: true });
   render();
   maybeAutoTutorial();
 });
@@ -941,6 +940,7 @@ socket.on('game_state', (s) => {
   const prev = state.phase;
   state = s && typeof s === 'object' ? s : { phase: 'select' };
   if (state.phase === 'playing' && prev !== 'playing') {
+    if (calRun) finishCal(false);
     resetHud();
     det.reset();
     // 경기에 들어가는데 연습 화면이 떠 있으면 닫습니다(입력이 경기로 가야 함)
@@ -976,30 +976,25 @@ socket.on('result', (r) => {
 // 시험용
 // ================================================================
 window.__rhythmPhone = {
-  ps, tutPad, tutMotion, det, haptics,
+  ps, tutPad, tutMotion, haptics,
   get pad() { return pad; },
   state: () => ({ mode, view, phase: state.phase, me: me && me.slot, input: inputMode(), lanes: lanesOf(), diff: myDiff(), ready: iAmReady(),
-    sensorsOn, gotMotion, fallback, calibrated, motionPerm, tut: anyTut() ? (tutPad.current() || tutMotion.current() || {}).title : null }),
+    sensorsOn, gotMotion, live: motionLive(), calibrated, motionPerm, tut: anyTut() ? (tutPad.current() || tutMotion.current() || {}).title : null }),
   /** 패드 칸 누르기/떼기(실제 터치처럼 보냄) */
   press: (lane) => { ensurePad().press(lane); },
   release: (lane) => { if (pad) pad.release(lane); },
   tap: (lane, ms = 60) => { ensurePad().press(lane); setTimeout(() => pad.release(lane), ms); },
-  /** 모션 스텝 흉내 */
-  flick: (dir) => det.emit(dir, performance.now()),
-  /** 가짜 센서 값 넣기(감지기 시험): samples = [{ t, a:[x,y,z], ag:[x,y,z], beta, gamma }] */
-  feed: (samples) => samples.map((s) => det.feed(s)).filter(Boolean),
   choose,
   ready: () => $('btnGo').click(),
   nav: navSong,
-  pick: pickSong,
-  calibrate: () => { if (calRun) finishCal(true); else { calibrated = true; c2d('calibrate', { fallback }); paint(); } }
+  pick: pickSong
 };
 if (DEBUG) {
   let lastN = 0;
   setInterval(() => {
     const l = det.live;
     dbg(`motion ${(motionCount - lastN) * 2}Hz rtt ${Math.round(rtt())}ms r ${l.r.toFixed(1)} u ${l.u.toFixed(1)} m ${l.m.toFixed(1)} ` +
-      `sign ${det.sign} thr ${det.threshold.toFixed(1)} rej ${det.rejected} ${fallback ? 'FALLBACK' : ''} ${lastStep ? `last ${lastStep.dir} ${lastStep.peak}` : ''}`);
+      `sign ${det.sign} thr ${det.threshold.toFixed(1)} rej ${det.rejected} ${motionPerm} ${lastStep ? `last ${lastStep.dir} ${lastStep.peak}` : ''}`);
     lastN = motionCount;
   }, 500);
 }

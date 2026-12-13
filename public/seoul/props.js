@@ -165,7 +165,7 @@ const TAU=PI*2
 const white=new T.Color(0xfffdf2),gold=new T.Color(0xffdc53),ember=new T.Color(0xff4015)
 const lilac=new T.Color(0x924cff),aqua=new T.Color(0x0dceff),snow=new T.Color(0xd6fbff)
 const colors=Object.fromEntries(Object.entries(gear).map(([type,meta])=>[type,new T.Color(meta[1])]))
-const duration={spark:.35,prism:.37,pulse:.5,frost:.65,arc:.38,gravity:.68,star:.49,bloom:.57,down:.81,heal:1,shield:.84,guard:.37,car:.43,take:.47,bump:.48,wreck:1.34}
+const duration={aurora:.41,spark:.35,prism:.37,pulse:.5,frost:.65,arc:.38,gravity:.68,star:.49,bloom:.57,down:.81,heal:1,shield:.84,guard:.37,car:.43,take:.47,bump:.48,wreck:1.34}
 const frac=x=>x-Math.floor(x)
 function animate(scene){
  const fx=particles(scene)
@@ -182,7 +182,7 @@ function animate(scene){
   forward.multiplyScalar(1/len)
   const nx=forward.z,nz=-forward.x,fade=1-t
   const q=Math.min(1,t*4.9),hx=x+q*vx,hy=y+q*vy,hz=z+q*vz
-  glow(x,y,z,.82+fade*.4,col,Math.pow(fade,4))
+  glow(x,y,z,e.type==='aurora'?.163:.82+fade*.4,col,Math.pow(fade,4))
   if(e.type==='spark'){
    // An advancing crest, with cooler curled wisps up top and a bright core.
    const back=Math.max(0,(t-.4)*1.45)
@@ -199,6 +199,33 @@ function animate(scene){
     beam(px-nx*.04,py,pz,px+forward.x*tail,py+r*.85,pz+forward.z*tail,.24*r+.019,warm,Math.sqrt(fade))
     shard(px,py,pz,r*.55,r*.76,a,i%5===2?gold:col,fade)
     if(i%3===0)shard(px+nx*width,py+.44+sin(a)*.35,pz+nz*width,.034,.091,a,gold,fade)
+   }
+  }else if(e.type==='aurora'){
+   // The near section stays thread-thin so a zoomed camera can see through
+   // the trail. Distant facets catch the light from the overhead camera.
+   const edge=Math.min(1,t*17),split=Math.min(edge,6/len)
+   const endX=x+vx*edge,endY=y+vy*edge,endZ=z+vz*edge
+   const midX=x+vx*split,midY=y+vy*split,midZ=z+vz*split
+   beam(x,y,z,midX,midY,midZ,.0038,col,.56*fade*fade)
+   beam(midX,midY,midZ,endX,endY,endZ,.035,white,fade*fade)
+   beam(midX,midY,midZ,endX,endY,endZ,.062,col,.52*fade*fade)
+   for(let i=0;i<8;i++){
+    const k=(i+1)*edge/9
+    if(k<=split)continue
+    const a=2.4*i+id+t*2,b=.06+.33*t
+    const px=x+k*vx+nx*cos(a)*b,py=y+k*vy+sin(a)*b,pz=z+k*vz+nz*cos(a)*b
+    const trail=Math.min(1.55,len*.06)*fade
+    beam(px,py,pz,px+forward.x*trail,py+forward.y*trail,pz+forward.z*trail,.019,i%2?lilac:col,fade)
+    glow(px,py,pz,.69,col,.46*fade)
+   }
+   if(e.target||e.car){
+    const radius=.23+.64*(1-fade**3)
+    hoop(endX,endY,endZ,radius,col,.9*fade,forward)
+    for(let i=0;i<4;i++){
+     const a=i*PI/2+.785,u=nx*cos(a),v=sin(a),w=nz*cos(a)
+     beam(endX+radius*u*.64,endY+radius*v*.64,endZ+radius*w*.64,
+      endX+radius*u*1.4,endY+radius*v*1.4,endZ+radius*w*1.4,.032,snow,fade)
+    }
    }
   }else if(e.type==='prism'){
    // Twin violet contours spiral around a short-lived axial flash.

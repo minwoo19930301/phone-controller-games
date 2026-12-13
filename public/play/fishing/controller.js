@@ -1,10 +1,10 @@
 import { speaker } from '/common/sound-output.js';
 // 배스 낚시 컨트롤러. 폰이 낚싯대입니다. 호수는 늘 열려 있어서 QR 을 찍고 시작을 누르면 바로 낚시합니다.
-// 뒤로 젖혔다가 앞으로 휙 던지면 캐스팅(큰 '던지기' 버튼도 같은 역할), 찌가 들어가면 위로 확 들어 올려 챔질('챔질!' 버튼도 됩니다),
+// 폰을 뒤로 젖혔다가 앞으로 휘두르면 캐스팅, 찌가 들어가면 위로 들어 올려 챔질합니다.
 // 화면의 릴 핸들을 돌려 감습니다. 기준 자세는 시작하고 폰이 잠깐 가만히 있을 때 저절로 잡습니다('다시 맞추기'는 선택).
 // 좌표는 기준축으로 보냅니다: r = 내 오른쪽, u = 위, f = 폰 윗부분이 TV 를 보던 방향.
-// 쉬움(기본)·보통은 민감도를 낮추고 던지는 힘 곡선을 평평하게 하며, 큰 화면이 던진 자리를 가까운 물고기 쪽으로 보정합니다.
-// 어려움은 예전 값 그대로입니다(아래 CTRL).
+// 속도에 따라 거리가 달라지고, 쉬움·보통에서는 큰 화면이 가까운 물고기 쪽으로 방향을 보정합니다.
+import { requestMotionPermission } from '/common/motion.js';
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
@@ -23,7 +23,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
 
   // ---------- 조정 값(실폰 검증 전이라 바뀔 수 있습니다) ----------
   const POSE_MS = 25; // pose 전송 간격, 약 40Hz
-  const SENSOR_WAIT_MS = 1500; // 이 시간 안에 동작 센서 값이 없으면 버튼 모드
+  const SENSOR_WAIT_MS = 1800;
   const CAL_GUARD_MS = 600; // 기준 자세를 잡은 직후 흔들림은 무시
   const STRONG_DPS = 1000; // 어려움: 기본 '힘껏' 회전 속도(이 폰에 기억한 값이 있으면 그 값)
   // 난이도별 조작 민감도(실폰 검증 전이라 바뀔 수 있습니다). 어려움 = 예전 그대로.
@@ -31,16 +31,14 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   //  castMin         내려올 때 회전 속도 하한(이 아래는 '안 던짐') / strong 이 속도에서 '힘껏' / curve 힘 곡선 / floor 던졌다면 최소 힘
   //  hookDps/hookRise/hookNoGyro/biteRot   챔질로 보는 회전 속도·올라가는 속도 / dialLock 처음 몇 라디안으로 방향을 정할지(0 = 양방향)
   const CTRL = {
-    easy: { armDeg: 30, armMin: 42, releaseDeg: 24, castMin: 120, strong: 600, curve: 1.0, floor: 0.25, hookDps: 110, hookRise: 45, hookNoGyro: 140, biteRot: 180, dialLock: 0, dialDead: 0.08, dialJump: 2.2 },
-    normal: { armDeg: 35, armMin: 46, releaseDeg: 23, castMin: 170, strong: 800, curve: 1.4, floor: 0.1, hookDps: 150, hookRise: 65, hookNoGyro: 190, biteRot: 250, dialLock: 0.6, dialDead: 0.12, dialJump: 1.8 },
+    easy: { armDeg: 30, armMin: 42, releaseDeg: 24, castMin: 120, strong: 760, curve: 1.15, floor: 0.03, hookDps: 110, hookRise: 45, hookNoGyro: 140, biteRot: 180, dialLock: 0, dialDead: 0.08, dialJump: 2.2 },
+    normal: { armDeg: 35, armMin: 46, releaseDeg: 23, castMin: 170, strong: 880, curve: 1.4, floor: 0.02, hookDps: 150, hookRise: 65, hookNoGyro: 190, biteRot: 250, dialLock: 0.6, dialDead: 0.12, dialJump: 1.8 },
     hard: { armDeg: 40, armMin: 50, releaseDeg: 22, castMin: 220, strong: 1000, curve: 1.8, floor: 0, hookDps: 200, hookRise: 90, hookNoGyro: 250, biteRot: 320, dialLock: 1.05, dialDead: 0.15, dialJump: 1.3 }
   };
   let diff = 'easy';
   let K = CTRL.easy;
-  const NEAR_POWER = 0.03; // '살짝 던지기' 버튼(큰 화면 logic.js 와 같은 값, 약 3.4m)
   // 큰 화면의 거리 식(logic.js castDist)과 같습니다: 초릿대에서 2.6m + 27.4m × 힘
   const distOf = (p) => 2.6 + 27.4 * Math.max(0, Math.min(1, p));
-  const BUTTON_POWER = 0.5; // 큰 '던지기' 버튼(약 16m, 큰 화면이 가까운 물고기 쪽으로 보정)
   const HOOK_WIN_MS = 90;
   const REEL_MS = 66; // 감기 전송 간격(약 15Hz)
   const AIM_MAX = 35;
@@ -66,7 +64,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     try { localStorage.setItem(THROW_KEY, JSON.stringify(throwCal)); } catch (e) {}
   }
   // 회전 속도(도/초) → 힘(0~1). '안 던짐' 구간을 빼고, 이 사람의 '힘껏'을 1 로 맞춘 뒤 곡선을 씌웁니다.
-  //   어려움(힘껏 1000): 300 → 약 3m, 400 → 약 4.5m, 600 → 약 10m, 800 → 약 19m, 1000 → 30m / 쉬움: 120 → 약 9m, 350 → 약 19m, 600 → 30m
+  //   어려움(힘껏 1000): 300 → 약 3m, 400 → 약 4.5m, 600 → 약 10m, 800 → 약 19m, 1000 → 30m / 쉬움: 120 → 약 3m, 400 → 약 14m, 760 → 30m
   function powerOf(peak) {
     // 쉬움·보통은 폰에 기억한 값을 쓰지 않고 난이도 값으로 고정합니다(어려움만 이 사람 값으로 조금씩 맞춤).
     const strong = diff === 'hard' ? clamp(Number(throwCal.strong) || STRONG_DPS, 560, 1700) : K.strong;
@@ -81,24 +79,21 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     (volatile ? socket.volatile : socket).emit('c2d', { event, data });
     return true;
   }
-  const isTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
   let me = null;
   let state = { phase: 'lobby' };
   let stateAt = performance.now();
   let mode = 'start'; // start | connecting | msg | hold | idle | tut | play
   let gotOri = false;
-  let gotMotion = false;
   let hasGyro = false;
-  let fallback = false;
-  let permDenied = false;
   let tutChecked = false;
-  let sensorHelpOn = false; // 센서 안내 화면은 사용자가 고르거나 센서 값이 들어올 때까지 유지합니다
+  let sensorHelpOn = false;
+  let sensorTimer;
   let pendingCal = false;
   let noRoomTries = 0;
 
   function show(id) {
     for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id);
-    $('btnRecal').classList.toggle('hidden', !(id === 'vPlay' && gotOri && !fallback));
+    $('btnRecal').classList.toggle('hidden', !(id === 'vPlay' && gotOri));
     $('btnSet').classList.toggle('hidden', !(me && id === 'vPlay'));
   }
   function message(t, b) {
@@ -108,8 +103,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     mode = 'msg';
     $('msgT').textContent = t;
     $('msgB').textContent = b || '';
-    const fb = $('btnFallback');
-    if (fb) fb.remove();
+    $('btnSensor').hidden = true;
     show('vMsg');
   }
   function banner(text) {
@@ -191,7 +185,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   const playing = () => (state.phase === 'open' || state.phase === 'playing') && Boolean(myInfo());
 
   function onOrientation(e) {
-    if (e.alpha == null && e.beta == null) return;
+    if (!Number.isFinite(e.beta)) return;
     const t = evTime(e);
     oriCount += 1;
     ori = deviceVectors(e.alpha || 0, e.beta || 0, e.gamma || 0);
@@ -213,7 +207,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       else hookCheck(t);
     }
     // 약 40Hz 로 줄여 보냅니다(경기 중 필요한 단계에서만).
-    if (playing() && !fallback && STREAM_STAGES.includes(myStage()) && t >= nextPoseAt) {
+    if (playing() && STREAM_STAGES.includes(myStage()) && t >= nextPoseAt) {
       nextPoseAt = Math.max(nextPoseAt + POSE_MS, t + POSE_MS * 0.4);
       send('pose', { s: r3(s), fc: r3(inBasis(basis, ori.face)) }, true);
     }
@@ -227,13 +221,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (!rr || (rr.alpha == null && rr.beta == null && rr.gamma == null)) return;
     const t = evTime(e);
     motCount += 1;
-    hasGyro = true;
-    if (!gotMotion) {
-      gotMotion = true;
-      fallback = false;
-      sensorsChanged();
-    }
     rotNow = Math.hypot(rr.alpha || 0, rr.beta || 0, rr.gamma || 0);
+    if (!Number.isFinite(rotNow)) return;
+    if (rotNow > 0) hasGyro = true;
     rotHist.push({ t, rot: rotNow });
     while (rotHist.length && rotHist[0].t < t - 700) rotHist.shift();
     if (cast.state === 'armed') cast.peak = Math.max(cast.peak, eRate(t) < -40 ? rotNow : 0);
@@ -309,18 +299,18 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       cast.eMax = el;
       cast.topAt = t;
     }
-    if (!hasGyro) cast.peak = Math.max(cast.peak, -eRate(t));
+    cast.peak = Math.max(cast.peak, -eRate(t) * (hasGyro ? 0.65 : 1));
     if (el < basis.e0 + KA.releaseDeg) {
       cast.state = 'idle';
       // 가장 높이 젖힌 뒤(내려오는 동안)의 회전만 셉니다. 위로 챈 동작의 회전이 캐스팅 힘으로 잡히지 않게 합니다.
-      const peak = hasGyro ? Math.max(cast.peak, rotPeak(Math.max(t - 350, cast.topAt))) : cast.peak;
+      const peak = hasGyro ? Math.max(cast.peak, rotPeak(Math.max(t - 120, cast.topAt + 8))) : cast.peak;
       // 챔질 직후 천천히 내린 것이면 캐스팅으로 보지도, 안내하지도 않습니다.
       const waiting = myStage() === 'wait';
       if (t - lastHook < 1200 && peak < KA.castMin) return;
       if (peak < KA.castMin) {
         // 너무 느린 동작: 쉬움·보통은 어느 정도 휘둘렀으면 가장 약한 캐스팅으로 받아 주고, 아니면(어려움은 늘) 안내합니다.
         if (diff !== 'hard' && !waiting && peak >= K.castMin * 0.55) {
-          deliverCast(K.floor, clamp(yawOf(s), -AIM_MAX, AIM_MAX), peak, 'motion');
+          deliverCast(K.floor, clamp(yawOf(s), -AIM_MAX, AIM_MAX), peak);
           return;
         }
         cast.msg = '더 크게 휙!';
@@ -331,54 +321,29 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       // 힘은 내려오는 회전 속도만으로 정합니다(젖힌 폭은 보지 않습니다).
       const power = powerOf(peak);
       const aim = clamp(yawOf(s), -AIM_MAX, AIM_MAX);
-      deliverCast(power, aim, peak, 'motion');
+      deliverCast(power, aim, peak);
     }
   }
-  // src: motion(폰 동작) | near('살짝 던지기' 버튼) | button(큰 '던지기' 버튼·버튼 모드의 힘 슬라이더)
-  function deliverCast(power, aim, peak, src = 'motion') {
-    if (!send('cast', { power: round(power, 3), aim: round(aim, 1), rtt: Math.round(rtt()), near: src === 'near' || undefined })) {
+  function deliverCast(power, aim, peak) {
+    if (!send('cast', { power: round(power, 3), aim: round(aim, 1), speed: Math.round(peak), rtt: Math.round(rtt()) })) {
       hint('연결을 확인해 주세요');
       return false;
     }
     const dist = distOf(power);
-    cast.msg = src === 'near' ? '살짝 톡!' : '';
+    cast.msg = `${Math.round(power * 100)}% · ≈ ${dist.toFixed(1)}m`;
+    cast.blockUntil = performance.now() + 600;
     whoosh(power);
-    vib(src === 'near' ? 18 : 30);
-    debug(`cast ${src} power ${power.toFixed(2)} ≈${dist.toFixed(1)}m aim ${aim.toFixed(1)} peak ${Math.round(peak || 0)} strong ${Math.round(throwCal.strong)}`);
+    vib(Math.round(16 + 28 * power));
+    debug(`cast power ${power.toFixed(2)} ≈${dist.toFixed(1)}m aim ${aim.toFixed(1)} peak ${Math.round(peak || 0)} strong ${Math.round(throwCal.strong)}`);
     // 어려움: 이 사람의 '힘껏'보다 훨씬 세게 던지면 기준을 조금씩 올립니다(늘 끝까지 날아가지 않게).
-    if (diff === 'hard' && src === 'motion' && mode === 'play' && peak > throwCal.strong * 1.12) {
+    if (diff === 'hard' && mode === 'play' && peak > throwCal.strong * 1.12) {
       throwCal.strong = clamp(Math.round(throwCal.strong * 0.75 + peak * 0.25), 560, 1700);
       saveThrow();
     }
     drawCastHint();
-    if (mode === 'tut') tut.signal('cast', { power, peak: peak || 0, dist, src });
+    if (mode === 'tut') tut.signal('cast', { power, peak, dist });
     return true;
   }
-  function currentAim() {
-    if (fallback || !eHist.length) return clamp(Number($('aim').value) || 0, -AIM_MAX, AIM_MAX);
-    return clamp(eHist[eHist.length - 1].yaw, -AIM_MAX, AIM_MAX);
-  }
-  // '살짝 던지기' 버튼: 지금 겨눈 쪽으로 선착장 바로 앞에 톡
-  function nearCast() {
-    const st = myStage();
-    if (!playing() || (st !== 'ready' && st !== 'wait')) {
-      hint('지금은 던질 수 없어요');
-      return;
-    }
-    audio();
-    deliverCast(NEAR_POWER, currentAim(), 0, 'near');
-  }
-  // 큰 '던지기' 버튼: 휙 던지기와 같은 역할. 지금 겨눈 쪽으로 알맞은 거리(약 16m)로, 큰 화면이 물고기 쪽으로 보정합니다.
-  function buttonCast() {
-    const st = myStage();
-    if (!playing() || (st !== 'ready' && st !== 'wait')) {
-      hint('지금은 던질 수 없어요');
-      return;
-    }
-    audio();
-    deliverCast(BUTTON_POWER, currentAim(), 0, 'button');
-  }
-
   // ---------- 챔질: 위로 확 ----------
   let hookWin = null;
   let lastHook = -1e9;
@@ -408,7 +373,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       hit = rise > K.hookNoGyro;
     }
     if (hit) {
-      hookWin = { t0: t, st, speed: hasGyro ? 0 : rise };
+      hookWin = { t0: t, speed: hasGyro ? 0 : rise };
       setTimeout(finishHook, HOOK_WIN_MS);
     }
   }
@@ -421,13 +386,10 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     const w = hookWin;
     hookWin = null;
     if (!w) return;
-    lastHook = w.t0;
     // 자이로가 없으면 회전 기록이 비어 있으니 낚싯대 끝이 올라간 최고 속도를 보냅니다.
     const speed = hasGyro ? rotPeak(w.t0 - 40) : w.speed;
-    deliverHook(speed, Math.max(0, Math.round(performance.now() - w.t0)), w.st);
-  }
-  function deliverHook(speed, ago, st) {
-    if (!send('hookset', { speed: Math.round(speed), ago, rtt: Math.round(rtt()) })) {
+    const ago = Math.max(0, Math.round(performance.now() - w.t0));
+    if (!send('hookset', { speed: Math.round(speed), motion: true, ago, rtt: Math.round(rtt()) })) {
       hint('연결을 확인해 주세요');
       return;
     }
@@ -473,7 +435,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     reel.pending = 0;
     $('rateT').textContent = reel.rate.toFixed(1);
     $('spool').style.transform = `rotate(${(reel.total * 360) % 360}deg)`;
-    if (mode === 'play') $('hookRow').classList.toggle('hidden', fallback || myStage() !== 'bite');
   }, REEL_MS);
 
   // 화면 핸들: 손가락으로 원을 그리면 각도를 이어 붙여 바퀴 수를 셉니다. 처음 60° 로 방향을 정하고 그 방향만 셉니다.
@@ -727,9 +688,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   // 시작하고 처음 가만한 순간(최대 2.5초 기다린 뒤에는 그 자세 그대로)에 잡고, '다시 맞추기'는 0.5초 뒤 가만할 때 다시 잡습니다.
   const basisAsk = { on: true, at: 0, manual: false };
   function maybeAutoBasis(t) {
-    if (!basisAsk.on || fallback) return;
+    if (!basisAsk.on) return;
     // 처음 잡을 때는 낚시 화면에서 던질 차례(ready)가 되고 나서부터 셉니다(시작 버튼 누른 자세를 잡지 않게).
-    if (!basisAsk.manual && !(mode === 'play' && playing() && myStage() === 'ready')) {
+    if (!basisAsk.manual && !((mode === 'play' || mode === 'tut') && playing() && myStage() === 'ready')) {
       basisAsk.at = 0;
       return;
     }
@@ -754,6 +715,8 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     eHist.length = 0;
     cast.state = 'idle';
     basisAsk.on = false;
+    drawCastHint();
+    if (mode === 'tut') tutRefresh();
     // 큰 화면은 이 신호로 낚싯대 기준을 다시 잡습니다. 이 뒤의 pose 는 새 기준축 값입니다.
     if (!send('calibrate', { e0: round(basis.e0, 1) })) pendingCal = true;
     if (basisAsk.manual) {
@@ -772,7 +735,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
 
   // ---------- 화면 ----------
   const STAGE_TEXT = {
-    ready: ['휙 던져요!', ''],
+    ready: ['휙 던져요!', '폰을 빠르게 휘두를수록 멀리 날아가요.'],
     cast: ['날아가요', ''],
     wait: ['기다려요', ''],
     bite: ['지금! 위로 확!', ''],
@@ -792,10 +755,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     $('status').className = `status${cls ? ` ${cls}` : ''}`;
   }
   function showPlay() {
-    // 처음이면(이 폰에 기록이 없으면) 바로 낚시 대신 연습부터.
-    // 센서로 할지 버튼으로 할지 정해진 뒤에 띄웁니다(단계 화면이 버튼 모드면 버튼을 같이 그리므로).
-    // 아직이면(센서 값을 기다리는 1.5초) 낚시 화면을 잠깐 보여 주고, 정해지면 sensorsChanged 가 다시 부릅니다.
-    if (!tutChecked && (gotOri || fallback)) {
+    if (!tutChecked && gotOri) {
       tutChecked = true;
       if (tut.firstTime()) {
         startTutorial();
@@ -819,25 +779,21 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       const [t, b] = STAGE_TEXT[st] || ['', ''];
       setStatus(t, b, st === 'bite' ? 'hot' : st === 'landed' ? 'good' : '');
       $('gauge').classList.toggle('hidden', st !== 'ready');
-      if (st === 'ready' && fallback) drawGauge(35);
       $('castHint').classList.toggle('hidden', st !== 'ready' && st !== 'wait');
       $('bob').classList.toggle('hidden', !(st === 'wait' || st === 'bite' || st === 'cast'));
       $('bob').classList.toggle('under', st === 'bite');
       $('tension').classList.toggle('hidden', st !== 'fight');
       $('dialWrap').classList.toggle('hidden', !(st === 'wait' || st === 'bite' || st === 'fight'));
       $('dialWrap').classList.toggle('compact', st !== 'fight');
-      $('btnMotion').classList.toggle('hidden', !gotOri || fallback || diff !== 'hard');
-      $('pads').classList.toggle('hidden', !fallback || st === 'landed' || st === 'lost');
-      $('btnCast').disabled = !(st === 'ready' || st === 'wait');
-      $('btnHook').disabled = !(st === 'wait' || st === 'bite');
-      $('btnReel').disabled = !(st === 'wait' || st === 'bite' || st === 'fight');
+      $('btnMotion').classList.toggle('hidden', !gotOri || diff !== 'hard');
+      const canReel = st === 'wait' || st === 'bite' || st === 'fight';
+      $('pads').classList.toggle('hidden', !canReel);
+      $('btnReel').disabled = !canReel;
       $('btnTwitch').disabled = st !== 'wait';
-      $('btnNear').disabled = !(st === 'ready' || st === 'wait');
-      $('nearRow').classList.toggle('hidden', fallback || !(st === 'ready' || st === 'wait'));
-      $('hookRow').classList.toggle('hidden', fallback || st !== 'bite');
+      if (!canReel) stopHoldReel();
       if (st === 'wait') waitSince = performance.now();
       waitHinted = false;
-      for (const id of ['btnCast', 'btnNear', 'btnHook', 'btnReel', 'btnTwitch']) $(id).style.opacity = $(id).disabled ? 0.4 : 1;
+      for (const id of ['btnReel', 'btnTwitch']) $(id).style.opacity = $(id).disabled ? 0.4 : 1;
       if (st === 'ready') cast.msg = '';
       if (prev === 'fight' && st !== 'fight') dragSound(false);
       if (st !== 'fight') fight = { value: 0, dist: 0, drag: false, run: false, side: 0, at: 0 };
@@ -849,8 +805,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   let castHintKo = false; // 화면 글자는 번역돼 있으므로 글자 비교 대신 이 표시로 '이제 앞으로 휙!' 인지 봅니다
   function drawCastHint() {
     let t = '';
-    if (cast.state === 'armed' && !fallback) t = '이제 앞으로 휙!';
+    if (cast.state === 'armed') t = '이제 앞으로 휙!';
     else if (cast.msg) t = cast.msg;
+    else if (myStage() === 'ready') t = basis ? '폰을 뒤로 젖혔다가 앞으로 휙!' : '폰 끝을 큰 화면 쪽으로 향하고 잠시 멈추세요.';
     castHintKo = t === '이제 앞으로 휙!';
     $('castHint').textContent = t;
   }
@@ -860,7 +817,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     h.textContent = myStage() === 'fight' ? '원을 그려요' : '';
   }
   function drawGauge(el) {
-    if ($('gauge').classList.contains('hidden') || (!basis && !fallback)) return;
+    if ($('gauge').classList.contains('hidden') || !basis) return;
     const e0 = basis ? basis.e0 : 15;
     const e = clamp(el, -10, 190) * RD;
     $('rodLine').setAttribute('x2', (Math.cos(e) * 88).toFixed(1));
@@ -890,7 +847,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     $('tLabel').textContent = label;
     setStatus('파이팅!', '', cls);
     const sh = $('sideHint');
-    if (fight.side && !fallback && diff === 'hard') {
+    if (fight.side && diff === 'hard') {
       sh.innerHTML = fight.side < 0 ? '<i>←</i> 폰을 오른쪽으로 눕혀요 <i>→</i>' : '<i>←</i> 폰을 왼쪽으로 눕혀요 <i>→</i>';
     } else sh.textContent = '';
   }
@@ -913,8 +870,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     mode = 'hold';
     $('msgT').textContent = '큰 화면을 기다리는 중…';
     $('msgB').textContent = '';
-    const fb = $('btnFallback');
-    if (fb) fb.remove();
+    $('btnSensor').hidden = true;
     show('vMsg');
   }
 
@@ -926,52 +882,43 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       return;
     }
     if (playing()) {
-      if (fallback) fallbackCalibrate();
       if (mode !== 'play') showPlay();
       else updatePlay();
       return;
     }
     showHold();
   }
-  // 센서 안내를 닫고 낚시 화면(아직 방 배정 전이면 연결 중 화면)으로 돌아갑니다.
-  function leaveSensorHelp() {
+  function sensorsChanged() {
+    clearTimeout(sensorTimer);
     sensorHelpOn = false;
-    if (!me) {
-      message('들어가는 중…', '큰 화면과 연결하고 있어요.');
-      return;
-    }
-    mode = 'idle';
+    if (mode === 'msg' && !$('btnSensor').hidden) mode = 'idle';
+    if (mode === 'play' && !tutChecked) mode = 'idle';
     render();
   }
-  function sensorsChanged() {
-    if (sensorHelpOn && gotOri) {
-      // 센서 값이 늦게라도 들어오면 안내를 닫고 센서로 합니다.
-      fallback = false;
-      leaveSensorHelp();
-      return;
-    }
-    if (mode === 'play' && !tutChecked) {
-      // 센서/버튼이 막 정해졌으면 처음 연습을 띄울지 다시 봅니다.
-      mode = 'idle';
-      render();
-    } else if (mode === 'play') updatePlay(true);
-    else render();
-  }
-  function sensorHelp() {
+  function sensorHelp(text) {
     sensorHelpOn = true;
-    // 안내를 닫지 않은 채 경기가 시작돼도 버튼 조작은 되게 둡니다.
-    fallback = true;
-    message('동작 센서를 쓸 수 없어요', '센서를 허용하거나 버튼으로 해요.');
-    const b = document.createElement('button');
-    b.id = 'btnFallback';
-    b.className = 'ghost';
-    b.style.marginTop = '16px';
-    b.textContent = '버튼으로 할게요';
-    b.addEventListener('click', () => {
-      fallback = true;
-      leaveSensorHelp();
-    });
-    $('vMsg').append(b);
+    message('동작 센서를 확인해 주세요', text);
+    $('btnSensor').hidden = false;
+    $('btnSensor').disabled = false;
+  }
+  async function connectSensors() {
+    clearTimeout(sensorTimer);
+    $('btnSensor').disabled = true;
+    const permission = await requestMotionPermission();
+    if (!window.isSecureContext) {
+      sensorHelp('방향 센서를 사용하려면 HTTPS 주소로 열어 주세요.');
+    } else if (permission === 'denied') {
+      sensorHelp('브라우저의 사이트 설정에서 동작 및 방향 접근을 허용한 뒤 다시 연결하세요.');
+    } else if (permission !== 'granted' || !window.DeviceOrientationEvent) {
+      sensorHelp('방향 센서가 필요해요. 폰의 Safari 또는 Chrome에서 열어 주세요.');
+    } else {
+      window.addEventListener('deviceorientation', onOrientation);
+      window.addEventListener('devicemotion', onMotion);
+      if (sensorHelpOn) $('msgB').textContent = '폰을 살짝 기울여 주세요.';
+      sensorTimer = setTimeout(() => {
+        if (!gotOri) sensorHelp('방향 값이 없어요. 폰을 기울이거나 동작 권한을 확인하고 다시 연결하세요.');
+      }, SENSOR_WAIT_MS);
+    }
   }
 
   setInterval(() => {
@@ -1050,7 +997,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   const TUT_CAST = new Set(['hook', 'reel']);
   const TUT_HOOK = new Set(['hook', 'reel']);
   let tutStage = null;
-  let tutView = null; // 단계 안 작은 화면 { bob, cue, near }
+  let tutView = null; // 단계 안 작은 화면 { bob, cue }
   // 연습용 찌: 물(반투명 사각)을 찌 위에 그려서, 떠 있을 때는 윗반만, 쑥 들어가면 안테나 끝만 보입니다.
   const BOB_SVG = '<svg class="tbob" viewBox="-120 -86 240 146" aria-hidden="true"><defs>' +
     '<linearGradient id="twg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f7a86" stop-opacity=".93"/><stop offset="1" stop-color="#0f2128"/></linearGradient>' +
@@ -1077,8 +1024,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (!tutView) return;
     const st = myStage();
     if (tutView.bob) tutView.bob.classList.toggle('under', st === 'bite');
-    if (tutView.near) tutView.near.classList.toggle('hidden', !(st === 'ready' || (st === 'wait' && fallback)));
-    if (tutView.hook) tutView.hook.disabled = !(st === 'wait' || st === 'bite');
     if (tutView.reel) {
       const live = st === 'fight';
       $('tension').classList.toggle('dim', !live);
@@ -1088,31 +1033,11 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     }
     if (tutStage !== 'hook') return;
     const t = performance.now();
-    if (st === 'ready') tutCue('휙 던지거나 아래 버튼');
+    if (st === 'ready') tutCue(basis ? '폰을 뒤로 젖혔다가 앞으로 휙!' : '폰 끝을 큰 화면 쪽으로 향하고 잠시 멈추세요.');
     else if (st === 'cast') tutCue('날아가요');
     else if (st === 'wait' && t - nibbleAt > 900) tutCue('찌를 지켜봐요');
     else if (st === 'bite') tutCue('지금! 위로 확!', 'hot');
     else if (st === 'fight') tutCue('걸렸다!', 'good');
-  }
-  function tutBtn(label, cls, onTap) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = `tbtn${cls ? ` ${cls}` : ''}`;
-    b.innerHTML = label;
-    b.addEventListener('click', (e) => {
-      e.preventDefault();
-      audio();
-      onTap();
-    });
-    return b;
-  }
-  function fbCast(power, src) {
-    const st = myStage();
-    if (!playing() || (st !== 'ready' && st !== 'wait')) {
-      tut.fail('조금만 기다려요');
-      return;
-    }
-    deliverCast(power, currentAim(), 0, src);
   }
   const TUT_STEPS = [
     {
@@ -1121,19 +1046,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       render(stage) {
         const box = document.createElement('div');
         box.className = 'tview';
-        box.innerHTML = `${BOB_SVG}<div class="tcue"></div><div class="tbtns"></div>`;
+        box.innerHTML = `${BOB_SVG}<div class="tcue"></div>`;
         stage.append(box);
-        const row = box.querySelector('.tbtns');
-        const near = tutBtn('던지기', 'main', () => fbCast(BUTTON_POWER, 'button'));
-        row.append(near);
-        let hook = null;
-        // 챔질 버튼: 센서가 있어도 늘 같이 있습니다(폰을 들어 올리는 것과 같은 역할).
-        hook = tutBtn('챔질 ↑', 'main hook', () => {
-          const st = myStage();
-          if (st === 'wait' || st === 'bite') deliverHook(650, 0, st);
-        });
-        row.append(hook);
-        tutView = { bob: box.querySelector('.tbob'), cue: box.querySelector('.tcue'), near, hook };
+        tutView = { bob: box.querySelector('.tbob'), cue: box.querySelector('.tcue') };
         tutRefresh();
         return () => { tutView = null; };
       }
@@ -1170,6 +1085,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     steps: TUT_STEPS,
     onStep: (i, step) => {
       tutStage = step.id;
+      tutRefresh();
       sendTutStage();
     },
     onDone: () => {
@@ -1240,11 +1156,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       pendingCal = false;
       send('calibrate', { e0: basis ? round(basis.e0, 1) : 25 });
     }
-    // 센서 안내 중이면 안내를 그대로 둡니다(다시 연결 안내 등에 덮였으면 다시 띄움).
-    if (sensorHelpOn) {
-      sensorHelp();
-      return;
-    }
+    if (sensorHelpOn) return;
     if (mode === 'connecting' || mode === 'msg') mode = 'idle';
     render();
   });
@@ -1331,7 +1243,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     buzz([on, 35, on, 35, on, 35, on, 35, on + 60], 'bite');
     biteSnd();
     setStatus('지금! 위로 확!', '', 'hot');
-    if (!fallback) $('hookRow').classList.remove('hidden');
     $('bob').classList.add('under');
     if (tutView && tutView.bob) tutView.bob.classList.add('under');
     tutCue('지금! 위로 확!', 'hot');
@@ -1398,81 +1309,19 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
     audio();
     haptics.unlock();
-    const asks = [];
-    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      asks.push(DeviceOrientationEvent.requestPermission().catch(() => 'denied'));
-    }
-    if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') {
-      asks.push(DeviceMotionEvent.requestPermission().catch(() => 'denied'));
-    }
-    const res = await Promise.all(asks);
-    permDenied = res.some((x) => x !== 'granted');
-    window.addEventListener('deviceorientation', onOrientation);
-    window.addEventListener('devicemotion', onMotion);
     if (!ROOM) {
       message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.');
-      return;
-    }
-    if (permDenied && isTouch && !DEBUG) {
-      socket.connect();
-      sensorHelp();
       return;
     }
     $('msgT').textContent = '들어가는 중…';
     $('msgB').textContent = '큰 화면과 연결하고 있어요.';
     show('vMsg');
+    await connectSensors();
     socket.connect();
-    setTimeout(() => {
-      if (gotOri && gotMotion && !DEBUG) return;
-      if (isTouch && !DEBUG && !gotOri) {
-        // 센서가 막힌 폰(예: http 주소): 켜는 법을 안내하고 버튼으로도 할 수 있게 합니다.
-        sensorHelp();
-        return;
-      }
-      if (!gotOri || DEBUG || !isTouch) {
-        fallback = true;
-        debug('동작 센서 값이 들어오지 않아 버튼으로 합니다');
-        sensorsChanged();
-      }
-    }, SENSOR_WAIT_MS);
   });
+  $('btnSensor').addEventListener('click', connectSensors);
   $('btnRecal').addEventListener('click', () => { audio(); recalibrate(); });
 
-  // ---------- 시험용 버튼(센서 없음, 또는 &debug): 폰 동작과 같은 전송 길을 씁니다 ----------
-  // 방향 슬라이더가 가짜 낚싯대 방향(pose)이 되어 큰 화면의 조준선이 그대로 움직입니다.
-  let fbCalSent = false;
-  let fbPoseTimer = null;
-  function fallbackCalibrate() {
-    if (!me || fbCalSent) return;
-    if (send('calibrate', { e0: 25 })) fbCalSent = true;
-    if (!fbPoseTimer) fbPoseTimer = setInterval(fallbackPose, 60);
-  }
-  function fallbackPose() {
-    if (!fallback || !playing()) return;
-    const yaw = (Number($('aim').value) || 0) * RD;
-    const st = myStage();
-    // 감는 중·파이팅에는 조금 들어 올린 자세
-    const e = (st === 'fight' ? 38 : 25) * RD;
-    send('pose', { s: r3([Math.sin(yaw) * Math.cos(e), Math.sin(e), Math.cos(yaw) * Math.cos(e)]) }, true);
-  }
-  function padCast() {
-    if ($('btnCast').disabled) return;
-    audio();
-    const p = clamp((Number($('pow').value) || 0) / 100, 0.05, 1);
-    drawGauge(150);
-    setTimeout(() => drawGauge(20), 160);
-    setTimeout(() => drawGauge(35), 500);
-    deliverCast(p, Number($('aim').value) || 0, 0, 'button');
-  }
-  function padNear() {
-    if ($('btnNear').disabled) return;
-    nearCast();
-  }
-  function padHook() {
-    if ($('btnHook').disabled) return;
-    audio();
-    deliverHook(650, 0, myStage());
-  }
   // 감기(누르고 있는 동안 초당 2.4바퀴)
   const holdReel = { on: false, last: 0 };
   function holdReelLoop() {
@@ -1502,25 +1351,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     addTurns(0.5);
     tick(1100);
   }
-  function syncSliders() {
-    const a = Number($('aim').value) || 0;
-    $('aimV').textContent = a === 0 ? T('정면') : T(a < 0 ? '왼쪽 {n}°' : '오른쪽 {n}°', { n: Math.abs(a) });
-    $('powV').textContent = `${$('pow').value}%`;
-  }
-  $('aim').addEventListener('input', syncSliders);
-  $('pow').addEventListener('input', syncSliders);
-  syncSliders();
-  $('btnCast').addEventListener('click', padCast);
-  $('btnNear').addEventListener('click', padNear);
-  $('btnNearM').addEventListener('click', nearCast);
-  $('btnCastM').addEventListener('click', buttonCast);
-  $('btnHookM').addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    audio();
-    const st = myStage();
-    if (st === 'bite' || st === 'wait') deliverHook(650, 0, st);
-  });
-  $('btnHook').addEventListener('pointerdown', (e) => { e.preventDefault(); padHook(); });
   $('btnTwitch').addEventListener('pointerdown', (e) => { e.preventDefault(); padTwitch(); });
   $('btnReel').addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -1528,25 +1358,11 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     startHoldReel();
   });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('btnReel').addEventListener(ev, stopHoldReel);
-  // 키보드(PC 에서 폰 화면을 띄워 시험할 때): C 던지기 · Space/H 챔질 · R 감기(누르고 있기) · T 툭 · ←→ 방향 · ↑↓ 힘
+  // 릴 조작은 핸들, 감기 버튼, 키보드로도 가능합니다.
   document.addEventListener('keydown', (e) => {
     if (mode !== 'play' || e.repeat) return;
-    if (e.code === 'KeyC') padCast();
-    else if (e.code === 'KeyN') nearCast();
-    else if (e.code === 'Space' || e.code === 'KeyH') {
-      e.preventDefault();
-      padHook();
-    } else if (e.code === 'KeyR' || e.code === 'KeyJ') startHoldReel();
+    if (e.code === 'KeyR' || e.code === 'KeyJ') startHoldReel();
     else if (e.code === 'KeyT') padTwitch();
-    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-      const a = $('aim');
-      a.value = clamp(Number(a.value) + (e.code === 'ArrowLeft' ? -5 : 5), -AIM_MAX, AIM_MAX);
-      syncSliders();
-    } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
-      const p = $('pow');
-      p.value = clamp(Number(p.value) + (e.code === 'ArrowUp' ? 5 : -5), 5, 100);
-      syncSliders();
-    }
   });
   document.addEventListener('keyup', (e) => {
     if (e.code === 'KeyR' || e.code === 'KeyJ') stopHoldReel();

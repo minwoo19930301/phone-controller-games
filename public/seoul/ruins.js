@@ -395,12 +395,12 @@ export function ruins(scene,cover){
  const plumes=dust(scene,[...cover.filter(b=>b.kind==='wreck'),{x:-21,z:45},{x:31,z:48}])
  return {
   update:plumes.update,
-  follow(camera,far,feed){
+  follow(camera,far,feed,scoped=false){
    const p=camera.position
    for(const t of tiles){
     const distance=abs(t.z-p.z)
-    t.main.visible=far||distance<(feed?115:232)
-    t.detail.visible=!far&&distance<(feed?53:95)
+    t.main.visible=far||distance<(scoped?300:feed?115:232)
+    t.detail.visible=!far&&distance<(scoped?165:feed?53:95)
    }
    plumes.follow(p,far,feed)
   }

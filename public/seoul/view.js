@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {GEAR} from './arena.mjs'
 import {statusTag} from './status-tag.js'
 import {sceneProgress,paint} from './loading.mjs'
 import {makeHoodGirl,loadHoods,hoodNames} from './hoods.js'
@@ -31,9 +32,10 @@ function runner(w,n,cast){
  function update(p,dt,t,data,cut){
   const plaza=p.z>114&&p.z<604&&p.x> -29&&p.x<Math.min(11+.027*p.z,59.7-.068*p.z)
   root.position.set(p.x,plaza?.034:.018,p.z)
-  human.root.rotation.y=Math.PI-p.a
+  const facing=p.aim?p.a:(p.face??p.a)
+  human.root.rotation.y=Math.PI-facing
   const tip=hold(p,dt,t,data,cut)
-  stride(p,dt,{cut});human.animateHood(dt,p)
+  stride(p,dt,{cut,facing});human.animateHood(dt,p)
   flag.setHP(p.hp??100)
   guard.visible=p.shield>0&&!p.car
   human.root.visible=shade.visible=!p.car
@@ -113,7 +115,9 @@ export async function createView(progress){
    c.position.set(p.x+dx*slide,y,p.z+dz*slide)
    const lean=Math.tan(angle)
    c.lookAt(c.position.x+12*sn,c.position.y+12*lean,c.position.z-12*cs)
+   const zoom=aiming&&GEAR[p.gear]?.zoom
    c.fov=(aiming?40:close?69:car?56:mobile?51:54)+(tiny?13:0)+(car?Math.min(11,Math.abs(p.speed)*.34):0)
+   if(zoom)c.fov=2*Math.atan(Math.tan((mobile?51:54)*Math.PI/360)/zoom)*180/Math.PI
   }
   c.updateProjectionMatrix()
  }
@@ -179,7 +183,8 @@ export async function createView(progress){
    }
    // Remember the main lens before the small first-person feeds reuse it.
    if(!entry&&(!multiple||slot===cells[0].slot))mainPose.copy(c,false)
-   const held=packet&&!overhead&&pov===1&&eye.alive&&!eye.car&&eye.gear
+   const scoped=aiming&&!!GEAR[eye.gear]?.zoom
+   const held=packet&&!overhead&&pov===1&&eye.alive&&!eye.car&&eye.gear&&!scoped
    const grip=held&&(entry?(feedHands[slot]??=createFirstPerson()):hands)
    if(held){
     const tip=grip.pose(eye,packet,elapsed,c)
@@ -196,16 +201,16 @@ export async function createView(progress){
     const featured=high&&studio.visible.has(a.slot)
     obj.root.scale.setScalar(featured?studio.scales.get(a.slot):1)
     obj.locator.visible=featured&&!p.car
-    obj.root.visible=p.alive&&(high||overhead||roaming||d<(multiple||entry?65:140))&&!(own&&pov===1&&!p.car)
+    obj.root.visible=p.alive&&(high||overhead||roaming||d<(!scoped&&(multiple||entry)?65:140))&&!(own&&pov===1&&!p.car)
     const range=c.position.distanceTo(obj.root.position)
-    obj.flag.visible=active&&!own&&!featured&&!entry&&(overhead||roaming||d<(high?36:86))
+    obj.flag.visible=active&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
     const size=clamp(range*(mobile?.176:.113),1.07,overhead?42:54)
     obj.flag.scale.set(size,size*.361,1)
     obj.flag.position.set(0,overhead?14:2.09+size*.24,0)
    }
    for(const a of data.cars){
     const {car,tag}=vehicles[a.id]
-    car.visible=(high||overhead||roaming||dist(eye,a)<(multiple||entry?76:164))&&!(pov===1&&eye.car===a.id)
+    car.visible=(high||overhead||roaming||dist(eye,a)<(!scoped&&(multiple||entry)?76:164))&&!(pov===1&&eye.car===a.id)
     car.scale.setScalar(high&&studio.visible.has(a.driver)?studio.scales.get(a.driver):1)
     const range=c.position.distanceTo(car.position)
     tag.visible=!entry&&!high&&!overhead&&!a.driver&&a.hp>0&&range<(a.hp<100?38:22)
@@ -213,7 +218,7 @@ export async function createView(progress){
     tag.scale.set(size,size*.361,1)
     tag.position.y=1.53+size*.26
    }
-   objects.follow(eye.x,eye.z,elapsed,overhead||high&&studio.distance>90)
+   objects.follow(eye.x,eye.z,elapsed,scoped||overhead||high&&studio.distance>90)
    sunLamp.visible=!roaming&&!high&&!overhead
    if(sunLamp.intensity&&sunLamp.visible){
     sunLamp.position.set(eye.x+2.4*Math.sin(eye.a),eye.car?.81:1.65,eye.z-2.4*Math.cos(eye.a))
@@ -221,7 +226,7 @@ export async function createView(progress){
    }
    const haze=scene.fog.density
    if(overhead||high||roaming&&c.position.y>105)scene.fog.density=.00031
-   abandoned.follow(c,high&&studio.distance>70||overhead||roaming&&c.position.y>76,!!entry)
+   abandoned.follow(c,high&&studio.distance>70||overhead||roaming&&c.position.y>76,!!entry,scoped)
    r.render(scene,c)
    if(held)grip.draw(r)
    scene.fog.density=haze

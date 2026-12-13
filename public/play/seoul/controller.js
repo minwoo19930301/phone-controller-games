@@ -1,5 +1,6 @@
 import {$} from '/seoul/shell.js'
 import {viewport,localDelta} from '/seoul/viewport.js'
+import {GEAR} from '/seoul/arena.mjs'
 import {thumb} from './motion.mjs'
 import {clamp,wrap} from '/seoul/drive.mjs'
 
@@ -9,6 +10,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast,pr
  const held=new Set(),aimSwitch=$('aim').querySelector('input')
  let stick=thumb(0,0)
  let fire=false,aim=false,yaw,last=0,tilt=0,offset=0,focus=0
+ const focusSpeed=()=>aim?.45/(GEAR[actor()?.gear]?.zoom??1):1
  const panAt=now=>offset*clamp(2.2-(now-focus)/700,0,1)
  function setAim(enabled){
   aim=enabled
@@ -35,7 +37,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast,pr
   const press=fire||held.has('Space')
   const now=performance.now(),dt=clamp((now-last)*.001,0,.08)
   const turn=key('ArrowRight')-key('ArrowLeft')
-  if(turn&&!p.car)yaw=wrap((yaw??p.a)+turn*(aim?1.26:2.7)*dt)
+  if(turn&&!p.car)yaw=wrap((yaw??p.a)+turn*2.7*focusSpeed()*dt)
   dispatch({type:'move',x:clamp(stick.x+key('KeyD')-key('KeyA'),-1,1),
    y:clamp(stick.y+key('KeyW')-key('KeyS')+key('ArrowUp')-key('ArrowDown'),-1,1),
    walk:stick.pace===1||held.has('KeyZ'),
@@ -89,7 +91,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast,pr
   if(!begin&&anchors.has(e.pointerId)){
    const [px,py]=anchors.get(e.pointerId)
    const [dx,dy]=localDelta(e.clientX-px,e.clientY-py)
-   const sensitivity=aim?.45:1
+   const sensitivity=focusSpeed()
    const delta=dx*4.4*sensitivity/Math.min(viewport.width,1120)
    const p=actor()
    if(p?.car){offset=wrap(offset+delta);focus=performance.now()}

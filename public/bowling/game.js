@@ -28,19 +28,19 @@ const gauss = (rng) => { let s = 0; for (let i = 0; i < 6; i++) s += rng(); retu
 
 // ---------- 조정 값 ----------
 const AIM_RANGE_X = 0.42; // 서는 자리(-1..1)에 곱함: 레인 가장자리 근처까지(m)
-const TURN_TIMEOUT_S = 45; // 이 시간 안에 안 던지면 자동 투구
+const TURN_TIMEOUT_S = 45; // 이 시간 안에 안 던지면 이번 공은 0점
 const RESULT_S = 2.1; // 결과 배너 보여 주는 시간
 const SWEEP_S = 2.3;
 const RACK_S = 0.8;
 const INTRO_S = 2.8;
 const SLOW_SCALE = 0.3; // 스트라이크 슬로모 속도
-const SPEED_MIN = 5.2, SPEED_MAX = 10.2; // 공 속도 범위(m/s). 18.7~36.7 km/h
+const SPEED_MIN = 16 / 3.6, SPEED_MAX = 40 / 3.6; // 센서와 같은 범위(m/s)
 // 난이도: dirScale = 폰 방향(도)이 공 각도(도)가 되는 비율, assist = 포켓·남은 핀 쪽으로 끌어 주는 정도, spin = 훅 배율, noise = 흔들림(도)
 // 쉬움·보통(assist>0)은 폰 방향·손목 비틂을 안 씁니다: 서는 자리만 고르면 되고, 훅은 부드러운 고정값(EASY_HOOK)입니다.
 const DIFF = {
-  easy: { dirScale: 0, assist: 1, spin: 0.7, noise: 0.15, minSpeed: 6.4, guide: true },
-  normal: { dirScale: 0.04, assist: 0.85, spin: 0.9, noise: 0.15, minSpeed: 5.6, guide: false },
-  hard: { dirScale: 0.26, assist: 0, spin: 1, noise: 0.55, minSpeed: 5.2, guide: false }
+  easy: { dirScale: 0, assist: 1, spin: 0.7, noise: 0.15, guide: true },
+  normal: { dirScale: 0.04, assist: 0.85, spin: 0.9, noise: 0.15, guide: false },
+  hard: { dirScale: 0.26, assist: 0, spin: 1, noise: 0.55, guide: false }
 };
 const EASY_HOOK = -0.35; // 쉬움·보통의 고정 훅(왼쪽으로 살짝)
 const WARN_S = 10; // 시간 초과 몇 초 전에 폰에 알려 줄지
@@ -215,7 +215,7 @@ function onAim(d) {
   P.calibrated = true;
 }
 function onThrow(d) {
-  if (!d) return;
+  if (!Number.isFinite(d?.speed) || d.speed <= 0) return;
   const P = roster.get(Number(d.slot));
   if (!P) return;
   if (game.phase !== 'playing' || game.stage !== 'aim' || curP() !== P) {
@@ -237,7 +237,7 @@ function standingTargetX(P, spin) {
   return PIN_SPOTS[best].x;
 }
 function buildThrow(P, d, rng) {
-  const speed = clamp((Number(d.speed) || 24) / 3.6, Math.max(SPEED_MIN, D.minSpeed), SPEED_MAX);
+  const speed = clamp(d.speed / 3.6, SPEED_MIN, SPEED_MAX);
   const x0 = clamp(P.aimX, -1, 1) * AIM_RANGE_X;
   const spin = D.assist > 0 ? EASY_HOOK : clamp((Number(d.spin) || 0) * D.spin, -1, 1);
   const q = clamp(Number(d.quality ?? 0.7), 0, 1);
@@ -830,18 +830,25 @@ function tick() {
         if (game.stageT >= INTRO_S) { game.turn = game.players.length - 1; game.lastP = null; nextTurn(); }
         break;
       case 'aim': {
-        // 서는 자리를 부드럽게 따라가고, 봇·자동·시간 초과는 알아서 던집니다.
+        // 서는 자리를 부드럽게 따라가고, 봇과 연결이 끊긴 자리만 자동으로 던집니다.
         game.standX = lerp(game.standX ?? 0, P.aimX * AIM_RANGE_X, 1 - Math.exp(-rdt * 14));
         view.setStand(game.standX, P.color);
         view.ballAtLine(game.standX, P.color);
         guideUpdate();
         game.aimDeadline -= dt;
-        if (!game.warned && game.aimDeadline <= WARN_S && !(P.bot || P.auto)) { game.warned = true; send('cue', { text: '곧 자동으로 굴러가요', kind: 'aim_warn' }, P.slot); }
+        if (!game.warned && game.aimDeadline <= WARN_S && !(P.bot || P.auto)) { game.warned = true; send('cue', { text: '10초 남았어요. 폰을 휘둘러 주세요.', kind: 'aim_warn' }, P.slot); }
         if ((P.bot || P.auto) && game.stageT >= game.botAt) { const r = botInput(P); throwBall(P, {}, { raw: r }); }
         else if (game.aimDeadline <= 0) {
-          const r = { x: game.standX, ang: solveAngle(game.standX, 6.4, 0, standingTargetX(P, 0)) + (Math.random() - 0.5) * 0.02, speed: 6.4, spin: 0 };
-          toast(t('{name} 님 시간 초과: 자동으로 굴려요', { name: P.name }));
-          throwBall(P, {}, { raw: r });
+          // 미입력으로 자동 득점하지 않습니다. 같은 프레임의 남은 핀은 보존합니다.
+          game.lastP = P;
+          game.lastFrame = nextBall(P.rolls, framesOf(P)).frame;
+          P.rolls.push(0);
+          toast(t('{name} 님 시간 초과 · 이번 공은 0점', { name: P.name }));
+          view.setGuide(null);
+          view.setMarkerVisible(false);
+          view.ball.visible = false;
+          nextTurn();
+          view.setStanding(curP().pins);
         }
         break;
       }
@@ -897,12 +904,6 @@ window.addEventListener('keydown', (e) => {
     if (game.phase !== 'playing') startGame();
     return;
   }
-  if (game.phase === 'playing' && game.stage === 'aim' && e.code === 'Space') {
-    // 키보드 시험: 사람 1P 대신 던짐
-    e.preventDefault();
-    const P = curP();
-    if (P && !P.bot) throwBall(P, { speed: 26, dir: 0, spin: -0.4, quality: 0.8 });
-  }
 });
 
 // ================================================================
@@ -920,9 +921,7 @@ requestAnimationFrame(tick);
 if (AUTOSTART && (BOTS > 0)) setTimeout(() => { if (!serverPlayers.length) startGame(); }, 1500);
 
 window.__bowling = {
-  game, roster, view, settings, startGame, backToLobby, showResults, onThrow, onAim, throwBall, buildThrow, botInput, DIFF, scoreGame, sheetOf, simulate, C,
+  game, roster, view, settings, startGame, backToLobby, showResults, onAim, buildThrow, botInput, DIFF, scoreGame, sheetOf, simulate, C,
   get diff() { return diff; }, get D() { return D; },
-  curP, renderHud, startDemo, socket,
-  // 시험용: 지금 차례의 사람이 던진 것으로 침(센서 없이)
-  testThrow(input = { speed: 26, dir: 0, spin: -0.4, quality: 0.8 }) { const P = curP(); if (P && game.stage === 'aim') throwBall(P, input); return Boolean(P); }
+  curP, renderHud, startDemo,
 };

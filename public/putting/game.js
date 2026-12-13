@@ -5,7 +5,7 @@ import { getHole, HOLE_COUNT, readLine } from './greens.js';
 import { simulate, planPutt, flatDistance, speedForFlat, MAX_BALL_SPEED } from './physics.js';
 import { sfx, audio, getCtx } from './sfx.js';
 import { createSettings, fields } from '/common/settings.js';
-import { levelOf, putt, assistAim, shapePutterFace, assistPutterSpeed, blendPutterSpeed, boostOf, boostField } from '/golf/assist.mjs';
+import { levelOf, putt, assistAim, shapePutterFace, assistPutterSpeed, blendPutterSpeed, boostField } from '/golf/assist.mjs';
 import { mountSoundGate } from '/golf/sound-gate.js';
 
 const RD = Math.PI / 180;
@@ -588,7 +588,7 @@ function onAddress(d, local) {
   game.sub = 'stroke';
   if (view.pullFlag()) sfx.flag();
   if (first) sfx.tick();
-  prompt('톡!', '');
+  prompt('앞으로 미세요', '폰을 퍼터처럼 움직이면 빠를수록 멀리 굴러가요.');
   renderBug();
   pushState();
 }
@@ -611,6 +611,7 @@ function onCancel(d) {
 }
 
 function onStroke(d, local) {
+  if (d.auto || d.fake || !Number.isFinite(d.speed) || d.speed <= 0) return;
   if (!isTurn(d.slot)) return;
   if (!local && !byPhone(d.slot)) return;
   if (!(game.sub === 'stroke' || (local && (game.sub === 'aim' || game.sub === 'hold')))) return;
@@ -622,20 +623,13 @@ function onStroke(d, local) {
   const assisted = !local;
   if (assisted && !game.plan) game.plan = planPutt(hole, { x: b.x, z: b.z });
   const ideal = game.plan ? game.plan.speed / SMASH : speedForFlat(distOf(game.turn) + 0.4) / SMASH;
-  const auto = Boolean(d.auto); // 폰의 '탭으로 치기': 알맞은 세기로 똑바로
-  let putter = auto ? ideal : num(d.speed, 0);
-  // 폰은 자이로 속도(speed)와 백스트로크 크기(back, 도)를 보냅니다. 각도를 주로 쓰고 자이로를 섞습니다(back 이 없는 예전 폰은 자이로 그대로).
-  // 약하게 친 퍼팅은 '세기 보정' 설정만큼 이상적인 세기 쪽으로 끌어올립니다.
-  if (assisted && !auto) {
-    // back 은 그대로 넘깁니다(없음과 0 을 구분: 없으면 예전 폰이라 자이로 그대로).
-    const boost = boostOf(settings.get('boost'));
+  let putter = d.speed;
+  if (assisted) {
     const blended = blendPutterSpeed(putter, d.back, RD * PIVOT);
-    const out = assistPutterSpeed(blended, ideal, lv, boost, d.back);
-    console.debug('[putt]', { gyro: putter, back: d.back, blended: +blended.toFixed(3), ideal: +ideal.toFixed(3), out: +out.toFixed(3), boost });
-    putter = out;
+    putter = assistPutterSpeed(blended, ideal, lv, settings.get('boost'));
   }
   putter = clamp(putter, 0.05, PUTTER_MAX);
-  const rawFace = auto ? 0 : clamp(num(d.face, 0), -15, 15);
+  const rawFace = clamp(num(d.face, 0), -15, 15);
   const face = assisted ? shapePutterFace(rawFace, lv) : rawFace;
   const faceK = assisted ? putt(lv).faceK : FACE_K;
   // 페이스가 틀어지면 약간 덜 나갑니다(빗맞음)

@@ -72,16 +72,16 @@ test('putting: magnet pulls toward the ideal speed, hard does not', () => {
 // ---------- 세기 보정 설정 · 퍼팅 각도 ----------
 import {
   BOOST, BOOST_STEPS, DEFAULT_BOOST, boostOf, boostField, liftToward, assistSwingPower,
-  PUTT_ANGLE_K, PUTT_BLEND, puttBack, puttRateFromAngle, blendPutterSpeed, assistPutterSpeed, POWER_FLOOR
+  PUTT_ANGLE_K, PUTT_BLEND, puttBack, puttRateFromAngle, blendPutterSpeed, assistPutterSpeed
 } from '../public/golf/assist.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 
-test('boost setting: four steps, unknown falls back to the default, default keeps the old easy floor', () => {
+test('boost setting: four steps, unknown falls back to the default', () => {
   assert.deepEqual(BOOST_STEPS, ['off', 'low', 'mid', 'high']);
   assert.equal(boostOf('nope'), DEFAULT_BOOST);
   assert.equal(boostOf(undefined), 'mid');
-  assert.equal(BOOST.mid.swing, POWER_FLOOR.easy, 'the default does not make the default difficulty weaker');
+  assert.ok(BOOST.low.swing < BOOST.mid.swing && BOOST.mid.swing < BOOST.high.swing);
   const f = boostField();
   assert.equal(f.key, 'boost');
   assert.equal(f.default, 'mid');
@@ -143,23 +143,22 @@ test('full swing: speed drives power smoothly; the backswing cap still stops a w
     }
   }
   assert.ok(near(assistSwingPower(n * 0.3, n, 170, 'off'), n * 0.3), 'off leaves a weak full swing alone');
-  assert.ok(near(assistSwingPower(n * 0.3, n, 170, 'mid'), shapePower(n * 0.3, n, 'easy')), 'mid = old easy at full backswing');
+  assert.ok(near(assistSwingPower(n * 0.3, n, 170, 'mid'), shapePower(n * 0.3, n, 'easy')), 'course and near-pin apply the same default boost');
   assert.ok(near(assistSwingPower(n * 1.3, n, 170, 'mid') / n, 1.09), '130% → 1.09 (old easy 1.045)');
   assert.ok(near(assistSwingPower(n * 0.5, n, 0, 'off'), n * 0.5), 'no backswing info, no cap');
-  // 큰 백스윙(150도 이상)과 백스윙 정보가 없을 때 기본(보통)은 예전 쉬움보다 약하지 않습니다.
-  // 반 스윙은 일부러 다릅니다: 예전에는 상한까지 끌어올려 속도와 상관없이 같았고, 이제는 느리면 덜 나갑니다.
-  for (const back of [0, 150, 170, 200]) {
-    for (let r = 0.2; r <= 1.0001; r += 0.05) {
-      const now = assistSwingPower(n * r, n, back, 'mid');
-      const old = limitPower(shapePower(n * r, n, 'easy'), n, back);
-      assert.ok(now >= old - 1e-9, `back ${back} r ${r.toFixed(2)}: ${now / n} < old ${old / n}`);
+  // 짧은 백스윙과 풀스윙 모두, 강한 샷이 약한 샷보다 확실히 빨라야 합니다.
+  for (const back of [0, 60, 75, 105, 150, 170]) {
+    for (const boost of BOOST_STEPS) {
+      const power = r => assistSwingPower(n * r, n, back, boost);
+      assert.equal(power(0), 0);
+      assert.ok(power(0.3) < power(0.6) * 0.65, `soft < medium ${back} ${boost}`);
+      assert.ok(power(1) > power(0.3) * 2, `full > soft ${back} ${boost}`);
+      assert.ok(power(1.2) > power(1));
     }
-  }
-  // 반 스윙이어도 끝까지 세게 휘두른 것은 예전과 같거나 더 나갑니다
-  for (const back of [60, 80, 105, 120, 140]) {
-    const now = assistSwingPower(n * 1.0, n, back, 'mid');
-    const old = limitPower(shapePower(n * 1.0, n, 'easy'), n, back);
-    assert.ok(now >= old - 1e-9, `back ${back} full speed`);
+    for (const lv of ['easy', 'normal', 'hard']) {
+      const speed = r => shapePower(n * r, n, lv, back);
+      assert.ok(speed(1) > speed(0.3) * 2, `near-pin ${back} ${lv}`);
+    }
   }
 });
 
@@ -182,22 +181,21 @@ test('putting: old phones without back keep the gyro speed in the blend', () => 
   assert.equal(puttBack(0), 0, 'a sent 0 is a real zero backstroke, not a missing value');
   assert.equal(puttBack(-3), 0);
   assert.equal(puttBack(99), PUTT_BLEND.maxBack);
-  // 예전 폰(back 없음)은 세기 보정을 다 받습니다
-  assert.ok(near(assistPutterSpeed(0.5, 2, 'easy', 'mid', undefined), 1.25));
+  assert.ok(near(assistPutterSpeed(0.5, 2, 'easy', 'mid'), 0.6875));
 });
 
-test('putting: blend leans on the angle and survives missing, weak or spiky gyro', () => {
+test('putting: measured speed dominates angle, with fallback for missing or spiky gyro', () => {
   const a = puttRateFromAngle(20);
   assert.ok(near(blendPutterSpeed(a, 20), a), 'agreeing gyro gives the same value');
   assert.ok(near(blendPutterSpeed(0, 20), a), 'gyro missing → angle');
   assert.ok(near(blendPutterSpeed(NaN, 20), a), 'gyro NaN → angle');
-  assert.ok(near(blendPutterSpeed(a * 5, 20), a * (0.6 + 0.4 * 1.8)), 'spike clipped to 1.8x then 40%');
-  assert.ok(near(blendPutterSpeed(a * 0.1, 20), a * (0.6 + 0.4 * 0.6)), 'weak gyro clipped to 0.6x');
-  assert.ok(near(blendPutterSpeed(a * 1.2, 20), a * 1.08), 'tempo still counts: faster stroke, a bit farther');
+  assert.ok(near(blendPutterSpeed(a * 5, 20), a * (0.15 + 0.85 * 2.5)), 'spike clipped to 2.5x before blending');
+  assert.ok(near(blendPutterSpeed(a * 0.1, 20), a * (0.15 + 0.85 * 0.1)), 'gentle stroke stays gentle');
+  assert.ok(near(blendPutterSpeed(a * 1.2, 20), a * 1.17), 'tempo counts even with identical backstroke');
   assert.ok(near(blendPutterSpeed(a * 9, 200), blendPutterSpeed(a * 9, PUTT_BLEND.maxBack)), 'back is capped');
   // 백스트로크 없이 톡: 짧고, 자이로가 튀어도 한계가 있습니다
   const pop = blendPutterSpeed(3, 0, UNIT);
-  assert.ok(pop <= puttRateFromAngle(PUTT_BLEND.floorBack) * UNIT * 0.4 * 1.8 + 1e-12, `pop ${pop}`);
+  assert.ok(pop <= puttRateFromAngle(PUTT_BLEND.floorBack) * UNIT * 0.85 * 2.5 + 1e-12, `pop ${pop}`);
   assert.ok(near(blendPutterSpeed(0, 20, UNIT), a * UNIT));
 });
 
@@ -205,7 +203,7 @@ test('putting: final putter speed never drops when the backstroke or the gyro gr
   for (const ideal of [0.6, 1.7, 2.6]) {
     for (const level of ['easy', 'normal', 'hard']) {
       for (const step of BOOST_STEPS) {
-        const fin = (g, b) => assistPutterSpeed(blendPutterSpeed(g, b, UNIT), ideal, level, step, b);
+        const fin = (g, b) => assistPutterSpeed(blendPutterSpeed(g, b, UNIT), ideal, level, step);
         for (let g = 0; g <= 3.0001; g += 0.2) {
           let prev = -1;
           for (let b = 0; b <= 40; b += 0.25) {
@@ -246,9 +244,14 @@ test('putting: weak side is lifted by the boost step, never past ideal; soft sti
     }
   }
   assert.equal(assistPutterSpeed(0.5, 2, 'easy', 'off'), 0.5, 'off: weak putt untouched');
-  assert.ok(near(assistPutterSpeed(0.5, 2, 'easy', 'mid'), 1.25));
-  assert.ok(near(assistPutterSpeed(0.5, 2, 'easy', 'mid', 0), 1.25), 'a pop with no backstroke is lifted too (owner: weak putts were far too weak)');
-  assert.ok(near(assistPutterSpeed(0.5, 2, 'easy', 'mid', 10), 1.25), 'a real backstroke: full lift');
+  for (const level of ['easy', 'normal', 'hard']) {
+    for (const boost of BOOST_STEPS) {
+      const speed = v => assistPutterSpeed(blendPutterSpeed(v, 15, UNIT), ideal, level, boost);
+      assert.equal(assistPutterSpeed(0, ideal, level, boost), 0);
+      assert.ok(speed(0.5) < speed(1.25) * 0.75, `soft < medium ${level} ${boost}`);
+      assert.ok(speed(2.5) > speed(0.5) * 2, `fast > soft ${level} ${boost}`);
+    }
+  }
   assert.equal(assistPutterSpeed(10, 2, 'easy', 'mid'), 10, 'a wild stroke is left alone');
   assert.ok(near(assistPutterSpeed(2.2, 2, 'easy', 'off'), shapePutterSpeed(2.2, 2, 'easy')), 'up to 1.2x the magnet is as before');
   assert.ok(assistPutterSpeed(3.5, 2, 'easy', 'off') < 3.5 && assistPutterSpeed(3.5, 2, 'easy', 'off') > 3.4, 'near hi the magnet has almost faded');

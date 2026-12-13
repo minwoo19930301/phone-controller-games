@@ -1,6 +1,6 @@
 import { speaker } from '/common/sound-output.js';
-// 광선검 큰 화면 소리: 드론 발사, 충전, 칼에 튕기는 소리, 격추 폭발, 피격, 점화, 슬로우, 웨이브 경보, 카운트다운, 박수,
-// 로봇 검투(예고 충전, 로봇 칼 휘두름, 칼끼리 부딪힘, 베기, 로봇 쓰러짐).
+// 광선검 큰 화면 소리: 드론 발사, 충전, 칼에 튕기는 소리, 격추 폭발, 피격, 점화, 웨이브 경보, 카운트다운, 박수,
+// 로봇 검투(예고 충전, 칼끼리 부딪힘, 로봇 쓰러짐).
 // 녹음(/common/sfx)이 있으면 녹음을 틀고, 아직 못 받았을 때만 예전 합성음을 냅니다. 녹음이 없는 소리(웨이브 경보·벽 틱·드론 충전·바탕 소음)는 합성음 그대로입니다.
 // 칼날의 웅웅 소리는 각자 폰 스피커에서 납니다. 큰 화면은 훈련장 바탕 소음만 아주 작게 깔아 둡니다.
 // 큰 화면은 클릭 없이(폰에서) 시작하는 일이 많아 AudioContext 가 멈춘 채일 수 있습니다: 아무 키·포인터에서 다시 켜고, 멈춰 있는 동안 대기실에 작은 안내 칩을 띄웁니다.
@@ -14,8 +14,8 @@ let samples = null;
 const dbg = { played: {}, fallback: {}, ctx: () => actx, has: (n) => !!(samples && samples.has(n)) };
 window.__saberSfx = dbg;
 // 이 종목이 쓰는 녹음 이름 앞머리(대기실에서 미리 받기)
-const PRELOAD = ['scifi/clash', 'scifi/deflect', 'scifi/ignite', 'scifi/laser-shot', 'scifi/power-down', 'scifi/robot-swing', 'scifi/servo-charge', 'scifi/sizzle',
-  'kart/explosion', 'perc/big-drum', 'swing/swoosh-heavy', 'ui/beep-high', 'ui/countdown-tick', 'ui/ding', 'ui/fanfare-win', 'ui/sting-lose', 'crowd/applause-long'];
+const PRELOAD = ['scifi/clash', 'scifi/deflect', 'scifi/ignite', 'scifi/laser-shot', 'scifi/power-down', 'scifi/servo-charge', 'scifi/sizzle',
+  'kart/explosion', 'perc/big-drum', 'ui/beep-high', 'ui/countdown-tick', 'ui/ding', 'ui/fanfare-win', 'ui/sting-lose', 'crowd/applause-long'];
 function init() {
   if (actx) return actx;
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -204,11 +204,6 @@ export const sfx = {
     noise(0.4, 2000, 1.2, 0.25, 0.01, 'bandpass', 250);
     tone(120, 0.45, 0.12, 'sawtooth', 0.45);
   },
-  slow() {
-    if (S('swing/swoosh-heavy', { gain: 0.55, rate: 0.7 })) return;
-    noise(0.5, 520, 0.5, 0.22, 0.2, 'lowpass');
-    tone(330, 0.42, 0.05, 'sine', 0.5);
-  },
   wave() {
     for (let i = 0; i < 3; i++) {
       tone(740, 0.16, 0.08, 'square', 1, i * 0.32);
@@ -223,9 +218,6 @@ export const sfx = {
     if (S('ui/beep-high', { gain: 0.8, jitter: 0.01 })) return;
     tone(1760, 0.3, 0.14, 'triangle');
     tone(880, 0.3, 0.1, 'triangle');
-  },
-  whoosh(vol = 1) {
-    noise(0.35, 600, 0.6, 0.18 * vol, 0.12, 'bandpass', 1800);
   },
   wall() {
     noise(0.06, 2600, 1.2, 0.12);
@@ -259,12 +251,6 @@ export const sfx = {
     tone(low ? 300 : 420, 0.42, 0.025, 'square', 1.9);
     noise(0.45, 400, 0.9, 0.08, 0.2, 'bandpass', 1800);
   },
-  // 로봇 칼이 휙 지나가는 소리
-  robotSwing(kind) {
-    if (S('scifi/robot-swing', { gain: 0.9, rate: kind === 'thrust' ? 1.15 : 1 })) return;
-    noise(0.32, 260, 0.8, 0.42, 0.04, 'bandpass', 2400);
-    tone(95, 0.3, 0.14, 'sawtooth', 1.7);
-  },
   // 칼과 칼이 부딪힘: 높은 금속 배음 + 지직거림 + 낮은 쿵
   clash(heavy = true) {
     if (S('scifi/clash', { gain: heavy ? 1 : 0.65, rate: heavy ? 1 : 1.12 })) return;
@@ -273,19 +259,6 @@ export const sfx = {
     noise(0.5, 2200, 2.2, 0.26, 0.004, 'bandpass', 500);
     tone(82, 0.32, 0.3, 'sine', 0.45);
     for (let i = 0; i < 7; i++) setTimeout(() => noise(0.035, 2400 + Math.random() * 3200, 1.5, 0.16), 30 + Math.random() * 320);
-  },
-  // 로봇 장갑을 베었을 때: 지글거림 + 쇠 울림. 연타일수록 높게
-  slash(n = 1) {
-    const k = Math.min(3, n);
-    // 콤보가 이어질수록 높게(1.0 / 1.12 / 1.25). 낮은 쿵만 합성으로 살짝 보탭니다
-    if (S('scifi/sizzle', { gain: 0.8, rate: 1 + 0.125 * (k - 1), jitter: 0.02 })) {
-      tone(150, 0.16, 0.14, 'sine', 0.5);
-      return;
-    }
-    noise(0.28, 3200, 0.8, 0.42, 0.003, 'bandpass', 900);
-    tone(520 + k * 120, 0.32, 0.08, 'triangle', 0.6);
-    tone(140, 0.2, 0.24, 'sine', 0.5);
-    noise(0.6, 1200, 0.5, 0.12, 0.05, 'lowpass', 300);
   },
   robotIgnite() {
     if (S('scifi/ignite', { gain: 0.9, rate: 0.7 })) return;

@@ -107,4 +107,4 @@ node scripts/seoul/bake-costumes.mjs .work/vrm/upstream
 
 ## 광장 사운드
 
-중계 음악과 환경음은 `broadcast-audio.js`에서 실시간으로 합성합니다. 장비 8종과 명중음은 [공통 효과음의 CC0 녹음](../common/sfx/CREDITS.md)을 재편집해 만들었습니다. `node scripts/seoul/bake-impacts.mjs`로 원본 녹음 목록과 배합을 확인하고 FFmpeg로 `impact-bank.mp3`를 다시 만들 수 있습니다.
+중계 음악과 환경음은 `broadcast-audio.js`에서 실시간으로 합성합니다. 장비 9종과 명중음은 [공통 효과음의 CC0 녹음](../common/sfx/CREDITS.md)을 재편집해 만들었습니다. `node scripts/seoul/bake-impacts.mjs`로 원본 녹음 목록과 배합을 확인하고 FFmpeg로 `impact-bank.mp3`를 다시 만들 수 있습니다.

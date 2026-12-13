@@ -32,7 +32,9 @@ const layers={
  gravity:[['kart/explosion',1,.71,0,900],['gun/shot-3',.91,.65,0,620,.62],['perc/big-drum-2',.5,.76,15,630],['swing/swoosh-heavy-1',.84,.57,124,750]],
  star:[['ball/bat-crack-3',.88,.91,0,280],['gun/shot-2',.8,1.28,7,320],['swing/bow-release-2',.71,1.05,43,400],['gun/shot-1',.6,1.34,89,220]],
  bloom:[['gun/shot-1',.8,.71,0,380,.56],['water/splash-big',.67,.89,9,490],['swing/swoosh-heavy-1',.66,1.22,55,400],['kart/crash-2',.71,.8,119,350]],
- contact:[['kart/crash-1',1,.88,0,280],['gun/impact-1',.87,.74,4,340],['swing/arrow-thud-1',.57,.8,14,330]]
+ contact:[['kart/crash-1',1,.88,0,280],['gun/impact-1',.87,.74,4,340],['swing/arrow-thud-1',.57,.8,14,330]],
+ // A split crack, a deep rolling body and a crystalline tail.
+ aurora:[['ball/bat-crack-1',1,1.18,0,145],['gun/shot-3',.99,.78,3,470],['perc/big-drum-2',.49,.92,16,460],['kart/explosion',.83,.88,25,910,.44],['swing/swoosh-heavy-1',.6,1.28,77,520],['bowling/pin-single',.33,1.62,128,470]]
 }
 const output=new Float32Array(slot*2*Object.keys(layers).length)
 for(const [index,[name,parts]] of Object.entries(layers).entries()){

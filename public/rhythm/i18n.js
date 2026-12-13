@@ -7,6 +7,8 @@ import { register } from '/common/i18n.js';
 
 // [한국어 원문, English, 日本語, 简体中文] — 표 하나로 적어 세 언어의 열쇠가 어긋나지 않게 합니다.
 const ROWS = [
+  ['음원 불러오는 중','Loading track','楽曲を読み込み中','正在加载曲目'],
+  ['음원을 불러오지 못했어요. 다시 선택해 주세요.','Could not load the track. Select it again.','曲を読み込めませんでした。もう一度選んでください。','无法加载曲目，请重新选择。'],
   // ── 큰 화면: 대기실·안내
   ['1~10인 · 패드 / 모션', '1–10 players · Pad / Motion', '1〜10人 · パッド / モーション', '1~10人 · 触屏 / 体感'],
   ['화살표에 맞춰 폰을 눌러요.', 'Tap your phone in time with the arrows.', '矢印に合わせてスマホをタップ。', '跟着箭头点手机屏幕。'],
@@ -49,7 +51,6 @@ const ROWS = [
   ['연습 중 {a}/{b}', 'Practice {a}/{b}', '練習中 {a}/{b}', '练习中 {a}/{b}'],
   ['준비 ✓', 'Ready ✓', '準備OK ✓', '已准备 ✓'],
   ['준비 전', 'Not ready', '準備まだ', '未准备'],
-  ['화면 버튼으로', 'Using on-screen buttons', '画面ボタンで', '用屏幕按钮'],
   ['{d} {stars} · 노트 {n}', '{d} {stars} · {n} notes', '{d} {stars} · ノーツ {n}', '{d} {stars} · {n} 个音符'],
   ['{d} · ★{k}', '{d} · ★{k}', '{d} · ★{k}', '{d} · ★{k}'],
   ['연결이 끊겼어요', 'Connection lost', '接続が切れました', '连接已断开'],
@@ -88,11 +89,15 @@ const ROWS = [
   ['앞 곡', 'Previous', '前の曲', '上一首'],
   ['노래 고르기 · {a}/{b}', 'Pick a song · {a}/{b}', '曲を選ぶ · {a}/{b}', '选歌 · {a}/{b}'],
   ['위·아래·좌·우로 휙', 'Flick up, down, left or right', '上下左右に振る', '上下左右甩动'],
+  ['동작 센서 확인 중', 'Checking motion sensor', 'モーションセンサーを確認中', '正在检测动作传感器'],
+  ['동작 센서 연결됨', 'Motion sensor connected', 'モーションセンサー接続済み', '动作传感器已连接'],
+  ['브라우저에서 동작 센서를 허용하거나 패드 모드를 선택해 주세요.', 'Allow motion access in your browser or choose Pad mode.', 'ブラウザでモーションへのアクセスを許可するか、パッドを選んでください。', '请在浏览器中允许动作传感器权限，或选择触屏模式。'],
+  ['동작 센서가 감지되지 않아요. 다시 시도하거나 패드 모드를 선택해 주세요.', 'No motion sensor detected. Try again or choose Pad mode.', 'モーションセンサーを検出できません。もう一度試すかパッドを選んでください。', '未检测到动作传感器。请重试或选择触屏模式。'],
+  ['센서가 켜지면 준비할 수 있어요', 'Enable motion to get ready', 'センサーをオンにして準備しよう', '启用传感器后即可准备'],
+  ['노트가 올 때 폰을 움직여요', 'Flick when a note arrives', 'ノーツが来たらスマホを振ろう', '音符到达时挥动手机'],
+  ['취소', 'Cancel', 'キャンセル', '取消'],
   ['동작 센서 켜기', 'Turn on motion sensor', 'モーションセンサーをオン', '开启动作传感器'],
   ['동작 센서를 켜 주세요', 'Please turn on the motion sensor', 'モーションセンサーをオンにしてください', '请开启动作传感器'],
-  ['센서가 꺼져 있어서 화면 버튼으로 해요', 'Sensor is off, so use the on-screen buttons', 'センサーがオフなので画面ボタンで操作します', '传感器已关闭，请用屏幕按钮'],
-  ['센서가 없어서 화면 버튼으로 해요', 'No sensor, so use the on-screen buttons', 'センサーがないので画面ボタンで操作します', '没有传感器，请用屏幕按钮'],
-  ['준비를 누르면 센서가 켜져요', 'The sensor turns on when you tap Ready', '準備を押すとセンサーがオンになります', '点“准备”后会开启传感器'],
   ['감도', 'Sensitivity', '感度', '灵敏度'],
   ['예민하게', 'High', '高め', '高'],
   ['둔하게', 'Low', '低め', '低'],
@@ -112,7 +117,6 @@ const ROWS = [
   ['점', 'pts', '点', '分'],
   ['콤보', 'combo', 'コンボ', '连击'],
   ['화살표 쪽으로 휙', 'Flick toward the arrow', '矢印の方向に振る', '朝箭头方向甩'],
-  ['화살표 버튼을 눌러요', 'Tap the arrow buttons', '矢印ボタンをタップ', '点箭头按钮'],
   ['더 크게!', 'Bigger!', 'もっと大きく！', '再大一点！'],
   ['노트가 올 때 눌러요', 'Tap when a note arrives', 'ノーツが来たらタップ', '音符到了再按'],
   ['{d} 휙 ✓', 'Flick {d} ✓', '{d}に振った ✓', '向{d}甩 ✓'],
@@ -136,8 +140,6 @@ const ROWS = [
   ['자세 맞추기', 'Set your pose', '構えを合わせる', '调整姿势'],
   ['폰을 세워 들어요', 'Hold your phone upright', 'スマホを立てて持つ', '把手机竖起来'],
   ['세워 들고 잠깐 가만히 있어요.', 'Hold it upright and stay still for a moment.', '立てたまま少し静止してください。', '竖着拿稳，静止片刻。'],
-  ['센서 없이 버튼으로 하기', 'Use buttons instead', 'センサーなしでボタンで遊ぶ', '不用传感器，改用按钮'],
-  ['나중에', 'Later', 'あとで', '以后再说'],
   ['폰을 세워 주세요.', 'Hold your phone upright.', 'スマホを立ててください。', '请把手机竖起来。'],
   ['잠깐만 가만히…', 'Hold still…', '少し静止…', '稍微别动…'],
   ['좋아요, 그대로…', 'Good, keep it there…', 'いいね、そのまま…', '很好，保持住…'],
@@ -150,8 +152,6 @@ const ROWS = [
   ['{g} 칸!', '{g} lane!', '{g}の場所！', '{g} 格！'],
   ['폰을 위로 휙 해 봐요.', 'Flick your phone up.', 'スマホを上に振ってみよう。', '把手机往上甩一下。'],
   ['위로 휙', 'Flick up', '上に振る', '往上甩'],
-  ['버튼으로 해 봐요', 'Try the buttons', 'ボタンで試そう', '用按钮试试'],
-  ['시험: 버튼으로 흉내', 'Test: mimic with buttons', 'テスト: ボタンで再現', '测试：用按钮模拟']
 ];
 
 const dicts = { en: {}, ja: {}, zh: {} };

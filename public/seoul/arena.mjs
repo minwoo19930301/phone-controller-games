@@ -13,6 +13,7 @@ export const GEAR = Object.freeze({
   arc: { name:'번개 부채', range:36, power:26, delay:.62, arc:.47, count:3, jump:12 },
   gravity: { name:'중력 구슬', range:46, power:32, delay:.89, arc:.41, count:10, radius:6.5 },
   star: { name:'별빛 왕관', range:29, power:20, delay:.54, arc:.72, count:5 },
+  aurora: { name:'극광 저격기', range:55, focusedRange:132, zoom:4, power:64, delay:1.65, arc:.072, count:1 },
   bloom: { name:'생명 연꽃', range:25, power:15, delay:.39, arc:.61, count:1 }
 })
 const { sin, cos, hypot, abs, min, max, round, PI } = Math
@@ -266,7 +267,8 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     p.readyAt=time+skill.delay*(p.bot ? 2.25 : 1)
     p.alertAt=time
     const type=p.gear,focus=aiming(p)&&type!=='frost'
-    const range=skill.range*(focus?1.2:1),arc=skill.arc*(focus?.38:1)
+    const range=focus?(skill.focusedRange??skill.range*1.2):skill.range
+    const arc=skill.arc*(focus?.38:1)
     const available=q=>q!==p&&q.alive&&(!p.bot||q.bot||q.alertAt<=time)
     const candidates=[]
     function consider(q,c){
@@ -275,7 +277,10 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
       const d=dist(p,target),angle=wrap(bearing(p,target)-p.a),diff=abs(angle)
       // Hip fire assists across the full fan. Focus favours screen centre
       // and still allows for the size of a nearby character in the reticle.
-      if(diff>arc||focus&&abs(p.pitch)>.13+Math.atan2(.9,d))return
+      if(focus&&skill.zoom){
+        // At high magnification only select avatars under the centre marker.
+        if(diff>.006+Math.atan2(c?1.05:.48,d)||abs(p.pitch)>.006+Math.atan2(.76,d))return
+      }else if(diff>arc||focus&&abs(p.pitch)>.13+Math.atan2(.9,d))return
       if(!q&&type!=='frost'&&diff>Math.atan2(1.12,d))return
       if(!clear(p,q||{x:c.x,z:c.z,car:c.id}))return
       const weight=(q?0:5)+diff+d/range*(focus?.025:.25)
@@ -300,7 +305,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     candidates.sort((a,b)=>a.weight-b.weight)
     const power=skill.power*(p.bot ? .56 : 1)
     function hit({q,c},scale=1,extra){
-      const amount=round(power*scale)
+      const amount=round(power*scale*(skill.zoom&&!focus?.55:1))
       // Only actual vitality lost can return to the owner.
       if(!c&&type==='bloom'&&p.hp<100){
         const loss=min(q.hp,max(0,amount-q.shield))

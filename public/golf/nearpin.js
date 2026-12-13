@@ -7,7 +7,7 @@ import { analyzeSwing, summarize, renderPanel } from './analysis.js';
 import { displayMayReceiveFollow, displayShowsFollow } from './follow-through.mjs';
 import { clubById, recommendClub } from './clubs.js';
 import { createSettings, fields } from '/common/settings.js';
-import { levelOf, shapePower, shapeAngle, nominalSwing, limitPower, WIND_MAX } from './assist.mjs';
+import { levelOf, shapePower, shapeAngle, nominalSwing, WIND_MAX } from './assist.mjs';
 import { mountSoundGate } from './sound-gate.js';
 import { createGolfSfx } from './real-sfx.js';
 
@@ -150,6 +150,7 @@ socket.on('club', (d) => {
   renderShotInfo();
 });
 socket.on('address', (d) => {
+  if (d.fake) return;
   if (!isTurn(d.slot) || (game.sub !== 'aim' && game.sub !== 'swing')) return;
   if (CLUBS[d.club] && d.club !== game.club) {
     game.club = d.club;
@@ -178,6 +179,7 @@ $('closeAnalysis').addEventListener('click',()=>$('analysisDialog').close());
 $('analysisDialog').addEventListener('close',()=>{if(analysisPanel)analysisPanel.dispose();analysisPanel=null;});
 socket.on('swing_data',(d)=>{if(!isTurn(d.slot)||!d.samples?.length)return;try{const a=analyzeSwing(d,{club:game.club,impact:game.flight?.shot});lastAnalysis=a;$('showAnalysis').hidden=false;socket.emit('d2c',{event:'analysis',slot:d.slot,data:{summary:summarize(a),score:a.score,tips:a.tips}})}catch(e){console.warn('스윙 분석을 표시하지 못했습니다',e)}});
 socket.on('impact', (d) => {
+  if (d.auto || d.fake || !Number.isFinite(d.speed) || d.speed <= 0) return;
   if (!isTurn(d.slot) || game.sub !== 'swing') return;
   hitShot(d);
 });
@@ -526,12 +528,10 @@ function simulate(shot) {
 // 난이도 보정: 약한 스윙도 어느 정도 나가고, 손목 흔들림(페이스·궤도)은 작게 반영합니다. hard 는 예전 그대로.
 function assistShot(d, club) {
   const lv = level();
-  const auto = Boolean(d.auto); // 폰의 '탭으로 치기': 보통 세기로 똑바로
   const nominal = nominalSwing(clubById(club), true);
-  let speed = auto ? nominal : Math.max(0, Number(d.speed) || 0);
-  if (!auto) speed = limitPower(shapePower(speed, nominal, lv), nominal, Number(d.back) || 0);
-  const face = auto ? 0 : Number(d.face) || 0;
-  const path = auto ? 0 : Number(d.path) || 0;
+  const speed = shapePower(d.speed, nominal, lv, d.back);
+  const face = Number(d.face) || 0;
+  const path = Number(d.path) || 0;
   return { shown: { face, path }, speed, face: shapeAngle(face, lv), path: shapeAngle(path, lv) };
 }
 
