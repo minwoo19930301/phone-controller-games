@@ -2,8 +2,6 @@
 // Proxies game routes, /api/*, and /socket.io/* (including WebSocket) to the selected Render backend
 // while keeping the browser URL and QR codes on pages.dev (hiding *.onrender.com completely).
 
-import QRCode from 'qrcode';
-
 const SERVERS = __PCG_RENDER_SERVERS__;
 
 const STATIC_PATHS = new Set([
@@ -16,12 +14,15 @@ const STATIC_PATHS = new Set([
 
 function isSelectorAsset(pathname) {
   if (STATIC_PATHS.has(pathname)) return true;
-  if (pathname.startsWith('/previews/')) return true;
+  if (pathname.startsWith('/previews/') || pathname.startsWith('/vendor/pretendard/') ||
+      pathname.startsWith('/vendor/anton/')) return true;
+  if (/^\/common\/(touch\.css|i18n(-common|-wait)?\.js)$/.test(pathname)) return true;
   return false;
 }
 
 function parseServerIndex(request, url) {
-  const fromQuery = url.searchParams.get('srv') ?? url.searchParams.get('s');
+  const probe = url.pathname === '/api/load' || url.pathname === '/api/wake';
+  const fromQuery = url.searchParams.get('srv') ?? (probe ? url.searchParams.get('s') : null);
   if (fromQuery !== null && /^\d+$/.test(fromQuery)) {
     const idx = Number(fromQuery);
     if (idx >= 0 && idx < SERVERS.length) return { idx, fromQuery: true };
@@ -40,15 +41,10 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
 
-    // 1. Selector static assets (try ASSETS first for /common/ and /vendor/ too)
+    // Only request assets actually copied by build-selector.js.
     if (isSelectorAsset(pathname)) {
       return env.ASSETS.fetch(request);
     }
-    if (pathname.startsWith('/common/') || pathname.startsWith('/vendor/')) {
-      const assetRes = await env.ASSETS.fetch(request);
-      if (assetRes.status !== 404) return assetRes;
-    }
-
     // 2. Wake/healthz endpoint for custom loading screen polling
     if (pathname === '/api/wake') {
       const { idx } = parseServerIndex(request, url);
@@ -105,7 +101,9 @@ export default {
     // 4. Reverse proxy all game routes, /api/*, /socket.io/* (HTTP + WebSocket)
     const { idx, fromQuery } = parseServerIndex(request, url);
     const targetOrigin = SERVERS[idx];
-    const upstreamUrl = new URL(url.pathname + url.search, targetOrigin);
+    const upstreamUrl = new URL(targetOrigin);
+    upstreamUrl.pathname = pathname;
+    upstreamUrl.search = url.search;
 
     const headers = new Headers(request.headers);
     headers.set('x-forwarded-host', url.host);
@@ -132,42 +130,16 @@ export default {
     }
 
     const resHeaders = new Headers(upstreamRes.headers);
-    // Strip X-Frame-Options / frame-ancestors so same-origin iframe always works
-    resHeaders.delete('x-frame-options');
-    if (fromQuery) {
+    if (fromQuery && request.method === 'GET' && !pathname.startsWith('/socket.io/') && !pathname.startsWith('/api/')) {
       resHeaders.append('set-cookie', `pcg_srv=${idx}; Path=/; SameSite=Lax; Secure`);
     }
 
-    // Rewrite /api/qr so QR image and URL always use the public pages.dev host even if Render overwrites x-forwarded-host
-    if (pathname === '/api/qr' && upstreamRes.ok) {
-      try {
-        const data = await upstreamRes.json();
-        if (data && typeof data.url === 'string') {
-          const parsed = new URL(data.url);
-          if (parsed.host !== url.host || !parsed.searchParams.has('srv')) {
-            parsed.protocol = url.protocol;
-            parsed.host = url.host;
-            if (!parsed.searchParams.has('srv')) {
-              parsed.searchParams.set('srv', String(idx));
-            }
-            const publicUrl = parsed.toString();
-            const svg = await QRCode.toString(publicUrl, { type: 'svg', margin: 1, width: 360 });
-            data.url = publicUrl;
-            data.qr = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-            data.secure = url.protocol === 'https:';
-          }
-        }
-        resHeaders.set('content-type', 'application/json; charset=utf-8');
-        resHeaders.delete('content-length');
-        return new Response(JSON.stringify(data), {
-          status: upstreamRes.status,
-          headers: resHeaders,
-        });
-      } catch (_) {
-        // Fallback to upstream response if JSON parsing fails
-      }
+    // server.js encodes the public host, protocol and server number above
+    // into both the QR image and the join URL. Keep the response intact.
+    const redirect = resHeaders.get('location');
+    if (redirect && redirect.startsWith(targetOrigin + '/')) {
+      resHeaders.set('location', url.origin + redirect.slice(targetOrigin.length));
     }
-
     return new Response(upstreamRes.body, {
       status: upstreamRes.status,
       statusText: upstreamRes.statusText,

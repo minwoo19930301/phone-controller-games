@@ -22,7 +22,8 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeout);
       try {
-        const response = await fetcher(`${server}/api/load`, { signal: controller.signal, credentials: 'omit' });
+        const probe = typeof server === 'number' ? `/api/load?s=${server}` : `${server}/api/load`;
+        const response = await fetcher(probe, { signal: controller.signal, credentials: 'omit' });
         if (!response.ok) return null;
         const body = await response.json();
         if (!Number.isSafeInteger(body.activeRooms) || body.activeRooms < 0) return null;
@@ -43,7 +44,8 @@
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { chooseServer };
   if (!root || !root.document) return;
-  const servers = root.PCG_RENDER_SERVERS;
+  const pages = Number.isSafeInteger(root.PCG_SERVER_COUNT);
+  const servers = pages ? Array.from({ length: root.PCG_SERVER_COUNT }, (_, i) => i) : root.PCG_RENDER_SERVERS;
   if (!Array.isArray(servers) || !servers.length) return;
   // 서버 조회가 NOTICE_AFTER_MS 보다 오래 걸릴 때만 짧은 안내를 보여 줍니다. 조회가 끝나면 바로 넘어갑니다.
   const NOTICE_AFTER_MS = 400;
@@ -64,10 +66,29 @@
   root.document.body.append(overlay);
 
   let selecting = false;
+  let generation = 0;
+  if (pages) {
+    const cancel = root.document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = '취소';
+    cancel.style.cssText = 'margin-top:14px;padding:9px 20px;border:1px solid #ffffff48;border-radius:24px;background:transparent;color:white;cursor:pointer';
+    cancel.addEventListener('click', () => { generation++; selecting = false; hideNotice(); });
+    panel.append(cancel);
+  }
+  async function wake(index, attempt) {
+    const deadline = Date.now() + 65000;
+    while (attempt === generation && Date.now() < deadline) {
+      try {
+        const res = await fetch(`/api/wake?s=${index}`, { cache: 'no-store', signal: AbortSignal.timeout(7000) });
+        if (res.ok && (await res.json()).ready) return;
+      } catch (_) { /* The service is still starting. */ }
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+  }
   let noticeTimer = 0;
   const hideNotice = () => { clearTimeout(noticeTimer); overlay.hidden = true; overlay.style.display = 'none'; };
   root.addEventListener('pageshow', (event) => {
-    if (event.persisted) { selecting = false; hideNotice(); }
+    if (event.persisted) { generation++; selecting = false; hideNotice(); }
   });
   root.document.querySelectorAll('a.card').forEach((card) => {
     card.addEventListener('click', async (event) => {
@@ -75,6 +96,7 @@
       event.preventDefault();
       if (selecting) return;
       selecting = true;
+      const attempt = ++generation;
       noticeTimer = setTimeout(() => { overlay.hidden = false; overlay.style.display = 'grid'; }, NOTICE_AFTER_MS);
       let result;
       try {
@@ -82,9 +104,18 @@
       } catch (_) {
         result = { server: servers[0], fallback: true };
       }
+      if (attempt !== generation) return;
+      if (pages && result.fallback) await wake(result.server, attempt);
+      if (attempt !== generation) return;
       // 이동이 시작되면 안내는 그대로 둡니다(깨어나는 서버는 로딩이 길 수 있습니다). 타이머만 정리합니다.
       clearTimeout(noticeTimer);
-      root.location.assign(new URL(new URL(card.href).pathname, result.server).href);
+      const url = new URL(card.href);
+      if (pages) {
+        url.searchParams.set('srv', result.server);
+        root.location.assign(url.href);
+      } else {
+        root.location.assign(new URL(url.pathname, result.server).href);
+      }
     });
   });
 })(typeof window === 'undefined' ? null : window);

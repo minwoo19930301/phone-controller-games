@@ -19,7 +19,7 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
 
 Sound is on by default, subject to browser autoplay rules. The speaker button affects only the current tab. For silent testing, append `?mute=1` to the display or controller URL. Turning sound off does not remove the audio track from an orchestra recording.
 
-1. **Open on a Big Screen** — Visit the [updated game menu](https://phone-controller-games.onrender.com/) or [server selector](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
+1. **Open on a Big Screen** — Visit the [game menu](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
 2. **Scan the QR Code** — Point your phone camera at the screen QR code to join the room instantly in your mobile browser.
 3. **Play with Motion & Touch** — Your phone sends motion and touch input to the display. Each game card shows its player limit. Up to nine drivers can race together and up to ten musicians can join an orchestra.
 
@@ -189,7 +189,17 @@ npm test         # Runs room, relay, and game physics tests
 
 ## Deployment
 
-- **Game Selector (Cloudflare Pages)**: `npm run build:selector` builds `dist-selector/` for [**phone-controller-games.pages.dev**](https://phone-controller-games.pages.dev/) and probes Render instances via `/api/load` to route players to the least busy server.
+[Cloudflare Pages](https://phone-controller-games.pages.dev/) serves the menu. Its Worker forwards game assets, QR requests and Socket.IO connections to the selected Render instance. The browser probes three servers and opens a game on a server with the fewest active rooms. The QR code includes the server number, so players should scan the code shown on their display.
+
+Build from the repository root. With Wrangler authenticated for the Pages project, publish the generated directory using these commands.
+
+```sh
+npm run build:pages
+wrangler pages deploy dist-selector --project-name=phone-controller-games --branch=main
+```
+
+The alternative `npm run build:selector` creates a static menu linking directly to Render and overwrites the same output directory. Run `build:pages` again before publishing to Pages.
+
 - **Game Servers (Render)**: Configured via `render.yaml` / `render-replica.yaml` (Node 22, auto-deploy on `main`).
 
 

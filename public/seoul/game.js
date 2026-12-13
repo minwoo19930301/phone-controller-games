@@ -9,7 +9,11 @@ import {speaker,soundEnabled} from '/common/sound-output.js'
 const phone=location.pathname.startsWith('/play/'),query=new URLSearchParams(location.search)
 const hasTouch=phone||matchMedia('(pointer:coarse)').matches
 mount(phone)
-const socket=io({autoConnect:false,transports:['websocket','polling'],tryAllTransports:true})
+// A second tab can open a different Pages room and change the shared cookie.
+// Keep this room's server number on socket reconnects and QR requests.
+const srv=/^\d+$/.test(query.get('srv'))?query.get('srv'):null
+const roomKey=srv===null?'seoul-room':'seoul-room-'+srv
+const socket=io({query:srv===null?{}:{srv},autoConnect:false,transports:['websocket','polling'],tryAllTransports:true})
 let seat=0,code=(query.get('room')||'').toUpperCase().trim()
 let roster={seats:[],loaded:[],bots:false,phase:'lobby',round:0}
 let world,drawMap,ready=false,joined=false,loadPromise,latest=null,arena=null,inputs
@@ -76,17 +80,17 @@ function remember(storage,k,v){
 const fresh=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36)
 let token=fresh()
 try{token=remember(localStorage,'pcg-token')||token;remember(localStorage,'pcg-token',token)}catch{}
-if(!phone)try{code=remember(sessionStorage,'seoul-room')||''}catch{}
+if(!phone)try{code=remember(sessionStorage,roomKey)||''}catch{}
 socket.on('connect',()=>{
  socket.emit('join',phone?{role:'controller',room:code,token}:{role:'display',game:'seoul',room:code})
 })
 socket.on('room',async r=>{
  code=r.code;joined=true
- try{remember(sessionStorage,'seoul-room',code)}catch{}
+ try{remember(sessionStorage,roomKey,code)}catch{}
  $('connect').hidden=true;say($('code'),code)
  if(ready)dispatch({type:'loaded'})
  try{
-  const d=await (await fetch('/api/qr?room='+encodeURIComponent(code))).json()
+  const d=await (await fetch('/api/qr?room='+encodeURIComponent(code)+(srv===null?'':'&srv='+srv))).json()
   if(d.qr)$('qr').src=d.qr
  }catch{notice('QR 코드 대신 방 코드를 입력해 주세요.')}
 })

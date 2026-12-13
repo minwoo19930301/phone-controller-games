@@ -58,13 +58,13 @@ test('with many servers only a random few are asked, and the fallback is one of 
   assert.equal(`${fallback.server}/api/load`, asked[0]);
 });
 
-function makePage(fetcher) {
+function makePage(fetcher, pages = false) {
   let click, navigated;
   let nextTimer = 0;
   const timers = new Map();
   const fakeSetTimeout = (handler, ms) => { const id = ++nextTimer; timers.set(id, { handler, ms }); return id; };
   const fakeClearTimeout = (id) => timers.delete(id);
-  const card = { href: `${servers[0]}/golf/`, addEventListener: (_, handler) => { click = handler; } };
+  const card = { href: pages ? "https://games.example/seoul/?srv=0" : `${servers[0]}/golf/`, addEventListener: (_, handler) => { click = handler; } };
   const elements = [];
   function makeElement(tag) {
     const element = { tag, style: {}, children: [], events: {}, setAttribute() {},
@@ -76,7 +76,8 @@ function makePage(fetcher) {
     return element;
   }
   const window = {
-    PCG_RENDER_SERVERS: servers,
+    PCG_RENDER_SERVERS: pages ? undefined : servers,
+    PCG_SERVER_COUNT: pages ? servers.length : undefined,
     document: { createElement: makeElement, body: { append() {} }, querySelectorAll: () => [card] },
     location: { assign: (url) => { navigated = url; } },
     addEventListener() {}
@@ -144,4 +145,39 @@ test('the lookup keeps its 1.8 s timeout (sleeping servers fall back after it)',
   for (const entry of lookupTimers) entry.handler();
   await pending;
   assert.equal(page.navigated, `${servers[0]}/golf/`);
+});
+
+test('Pages keeps the selected server number on the game URL and probes the same origin', async () => {
+  const asked = [];
+  const page = makePage(async url => {
+    asked.push(url);
+    return response(url === '/api/load?s=1' ? 0 : 1);
+  }, true);
+  await page.click({button: 0, preventDefault() {}});
+  assert.deepEqual(asked.sort(), ['/api/load?s=0', '/api/load?s=1', '/api/load?s=2']);
+  assert.equal(page.navigated, 'https://games.example/seoul/?srv=1');
+});
+
+test('Pages passes game modules, QR and socket connections to the room instance', async t => {
+  const source = fs.readFileSync(require.resolve('./pages-worker.js'), 'utf8')
+    .replace('__PCG_RENDER_SERVERS__', JSON.stringify(servers));
+  const { default: worker } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  const proxy = t.mock.method(globalThis, 'fetch', async () => new Response('backend'));
+  const env = { ASSETS: { fetch: () => new Response('menu') } };
+  const send = (path, cookie = '') => worker.fetch(new Request('https://games.example' + path, { headers: { cookie } }), env);
+  for (const path of ['/', '/common/touch.css', '/previews/seoul.jpg', '/vendor/anton/index.css']) {
+    assert.equal(await (await send(path)).text(), 'menu');
+  }
+  assert.equal(proxy.mock.callCount(), 0);
+  const html = await send('/seoul/?srv=2', 'pcg_srv=0');
+  const cookie = html.headers.get('set-cookie').split(';')[0];
+  assert.equal(cookie, 'pcg_srv=2');
+  for (const path of ['/common/sound-output.js', '/vendor/three/three.module.min.js', '/api/qr?room=ABCD', '/socket.io/?transport=polling']) {
+    assert.equal(await (await send(path, cookie)).text(), 'backend');
+    const req = proxy.mock.calls.at(-1).arguments[0];
+    assert.equal(req.url, servers[2] + path);
+    assert.equal(req.headers.get('x-pcg-host'), 'games.example');
+    assert.equal(req.headers.get('x-pcg-proto'), 'https');
+    assert.equal(req.headers.get('x-pcg-srv'), '2');
+  }
 });

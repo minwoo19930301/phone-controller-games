@@ -4,6 +4,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, 'dist-selector');
+const pages = process.argv.includes('--pages');
 // 무료 Render 서버 20대(워크스페이스 셋에 나눠 둠). 선택창은 고를 때마다 이 중 3대만 골라 방 수를 묻습니다.
 const defaultServers = [
   'https://phone-controller-games.onrender.com',
@@ -24,16 +25,17 @@ const servers = [...new Set(configured.split(',').map((s) => {
 if (!servers.length) throw new Error('At least one Render server is required');
 
 const source = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
-// Keep links usable when JavaScript is disabled. The chosen Render origin then
-// serves the game, its QR code, and its sockets for the whole room lifetime.
+// Non-scripted links stay on server zero. On Pages the Worker forwards
+// the game, QR request and socket to the same server.
 let count = 0;
 const html = source.replace(/(<a class="card [^"]+" href=")\/(\w+)\/("\s*>)/g, (_, before, game, after) => {
   count++;
-  return `${before}${servers[0]}/${game}/${after}`;
+  return pages ? `${before}/${game}/?srv=0${after}` : `${before}${servers[0]}/${game}/${after}`;
 });
 if (!count) throw new Error('No game cards found in public/index.html');
 const config = JSON.stringify(servers).replace(/</g, '\\u003c');
-const router = `<script>window.PCG_RENDER_SERVERS = ${config};</script>\n<script src="/selector-router.js" defer></script>\n`;
+const settings = pages ? `window.PCG_SERVER_COUNT = ${servers.length}` : `window.PCG_RENDER_SERVERS = ${config}`;
+const router = `<script>${settings};</script>\n<script src="/selector-router.js" defer></script>\n`;
 if (!html.includes('</body>')) throw new Error('Selection page is missing </body>');
 
 fs.rmSync(output, { recursive: true, force: true });
@@ -53,4 +55,10 @@ fs.mkdirSync(path.join(fontRoot, 'pretendard/variable'), { recursive: true });
 fs.cpSync(path.join(root, 'node_modules/pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'), path.join(fontRoot, 'pretendard/variable/pretendardvariable-dynamic-subset.css'));
 fs.cpSync(path.join(root, 'node_modules/pretendard/dist/web/variable/woff2-dynamic-subset'), path.join(fontRoot, 'pretendard/variable/woff2-dynamic-subset'), { recursive: true });
 fs.cpSync(path.join(root, 'node_modules/@fontsource/anton'), path.join(fontRoot, 'anton'), { recursive: true });
+if (pages) {
+  const worker = fs.readFileSync(path.join(__dirname, 'pages-worker.js'), 'utf8');
+  fs.writeFileSync(path.join(output, '_worker.js'), worker.replace('__PCG_RENDER_SERVERS__', () => config));
+  // No SPA fallback. A missing JS module must never receive the selector HTML.
+  fs.writeFileSync(path.join(output, '404.html'), '<!doctype html><title>404</title><a href="/">게임 목록</a>');
+}
 console.log(`Built ${count} game cards for ${servers.length} configured server(s).`);
