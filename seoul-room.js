@@ -4,13 +4,16 @@ const plan = require('./public/seoul/plan.json');
 const actions = new Set(['car','heal','take','drop']);
 const axis = v => typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
 const warmup = 3;
+const avatarCount = 14;
 function arenaRoom(room, io, onPhase) {
   let sim, interval, keyboard = false, bots = true, round = 0, staticMap, frame, lootKey, startTime, stepped;
   const loaded = new Set(), inputs = new Map();
+  // Keep one choice per seat across reconnects and rematches, including AI seats.
+  const avatars = Array.from({length:10}, (_, i) => i);
   const all = () => io.to(room.code + ':display').to(room.code + ':controllers');
   const seats = () => [...room.slots.values()].filter(e => e.connected).map(e => e.slot).sort((a,b)=>a-b);
   function status(out = all()) {
-    out.emit('arena:roster', { seats:seats(), loaded:[...loaded], bots, keyboard, round, phase:room.lastState.phase });
+    out.emit('arena:roster', { seats:seats(), loaded:[...loaded], avatars:[...avatars], bots, keyboard, round, phase:room.lastState.phase });
   }
   function stop() {
     clearInterval(interval);
@@ -19,6 +22,7 @@ function arenaRoom(room, io, onPhase) {
   }
   function publish(full = false) {
     const {cover, loot, ...data} = sim.snapshot();
+    for (const player of data.players) player.avatar = avatars[player.slot - 1];
     const key = JSON.stringify(loot);
     if (full || key !== lootKey) {
       staticMap = {round, cover, loot};
@@ -101,6 +105,28 @@ function arenaRoom(room, io, onPhase) {
     if (display ? room.displayId !== socket.id : !seat || room.slots.get(seat)?.socketId !== socket.id) return;
     if (data.type === 'loaded') { loaded.add(seat); status(); return; }
     if (!loaded.has(seat)) return;
+    if (data.type === 'avatar') {
+      if (room.lastState.phase !== 'lobby' || (display && seats().length)) return;
+      const index = display ? 0 : seat - 1;
+      let {avatar,direction} = data;
+      // Resolve each tap here, even if the phone has not received the last
+      // roster yet. Reserved seats are skipped until their grace period ends.
+      if (direction === -1 || direction === 1) {
+        avatar = avatars[index];
+        do {
+          avatar = (avatar + direction + avatarCount) % avatarCount;
+        } while (room.slots.has(avatars.indexOf(avatar) + 1));
+      }
+      if (!Number.isInteger(avatar) || avatar < 0 || avatar >= avatarCount || avatar === avatars[index]) return;
+      const owner = avatars.indexOf(avatar);
+      // A disconnected phone still owns its seat during the reconnect grace period.
+      if (owner >= 0 && room.slots.has(owner + 1)) {
+        return socket.emit('arena:notice', '다른 참가자가 고른 캐릭터예요.');
+      }
+      if (owner >= 0) avatars[owner] = avatars[index];
+      avatars[index] = avatar;
+      return status();
+    }
     if (display || seat === seats()[0]) {
       if (data.type === 'start') return start(socket);
       if (data.type === 'lobby' && (display || room.lastState.phase === 'over' || (!keyboard && frame?.players.length === 1))) return lobby();

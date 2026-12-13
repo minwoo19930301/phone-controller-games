@@ -42,6 +42,11 @@ export function mount(phone){
    <p id="joinInfo"></p>
    <button id="tutorial">조작법과 경기 규칙 ↗</button>
   </article>
+  <div id="cast" hidden role="group" aria-label="캐릭터 선택">
+   <button id="prevHood" aria-label="이전 캐릭터">${icon('next')}</button>
+   <div aria-live="polite"><small id="hoodIndex"></small><b id="hoodName"></b></div>
+   <button id="nextHood" aria-label="다음 캐릭터">${icon('next')}</button>
+  </div>
   <aside id="join" ${phone?'hidden':''}>
    <div id="paper"><img alt="참가 QR 코드" id="qr"><b id="code">----</b></div>
    <div><strong>휴대폰으로 참가</strong><div>QR을 찍으면 내 시점으로<br>플레이할 수 있어요.</div><small>1–10 PLAYERS</small></div>

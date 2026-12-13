@@ -143,3 +143,21 @@ dl{display:grid;grid-template-columns:1fr 2.2fr;gap:12px}dt{color:var(--lime);fo
 #hud.on-air #clock{pointer-events:none}
 @media(max-width:850px){#air .anchor{font-size:11px;width:24px;line-height:15px;margin:-8px 0 0 -12px}#air .pov i{width:14px;height:14px;margin-top:-7px}#extras{right:7px;bottom:6px;font-size:10px;margin-right:52px}}
 @media(max-width:560px){#switch button{gap:3px;padding:0 6px}#switch button svg{display:none}}
+#cast{position:absolute;left:64%;bottom:12%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:4px;background:var(--panel);border:1px solid #ffffff42;box-shadow:0 4px 22px #0003;border-radius:12px;text-align:center;font-size:clamp(14px,1.25vw,22px)}
+#cast button{background:#ffffff0e;width:max(42px,2.8em);height:max(42px,2.8em);padding:0;border-radius:8px}
+#prevHood svg{transform:rotate(180deg)}
+#cast div{min-width:5.5em;display:grid;gap:2px}
+#cast small{font-size:.65em;color:var(--lime);white-space:pre;font-variant-numeric:tabular-nums}
+#cast b{font-size:1.1em}
+body:not(.phone) #cast{left:60%;bottom:10%}
+@media(min-aspect-ratio:1/1) and (max-width:1149px){
+ #join>div+div{display:none}
+ #join{padding:.7em}
+ #join:after{content:"휴대폰 참가";font-size:11px;color:white;writing-mode:vertical-rl;letter-spacing:.1em}
+}
+@media(min-aspect-ratio:1/1) and (max-width:790px){
+ #join:after{display:none}
+ body:not(.phone) #cast{left:58%}
+}
+@media(max-aspect-ratio:1/1){body:not(.phone) #cast{left:56%;bottom:26%}}
+.landscape #lobby #cast{left:64%;bottom:9%;font-size:clamp(13px,calc(var(--sh)*.037),20px)}

@@ -94,7 +94,7 @@ socket.on('assigned',p=>{
  if(p.game!=='seoul'){socket.disconnect();connection('다른 게임의 방이에요','광화문 중계 화면의 방 코드를 입력하세요.',true);return}
  misses=0;seat=p.slot;joined=true;$('connect').hidden=true
  fitScreen()
- if(ready){world.preview(seat);dispatch({type:'loaded'})}
+ if(ready)dispatch({type:'loaded'})
  boot()
 })
 socket.on('disconnect',()=>{joined=false;inputs.reset();connection('다시 연결 중','연결되면 같은 자리로 돌아갑니다.')})
@@ -112,13 +112,24 @@ for(const [event,label] of Object.entries({no_room:'방을 찾을 수 없어요'
 socket.on('room_closing',()=>notice('방 이용 시간이 곧 끝납니다.'))
 socket.on('display_status',m=>{if(!m.connected)notice('중계 화면이 다시 연결될 때까지 기다리고 있어요.')})
 socket.on('arena:notice',notice)
+const selectedHood=()=>roster.avatars?.[(seat||1)-1]??((seat||1)-1)
+function changeHood(direction){
+ dispatch({type:'avatar',direction})
+}
+$('prevHood').onclick=()=>changeHood(-1)
+$('nextHood').onclick=()=>changeHood(1)
 function refreshLobby(){
  const {seats,loaded,bots}=roster
  const connected=seats.filter(n=>loaded.includes(n)).length
  const waiting=connected!==seats.length||!loaded.includes(0)
  $('joinLine').hidden=!ready;$('load').hidden=ready;$('choice').hidden=!ready||!manager()
  $('start').disabled=$('again').disabled=waiting||!joined
- say($('count'),phone?seat+'P '+(hoodNames[seat-1]||'')+'   ·   '+code:'참가 '+seats.length+' / 10')
+ const selected=selectedHood()
+ if(ready&&roster.phase==='lobby')world.preview(seat||seats[0]||1,roster.avatars)
+ $('cast').hidden=!ready||!roster.avatars||(!phone&&seats.length>0)
+ say($('hoodName'),hoodNames[selected])
+ say($('hoodIndex'),'캐릭터  '+String(selected+1).padStart(2,'0')+' / '+hoodNames.length)
+ say($('count'),phone?seat+'P '+hoodNames[selected]+'   ·   '+code:'참가 '+seats.length+' / 10')
  say($('wait'),waiting?'접속 준비 중':seats.length?'준비 완료  '+connected+'명':'혼자서도 시작 가능')
  $('runners').innerHTML=Array.from({length:10},(_,i)=>'<b style="--p:'+colors[i]+'" class="'+(seats.includes(i+1)?loaded.includes(i+1)?'in':'loading':'')+'">'+(i+1)+'</b>').join('')
  $('bots').setAttribute('aria-pressed',String(bots));say($('bots'),bots?'AI 채우기 켜짐':'AI 채우기 꺼짐')
@@ -238,7 +249,6 @@ const clampStep=dt=>Math.max(.001,Math.min(.1,dt))
 function boot(){
  return loadPromise??=(async()=>{
   world=await createView(n=>document.querySelector('progress').value=n)
-  if(phone&&seat)world.preview(seat)
   drawMap=radar(world.plan)
   if(arena)world.setMap(arena)
   ready=true;refreshLobby()

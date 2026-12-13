@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {makeHoodGirl} from './hoods.js'
+import {makeHoodGirl,loadHoods} from './hoods.js'
 import {createBroadcast} from './broadcast.js'
 import {init} from './world.js'
 import {cityLife} from './life.js'
@@ -12,8 +12,8 @@ import {createGrip,createFirstPerson} from './grip.js'
 import {createStride} from './stride.js'
 import {colors,$} from './shell.js'
 
-const preview=slot=>({
- players:[[21.13,88.55,3.0],[19.8,87.45,2.94],[21.97,87.12,3.47]].map(([x,z,a],i)=>({slot:(slot-1+i)%10+1,x,z,a,face:a,speed:0,alive:true})),
+const preview=(slot,avatars)=>({
+ players:[[21.13,88.55,3.0],[20.19,87.45,2.94],[21.97,87.12,3.47]].map(([x,z,a],i)=>({slot:(slot-1+i)%10+1,avatar:avatars?.[(slot-1+i)%10],x,z,a,face:a,speed:0,alive:true})),
  cars:[{id:1,x:18.3,z:86.4,speed:0,a:1.02}],
  time:0,round:-1
 })
@@ -26,10 +26,9 @@ function badge(n,color){
  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace
  return new T.Sprite(new T.SpriteMaterial({map,fog:false,depthWrite:false,toneMapped:false}))
 }
-function runner(w,n){
+function runner(w,n,cast){
  const color=colors[n-1]
- const human=makeHoodGirl(n)
- human.root.traverse(m=>{if(m.isMesh)m.castShadow=true})
+ const human=makeHoodGirl(n,cast)
  const root=new T.Group(),flag=badge(n,color),shade=w.contact(1.4,1.22)
  root.add(human.root,shade,flag);w.scene.add(root)
  const stride=createStride(human),hold=createGrip(human)
@@ -51,7 +50,7 @@ function runner(w,n){
  return {root,human,flag,locator,update}
 }
 export async function createView(progress){
- const [w]=await Promise.all([init($('city'),progress),loadRelics()])
+ const [w,,cast]=await Promise.all([init($('city'),progress),loadRelics(),loadHoods()])
  let lobby=preview(1)
  const origins=new Map(),hands=createFirstPerson(),feedHands=[]
  const {renderer:r,camera:c,scene}=w
@@ -80,9 +79,10 @@ export async function createView(progress){
   const tiny=c.aspect<1,car=p?.car
   if(kind==='lobby'){
    const delta=Math.sin(elapsed*.21)
-   c.fov=tiny?71:43
-   c.position.set(22.53+.37*delta,1.18+.095*Math.sin(elapsed*.25),92.45+delta*.19)
-   c.lookAt(tiny?19.7:16.1,tiny?2.92:1.24,80)
+   c.fov=tiny?67:37
+   c.position.set(21.5+.24*delta,1.38+.035*Math.sin(elapsed*.25),91.29+delta*.07)
+   c.lookAt(21.13,tiny?1.86:1.19,88.55)
+   if(!tiny)c.rotateY(Math.atan(Math.min(.54,c.aspect*.267)*Math.tan(c.fov*Math.PI/360)))
   }else if(kind==='drone'){
    const v=p.zone
    const reach=clamp(v.r+25,66,342)
@@ -137,7 +137,7 @@ export async function createView(progress){
   const near=(p,d)=>!active||live||mode==='drone'||focus.some(q=>dist(q,p)<d)
   for(const raw of data.players){
    const id=raw.slot
-   const a=drivers[id]??=runner(w,id)
+   const a=drivers[id]??=runner(w,id,cast)
    const p=smooth(people.get(id),raw,dt,cut,data.time)
    if((mode==='solo'||live&&data.keyboard)&&id===cells[0]?.slot&&!p.car&&Number.isFinite(heading))p.a=heading
    people.set(id,p)
@@ -212,5 +212,5 @@ export async function createView(progress){
    broadcast.composite(paint)
   }
  }
- return {draw,setMap,resize,preview:slot=>{lobby=preview(slot)},light:()=>changeLight(phase+1),plan:w.plan}
+ return {draw,setMap,resize,preview:(slot,avatars)=>{lobby=preview(slot,avatars)},light:()=>changeLight(phase+1),plan:w.plan}
 }

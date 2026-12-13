@@ -93,7 +93,7 @@ function decorate(entry,b,p,anchor,selected,data){
  button.classList.toggle('mini',w<115)
  button.setAttribute('aria-pressed',String(selected))
  button.title=selected?'전체 중계로 돌아가기':p.slot+'P 따라가기'
- label(entry.name,(p.bot?'AI '+p.slot:p.slot+'P')+'  '+hoodNames[p.slot-1])
+ label(entry.name,(p.bot?'AI '+p.slot:p.slot+'P')+'  '+hoodNames[p.avatar??(p.slot-1)])
  label(entry.hp,p.hp+' HP')
  label(entry.action,activity(p,data,entry))
  entry.meter.style.width=p.hp*.88+'%'

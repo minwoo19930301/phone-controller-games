@@ -17,6 +17,7 @@ export function createGrip(human){
   current=type
   relic?.dispose()
   relic=type?makeRelic(type):null
+  human.grips=relic?{R:right,L:relic.offhand?left:null}:null
   if(relic)pivot.add(relic.root)
   if(relic?.offhand)left.position.copy(relic.offhand)
   human.ik('armR',relic?right:null,[-.6,-.94,-.8]).hand('R',relic?'grip':null)
@@ -35,7 +36,7 @@ export function createGrip(human){
   const sway=Math.sin(t*(2.55+fast*7))*.007
   const two=!!relic.offhand
   pivot.position.set((two?-.104:-.269)+sway,(1.19+.112*weight-.115*fast+sway*1.3)*k,
-   (two?.235:.383)+.067*weight-.045*flash)
+   (two?.199:.374)+.067*weight-.045*flash)
   pivot.rotation.set(.13+.28*fast-.19*weight-.105*flash,(two?.31:.09)-.06*weight,-.11+.076*weight+sway)
   relic.update(t,flash)
   return relic.root.localToWorld(tip.copy(relic.tip))

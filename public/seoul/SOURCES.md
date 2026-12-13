@@ -86,6 +86,20 @@ blender -b -P scripts/seoul/coupe.py
 ## 배틀로얄의 표현
 
 - [외벽 재질과 전시물](./facades/CREDITS.md)에 석재, 금속, 유리 표현과 원본 자료를 기록했습니다. 건물 윤곽을 바탕으로 만든 외벽과 상점 내부는 게임용으로 재구성했습니다.
-- 선수의 동물 후드, 얼굴, 머리카락, 가방과 꼬리는 이 게임을 위해 [Three.js로 제작한 캐릭터 10종](./hoods.js)입니다. [공용 인물 모델](../orchestra/CREDITS.md)의 뼈대에 연결해 보행과 손동작을 표현합니다. 배경의 보행자는 별도 모델입니다.
+- 선수는 아래 동물 후드 캐릭터 14종 중 하나를 선택할 수 있습니다. 배경의 보행자는 [공용 인물 모델](../orchestra/CREDITS.md)을 사용합니다.
 - 중계 화면은 각 참가자의 위치와 시선 방향을 받아 1인칭 화면을 그립니다. 휴대폰 화면이나 전면 카메라 영상은 전송하지 않습니다. 멀리서도 참가자를 알아볼 수 있도록 넓은 중계 구도에서는 캐릭터와 탑승 차량을 확대해 표시합니다.
 - 아이템, 장애물, 주차된 경기 차량, 구역 경계와 출발 지점은 이 게임의 경기 규칙에 맞춰 배치했습니다.
+
+## 동물 후드 캐릭터
+
+[Animal Hood Girl VTuber](https://github.com/flam-ing/animal-hood-girl-vtuber/tree/722d97162d9e0deb3469cdc2257b3ce4b8d78ae8)의 VRM 14개와 각 모델에 맞춘 후드, 귀, 손목 장식 등을 사용했습니다. 원본 프로젝트가 밝힌 기반 모델은 pixiv VRoid의 Sendagaya Shino입니다. 각 VRM의 메타데이터에는 `licenseName: CC0`가 기록되어 있습니다. 각 본체 GLB의 `asset.extras`에 원본 VRM의 SHA-256을 보관합니다.
+
+[아바타 로더](./hoods.js)는 원본 머리색과 눈매를 적용하고 눈 깜빡임과 달릴 때의 표정을 조절합니다. [보행 및 손동작 변환](./retarget.js)은 각 모델의 관절 길이에 맞춰 자세를 풉니다. 휴대폰에서 사용할 수 있게 텍스처 해상도와 표정 수를 줄이고 게임용 셀 셰이딩을 적용했습니다. 동물 장식은 뼈대에 부착하고 꼬리는 주행 자세에 맞춰 조정했습니다. 원본 앱의 카메라 추적과 리액션 효과는 포함하지 않습니다.
+
+원본 프로젝트를 위 버전으로 `.work/vrm/upstream`에 체크아웃한 뒤 Node.js 24와 cwebp가 있는 환경에서 아래 명령을 실행하면 모델을 다시 만들 수 있습니다. 배포 서버에서는 변환된 GLB만 사용합니다.
+
+```sh
+npm install --prefix .work/vrm/costumes --no-save --ignore-scripts three@0.185.1 typescript@5.9.3 meshoptimizer@0.20.0 @pixiv/three-vrm@3.5.5
+node scripts/seoul/bake-avatars.cjs .work/vrm/upstream .work/vrm/costumes
+node scripts/seoul/bake-costumes.mjs .work/vrm/upstream
+```
