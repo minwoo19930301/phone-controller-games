@@ -26,6 +26,8 @@ export class Road{
 }
 export class Drive{
  constructor(road,assist=true){
+  Object.assign(this,{item:'',autoDelay:0,boost:0,shield:0,slow:0,effect:'',blocked:0,pulse:0,pickup:0,
+   drifting:false,charge:0,slip:0,driftBoost:0})
   Object.assign(this,{road,assist,d:-11,offset:3.94,steer:0,heading:0,speed:0,gear:1,rpm:3600,brake:0,throttle:0,kerb:false,grass:false,lateral:0,roll:0,spin:0,shift:0,clock:0,lap:1,invalid:false,last:0,feedback:'',hold:0,sector:1,splits:[],stiffness:0})
  }
  step(dt,gas,brake,turn,demo=false){
@@ -36,18 +38,42 @@ export class Drive{
   const grip=(16.2+.0046*v2)*(this.grass?.43:this.kerb?.9:1)
   const target=this.road.at(this.d+v*.19).target
   if(demo){turn=0;gas=1;brake=0}
-  if(assisted&&v>target-.5&&gas){
+  // The pedal initiates oversteer only on a deliberate turn, never from automatic braking.
+  // Heading is the velocity vector. Slip is the angle of the chassis relative to it.
+  this.boost=Math.max(0,this.boost-dt);this.driftBoost=Math.max(0,this.driftBoost-dt)
+  this.shield=Math.max(0,this.shield-dt);this.slow=Math.max(0,this.slow-dt)
+  this.blocked=Math.max(0,this.blocked-dt)
+  this.pickup=Math.max(0,this.pickup-dt);this.pulse=Math.max(0,this.pulse-dt)
+  const active=this.drifting
+  this.drifting=!!brake&&!demo&&!this.grass&&v>(active?8:12)&&Math.abs(turn)>(active?.17:.32)
+  if(this.drifting){
+   brake=.14
+   this.charge=Math.min(1,this.charge+dt*(.56+.59*Math.abs(turn)))
+  }else{
+   if(active&&!brake&&!this.grass&&v>=8&&this.charge>=.36&&!this.slow){
+    this.driftBoost=.3+this.charge*1.06
+    this.boost=Math.max(this.boost,this.driftBoost)
+   }
+   this.charge=0
+  }
+  this.slip=mix(this.slip,this.drifting?turn*(.26+.115*this.charge):0,1-Math.exp(-dt*(this.drifting?9:6)))
+  const boosted=this.boost>0&&!brake&&!this.slow&&!this.grass
+  if(boosted)gas=1
+  if(assisted&&v>target-.5&&(gas||this.drifting)){
    gas*=clamp(target-v,0,1)
    brake=Math.max(brake,clamp((v-target+.42)*.73,0,1))
   }
   this.throttle=mix(this.throttle,brake?0:gas,dt*12);this.brake=mix(this.brake,brake,dt*17)
   this.shift-=dt
-  const accel=this.throttle*Math.min(13.5,880/Math.max(v,30))*(this.shift>0?.22:1)-(.49+.00104*v2+(1-this.throttle)*2.6)-this.brake*(24+.00395*v2)-9.81*Math.sin(f.pitch)-(this.grass?4+v*.34:this.kerb?1.3:0)
-  this.speed=clamp(v+accel*dt,0,95)
+  const surge=boosted&&(!assisted||v<target-2||target>=92)?10.8:0
+  const drag=this.slow>0?Math.min(11,v*.53):0
+  const accel=surge-drag+this.throttle*Math.min(13.5,880/Math.max(v,30))*(this.shift>0?.22:1)-(.49+.00104*v2+(1-this.throttle)*2.6)-this.brake*(24+.00395*v2)-9.81*Math.sin(f.pitch)-(this.grass?4+v*.34:this.kerb?1.3:0)
+  this.speed=clamp(v+accel*dt,0,boosted?103:Math.max(95,v-6*dt))
   this.stiffness+=((turn-this.steer)*240-29*this.stiffness)*dt;this.steer+=this.stiffness*dt
   const maxAccel=Math.min(grip,v2*.132),sideSpeed=v*Math.sin(this.heading)
   const help=assisted?f.k*v2*(demo?1:.86)-this.offset*(demo?2.75:1.35):0
-  const req=help+this.steer*maxAccel*(assisted?.9:1.22)-sideSpeed*(2.3+v*.024)
+  // Rear tyres lose lateral damping while sliding. Countersteering recovers grip smoothly.
+  const req=help+(this.steer+this.slip*.53)*maxAccel*(assisted?.9:1.22)-sideSpeed*(2.3+v*.024)*(this.drifting?.72:1)
   const a=clamp(req,-maxAccel,maxAccel)
   this.lateral=mix(this.lateral,a,dt*9)
   let ds=this.speed*Math.cos(this.heading)*dt/Math.max(.6,1-f.k*this.offset)

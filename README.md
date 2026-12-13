@@ -87,7 +87,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
     <td width="50%" valign="top">
       <img src="public/previews/kart.jpg" alt="Kart Game" width="100%"><br>
       <strong>Kart Game</strong> (<code>/kart/</code>) • 1–9P<br>
-      Race an original open-wheel car around Spielberg. Tilt to steer, use the pedals and switch between three cameras. Try the keyboard or a demonstration lap from the lobby.
+      Use turbo, shields, bubbles and pulses in the item race. Steer while braking into a drift, then release the brake for a charged boost.
     </td>
   </tr>
   <tr>
@@ -157,9 +157,9 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
       5-v-5 football in a 3D stadium: pick a team and a position, steer with a virtual stick, tap to pass and hold to shoot harder; CPU teammates fill the empty places and slow-motion goal replays play on the big screen.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/seoul.jpg" alt="Gwanghwamun Drive" width="100%"><br>
-      <strong><a href="https://phone-controller-games.onrender.com/seoul/">Gwanghwamun Drive</a></strong> (<code>/seoul/</code>) • 1–4P<br>
-      Explore central Seoul by car and on foot. Visit Gwanghwamun and the two statues, then drive back to Sejong-daero in a timed tour.
+      <img src="public/previews/seoul.jpg" alt="Gwanghwamun Royale" width="100%"><br>
+      <strong><a href="https://phone-controller-games.onrender.com/seoul/">Gwanghwamun Royale</a></strong> (<code>/seoul/</code>) • 1–10P<br>
+      Scan the room QR for a personal 3D view. Collect abilities, take over parked cars, and outlast the shrinking zone. The big screen broadcasts up to ten viewpoints.
     </td>
   </tr>
 </table>
@@ -168,7 +168,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
 
 ## Architecture
 
-- **Relay Server (`server.js`)**: Lightweight Node.js + WebSocket server managing 4-letter room codes, 15s reconnect grace windows, QR join URLs, and volatile motion event relaying (all game physics & judgment run client-side).
+- **Relay Server (`server.js`)**: Lightweight Node.js + WebSocket server managing 4-letter room codes, 15s reconnect grace windows, QR join URLs, and volatile motion event relaying (most games run on the display, with Seoul match state simulated on the server).
 - **Big Screen & Phone Views (`public/<game>/` & `public/play/<game>/`)**: Built with bundled `three` (3D rendering) and local fonts — zero external CDN dependencies.
 - **Latency Compensation**: Both screens and phones measure RTT every 1.5s so swing/hit timestamps are normalized (`arrival - phoneRTT/2 - screenRTT/2 - sensorDelay`) without clock sync.
 
@@ -195,13 +195,17 @@ npm test         # Runs room, relay, and game physics tests
 
 ### Kart Game and scenery
 
-The original APEX 27, circuit meshes and trackside architecture were built in Blender. The game uses Three.js and the existing `kart` room type. Use the phone in landscape, or start on the keyboard with the arrow keys or WASD. C cycles the camera and Escape returns to the lobby. Easy mode accelerates automatically. Use `/kart/?laps=3` for three laps. The default is one lap.
+The original APEX 27, circuit meshes and trackside architecture were built in Blender. The game uses Three.js and the existing `kart` room type. Use the phone in landscape, or start on the keyboard with the arrow keys or WASD. C cycles the camera and Escape returns to the lobby. Easy mode accelerates automatically. Item race is the default. Pick the item tile on the phone or press X on a keyboard. Hold the brake while steering at speed and release it after the drift gauge fills. The desktop brake is Space. Choose `?session=items`, `?session=race` or `?session=time` for an item race, regular race or time trial. Use `/kart/?laps=3` for three laps. The default is one lap.
 
 The course uses a reference layout and estimated elevations. It is an unofficial recreation of the location. The drawings and tabletop cards can be rendered with `blender -b -P scripts/render-tabletops.py`. The outdoor scenes share landscape scans and tree renders. See the asset notes for [the circuit](public/kart/Credits.txt), [golf](public/golf/nature/CREDITS.md), [the concert hall](public/orchestra/CREDITS.md), [the restaurant](public/burger/finish/CREDITS.md) and [the photo studio](public/photobooth/CREDITS.md).
 
 
-### Gwanghwamun Drive
+### Gwanghwamun Royale
 
-Use WASD or the arrow keys to drive or walk. Stop and press E to exit or board the car. Hold Shift to run, Space to brake, and drag to look around. C changes cameras, M toggles the tour, R returns you to the start and L cycles the time of day. Scan the QR code with up to four phones for independent split-screen play.
+Open [the broadcast screen](https://phone-controller-games.onrender.com/seoul/) on a TV or computer, then scan its QR code or enter the four-character room code at [/play/seoul/](https://phone-controller-games.onrender.com/play/seoul/). The display or the first phone can start when everyone has loaded. Phones joining mid-round can spectate until the next round. The display can follow a player, rotate through the field, show all viewpoints, or use an aerial view. The fullscreen button works in browsers with the Fullscreen API.
 
-The gate, statues and sports coupe are original Blender models. The map uses © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), elevation tiles and published measurements. Street grades, traffic and many building heights are approximations. Lighting uses a solar position calculation with an optional current-time mode. See the [data and model notes](public/seoul/SOURCES.md).
+Each participant starts empty-handed with 100 HP. Move near a glowing case to pick it up. Swap abilities, use a health pack, collect a shield or take a stationary car. Stay within the closing circle. Players at zero HP spectate until the last survivor wins. On the phone use the left stick to move and swipe on the right to turn. Hold the large button to tag or brake. Turn AI fill off for a friends-only round or solo practice.
+
+Without phones, play using WASD, Shift to run, mouse drag or left/right arrows to turn, Space to tag or brake, E to collect, G to drop, H to heal and F to get in or out of a car. C switches cameras and L changes the lighting.
+
+The room runs a 30 Hz simulation on the server. Each display or phone renders the shared positions locally. The gate, statues, sports coupe, heads and accessories were built in Blender. The map uses © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), elevation tiles and published measurements. Street grades, façades and many building heights are approximations. See the [map notes](public/seoul/SOURCES.md), [building materials](public/seoul/facades/CREDITS.md) and [cast notes](public/orchestra/CREDITS.md).

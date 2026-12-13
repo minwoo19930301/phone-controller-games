@@ -63,3 +63,115 @@ test('1~9명 분할 화면에서 잔여 공간은 순위표로 채우고 칸은 
     });
   }
 });
+
+const { ITEMS, gates, column, prize, collect, activate, updatePatches } = await moduleOf('items.js');
+function carAt(d, offset = 0, speed = 34) {
+  return Object.assign(new Drive(road), { d, offset, speed });
+}
+
+test('직진 제동은 감속하고 조향 제동은 양쪽으로 미끄러진 뒤 페달을 떼면 가속한다', () => {
+  const stop = carAt(22), slow = carAt(22, 0, 8);
+  const left = carAt(22), right = carAt(22);
+  for (let i = 0; i < 85; ++i) {
+    stop.step(tick, 0, 1, 0);
+    slow.step(tick, 0, 1, .8);
+    left.step(tick, 0, 1, -.8);
+    right.step(tick, 0, 1, .8);
+  }
+  assert.ok(stop.speed < 15 && !stop.charge && !stop.slip);
+  assert.ok(!slow.drifting && !slow.charge);
+  assert.ok(left.speed > stop.speed && left.offset < -1 && right.offset > 1);
+  assert.ok(left.drifting && left.slip < -.22 && right.slip > .22 && right.charge > .65);
+  const control = Object.assign(carAt(right.d), right, { drifting: false, charge: 0 });
+  for (let i = 0; i < 60; i++) {
+    right.step(tick, 1, 0, 0);
+    control.step(tick, 1, 0, 0);
+  }
+  assert.ok(!right.drifting && right.driftBoost > 0 && right.charge === 0);
+  assert.ok(right.speed > control.speed + 3 && right.slip < .025);
+  for (let i = 0; i < 150; i++) right.step(tick, 1, 0, 0);
+  assert.equal(right.boost, 0);
+});
+
+test('짧은 브레이크와 코너 자동 감속만으로는 드리프트 보너스를 얻지 못한다', () => {
+  const p = carAt(22);
+  for (let i = 0; i < 16; ++i) p.step(tick, 0, 1, 1);
+  p.step(tick, 1, 0, 0);
+  assert.equal(p.boost, 0);
+  const assisted = carAt(320, 0, 50);
+  assisted.step(tick, 1, 0, .8);
+  assert.ok(assisted.brake > 0 && !assisted.drifting);
+});
+
+test('아이템 게이트는 선택한 차선에 따라 한 칸만 채우고 획득물은 한 번만 사용할 수 있다', () => {
+  const prizes = new Set();
+  for (let lane = -2; lane <= 2; ++lane) {
+    const p = carAt(gates[0]+.2, column(lane, road.at(gates[0]).w));
+    collect(p, gates[0]-.4);
+    assert.equal(p.item, prize(0, lane));
+    prizes.add(p.item);
+    p.d = gates[1]+.2;
+    collect(p, gates[1]-.4);
+    assert.equal(p.item, prize(0, lane));
+    assert.ok(activate(p, [p], [], LEN));
+    assert.equal(p.item, '');
+    assert.equal(activate(p, [p], [], LEN), false);
+  }
+  assert.deepEqual(prizes, new Set(Object.keys(ITEMS)));
+  const outside = carAt(gates[0]+.2, 8);
+  collect(outside, gates[0]-.1);
+  assert.equal(outside.item, '');
+});
+
+test('펄스는 가장 가까운 앞차에만 적용되며 실드는 1회 막고 사라진다', () => {
+  const p = carAt(LEN-8), leader = carAt(15), near = carAt(LEN-1), behind = carAt(LEN-28);
+  leader.lap = 2;
+  const cars = [p, leader, near, behind], patches = [];
+  const use = (driver, item) => {
+    driver.item = item;
+    assert.ok(activate(driver, cars, patches, LEN));
+  };
+  use(near, 'shield');
+  use(p, 'pulse');
+  assert.ok(!near.shield && near.blocked && !near.slow);
+  use(p, 'pulse');
+  assert.ok(near.slow && near.speed < p.speed && !behind.slow && !leader.slow);
+  use(near, 'turbo');
+  assert.ok(!near.slow && near.boost);
+  use(leader, 'pulse');
+  assert.ok(leader.boost && !p.slow);
+});
+
+test('거품은 출발선 경계에서도 설치 차량과 옆 차선을 보호하고 첫 진입 후 소멸한다', () => {
+  const p = carAt(2), q = carAt(LEN-2, 4), patches = [];
+  p.item = 'foam';
+  activate(p, [p, q], patches, LEN);
+  p.d = LEN-2;
+  updatePatches(patches, [p, q], tick, LEN);
+  assert.ok(!p.slow && !q.slow && patches.length === 1);
+  q.offset = 0;
+  updatePatches(patches, [p, q], tick, LEN);
+  assert.ok(q.slow && q.effect === 'foam' && patches.length === 0);
+  p.item = 'foam';
+  activate(p, [p], patches, LEN);
+  updatePatches(patches, [p], 9, LEN);
+  assert.equal(patches.length, 0);
+});
+
+test('아홉 대가 아이템을 연속 사용해도 전원 정상 완주한다', () => {
+  const cars = Array.from({ length: 9 }, (_, n) =>
+    Object.assign(carAt(-11-8*n, n%2 ? -3.94 : 3.94, 0), {slot:n+1, used:0}));
+  const patches = [];
+  for (let i = 0; i < 120*130 && cars.some(c=>!c.done); i++) {
+    for (const c of cars) {
+      if (c.done) continue;
+      const prev = c.d;
+      c.step(tick, 1, 0, 0, true);
+      collect(c, prev);
+      if (c.item && (c.autoDelay-=tick)<=0 && activate(c, cars, patches, LEN)) c.used++;
+      if (c.finished)c.done=true;
+    }
+    updatePatches(patches, cars, tick, LEN);
+  }
+  assert.ok(cars.every(c=>c.done && !c.wasInvalid && c.used === gates.length));
+});

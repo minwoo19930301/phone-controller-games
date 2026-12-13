@@ -14,7 +14,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { INSTRUMENTS, patternOf, T, MAX_PLAYERS } from './parts.js';
 const PSLOTS = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1);
 import { props } from './props.js';
-import { makeHuman } from '/common/human.js';
+import { makeHuman as spectator } from '/common/human.js';
+import { makeHuman } from '/common/cast.js';
 
 const STAGE_Y = 1.0;
 const CZ = 1.05; // 지휘자 자리 z
@@ -330,7 +331,7 @@ export function createHall(canvas) {
     ];
     // 앞 두 줄은 지휘자 쪽 카메라에서 5~7m 라 얼굴이 있는 mid 단계로, 나머지는 far 단계로 굽습니다
     const bake = (L, i, tier = 'far') => {
-      const h = makeHuman({
+      const h = spectator({
         tier, seed: 900 + i, shadowBlob: false, skin: ['#f0c8a8', '#e8b996', '#d9a47f', '#c08a64', '#9c6a48', '#6e4630'][L.skin],
         build: { height: L.w ? 1.65 : 1.76, bodyType: i % 3 === 2 ? 'heavy' : 'average' },
         hair: { style: L.hair[0], color: L.hair[1] },
@@ -428,7 +429,7 @@ export function createHall(canvas) {
   const SKIN_TONES = ['#d1997c', '#cd896c', '#bc8263', '#a97356', '#89583e', '#704732'];
   const HAIR_C = ['#1c1410', '#2b1d14', '#3b2618', '#5a3a22', '#8a5a32', '#b88a52'];
   const CONCERT = '#17171c'; // 연주복 검정(아주 조금 푸른 기)
-  // 연주복: 남자는 검은 재킷·흰 셔츠·검은 넥타이, 여자 연주자는 검은 재킷·검은 블라우스(선 사람은 치마), 여자 독창자는 붉은 드레스
+  // 연주복: 남자는 검은 재킷·흰 셔츠·검은 나비넥타이, 여자 연주자는 검은 재킷·검은 블라우스(선 사람은 치마), 여자 독창자는 붉은 드레스
   function personSpec({ kind, woman, stand, skin, hair, seed }) {
     const r = rand2;
     const singer = kind === 'voice', cond = kind === 'conductor';
@@ -450,7 +451,7 @@ export function createHall(canvas) {
     const expression = singer ? 'smile' : cond ? 'smile' : r() < 0.15 ? 'focused' : 'neutral'; // focused 는 가까이 보면 찌푸린 얼굴이라 조금만
     const face = { expression, stubble: woman ? 0 : r() < 0.4 ? 0.6 : 0 };
     if (singer) face.ex = { open: 0.3 };
-    return { seed, build: { height, bodyType }, skin: SKIN_TONES[skin % SKIN_TONES.length], hair: { style, color }, face, outfit };
+    return { seed, kit: singer && woman ? 'solo' : 'formal', build: { height, bodyType }, skin: SKIN_TONES[skin % SKIN_TONES.length], hair: { style, color }, face, outfit };
   }
   // hero 옷감(knit)은 흰 광택(sheen)이 있어 검은 연주복이 무대 조명 아래 회색으로 뜹니다. 광택을 어둡게 눌러 검정을 지킵니다.
   // (재질은 키트 안에서 hero 사람끼리 같이 쓰므로 한 번 바꾸면 이 화면의 hero 모두에 적용됩니다)
@@ -1416,6 +1417,7 @@ export function createHall(canvas) {
       case 'voice': {
         const open = clamp(a * 1.4, 0, 1);
         m.sing = open;
+        m.p.h.sing?.(open);
         const B = m.body;
         for (const [sd, s, sh] of [['R', -1, B.shR], ['L', 1, B.shL]]) {
           const mk = X.h[sd];

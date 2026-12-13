@@ -1,0 +1,110 @@
+export const $=id=>document.getElementById(id)
+export const colors=['#ff665b','#4db9ff','#ffd445','#6bdf70','#c29afa','#ff8bb8','#30e0ce','#ff993e','#b8f53c','#eeeef4']
+export const gear={
+ spark:['불꽃 분사기','#ff8040','M13 2C14 9 6 8 9 14L5 11C0 23 20 26 20 14C20 9 16 6 13 2Z M12 20Q9 17 13 13Q17 18 12 20'],
+ prism:['빛의 석궁','#db9bff','M5 19L19 5M11 3Q20 4 21 13M11 3L9 15L21 13M8 19L5 16'],
+ pulse:['파동구','#63e7ff','M7 4Q-1 12 7 20M17 4Q25 12 17 20M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0'],
+ frost:['서리 고리','#a0b6ff','M12 2V22M3 7L21 17M21 7L3 17M8 4L12 7L16 4M8 20L12 17L16 20'],
+ heal:['힐팩','#60faac','M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z'],
+ shield:['보호막','#5bbaff','M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6Z M8 12L11 15L16 9'],
+ none:['맨손','#ffffff','M5 15V6a1.5 1.5 0 0 1 3 0V12V4a1.5 1.5 0 0 1 3 0V12V3a1.5 1.5 0 0 1 3 0V12V5a1.5 1.5 0 0 1 3 0V14L19 11Q22 10 21 13L18 19Q12 26 5 16Z']
+}
+const paths={
+ full:'M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15',
+ grab:'M3 10L12 5L21 10V19L12 23L3 19ZM3 10L12 15L21 10M12 15V23M9 2L12 5L15 2',
+ car:'M3 11L6 5H18L21 11V19H18V17H6V19H3ZM3 11H21M6 14H8M16 14H18',
+ fire:'M12 1V6M12 18V23M1 12H6M18 12H23M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M11 12h2',
+ grid:'M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z',
+ drone:'M2 8L9 4L15 7L22 3V17L15 21L9 18L2 22ZM9 4V18M15 7V21',
+ live:'M3 5H21V18H3ZM8 21H16M10 9L15 11.5L10 14Z',
+ sun:'M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0M12 2V4M2 12H4M12 20V22M20 12H22M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4',
+ back:'M9 4L2 11L9 18M2 11H16Q22 11 21 18',
+ close:'M5 5L19 19M5 19L19 5', next:'M8 4L16 12L8 20',
+ camera:'M2 6H16V18H2ZM16 10L22 7V17L16 14'
+}
+export const icon=id=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[id]||gear[id]?.[2])+'"/></svg>'
+export function mount(phone){
+ document.body.classList.toggle('phone',phone)
+ document.body.insertAdjacentHTML('beforeend',`
+ <section id="lobby">
+  <article>
+   <div class="kicker"><i></i> GWANGHWAMUN &nbsp; / &nbsp; SEOUL</div>
+   <h1>광화문<br><em>배틀로얄</em></h1>
+   <p id="intro">맨손으로 시작해 장비를 모으고<br>좁아지는 광장에서 끝까지 살아남으세요.</p>
+   <div id="load">광장을 불러오고 있어요 <progress max="1" value=".01"></progress></div>
+   <div id="joinLine" hidden><span id="count"></span><span id="wait"></span></div>
+   <div id="runners"></div>
+   <div id="choice" hidden>
+    <button class="primary" id="start">경기 시작 ${icon('next')}</button>
+    <button id="bots" aria-pressed="true">빈자리 AI</button>
+   </div>
+   <p id="joinInfo"></p>
+   <button id="tutorial">조작법과 경기 규칙 ↗</button>
+  </article>
+  <aside id="join" ${phone?'hidden':''}>
+   <div id="paper"><img alt="참가 QR 코드" id="qr"><b id="code">----</b></div>
+   <div><strong>휴대폰으로 참가</strong><div>QR을 찍으면 내 시점으로<br>플레이할 수 있어요.</div><small>1–10 PLAYERS</small></div>
+  </aside>
+ </section>
+ <section id="hud" hidden>
+  <div id="damage"></div><div id="cells"></div>
+  <header id="score"><span id="live"><i></i> LIVE</span><b id="standing">10</b><span id="total">/ 10 생존</span><time id="timer">00:00</time><span id="field"></span></header>
+  <nav id="switch" hidden>
+   <button id="director">${icon('live')}자동 중계</button><button id="grid">${icon('grid')}모든 시점</button><button id="drone">${icon('drone')}전경</button>
+  </nav>
+  <canvas id="map" width="360" height="360"></canvas>
+  <div id="zone"></div><div id="feed"></div>
+  <div id="readout">
+    <div id="identity"><b id="user"></b><span id="kills"></span><span id="armor"></span></div>
+    <div id="vitals"><div class="tracks"><i id="hp"></i><i id="shield"></i></div><b id="amount">100</b><small>HP</small></div>
+    <div id="kit"><span id="equip"></span><span id="med"></span></div>
+  </div>
+  <div id="cross"><i></i></div><div id="hint"></div><div id="toast"></div>
+  <div id="clock"></div><div id="warning"></div>
+  <div id="controls" hidden>
+   <div id="drag"></div>
+   <div id="joystick"><div id="knob"></div></div>
+   <button id="fire">${icon('fire')}<span>태그</span></button>
+   <button id="take">${icon('grab')}<span>줍기</span></button>
+   <button id="car">${icon('car')}<span>탑승</span></button>
+   <button id="heal">${icon('heal')}<span>힐팩</span></button>
+   <button id="cam" aria-label="시점 전환">${icon('camera')}</button>
+  </div>
+  <div id="watch" hidden><span></span><button id="cycle">다음 선수 ${icon('next')}</button></div>
+  <footer id="ribbon" hidden></footer>
+  <div id="keys">WASD 이동　 드래그 시점　 Space 태그　 E 줍기　 H 힐팩　 F 승하차　 C 시점</div>
+ </section>
+ <nav id="tools">
+  <button id="day" title="조명 전환 (L)">${icon('sun')}<span>오후</span></button>
+  <button id="help" aria-label="조작법">?</button>
+  <button id="full" aria-label="전체 화면">${icon('full')}</button>
+  <button id="home" title="대기실로 돌아가기" hidden>${icon('back')}</button>
+ </nav>
+ <section class="modal" id="end" hidden>
+  <article><div class="kicker">FINAL &nbsp; / &nbsp; GWANGHWAMUN</div>
+  <h2 id="champ"></h2><div id="ranking"></div>
+  <button id="again" class="primary">다시 경기</button><button id="leave">대기실</button><p id="after"></p></article>
+ </section>
+ <section class="modal" id="manual" hidden>
+  <article><button id="close" aria-label="닫기">${icon('close')}</button>
+   <h2>광장에서 살아남기</h2>
+   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 장비가 있으면 태그를 길게 눌러 앞쪽 상대의 HP를 깎을 수 있어요. 배낭과 번호가 있는 선수만 경기 대상입니다.</p>
+   <p>HP가 0이 되면 탈락하고 다른 선수를 관전해요. 파란 경계 안으로 이동하세요. 차가 멈춰 있을 때 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
+   <dl><dt>휴대폰</dt><dd>왼쪽 스틱으로 이동, 오른쪽을 쓸어 시점 회전</dd>
+   <dt>W A S D · Shift</dt><dd>이동 · 달리기 / 차에서는 조향과 전후진</dd>
+   <dt>드래그 · ← →</dt><dd>시점 회전</dd>
+   <dt>Space · E · G</dt><dd>태그 또는 제동 · 줍기 · 장비 내려놓기</dd>
+   <dt>F · H · C</dt><dd>승하차 · 힐팩 · 시점 전환</dd>
+   <dt>중계 화면</dt><dd>아래 선수 번호를 누르거나 숫자 키로 한 선수를 선택해요. 0은 10번이에요.</dd></dl>
+   <p>AI를 끄고 혼자 시작하면 시간 제한과 구역 피해 없이 연습할 수 있어요.</p>
+  </article>
+ </section>
+ <section id="connect" class="modal" hidden><article>
+  <h2 id="connection">방 코드 입력</h2><p id="reason"></p>
+  <form id="form"><input id="room" maxlength="4" placeholder="ABCD" autocomplete="off" aria-label="방 코드" required><button class="primary">참가</button></form>
+  <button id="retry" class="primary" hidden>다시 불러오기</button> <a href="/">게임 목록으로</a>
+ </article></section>
+ <dialog id="confirm"><h2>경기를 끝낼까요?</h2><p>모든 참가자가 대기실로 돌아갑니다.</p><button id="stay">계속하기</button> <button id="exit">경기 종료</button></dialog>
+ <div id="notice" role="status" hidden></div>
+ <div id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · <a href="/seoul/SOURCES.md" target="_blank" rel="noopener">출처</a></div>`)
+}

@@ -1,313 +1,253 @@
-import * as T from 'three'
-import {init} from './world.js'
-import {cityLife} from './life.js'
-import {Driver,district,dist,clamp,wrap,mix} from './drive.mjs'
-import {splitCells} from '../kart/layout.js'
-import {Motor} from '../kart/sound.js'
-import {soundEnabled} from '../common/sound-output.js'
-const $=id=>document.getElementById(id),params=new URLSearchParams(location.search)
-const socket=io({transports:['websocket','polling'],tryAllTransports:true})
-const motor=new Motor(),keys=new Set(),touch=new Map()
-const V=(x,y,z)=>new T.Vector3(x,y,z),colors=['#4eafff','#ff6249','#ffcc4c','#54dcaf']
-let w,city,life,map,ready=false,roster=[],users=[],playing=false,qrOpen=true,elapsed=0,clock=0,lastPush=0,layout=null
-let lights,nextMinute=-1,joinId='',lastMode=-1
-const lampTarget=new T.Object3D()
-const txt=(el,s)=>{if(el.textContent!==String(s))el.textContent=s}
-const message=s=>{$('error').hidden=false;txt($('error'),s)}
+import {mount,$,colors} from './shell.js'
+import {createView} from './view.js'
+import {layout,say,radar,update,scoreboard,name,toast} from './hud.js'
+import {controls} from '/play/seoul/controller.js'
+import {speaker,soundEnabled} from '/common/sound-output.js'
+
+const phone=location.pathname.startsWith('/play/'),query=new URLSearchParams(location.search)
+const hasTouch=phone||matchMedia('(pointer:coarse)').matches
+mount(phone)
+const socket=io({autoConnect:false,transports:['websocket','polling'],tryAllTransports:true})
+let seat=0,code=(query.get('room')||'').toUpperCase().trim()
+let roster={seats:[],loaded:[],bots:true,phase:'lobby',round:0}
+let world,drawMap,ready=false,joined=false,loadPromise,latest=null,arena=null,inputs
+let focus=1,mode='lobby',camera=0,cells=[],key='',pending=false,solo=false,choiceAt=0
+let warningTimer,clock=0,audio,output,misses=0,afterMatch=0
+const me=()=>latest?.players.find(p=>p.slot===(phone?seat:1)&&!p.bot)
+const actor=()=>latest?.players.find(p=>p.slot===focus)
+const interactive=()=>phone?!latest?.keyboard:!!latest?.keyboard
+const canPlay=()=>!!(ready&&joined&&latest?.phase==='playing'&&!latest.wait&&interactive()&&me()?.alive&&$('manual').hidden&&!$('confirm').open)
+const manager=()=>!phone||roster.seats[0]===seat
+function notice(s){
+ say($('notice'),s);$('notice').hidden=false
+ clearTimeout(warningTimer);warningTimer=setTimeout(()=>$('notice').hidden=true,2400)
+}
+function dispatch(data,volatile=false){
+ if(!socket.connected||!joined)return
+ if(data.type==='heal'&&me()){
+  const p=me()
+  if(!p.heals||p.hp>=100)toast(!p.heals?'힐팩이 없어요':'HP가 가득 찼어요')
+ }
+ if(data.type==='car'&&me()&&Math.abs(me().speed)>3&&me().car)toast('감속한 뒤 내리세요')
+ if(data.type==='move'&&data.fire&&!me()?.gear)toast('먼저 빛나는 장비를 주우세요',850)
+ ;(volatile?socket.volatile:socket).emit('arena',data)
+}
+function enableAudio(){
+ if(!soundEnabled()||!window.AudioContext)return
+ if(!audio){audio=new AudioContext();output=speaker(audio)}
+ if(audio.state==='suspended')audio.resume().catch(()=>{})
+}
+function tagTone(type){
+ if(!soundEnabled()||!output||audio.state!=='running')return
+ const hz={heal:630,shield:810,car:194,take:920,down:105,wait:490,prism:830,pulse:343,spark:210,frost:1190}[type]
+ if(!hz)return
+ const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime
+ o.type=type==='spark'?'triangle':'sine'
+ o.frequency.setValueAtTime(hz,t);o.frequency.exponentialRampToValueAtTime(hz*(type==='take'||type==='heal'?1.55:.49),t+.14)
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.061,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+.16)
+ o.connect(g).connect(output);o.start();o.stop(t+.17)
+}
+addEventListener('pointerdown',enableAudio,{passive:true})
+addEventListener('keydown',enableAudio,{passive:true})
+addEventListener('pcg-sound-change',e=>{if(e.detail)enableAudio()})
+function connection(title,reason='',form=false){
+ $('connect').hidden=false;say($('connection'),title);say($('reason'),reason);$('form').hidden=!form
+}
+$('retry').onclick=()=>location.reload()
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ const n=$('room').value.toUpperCase().trim()
+ if(!/^[A-Z0-9]{4}$/.test(n))return say($('reason'),'영문과 숫자 네 자리를 확인하세요.')
+ query.set('room',n);location.search=query.toString()
+}
+function remember(storage,k,v){
+ try{if(v)storage.setItem(k,v);return storage.getItem(k)}catch{return null}
+}
+const fresh=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36)
+let token=fresh()
+try{token=remember(localStorage,'pcg-token')||token;remember(localStorage,'pcg-token',token)}catch{}
+if(!phone)try{code=remember(sessionStorage,'seoul-room')||''}catch{}
 socket.on('connect',()=>{
- let room
- try{room=sessionStorage.getItem('seoul-room')}catch{}
- socket.emit('join',{role:'display',game:'seoul',room})
+ socket.emit('join',phone?{role:'controller',room:code,token}:{role:'display',game:'seoul',room:code})
 })
 socket.on('room',async r=>{
- joinId=r.code;txt($('code'),r.code);roster=r.players||[];sync()
+ code=r.code;joined=true
+ try{remember(sessionStorage,'seoul-room',code)}catch{}
+ $('connect').hidden=true;say($('code'),code)
+ if(ready)dispatch({type:'loaded'})
  try{
-  sessionStorage.setItem('seoul-room',r.code)
-  const res=await fetch('/api/qr?room='+encodeURIComponent(r.code)),d=await res.json()
-  if(joinId===r.code)$('qr').src=d.qr
- }catch{message('참가 QR 연결을 확인해 주세요.')}
+  const d=await (await fetch('/api/qr?room='+encodeURIComponent(code))).json()
+  if(d.qr)$('qr').src=d.qr
+ }catch{notice('QR 코드 대신 방 코드를 입력해 주세요.')}
 })
-socket.on('players',e=>{roster=e.players||[];sync()})
-socket.on('display_replaced',()=>{location.replace('/')})
-socket.on('move',e=>{
- const p=users.find(p=>p.slot===e.slot)
- if(p)p.remote={x:e.x,y:e.y,run:!!e.run,brake:!!e.brake,look:e.look,now:performance.now()}
+socket.on('assigned',p=>{
+ if(p.game!=='seoul'){socket.disconnect();connection('다른 게임의 방이에요','광화문 중계 화면의 방 코드를 입력하세요.',true);return}
+ misses=0;seat=p.slot;joined=true;$('connect').hidden=true
+ if(ready)dispatch({type:'loaded'})
+ boot()
 })
-socket.on('action',e=>{
- const p=users.find(p=>p.slot===e.slot)
- if(p){p.action(e.type);push()}
-})
-function push(){
- if(!ready||!socket.connected)return
- const players={}
- for(const p of users)players[p.slot]={car:p.car,speed:Math.abs(p.speed)*3.6,goal:p.goal?.name||'',dist:p.goal?dist(p,p.goal):0,task:!!p.goal}
- socket.emit('d2c',{event:'game_state',data:{players,phase:playing?'playing':'lobby'}})
- lastPush=performance.now()
+socket.on('disconnect',()=>{joined=false;inputs.reset();connection('다시 연결 중','연결되면 같은 자리로 돌아갑니다.')})
+socket.on('connect_error',()=>connection('서버 연결 중','잠시 후 다시 연결합니다.'))
+for(const [event,label] of Object.entries({no_room:'방을 찾을 수 없어요',room_expired:'경기가 만료됐어요',room_full:'10명 모두 참가했어요',room_closed:'방이 닫혔어요',replaced:'다른 기기에서 접속했어요',display_replaced:'다른 화면에서 중계 중입니다'})){
+ socket.on(event,()=>{
+  if(event==='no_room'&&seat&&++misses<=5){
+   const id=socket.id
+   setTimeout(()=>{if(socket.connected&&socket.id===id&&!joined)socket.emit('join',{role:'controller',room:code,token})},1800)
+   return
+  }
+  socket.disconnect();joined=false;connection(label,phone?'다른 방 코드를 입력할 수 있어요.':'게임 목록에서 새 경기를 열 수 있습니다.',phone)
+ })
 }
-function newPlayer(slot){
- const p=new Driver(slot,city);p.model=w.makeDriver(slot)
- p.eye=new T.Vector3();p.aim=new T.Vector3()
- p.model.update(p,0)
- return p
+socket.on('room_closing',()=>notice('방 이용 시간이 곧 끝납니다.'))
+socket.on('display_status',m=>{if(!m.connected)notice('중계 화면이 다시 연결될 때까지 기다리고 있어요.')})
+socket.on('arena:notice',notice)
+function refreshLobby(){
+ const {seats,loaded,bots}=roster
+ const connected=seats.filter(n=>loaded.includes(n)).length
+ const waiting=connected!==seats.length||!loaded.includes(0)
+ $('joinLine').hidden=!ready;$('load').hidden=ready;$('choice').hidden=!ready||!manager()
+ $('start').disabled=$('again').disabled=waiting||!joined
+ say($('count'),phone?seat+'P   ·   '+code:'참가 '+seats.length+' / 10')
+ say($('wait'),waiting?'접속 준비 중':seats.length?'준비 완료  '+connected+'명':'혼자서도 시작 가능')
+ $('runners').innerHTML=Array.from({length:10},(_,i)=>'<b style="--p:'+colors[i]+'" class="'+(seats.includes(i+1)?loaded.includes(i+1)?'in':'loading':'')+'">'+(i+1)+'</b>').join('')
+ $('bots').setAttribute('aria-pressed',String(bots));say($('bots'),bots?'AI 채우기 켜짐':'AI 채우기 꺼짐')
+ $('start').innerHTML=(!bots&&seats.length<2?'연습 시작':'경기 시작')+' <span>↗</span>'
+ say($('joinInfo'),!ready?'':phone&&!manager()?'중계 화면이나 첫 참가자가 경기를 시작합니다.':
+  seats.length===0?'키보드·터치로 바로 플레이':'휴대폰으로 플레이하고 큰 화면에서 중계합니다.')
+ $('again').hidden=$('leave').hidden=!manager()
+ say($('after'),manager()?'':'다음 경기 시작을 기다리고 있습니다.')
 }
-function sync(){
+socket.on('arena:roster',r=>{
+ roster=r
+ if(r.phase==='lobby'||(latest&&latest.round!==r.round)){
+  latest=null;arena=null;pending=false
+  mode='lobby';camera=0;key=''
+  $('lobby').hidden=false;$('hud').hidden=$('end').hidden=$('home').hidden=true
+  $('confirm').close();inputs.reset();document.body.classList.remove('touch')
+ }
+ refreshLobby()
+})
+socket.on('arena:map',data=>{arena=data;if(world)world.setMap(data)})
+function setMode(next){
+ if(!latest||phone||latest.keyboard)return
+ mode=next;key='';choiceAt=performance.now()
+ if(mode==='director'&&!actor()?.alive)cycle()
+}
+function choose(n){
+ if(!latest||!latest.players.some(p=>p.slot===n&&p.alive))return
+ if((phone||latest.keyboard)&&me()?.alive&&interactive())return
+ focus=n;mode='follow';key=''
+}
+function cycle(){
+ const list=latest?.players.filter(p=>p.alive)||[]
+ if(!list.length)return
+ const i=list.findIndex(p=>p.slot===focus)
+ focus=list[(i+1)%list.length].slot;choiceAt=performance.now();key=''
+}
+function startFrame(s){
+ solo=!phone&&s.keyboard
+ const own=interactive()?me():null
+ mode=own?'solo':phone?'follow':'director'
+ focus=(own||s.players.find(p=>p.alive)||s.players[0]).slot
+ choiceAt=performance.now();camera=0;key=''
+ $('lobby').hidden=$('end').hidden=$('manual').hidden=true
+ $('hud').hidden=false
+ $('home').hidden=phone&&!(manager()&&s.players.length===1&&!s.keyboard)
+ $('switch').hidden=$('ribbon').hidden=phone||solo
+ $('hud').classList.toggle('multi',!phone&&!solo)
+ document.body.classList.toggle('touch',hasTouch&&(phone||solo))
+ $('ribbon').innerHTML=s.players.map(p=>'<button id="p'+p.slot+'" style="--p:'+colors[p.slot-1]+'"><span>'+name(p)+'</span><small></small><i></i></button>').join('')
+ for(const p of s.players)$('p'+p.slot).onclick=()=>choose(p.slot)
+ inputs.reset()
+}
+socket.on('arena:state',s=>{
+ if(!arena||arena.round!==s.round)return
+ const first=!latest||s.round!==latest.round
+ latest=s
  if(!ready)return
- const active=roster.filter(r=>r.connected).map(r=>r.slot).sort((a,b)=>a-b)
- const slots=active.length?active:[1]
- const next=slots.map(id=>users.find(p=>p.slot===id)||newPlayer(id))
- users.forEach(p=>{if(!next.includes(p))p.model.remove()})
- users=next
- if(active.length){playing=true;qrOpen=false}
- arrange();push()
-}
-function start(mission=false){
- if(!ready)return
- playing=true;qrOpen=false
- if(mission&&!users[0].goal)users[0].action('mission')
- arrange();push()
-}
-function home(){
- if(roster.some(p=>p.connected)){location.href='/';return}
- $('how').hidden=true;playing=false;qrOpen=true;users[0].reset();users[0].target=-1;arrange();push()
-}
-function arrange(){
- if(!ready)return
- const W=innerWidth,H=innerHeight
- w.renderer.setSize(W,H,false)
- const n=users.length
- layout=splitCells(n,W,H)
- if(n===2&&W/H<1.22)layout.players=[[0,0,W,Math.floor(H/2)],[0,Math.floor(H/2),W,Math.ceil(H/2)]]
- if(n===3) {
-  layout.players[2][2]=W
-  layout.board=null
+ if(first)startFrame(s)
+ if(s.phase==='over'){
+  afterMatch=0
+  scoreboard(s);$('end').hidden=false;$('hud').hidden=true
+  $('home').hidden=true;$('confirm').close()
  }
- $('views').replaceChildren()
- $('tools').classList.toggle('active',playing)
- $('intro').classList.toggle('inline',playing)
- $('intro').hidden=playing&&!qrOpen
- $('touch').hidden=!playing||n!==1||!matchMedia('(pointer:coarse)').matches
- for(const id of ['help','friends','mission'])$(id).hidden=!playing
- if(!playing)return
- for(const [idx,p] of users.entries()){
-  const [x,y,width,height]=layout.players[idx]
-  const cell=document.createElement('div');cell.className='view'
-  cell.style.cssText='left:'+x+'px;top:'+y+'px;width:'+width+'px;height:'+height+'px;--player:'+colors[p.slot-1]
-  cell.innerHTML='<div class="place"><strong></strong><div></div></div><canvas class="map" width="440" height="440"></canvas><div class="speed"><span></span><small></small></div><div class="hint"></div><div class="toast"></div><div class="pin"></div>'
-  $('views').append(cell)
-  const find=s=>cell.querySelector(s)
-  p.hud={title:find('strong'),sub:find('.place div'),map:find('canvas').getContext('2d'),speed:find('.speed span'),units:find('small'),hint:find('.hint'),toast:find('.toast'),pin:find('.pin')}
-  p.cut=true
- }
-}
-function atlas(plan){
- const el=document.createElement('canvas');el.width=2400;el.height=2520
- const g=el.getContext('2d')
- g.scale(2,2);g.translate(600,240)
- g.fillStyle='#182932';g.fillRect(-600,-240,1200,1260)
- g.fillStyle='#213f38';g.fillRect(-31,111,50,495);g.fillRect(-147,-115,294,115)
- const path=pts=>{g.beginPath();pts.forEach(([x,z])=>g.lineTo(x,z))}
- for(const [loop] of plan.buildings){path(loop);g.fillStyle='#334652';g.fill()}
- g.lineCap=g.lineJoin='round'
- for(const [line,width] of plan.roads){path(line);g.lineWidth=width;g.strokeStyle='#6d787b';g.stroke()}
- return el
-}
-function minimap(p){
- const c=p.hud.map
- c.fillStyle='#12202b';c.fillRect(0,0,440,440)
- c.save();c.translate(220,220)
- const f=clamp(1.4-Math.abs(p.speed)*.026,.73,1.4)
- c.scale(f,f)
- c.drawImage(map,-2*(p.x+600),-2*(p.z+240))
- function dot(x,z,r,color){
-  c.beginPath();c.arc(2*(x-p.x),2*(z-p.z),r/f,0,2*Math.PI)
-  c.fillStyle=color;c.fill();c.strokeStyle='#091320';c.lineWidth=3/f;c.stroke()
- }
- if(p.goal){
-  c.setLineDash([9/f,7/f]);c.strokeStyle='#f9c759';c.lineWidth=4/f;c.beginPath();c.moveTo(0,0)
-  c.lineTo(2*(p.goal.x-p.x),2*(p.goal.z-p.z));c.stroke();c.setLineDash([])
-  dot(p.goal.x,p.goal.z,12,'#ffbb34')
- }
- for(const q of users)if(q!==p)dot(q.x,q.z,12,colors[q.slot-1])
- if(!p.car)dot(p.vehicle.x,p.vehicle.z,13,'#79d3ff')
- c.restore()
- c.save();c.translate(220,220);c.rotate(p.a)
- c.beginPath();c.moveTo(0,-26);c.lineTo(-17,18);c.lineTo(0,11);c.lineTo(17,18);c.closePath()
- c.fillStyle='#fff';c.fill();c.strokeStyle='#091522';c.lineWidth=4;c.stroke();c.restore()
- c.fillStyle='white';c.textAlign='center';c.font='900 26px sans-serif';c.fillText('N',220,35)
-}
-function hud(p){
- const h=p.hud
- txt(h.title,(users.length>1?p.slot+'P   ·   ':'')+city.area(p.x,p.z).name)
- txt(h.sub,p.goal?'광화문 일주  '+(p.target+1)+'/4   ·   '+p.clock.toFixed(1)+' s':p.car?'서울  /  자유 주행':'서울  /  도보 탐색')
- txt(h.speed,p.car?Math.round(Math.abs(p.speed)*3.6):Math.round(dist(p,p.vehicle)))
- txt(h.units,p.car?(p.speed<-.05?'R  KM/H':'KM/H'):'m  ·  내 차')
- h.toast.hidden=p.ttl<=0;txt(h.toast,p.message)
- const kb=users.length===1
- let hint=p.car?(Math.abs(p.speed)<1.6?(kb?'E   ·   내리기':'내리기'):''):p.near?(kb?'E   ·   차에 타기':'차에 타기'):''
- if(p.goal&&p.car&&p.goal.foot&&dist(p,p.goal)<26)hint='정차 후 걸어서 방문하세요'
- h.hint.hidden=!hint;txt(h.hint,hint)
- const goal=!p.car&&!p.near&&!p.goal?.foot?p.vehicle:p.goal
- h.pin.hidden=!goal
- if(goal){
-  const delta=wrap(Math.atan2(goal.x-p.x,p.z-goal.z)-p.a-p.look)
-  const mark=goal===p.vehicle?'내 차':p.goal.name+(p.goal.foot?' · 도보':' · 차량')
-  const dir=Math.abs(delta)<.28?'↑':Math.abs(delta)>2.63?'↶':delta<0?'←':'→'
-  txt(h.pin,dir+'  '+mark+'    '+Math.round(dist(p,goal))+' m')
- }
- minimap(p)
-}
-const actions={KeyE:'enter',KeyC:'camera',KeyR:'reset',KeyM:'mission'}
-function act(type){users[0]?.action(type);push()}
-function daylight(n){
- if(!w)return
- const state=w.sky.set(n);$('day').textContent=state.label+'   ☼'
- $('day').title='태양 고도 '+state.elevation.toFixed(1)+'°  ·  방위각 '+state.azimuth.toFixed(1)+'°  (L)'
- if(lights)lights.intensity=state.elevation<9?370:0
- nextMinute=Math.floor(Date.now()/60000)+1
- if(lastMode!==-1)w.reflect(users[0].x,users[0].z)
- lastMode=w.sky.mode
-}
-$('day').onclick=()=>{if(w)daylight(w.sky.mode+1)}
-$('go').onclick=()=>start();$('tour').onclick=()=>start(true)
-$('friends').onclick=()=>{qrOpen=!qrOpen;$('intro').hidden=!qrOpen}
-$('mission').onclick=()=>act('mission')
-$('help').onclick=()=>{$('how').hidden=false}
-$('close').onclick=()=>{$('how').hidden=true}
-$('return').onclick=home
-function unlock(e){if(soundEnabled()&&!e.target.closest?.('#pcg-sound')&&motor.ctx?.state!=='running')motor.start()}
-addEventListener('pcg-sound-change',e=>{if(e.detail)motor.start()})
-addEventListener('keydown',e=>{
- if(!ready||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return
- unlock(e)
- if(e.code==='Escape'){if(!$('how').hidden)$('how').hidden=true;else if(playing){qrOpen=false;$('intro').hidden=true;$('how').hidden=false}return}
- if(!$('how').hidden)return
- if(e.code==='KeyL')daylight(w.sky.mode+1)
- if(!playing&&['Enter','KeyW','ArrowUp'].includes(e.code)){e.preventDefault();start()}
- if(!playing)return
- if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
- if(actions[e.code])act(actions[e.code])
- keys.add(e.code)
+ pending=true
 })
-addEventListener('keyup',e=>keys.delete(e.code))
-addEventListener('blur',()=>{keys.clear();touch.clear()})
-addEventListener('resize',arrange)
-addEventListener('pointerdown',unlock,{capture:true})
-for(const b of $('touch').querySelectorAll('button')){
- b.onpointerdown=e=>{
-  b.setPointerCapture(e.pointerId)
-  if(b.dataset.key)touch.set(e.pointerId,b.dataset.key)
-  if(b.dataset.act)act(b.dataset.act)
-  b.classList.add('pressed')
+function setLayout(){
+ const k=[mode,innerWidth,innerHeight,focus,latest?.round].join('/')
+ if(key===k)return
+ key=k;pending=true
+ cells=layout(mode,focus,latest?.players||[])
+ for(const n of ['director','grid','drone'])$(n).classList.toggle('active',n===mode)
+ $('cells').replaceChildren()
+ if(mode==='grid'){
+  for(const {slot,x,y,width,height} of cells){
+   const p=latest.players.find(p=>p.slot===slot)
+   const el=document.createElement('div');el.className='cell';el.id='g'+slot
+   el.style.cssText='left:'+x+'px;top:'+y+'px;width:'+width+'px;height:'+height+'px;--p:'+colors[slot-1]
+   el.innerHTML='<span><b>'+name(p)+'</b><small></small></span>';el.onclick=()=>choose(slot)
+   $('cells').append(el)
+  }
  }
- b.onlostpointercapture=e=>{touch.delete(e.pointerId);b.classList.remove('pressed')}
 }
-let drag
-$('city').onpointerdown=e=>{
- if(!playing)return
- $('city').setPointerCapture(e.pointerId);drag=e.clientX
+function loop(now){
+ const dt=clampStep((now-clock)/1000);clock=now
+ if(latest){
+  const watching=(phone||solo)&&(!interactive()||!me()?.alive)
+  if(watching&&(!actor()?.alive||mode==='solo')){
+   mode='follow';camera=0
+   if(!actor()?.alive)cycle()
+  }
+  if(mode==='director'&&(!actor()?.alive||now-choiceAt>8500))cycle()
+  if(mode==='follow'&&!actor()?.alive)cycle()
+  setLayout()
+  if(pending){
+   update(latest,actor(),arena,mode,{phone,playing:!!(interactive()&&me()?.alive),watching,hasTouch,drawMap,tagTone})
+   pending=false
+  }
+ }else setLayout()
+ if(latest?.phase!=='over'||afterMatch++<2)world.draw(latest,cells,mode,dt,camera,inputs.offset,inputs.tilt)
+ requestAnimationFrame(loop)
 }
-$('city').onpointermove=e=>{
- if(drag===undefined)return
- const p=users[0],d=(e.clientX-drag)*.006
- if(p.car)p.look=wrap(p.look-d)
- else p.a-=d
- drag=e.clientX
-}
-$('city').onlostpointercapture=()=>{drag=undefined}
-function input(p,now){
- const phone=p.remote&&now-p.remote.now<600?p.remote:{}
- if(p!==users[0])return phone
- const pressed=k=>keys.has(k)||[...touch.values()].includes(k)
- const y=Number(pressed('KeyW')||pressed('ArrowUp'))-Number(pressed('KeyS')||pressed('ArrowDown'))
- const x=Number(pressed('KeyD')||pressed('ArrowRight'))-Number(pressed('KeyA')||pressed('ArrowLeft'))
- if(!x&&!y&&!keys.has('Space'))return phone
- return {x,y,brake:keys.has('Space'),run:keys.has('ShiftLeft')||keys.has('ShiftRight')||touch.size>0,keys:true}
-}
-function camera(p,dt){
- const c=w.camera
- const chase=p.car,follow=p.a+p.look
- const scan=p.flash>0&&!chase
- const above=p.view===2
- const range=chase?[7.65,1.05,13.6][p.view]:[4,.18,7.2][p.view]
- const height=chase?[3.12,1.32,6.5][p.view]:[1.98,1.64,3.7][p.view]
- const reach=chase?14:scan?19:8
- const eye=V(p.x-range*Math.sin(follow),height,p.z+range*Math.cos(follow))
- const aim=V(p.x+reach*Math.sin(follow),chase?(p.view===1?1.27:1.05):(scan?5:1.45),p.z-reach*Math.cos(follow))
- if(chase&&p.view===1){
-  // Left-hand seat just in front of the headrest. Rotate the gaze, not the seat.
-  eye.set(p.x-.38*Math.cos(p.a)-.21*Math.sin(p.a),1.15,p.z-.38*Math.sin(p.a)+.21*Math.cos(p.a))
-  aim.set(eye.x+reach*Math.sin(follow),.34,eye.z-reach*Math.cos(follow))
- }
- if(!chase&&p.view!==1){
-  for(let t=.08;t<=1;t+=.08){
-   if(city.hit(mix(p.x,eye.x,t),mix(p.z,eye.z,t),.17)){
-    eye.lerp(V(p.x,1.65,p.z),1-(t-.08));break
+const clampStep=dt=>Math.max(.001,Math.min(.1,dt))
+function boot(){
+ return loadPromise??=(async()=>{
+  world=await createView(n=>document.querySelector('progress').value=n)
+  drawMap=radar(world.plan)
+  if(arena)world.setMap(arena)
+  ready=true;refreshLobby()
+  if(latest){
+   startFrame(latest)
+   if(latest.phase==='over'){
+    scoreboard(latest);$('end').hidden=false;$('hud').hidden=true;$('home').hidden=true
    }
+   pending=true
   }
- }
- if(!playing){
-  const a=elapsed*.165
-  const narrow=c.aspect<1
-  eye.set(p.x+(narrow?2.7:4.25)+Math.sin(a)*.48,1.42+.11*Math.sin(a*.6),p.z+7.1+.33*Math.cos(a))
-  aim.set(p.x-(narrow?1.1:5.1),narrow?2.86:1.40,p.z-4)
- }
- const fade=p.cut||!playing||p.view===1?1:1-Math.exp(-dt*(above?6:11))
- p.eye.lerp(eye,fade);p.aim.lerp(aim,fade);p.cut=false
- c.fov=playing?clamp(55+Math.abs(p.speed)*.29+(c.aspect<1?10:0),52,77):(c.aspect<1?73:46)
- if(playing&&p.view===1)c.fov=Math.max(72,c.fov)
- c.position.copy(p.eye);c.lookAt(p.aim);c.updateProjectionMatrix()
+  if(joined)dispatch({type:'loaded'})
+  requestAnimationFrame(loop)
+ })().catch(e=>{console.error(e);socket.disconnect();$('retry').hidden=false;connection('경기장을 불러오지 못했습니다','WebGL 2 지원 브라우저로 새로고침해 주세요.')})
 }
-function render(now){
- const dt=clamp((now-clock)*.001,0,.095);clock=now;elapsed+=dt
- const r=w.renderer,c=w.camera,n=users.length
- city.actors=life.actors.concat(users.map(p=>p.vehicle))
- for(const p of users)if(!p.car)city.actors.push({x:p.x,z:p.z,a:0,radius:.48,half:0})
- for(const p of users){
-  if(playing){
-   const inp=input(p,now),steps=Math.ceil(dt*90)
-   for(let i=0;i<steps;i++)p.step(dt/steps,inp)
-  }
-  p.model.update(p,dt)
- }
- const first=users[0]
- const pause=!playing||!first.car||document.hidden
- const v=Math.abs(first.speed),g=1+Math.floor(v/8)
- motor.tick({rpm:1550+v*86+(v%8)*320,speed:first.speed,throttle:clamp(v/19,.06,1),brake:0,gear:g,view:0,dt,paused:pause,muted:!soundEnabled()})
- life(dt,elapsed,users);w.plaza(elapsed)
- if(w.sky.mode===3&&Date.now()>=nextMinute*60000)daylight(3)
- w.landmarks.forEach(([obj,range])=>{obj.visible=users.some(p=>dist(p,obj.position)<range)})
- w.sky.follow(first.x,first.z)
- r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=true;r.setScissorTest(n>1)
- for(let i=0;i<n;i++){
-  const p=users[i],[x,y,width,height]=layout.players[i]
-  r.setScissor(x,innerHeight-y-height,width,height);r.setViewport(x,innerHeight-y-height,width,height)
-  c.aspect=width/height;camera(p,dt)
-  if(lights.intensity){
-   const v=p.vehicle
-   lights.position.set(v.x+2.41*Math.sin(v.a),.79,v.z-2.41*Math.cos(v.a))
-   lampTarget.position.set(v.x+13*Math.sin(v.a),0,v.z-13*Math.cos(v.a))
-  }
-  p.model.figure.root.visible=!p.car&&p.view!==1
-  if(p.view===1&&p.car)for(const m of p.model.glazing)m.visible=false
-  w.beacon(p.goal&&!p.goal.foot&&!p.car?p.vehicle:p.goal,elapsed)
-  r.render(w.scene,c)
-  for(const m of p.model.glazing)m.visible=true
-  p.model.figure.root.visible=!p.car
-  if(playing)hud(p)
- }
- if(playing)txt($('mission'),first.goal?'일주 중단':'일주 시작')
- if(now-lastPush>180&&roster.length)push()
- requestAnimationFrame(render)
+const light=()=>world?.light()
+const view=()=>{camera=(camera+1)%3}
+inputs=controls({dispatch,view,actor,canPlay,select:choose,mode:setMode,light})
+for(const n of ['director','grid','drone'])$(n).onclick=()=>setMode(n)
+$('cycle').onclick=cycle
+$('day').onclick=light
+$('bots').onclick=()=>dispatch({type:'bots',enabled:!roster.bots})
+$('start').onclick=$('again').onclick=()=>dispatch({type:'start'})
+$('leave').onclick=$('exit').onclick=()=>dispatch({type:'lobby'})
+$('home').onclick=()=>{inputs.reset();$('confirm').showModal()}
+$('stay').onclick=()=>$('confirm').close()
+$('tutorial').onclick=$('help').onclick=()=>{inputs.reset();$('manual').hidden=false}
+$('close').onclick=()=>$('manual').hidden=true
+$('full').onclick=async()=>{
+ try{
+  if(document.fullscreenElement)await document.exitFullscreen()
+  else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen()
+  else notice('브라우저 메뉴에서 홈 화면에 추가하면 전체 화면으로 열 수 있어요.')
+ }catch{notice('브라우저에서 전체 화면을 허용해 주세요.')}
 }
-async function boot(){
- w=await init($('city'),value=>document.querySelector('progress').value=value)
- city=district(w.plan);map=atlas(w.plan);life=await cityLife(w.scene)
- lights=new T.SpotLight(0xffebc2,580,48,.66,.67,1.45)
- lights.target=lampTarget;w.scene.add(lights,lampTarget)
- ready=true;sync()
- daylight(clamp(parseInt(params.get('light'),10)||0,0,4))
- $('loading').hidden=true;$('buttons').hidden=false
- if(params.has('play'))start(params.has('mission'))
- clock=performance.now();requestAnimationFrame(render)
-}
-boot().catch(e=>{console.error(e);message('서울을 불러오지 못했습니다. 페이지를 새로고침해 주세요.')})
+addEventListener('resize',()=>{world?.resize(cells.length||1);key=''})
+if(phone&&!/^[A-Z0-9]{4}$/.test(code))connection('광화문 배틀로얄','큰 화면의 방 코드를 입력하세요.',true)
+else socket.connect()
+if(!phone)boot()

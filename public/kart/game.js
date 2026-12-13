@@ -1,5 +1,6 @@
 // Kart Game uses the existing kart room ID to preserve QR links and reconnections.
 import {Drive,Road,LEN,clamp} from './drive.js'
+import {ITEMS,collect,activate,updatePatches,emblem} from './items.js'
 import {World} from './world.js'
 import {Motor} from './sound.js'
 import {splitCells} from './layout.js'
@@ -16,10 +17,11 @@ const laps=clamp(parseInt(query.get('laps'),10)||1,1,9)
 const motor=new Motor(), keys=new Set()
 const socket=io({transports:['websocket','polling'],tryAllTransports:true})
 let roster=[],ready=new Set(),phase='lobby',sub='',demo=false,road,world,preview,people=[],cars=[],lastPush=0,waiting=false
+let itemMode=false,patches=[]
 let clock=0,grid=0,lights=0,carry=0,deadline=Infinity,diff='easy',layout,local=false
 const settings=createSettings({game:'kart',keys:false,fields:[
  fields.difficulty({hints:{easy:'자동 가속과 코너 보조',normal:'페달 직접 조작과 코너 보조',hard:'조향과 제동 직접 조작'}}),
- fields.choice('session','주행 모드',[{value:'race',label:'레이스',tone:'#ff7440'},{value:'time',label:'기록 도전',tone:'#58d9c9'}],{default:'race'})
+ fields.choice('session','주행 모드',[{value:'items',label:'아이템전',tone:'#ffc651'},{value:'race',label:'레이스',tone:'#ff7440'},{value:'time',label:'기록 도전',tone:'#58d9c9'}],{default:'items'})
 ]})
 settings.attach(socket);settings.mount($('setBox'));settings.onChange(()=>push())
 createTutorialBoard({mount:$('tutBox')}).attach(socket)
@@ -70,6 +72,11 @@ socket.on('camera',({slot})=>{
  const car=people.find(p=>p.slot===slot)
  if(car){car.view=(car.view+1)%3;push()}
 })
+function useItem(car){
+ if(!car||!itemMode||sub!=='race'||phase!=='playing')return
+ if(activate(car,cars,patches,LEN)&&!car.cpu)push()
+}
+socket.on('use_item',({slot})=>useItem(people.find(p=>p.slot===slot)))
 function slots(){
  $('slots').replaceChildren()
  for(const p of roster){
@@ -89,8 +96,10 @@ function order(){
 }
 function push(){
  const players={},sorted=order()
- for(const p of people)players[p.slot]={rank:sorted.indexOf(p)+1,n:cars.length,lap:Math.min(p.lap,laps),fin:p.done,late:p.late,time:p.finish,best:p.best,speed:Math.round(p.speed*3.6),view:p.view}
- send('game_state',{phase,sub,laps,players,diff:phase==='playing'?diff:settings.difficulty(),settings:settings.forState({lite:phase==='playing'})})
+ for(const p of people)players[p.slot]={rank:sorted.indexOf(p)+1,n:cars.length,lap:Math.min(p.lap,laps),fin:p.done,late:p.late,time:p.finish,best:p.best,speed:Math.round(p.speed*3.6),view:p.view,
+  item:p.item,drifting:p.drifting,driftBoost:!!p.driftBoost,charge:Math.round(p.charge*100),boost:Math.ceil(p.boost*10)/10,
+  shield:Math.ceil(p.shield),blocked:!!p.blocked,slow:p.slow?p.effect:''}
+ send('game_state',{phase,sub,laps,players,itemMode,diff:phase==='playing'?diff:settings.difficulty(),settings:settings.forState({lite:phase==='playing'})})
  lastPush=performance.now()
 }
 const identity=p=>({slot:p.slot,name:p.name||p.slot+'P',color:p.color||PLAYER_COLORS[p.slot]})
@@ -110,7 +119,9 @@ function start(useKeyboard=false,watch=false){
  diff=settings.difficulty()
  people=players.map((p,i)=>entrant(p,i))
  cars=[...people]
- if(settings.get('session')==='race'&&!watch)while(cars.length<4){
+ itemMode=settings.get('session')==='items'&&!watch
+ patches=[]
+ if(settings.get('session')!=='time'&&!watch)while(cars.length<4){
   const i=cars.length
   cars.push(entrant({slot:10+i,name:'CPU '+i,color:['#dfae27','#c4d6dc','#66a865','#cf5ba1'][i]},i,true))
  }
@@ -121,7 +132,7 @@ function start(useKeyboard=false,watch=false){
  arrange();slots();push()
 }
 function home(){
- phase='lobby';sub='';demo=local=waiting=false;people=[];cars=[];keys.clear()
+ phase='lobby';sub='';demo=local=waiting=false;people=[];cars=[];keys.clear();patches=[];itemMode=false
  settings.lock(false)
  $('lobby').hidden=false
  $('return').hidden=$('over').hidden=$('lights').hidden=$('join').hidden=true
@@ -167,7 +178,14 @@ function advance(dt,now){
     brake=+(keys.has('ArrowDown')||keys.has('KeyS')||keys.has('Space'))
    }else if(now-ts>700){turn=0;brake=0;gas=0}
    if(diff==='easy'&&!brake)gas=1
+   const prev=p.d,hadItem=p.item,drift=p.driftBoost
    p.step(p.pace/120,gas,brake,turn,auto)
+   if(itemMode){
+    collect(p,prev)
+    if(auto&&p.item&&(p.autoDelay-=1/120)<=0)useItem(p)
+    if(!auto&&!hadItem&&p.item)sendHaptic(socket,p.slot,'good',.52)
+   }
+   if(!auto&&p.driftBoost>drift)sendHaptic(socket,p.slot,'great',.7)
    if(p.finished){
     if(!p.wasInvalid&&(!p.best||p.last*1000<p.best))p.best=p.last*1000
     if(p.lap>laps){
@@ -177,6 +195,7 @@ function advance(dt,now){
    }
    if(!p.cpu&&!auto&&p.kerb&&now-(p.hit||0)>550){sendHaptic(socket,p.slot,'tick',.35);p.hit=now}
   }
+  if(patches.length)updatePatches(patches,cars,1/120,LEN)
   if(clock>=Math.min(deadline,laps*300)||people.every(p=>p.done)){
    if(demo)home();else complete()
    break
@@ -193,8 +212,13 @@ function arrange(){
   const cell=p.cell=document.createElement('div'),[x,y,w,h]=layout.players[i]
   cell.className='cell';Object.assign(cell.style,{top:y+'px',left:x+'px',width:w+'px',height:h+'px'})
   cell.style.setProperty('--c',p.color)
-  cell.innerHTML='<div class="driver"><b></b><span></span></div><div class="lap"></div><canvas width="440" height="300"></canvas><div class="speed"><b></b><span></span><small>KM/H</small></div><div class="warn"></div><div class="result"></div>'
+  cell.innerHTML='<div class="driver"><b></b><span></span></div><div class="lap"></div><canvas width="440" height="300"></canvas><div class="speed"><b></b><span></span><small>KM/H</small></div><div class="warn"></div><div class="result"></div><div class="pickup"><i></i><strong></strong><kbd>X</kbd></div><div class="effect"></div><div class="drift"><b></b><i></i></div>'
   cell.querySelector('b').textContent=p.name
+  p.inventory=cell.querySelector('.pickup')
+  p.inventory.hidden=!itemMode
+  p.inventory.querySelector('kbd').hidden=!local
+  p.gauge=cell.querySelector('.drift')
+  p.effectLabel=cell.querySelector('.effect')
   p.map=cell.querySelector('canvas').getContext('2d')
   $('views').append(cell)
  }
@@ -213,6 +237,32 @@ function hud(p,sorted){
  write('.speed span',Math.round(p.speed*3.6))
  write('.warn',p.invalid?'TRACK LIMITS':!p.assist&&p.speed>road.at(p.d+.25*p.speed).target+1?'BRAKE':'')
  write('.result',p.done?'P'+rank+'  ·  '+time(p.finish):'')
+ if(itemMode){
+  const tile=p.inventory,item=ITEMS[p.item]
+  if(tile.dataset.item!==p.item){
+   tile.dataset.item=p.item
+   tile.style.setProperty('--accent',item?.color||'#acbfd1')
+   tile.querySelector('i').innerHTML=emblem(p.item)
+   write('.pickup strong',item?t(item.label):t('아이템'))
+   tile.querySelector('kbd').hidden=!local||!item
+  }
+  tile.hidden=p.done
+  tile.classList.toggle('fresh',!!p.pickup&&!!p.item)
+ }
+ p.gauge.hidden=!p.drifting||p.done
+ if(p.drifting){
+  p.gauge.classList.toggle('charged',p.charge>=.36)
+  p.gauge.style.setProperty('--fill',(100*p.charge).toFixed(1)+'%')
+  write('.drift b',p.charge>=.36?t('놓으면 부스트'):t('드리프트'))
+ }
+ let effect='',accent
+ if(p.blocked){effect=t('방어 성공');accent=ITEMS.shield.color}
+ else if(p.slow){effect=t(ITEMS[p.effect].label)+' · '+t('감속');accent=ITEMS[p.effect].color}
+ else if(p.boost){effect=t(p.driftBoost?'드리프트 부스트':'터보')+'  '+p.boost.toFixed(1);accent=ITEMS.turbo.color}
+ else if(p.shield){effect=t('실드')+'  '+Math.ceil(p.shield);accent=ITEMS.shield.color}
+ else if(p.pulse){effect=t('펄스');accent=ITEMS.pulse.color}
+ p.effectLabel.style.color=accent||''
+ write('.effect',p.done?'':effect)
  const c=p.map;c.clearRect(0,0,440,300);c.lineJoin='round'
  c.strokeStyle='#070a0dcc';c.lineWidth=15;c.stroke(route);c.strokeStyle='white';c.lineWidth=7;c.stroke(route)
  for(const car of [...cars.filter(r=>r!==p),p]){
@@ -240,12 +290,14 @@ function frame(now){
   }
   for(const [i,p] of people.entries()){
    world.viewport(layout.players[i],people.length);world.opponents(cars,p)
+   p.finalLap=p.lap===laps
+   world.effects(p,cars,patches,elapsed,itemMode)
    world.draw(p,p.view,'race',elapsed,dt,lights)
    hud(p,sorted)
   }
   if(now-lastPush>150)push()
  }else{
-  world.viewport([0,0,innerWidth,innerHeight],1);world.opponents([],null);world.draw(preview,0,'menu',elapsed,dt,0)
+  world.viewport([0,0,innerWidth,innerHeight],1);world.opponents([],null);world.effects(null);world.draw(preview,0,'menu',elapsed,dt,0)
  }
  const first=people[0]||preview
  motor.tick({...first,view:first.view||0,dt,paused:phase!=='playing',muted:!soundEnabled()})
@@ -266,6 +318,7 @@ window.addEventListener('keydown',e=>{
  keys.add(e.code)
  if(e.code==='Enter'&&phase!=='playing')keyboard()
  if(e.code==='Escape'&&phase==='playing')home()
+ if(e.code==='KeyX'&&local&&!demo)useItem(people[0])
  if(e.code==='KeyC'&&people.length===1)people[0].view=(people[0].view+1)%3
 })
 window.addEventListener('keyup',e=>keys.delete(e.code))

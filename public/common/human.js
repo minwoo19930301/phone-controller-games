@@ -741,6 +741,13 @@ function torsoPt(y, th, extra = 0, F = null) {
     d += 0.002 * cloth * flank * Math.sin((y + c * 0.25) * 52 + (s > 0 ? 0 : 1.7)) * (0.6 + 0.4 * Math.sin(y * 23 + th));
     if (c > 0) d -= 0.0035 * cloth * gauss(y - 1.235, 0.03) * gauss(ax - 0.06, 0.07) * c;
   }
+  if (F?.portrait && F.topKind !== 'none') {
+    // Draw tension at the armholes, diagonal folds off the waist and a narrower neck.
+    const stretch = smooth(.035,.13,ax) * gauss(y - 1.33, .096);
+    d += .0036 * stretch * Math.sin(y * 78 + ax * 38);
+    d += .0036 * gauss(y - 1.045, .095) * Math.cos(th*6 - y*52 + 1.4 * Math.sin(th*3));
+    d -= .0083 * smooth(1.46,1.538,y);
+  }
   return V(x + (nx / nl) * d, y, z + (nz / nl) * d + cz);
 }
 function torsoW(p) {
@@ -805,6 +812,7 @@ function necklineY(neck, a) {
     case 'crew': return 1.478 - 0.024 * front * front; // 옆·뒤는 승모근 위로 올라 목이 짧아 보이게
     case 'vneck': return 1.478 - 0.075 * Math.max(0, 1 - a / 0.5) - 0.01 * front;
     case 'scoop': return 1.45 - 0.06 * Math.pow(front, 2);
+    case 'gown': return 1.455 - .046*front*front;
     case 'hood': return 1.478 - 0.018 * front;
     case 'lapel': case 'collar': case 'polo': case 'stand': return 1.478;
     default: return 1.47;
@@ -856,7 +864,7 @@ function buildTorso(B, F) {
     const th = ((j + 0.5) / N) * Math.PI * 2;
     const a = azim(th);
     if (isTop(y, a)) {
-      if (T.inner && r0.y > 1.13) {
+      if (T.inner && r0.y > 1.13 && !F.portrait) {
         // 면 전체가 터진 자리 안일 때만 안 셔츠 색. 가장자리 계단은 buildTopBits 의 안 셔츠 띠가 덮습니다.
         const a0 = azim((j / N) * Math.PI * 2);
         const a1 = azim(((j + 1) / N) * Math.PI * 2);
@@ -891,6 +899,26 @@ function buildTopBits(B, F) {
     }
     loft(B, rows, { weight: (p) => torsoW(p), uLen: 1 });
   };
+  if (T.neck === 'gown') {
+    trimRing('gown','trim',.012,.005);
+    // Matching embroidery on both sides of a scalloped velvet neckline.
+    for(const side of [-1,1]) {
+      const curve=[];
+      for(let i=0;i<=20;i++){
+        const a=i/20*1.32;
+        const dy=.003*Math.sin(i*1.26);
+        const y=necklineY('gown',a)-.016+dy;
+        curve.push(torsoPt(y,side*a,topEase(T,y)+.004,F));
+      }
+      tube(B,'accent',curve,()=>.0012,{N:5,M:34,weight:p=>torsoW(p)});
+      for(let i=0;i<8;i++){
+        const a=.09+i*.14;
+        const y=necklineY('gown',a)-.027-.004*Math.sin(i*1.24);
+        const {p,n}=torsoSurface(y,side*a,topEase(T,y)+.001,F);
+        disc(B,'accent',p,.002,.0013,new THREE.Quaternion().setFromUnitVectors(Y,n),torsoW(p),7);
+      }
+    }
+  }
   if (T.neck === 'crew') trimRing('crew', 'trim', 0.006, 0.0035);
   if (T.neck === 'vneck') trimRing('vneck', 'accent', 0.008, 0.0035);
   if (T.neck === 'scoop') trimRing('scoop', 'trim', 0.004, 0.0025);
@@ -953,15 +981,36 @@ function buildTopBits(B, F) {
   }
   if (T.tie) buildTie(B, F, 0.004);
   if (T.neck === 'lapel') {
+    if (F.portrait) {
+      // Turned-down shirt collar, folded through the clavicles as the player leans.
+      const N=hero?36:18;
+      const band=[];
+      for(const [h,d] of [[1.46,.006],[1.483,.012],[1.512,.012],[1.52,.008]]) {
+        band.push(Array.from({length:N+1},(_,i)=>torsoPt(h,i/N*Math.PI*2,d,F)));
+      }
+      openStrip(B,band,'inner',chestW,null);
+      for(const sign of [-1,1]){
+        const fold=[];
+        for(let i=0;i<=6;i++){
+          const t=i/6;
+          fold.push(Array.from({length:6},(_,j)=>{
+            const a=j/5,y=lerp(1.514,1.391+a*.065,t);
+            return torsoPt(y,sign*lerp(.075+a*.63,.36+a*.065,t),.017+.008*Math.sin(t*Math.PI),F)
+          }));
+        }
+        openStrip(B,fold,'inner',torsoW,null);
+      }
+    }
     // 재킷 깃: 뒤 목을 두르는 띠 + 앞으로 내려오는 접힌 라펠(양쪽)
-    const NL = hero ? 10 : 4;
+    const NL = F.portrait ? (hero ? 24 : 11) : (hero ? 10 : 4);
     for (const s of [1, -1]) {
       const rows = [];
       for (let k = 0; k <= NL; k++) {
         const f = k / NL;
-        const y = lerp(1.49, 1.14, f);
-        const inner = jacketOpen(y); // 앞 터진 각
-        const width = lerp(0.05, 0.1, Math.sin(Math.min(1, f * 1.4) * Math.PI * 0.5)) * (1 - 0.6 * smooth(0.75, 1, f));
+        const y = lerp(F.portrait ? 1.496 : 1.49, 1.14, f);
+        const inner = F.portrait ? jacketOpen(y)*smooth(1.14,1.23,y) : jacketOpen(y); // 앞 터진 각
+        const width = F.portrait ? .061*(1-.68*smooth(.41,1,f)) - .026*gauss(f-.25,.03)
+          : lerp(0.05, 0.1, Math.sin(Math.min(1, f * 1.4) * Math.PI * 0.5)) * (1 - 0.6 * smooth(0.75, 1, f));
         const row = [];
         const M2 = hero ? 6 : 2;
         for (let m = 0; m <= M2; m++) {
@@ -979,10 +1028,10 @@ function buildTopBits(B, F) {
       const NXi = hero ? 10 : 4;
       const rows = [];
       for (let k = 0; k <= NYi; k++) {
-        const y = lerp(1.125, 1.476, k / NYi);
-        const lim = jacketOpen(y) + 0.015;
+        const y = lerp(F.portrait ? 1.145 : 1.125, 1.476, k / NYi);
+        const lim = F.portrait ? (.02+jacketOpen(y))*smooth(1.143,1.236,y) : jacketOpen(y)+.015;
         const row = [];
-        for (let m = 0; m <= NXi; m++) row.push(torsoPt(y, lerp(-lim, lim, m / NXi), topEase(T, y) + (hero ? 0.0012 : 0.003), F));
+        for (let m = 0; m <= NXi; m++) row.push(torsoPt(y, lerp(-lim, lim, m / NXi), topEase(T, y) + (F.portrait ? .004 : (hero ? 0.0012 : 0.003)), F));
         rows.push(row);
       }
       openStrip(B, rows, 'inner', (p) => torsoW(p), null);
@@ -992,6 +1041,16 @@ function buildTopBits(B, F) {
     for (const [y, off] of [[1.462, 0.006], [1.49, 0.012], [1.505, 0.01]]) rows.push(Array.from({ length: N + 1 }, (_, j) => torsoPt(y, 0.45 + (j / N) * (Math.PI * 2 - 0.9), T.ease + off, F)));
     openStrip(B, rows, 'collar', chestW, null);
     if (T.tie !== false && F.outfit.tie !== false) buildTie(B, F, 0.0015);
+    if (F.portrait) {
+      for(const [off,h,d] of [[0,.013,.005],[.013,.007,.001]]) {
+        const pocket=[];
+        for(const v of [0,1])pocket.push(Array.from({length:7},(_,j)=>{
+          const y=1.304+.012*j/6+v*h+off;
+          return torsoPt(y,.532+.494*j/6,T.ease+d+.005,F)
+        }));
+        openStrip(B,pocket,off?'inner':'collar',torsoW,null)
+      }
+    }
     if (hero) {
       for (const y of [1.12, 1.03]) {
         const { p, n } = torsoSurface(y, -0.09, T.ease + 0.003, F);
@@ -1248,7 +1307,8 @@ function armRings(F) {
   } else {
     const ease = 0.008 + (T.ease || 0) * 0.6;
     const e = 0.535;
-    const list = [0.02, 0.06, 0.1, 0.14, 0.2, 0.245, 0.285, 0.315, 0.36, 0.42, 0.48, 0.51];
+    const list = F.portrait ? [.02,.04,.06,.1,.14,.19,.23,.245,.261,.275,.285,.298,.315,.33,.35,.36,.39,.42,.46,.48,.501,.51]
+      : [0.02, 0.06, 0.1, 0.14, 0.2, 0.245, 0.285, 0.315, 0.36, 0.42, 0.48, 0.51];
     for (const s of list) {
       const [a, b] = armBareAt(s);
       const elbowFold = Math.abs(s - 0.31) < 0.03 ? 0.002 : 0;
@@ -1261,7 +1321,11 @@ function armRings(F) {
     rings.push([e - 0.012, a + ease * 0.6 + cuff, b + ease * 0.6 + cuff, T.band ? 'topBand' : 'top']);
     rings.push([e, a + ease * 0.6 + cuff, b + ease * 0.6 + cuff, T.band ? 'topBand' : 'top', true]);
     rings.push([e + 0.0035, a + ease * 0.4, b + ease * 0.4, 'topIn', true]);
-    rings.push([e + 0.0035, a, b, 'skin']);
+    if(F.portrait&&T.neck==='lapel'){
+      rings.push([e+.0035,a+.005,b+.004,'inner',true]);
+      rings.push([e+.016,a+.004,b+.004,'inner',true]);
+      rings.push([e+.018,a,b,'skin']);
+    }else rings.push([e + 0.0035, a, b, 'skin']);
     rings.push([0.56, ...armBareAt(0.56), 'skin']);
   }
   if (step > 1) return rings.filter((r, i) => i === 0 || i === rings.length - 1 || r[4] || (rings[i - 1] && rings[i - 1][4]) || i % step === 0);
@@ -1304,7 +1368,10 @@ function buildArm(B, sd, F) {
       const squash = 1 - 0.42 * smooth(0.15, -0.02, ss) * top * top;
       const under = Math.max(0, s * Math.sin(a));
       const fold = F.R.detail && ss < 0.165 && ss > 0.02 && F.top.sleeve !== 'none' ? 0.0022 * under * Math.sin(ss * 120 + a * 2) : 0;
-      let pp = c.clone().addScaledVector(e1, Math.cos(a) * (rf + bump + fold)).addScaledVector(e2, Math.sin(a) * (rs + bump + fold) * squash);
+      const crease = F.portrait && F.top.sleeve === 'long'
+        ? .0036 * gauss(ss - L_UP0,.093) * Math.cos(ss*172+4*Math.sin(a+.45))
+          + .002 * gauss(ss-.48,.045) * Math.cos(ss*142+a*2) : 0;
+      let pp = c.clone().addScaledVector(e1, Math.cos(a) * (rf + bump + fold + crease)).addScaledVector(e2, Math.sin(a) * (rs + bump + fold + crease) * squash);
       if (hemTorn) pp.addScaledVector(n, 0.018 * (Math.abs(((j * 0.37 + (sd === 'L' ? 0.2 : 0.7)) % 1) - 0.5) * 2) - 0.006);
       pts.push(pp);
     }
@@ -1636,6 +1703,21 @@ function buildHand(B, sd, F) {
   const rows = ys.map((y) => {
     const cuff = gloved && y <= -0.008;
     let pts = palmRing(y, N, s, cuff, mitten);
+    if (F.portrait && !gloved) {
+      // Shape the knuckles and the arc of the palm in the same continuous skin.
+      const progress = smooth(.012,.094,y);
+      for (const p of pts) {
+        if (p.z > 0) {
+          for (const finger of FINGER_DEF) {
+            const x = finger.k[0] * HAND_K * s * lerp(.56,1,progress);
+            p.z += gauss(p.x-x,.0048) * (.0016*progress+.0028*gauss(y-finger.k[1],.009));
+          }
+          p.z -= .0045*progress*(p.x/.042)**2;
+        } else {
+          p.z += .003*gauss(p.x,.016)*gauss(y-.052,.028);
+        }
+      }
+    }
     if (!mitten && y > 0.088) pts = pts.map((p) => V(p.x * 0.92, p.y, p.z * 0.75));
     return { pts: pts.map(toBind), v: y, mat: gloved && y >= -0.012 && y < -0.008 ? 'glove' : mat, split: gloved && (y === -0.012 || y === -0.008), yc: y };
   });
@@ -1676,7 +1758,7 @@ function buildHand(B, sd, F) {
       ? (t) => (gloved ? 1.06 : 1) * HAND_K * lerp(0.0142, 0.0088, t) * (1 + 0.05 * gauss(t - 0.55, 0.08))
       : (t) => r0 * lerp(1, 0.8, t) * (1 + 0.06 * gauss(t - j1 / total, 0.06) + 0.05 * gauss(t - j2 / total, 0.05));
     tube(B, mat, pts.map(toBind), rad, { N: R.fingerN, M: R.fingerM, weight: wf, roundStart: thumb, flat: thumb ? 0.9 : 0.92, up: (t) => Z.clone().applyQuaternion(H.Qb) });
-    if (!gloved && R.detail) {
+    if (!gloved && (R.detail || F.portrait)) {
       const tip = D[3].clone().addScaledVector(D.dir, -0.009);
       const nrm = Z.clone();
       if (thumb) nrm.copy(V(s * -0.3, 0, 1).applyAxisAngle(D.dir, 0).normalize());
@@ -2898,7 +2980,7 @@ function buildGeometry(F, rig) {
   buildShoe(B, 'L', F);
   buildShoe(B, 'R', F);
   const h0 = B.pos.length;
-  buildHead(B, F);
+  if (!F.portrait) buildHead(B, F);
   {
     // 머리는 턱 아래를 축으로 조금 키우고 내립니다(골퍼와 같음)
     const k = 1.07;
@@ -2917,14 +2999,28 @@ function buildGeometry(F, rig) {
 export function makeHuman(opts = {}) {
   const F = resolveHuman(opts);
   const tier = F.tier;
+  F.portrait = !!opts.portrait;
+  F.gown = F.portrait && opts.kit === 'solo';
+  if (F.gown) F.top={ ...F.top, sleeveEnd:.092, neck:'gown' };
   F.R = TIER_R[tier];
+  if (F.portrait && tier === 'mid') F.R = { ...F.R, torsoN: 22, torsoDy: .037, armN: 12, palmN: 12, fingerN: 6, fingerM: 8 };
+  if (F.portrait && tier === 'hero') F.R = { ...F.R, palmN: 34, fingerN: 9, fingerM: 16 };
   F.belly = F.S.belly;
-  F.cloth = 1;
+  F.cloth = F.portrait ? 1.4 : 1;
   F.legsMat = F.colors.tights ? 'tights' : 'skin';
   if (F.bottomKind === 'skirt' && !F.colors.tights) F.legsMat = 'skin';
   const rig = makeRig(F.S);
   const B = buildGeometry(F, rig);
   const look = lookTable(F, tier);
+  if (F.portrait) {
+    // Ambient contact under the jaw and subtle contrast in folds.
+    look.skin.vary = p => 1-.35*smooth(F.S.height-.32,F.S.height-.17,p.y);
+    look.collar.color.multiplyScalar(1.55);
+    if (F.gown) look.accent.color.set('#d7ac6e');
+    look.trim.color.multiplyScalar(.72);
+    look.top.vary = p => .97+.051*Math.sin(114*p.y+Math.sin(36*p.x));
+    look.pants.vary = p => .96+.055*Math.sin(67*p.y+1.7*Math.sin(26*p.z));
+  }
   const { geo, classes } = B.build(look, CLASS_ORDER);
   const faceKey = Object.entries(F.ex).filter(([, v]) => v).map(([k2, v]) => k2 + v).join(',') || 'n';
   const matKeys = [];

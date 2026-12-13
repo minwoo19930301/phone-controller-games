@@ -75,14 +75,14 @@ const GAMES = {
     volatile: ['move']
   },
   seoul: {
-    title: '광화문 드라이브', play: '/play/seoul/', max: 4, gate: false,
-    fromController: ['move', 'action'], fromDisplay: ['game_state'], volatile: ['move']
+    title: '광화문 배틀로얄', play: '/play/seoul/', max: 10, gate: false,
+    fromController: [], fromDisplay: [], volatile: []
   },
   kart: {
     title: '카트 게임',
     play: '/play/kart/',
     max: 9, // 사람마다 화면 칸이 하나라 3x3 분할까지(9명)
-    fromController: ['drive', 'camera', 'calibrate', 'start_game'],
+    fromController: ['drive', 'camera', 'use_item', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'result'],
     volatile: ['drive']
   },
@@ -579,6 +579,7 @@ function scheduleClose(room, ms) {
 function closeRoom(room) {
   if (room.closed) return;
   room.closed = true;
+  room.arena?.stop();
   cancelCountdown(room);
   for (const t of [room.limitTimer, room.hardTimer, room.warnTimer, room.cleanup]) clearTimeout(t);
   for (const entry of room.slots.values()) clearTimeout(entry.timer);
@@ -603,6 +604,7 @@ function scheduleRoomCleanup(room) {
     cancelCountdown(room);
     for (const t of [room.limitTimer, room.hardTimer, room.warnTimer]) clearTimeout(t);
     room.closed = true;
+    room.arena?.stop();
     rooms.delete(room.code);
     io.to(`${room.code}:controllers`).emit('room_closed');
   }, ROOM_TTL_MS);
@@ -612,6 +614,13 @@ function makeRoom(code, game, limits = { ...ROOM_LIMITS }) {
   // tokens: 방이 살아 있는 동안 폰 토큰 → 자리 번호. 자리를 비운 뒤 돌아와도 원래 자리를 먼저 줍니다.
   // limits: 방 시간 제한(ROOM_LIMITS, 운영이 아니면 큰 화면 ?roomlimit= 로 줄일 수 있음)
   const room = { code, game, slots: new Map(), tokens: new Map(), ready: new Set(), displayId: null, lastState: { phase: 'lobby' }, limits };
+  if (game === 'seoul') {
+    room.arena = require('./seoul-room')(room, io, phase => {
+      room.lastState = { phase };
+      if (phase === 'playing') markPlayStart(room);
+      else if (limitReached(room)) checkLimit(room);
+    });
+  }
   rooms.set(code, room);
   return room;
 }
@@ -638,12 +647,13 @@ function registerDisplay(socket, payload) {
     }
   }
   room.displayId = socket.id;
-  room.lastState = { phase: 'lobby' };
+  if (!room.arena) room.lastState = { phase: 'lobby' };
   // 녹화·사진 올리기용 비밀 키. 큰 화면만 압니다(새로고침하면 새로 받음).
   room.displayKey = require('crypto').randomBytes(12).toString('base64url');
   socket.data = { role: 'display', room: room.code };
   socket.join(`${room.code}:display`);
   socket.emit('room', { code: room.code, game, fresh, players: playerList(room), max: maxOf(room), key: room.displayKey });
+  room.arena?.join(socket);
   io.to(`${room.code}:controllers`).emit('display_status', { connected: true });
   // 화면이 없는 사이 모두 준비가 끝나 있었으면 다시 셉니다.
   if (room.ready.size) checkReady(room);
@@ -697,6 +707,7 @@ function registerController(socket, payload) {
   socket.emit('assigned', { ...publicPlayer(entry), rejoined, game: room.game, code: room.code });
   socket.emit('display_status', { connected: Boolean(room.displayId) });
   socket.emit('game_state', room.lastState);
+  room.arena?.join(socket);
   if (room.closeAt) socket.emit('room_closing', { ...limitNotice(room), ms: Math.max(0, room.closeAt - Date.now()) });
   else if (room.lastRoundNotified) socket.emit('room_closing', { ...limitNotice(room), afterRound: true });
   broadcastPlayers(room);
@@ -726,6 +737,11 @@ io.on('connection', (socket) => {
   }));
 
   // 폰 -> 화면: 보낸 폰의 자리 번호를 붙여서 그 방 화면에만 전달합니다.
+  socket.on('arena', safe(msg => {
+    const room = rooms.get(socket.data?.room);
+    if (room && !room.closed) room.arena?.handle(socket, msg);
+  }));
+
   socket.on('c2d', safe((msg) => {
     const { role, room: code, slot } = socket.data || {};
     const room = rooms.get(code);
@@ -789,6 +805,7 @@ io.on('connection', (socket) => {
     if (!room) return;
     if (role === 'display' && room.displayId === socket.id) {
       room.displayId = null;
+      room.arena?.leave(0);
       io.to(`${code}:controllers`).emit('display_status', { connected: false });
       scheduleRoomCleanup(room);
       return;
@@ -798,6 +815,7 @@ io.on('connection', (socket) => {
     if (!entry || entry.socketId !== socket.id) return;
     entry.connected = false;
     entry.socketId = null;
+    room.arena?.leave(slot);
     // 경기 중에는 자리를 지우지 않고 계속 잡아 둡니다(화면이 그 차례를 건너뜀). 경기가 끝난 뒤에 비웁니다.
     const release = () => {
       if (entry.connected || room.slots.get(slot) !== entry) return;

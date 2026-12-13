@@ -77,10 +77,11 @@
   /* Keep the sound button off both pedals while driving. */
 
   body:has(#vPlay.on) #pcg-sound { display:grid!important; right:31%!important; bottom:auto!important; top:max(8px,env(safe-area-inset-top))!important; }
+  body:has(#vPlay.on) #stage.port #pcg-sound{right:10px!important;top:max(8px,var(--sat))!important}
   #stage.land #vPlay { grid-template-columns: 30% minmax(0, 1fr) 30%; grid-template-areas: "brake mid gas"; }
   #stage.port #vPlay { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) 34%; grid-template-areas: "mid mid" "brake gas"; }
   #pBrake { grid-area: brake; }
-  #pGas { grid-area: gas; }
+  .actionStack { grid-area: gas; }
   .mid { grid-area: mid; }
   .pedal { border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 0;
     font-weight: 900; font-size: clamp(20px, 6vmin, 38px); letter-spacing: -.02em; touch-action: none; transition: transform .05s, filter .05s; position: relative; overflow: hidden; }
@@ -97,6 +98,7 @@
   .mid .top { display: flex; align-items: center; gap: 8px; }
   .mid .status { font-weight: 900; font-size: clamp(14px, 4.4vmin, 22px); color: var(--fg); min-height: 1.3em; white-space: nowrap; }
   .mid .sub { font-size: 12px; color: var(--dim); min-height: 1.2em; }
+  #effect{color:#ffd575}#sub:not(:empty)+#effect{display:none}
   .mid .cd { position: absolute; inset: 0; display: grid; place-items: center; font-family: Anton, Impact, sans-serif; font-size: min(22vmin, 150px); color: #fff;
     text-shadow: 0 0 30px var(--c); pointer-events: none; opacity: 0; z-index: 3; }
   .mid .cd.on { opacity: 1; animation: pop .5s cubic-bezier(.2,1.5,.4,1); }
@@ -170,6 +172,37 @@
   #pBrake{background:linear-gradient(200deg,#ff5833,#851f23);color:#fff}
   #pBrake.down,#pGas.down{filter:brightness(1.5)}
   #pcg-sound{width:31px!important;height:31px!important; padding:4px!important}
+  .actionStack{min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+  #pGas{flex:1}
+  #pBrake small,#useItem small{font-size:clamp(11px,3vmin,16px);font-weight:670;opacity:.87;letter-spacing:0;max-width:92%}
+  #driftGauge{position:absolute;bottom:15%;display:none;width:68%;height:5px;background:linear-gradient(to right,#fff var(--fill),#2206146b var(--fill));border-radius:10px}
+  #pBrake.drifting #driftGauge{display:block}
+  #pBrake.charged{background:linear-gradient(165deg,#168275,#034648);box-shadow:0 4px #083531,inset 0 0 0 3px #56ffca}
+  #useItem{display:none;gap:8px;flex:0 0 28%;position:relative;align-items:center;justify-content:center;overflow:hidden;border-radius:22px;color:#12101b;background:var(--accent);touch-action:none;box-shadow:0 5px color-mix(in srgb,var(--accent),#000 39%);cursor:pointer}
+  #vPlay.items #useItem{display:flex}
+  #useItem:disabled{color:#b7c5d5;background:#161f2b;box-shadow:0 3px #0b121f,inset 0 0 0 1px #b9e2ff2f;cursor:default}
+  #useItem:active:not(:disabled){transform:translateY(3px);filter:brightness(1.2)}
+  #useItem i{display:flex;flex:0 0 min(24%,52px)}
+  #useItem svg{width:100%;aspect-ratio:1}
+  #useItem span{display:flex;flex-direction:column;align-items:flex-start;text-align:left;font-weight:940;font-size:clamp(15px,5.2vmin,25px);gap:2px}
+  #useItem small{max-width:100%}
+  #useItem:not(:disabled):before{content:"";display:block;position:absolute;left:-35%;width:19%;height:145%;background:#ffffff38;transform:skewX(-25deg);animation:shine 2.8s linear infinite}
+  @keyframes shine{0%{left:-35%}42%,100%{left:142%}}
+  #stage.port #useItem{flex-basis:32%}
+  #stage.land .mid{gap:clamp(4px,1.5vmin,8px)}
+  #stage.land .mid .status{font-size:clamp(12px,3.7vmin,21px)}
+  #stage.land .mid .me{font-size:clamp(16px,4.3vmin,20px);padding:2px 10px}
+  #stage.land .mid .top{margin-inline-end:22px}
+  #stage.land .mid.fallback .hub{width:min(33vmin,150px)}
+  @media(max-height:345px),(max-width:345px){
+   #stage.land .mid .sub:has(#sub:empty):has(#effect:empty){display:none}
+   #stage.land .mid.fallback .hub{width:min(30vmin,140px)}
+   #stage.land .mid .slide{height:44px}
+   #stage.land .mid .slide i{top:2px;width:36px;height:36px}
+   #stage.land #vPlay{gap:7px;padding:6px 7px 12px}
+   #stage.land .mid .top{margin-inline-end:31px}
+   #stage.land .mid .me{padding:2px 7px}
+  }
 </style>
 </head>
 <body>
@@ -216,7 +249,7 @@
 
 <!-- 경기 중 -->
 <section class="view" id="vPlay">
-  <button class="pedal" id="pBrake" aria-label="브레이크"><svg class="pi" viewBox="0 0 48 48"><rect x="10" y="10" width="28" height="28" rx="6"/></svg>브레이크</button>
+  <button class="pedal" id="pBrake" aria-label="브레이크"><svg class="pi" viewBox="0 0 48 48"><rect x="10" y="10" width="28" height="28" rx="6"/></svg><span id="brakeText">브레이크</span><small id="driftText">기울여서 드리프트</small><i id="driftGauge"></i></button>
   <div class="mid" id="mid">
     <div class="top"><span class="me" id="meP">…</span><span class="status" id="status">달릴 준비</span></div>
     <div class="hub">
@@ -230,11 +263,16 @@
     </div>
     <div class="ilbl" id="itemLbl"></div>
     <div class="bar"><b></b><i id="bar"></i></div>
-    <div class="sub" id="sub"></div>
+    <div class="sub"><span id="sub"></span><strong id="effect"></strong></div>
     <div class="slide" id="slide"><i id="slideKnob"></i><em>여기를 좌우로 밀어요</em></div>
     <div class="cd" id="cd"></div>
   </div>
-  <button class="pedal" id="pGas" aria-label="액셀"><span class="pico" id="pGasIco"></span><span id="pGasLbl">액셀</span></button>
+  <div class="actionStack">
+    <button id="useItem" type="button" aria-label="아이템 사용" disabled>
+      <i id="powerIcon"></i><span><strong id="powerName"></strong><small id="powerDetail"></small></span>
+    </button>
+    <button class="pedal" id="pGas" aria-label="액셀"><span class="pico" id="pGasIco"></span><span id="pGasLbl">액셀</span></button>
+  </div>
 </section>
 
 <div id="flash"></div>

@@ -18,6 +18,7 @@ import { SFX } from '/common/sfx/manifest.js';
 
 import { t, mountSwitcher } from '/common/i18n.js';
 import '/kart/i18n.js';
+import {ITEMS,emblem} from '/kart/items.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -529,10 +530,40 @@ function cycleCamera() {
 $('btnItem').addEventListener('pointerdown', e => { e.preventDefault(); cycleCamera(); });
 const cameraIcon = '<svg viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 16h9l4-6h14l4 6h9v26H6z"/><circle cx="26" cy="28" r="9"/></svg>';
 $('itemIco').innerHTML=cameraIcon;
-const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' };
+function useItem() {
+  if (mode !== 'play' || state.sub !== 'race' || !state.itemMode || !mine()?.item || mine().fin) return;
+  if (send('use_item', {})) haptics.tick({noFlash:true,silent:true});
+}
+$('useItem').addEventListener('click', useItem);
+function paintRace(p) {
+  $('vPlay').classList.toggle('items', Boolean(state.itemMode));
+  const slot = $('useItem'), label = ITEMS[p.item];
+  slot.disabled = !label || p.fin || state.sub !== 'race';
+  if (slot.dataset.item !== p.item || slot.dataset.leader !== String(p.rank === 1)) {
+    slot.dataset.item = p.item || '';
+    slot.dataset.leader = String(p.rank === 1);
+    slot.style.setProperty('--accent', label?.color || '#9ab8cf');
+    $('powerIcon').innerHTML = emblem(p.item);
+    $('powerName').textContent = label ? t(label.label) : t('아이템');
+    $('powerDetail').textContent = !label ? t('트랙에서 획득') :
+      p.item === 'pulse' && p.rank === 1 ? t('선두 보너스 가속') : t(label.detail);
+    slot.setAttribute('aria-label', (label ? t(label.label)+' · ' : '') + t('아이템 사용'));
+  }
+  $('pBrake').classList.toggle('drifting', Boolean(p.drifting));
+  $('pBrake').classList.toggle('charged', p.drifting && p.charge >= 36);
+  $('driftGauge').style.setProperty('--fill', (p.charge || 0) + '%');
+  $('brakeText').textContent = t(p.drifting ? '드리프트' : '브레이크');
+  $('driftText').textContent = p.drifting ? (p.charge >= 36 ? t('놓으면 부스트') : p.charge+'%') :
+    t(fallback ? '조향하며 드리프트' : '기울여서 드리프트');
+  const v = p.blocked ? t('방어 성공') : p.slow ? t(ITEMS[p.slow].label)+' · '+t('감속') :
+    p.boost ? t(p.driftBoost?'드리프트 부스트':'터보')+' · '+p.boost.toFixed(1) : p.shield ? t('실드')+' · '+p.shield : '';
+  $('effect').textContent = v;
+}
+const KEYMAP = { Space: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' };
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (e.code === 'Space' || e.code === 'KeyE') {
+  if (e.code === 'KeyX') { useItem(); return; }
+  if (e.code === 'KeyC' || e.code === 'KeyE' || (e.code === 'Space' && mode === 'tut')) {
     if (mode === 'play') { e.preventDefault(); cycleCamera(); }
     else if (mode === 'tut') tut.signal('item', { key: true });
     return;
@@ -690,6 +721,7 @@ function render() {
       keepAwake();
       tut.setLinkVisible(false);
     }
+    paintRace(p);
     $('status').textContent = state.sub === 'countdown' ? '곧 출발!' : statusText();
     $('itemLbl').textContent = ['CHASE', 'T-CAM', 'COCKPIT'][p.view || 0] + '   ·   ' + (p.speed || 0) + ' KM/H';
     return;
@@ -917,6 +949,13 @@ new MutationObserver(() => {
   if (bar && box && bar.parentNode !== box) box.appendChild(bar);
 }).observe(document.body, { childList: true });
 
+// Keep the speaker inside the rotated safe area on portrait-locked phones.
+function moveSoundControl() {
+  const sound=$('pcg-sound');
+  if(sound) document.querySelector('#stage .stage-in').appendChild(sound);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',moveSoundControl,{once:true});
+else moveSoundControl();
 applyLayout();
 paintPad();
 

@@ -1,5 +1,6 @@
 const asset = name => new URL(name, import.meta.url).href
 import * as T from 'three'
+import {raceEffects} from './effects.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import {mix,clamp,wrap} from './drive.js'
@@ -185,6 +186,7 @@ export class World{
   for(const m of this.paint)this.basePaint.set(m,m.color.clone())
   this.probe=probe.texture
   this.pitEnv=false
+  this.effects=raceEffects(s,this.road,loc,rot)
   this.ready=true
  }
  // Other entrants share geometry. The player's car remains the high detail cockpit rig.
@@ -214,7 +216,7 @@ export class World{
    obj.getObjectByName('Driver').visible=true
    obj.getObjectByName('Pillar').visible=true
    const f=this.road.at(p.d)
-   obj.position.copy(loc(f,p.offset,.015));obj.quaternion.copy(rot(f.yaw+p.heading,f.pitch))
+   obj.position.copy(loc(f,p.offset,.015));obj.quaternion.copy(rot(f.yaw+p.heading+p.slip,f.pitch))
    for(const n of ['WheelFL','WheelFR','WheelRL','WheelRR'])obj.getObjectByName(n).rotation.x=-p.spin
   }
   for(const [m,c] of this.basePaint){
@@ -252,10 +254,10 @@ export class World{
    for(const m of this.paint){m.envMap=atPit?this.probe:null;m.envMapIntensity=atPit?1.42:1.1;m.needsUpdate=true}
   }
   const f=road.at(d.d),r=d.speed/93,bump=(d.kerb?.042:d.grass?.052:.006)*r*Math.sin(t*89)
-  const q=rot(f.yaw+d.heading,f.pitch+bump*.065,-d.lateral*.00093)
+  const q=rot(f.yaw+d.heading+d.slip,f.pitch+bump*.065,-d.lateral*.00093)
   car.position.copy(loc(f,d.offset,.006+bump+(d.kerb?.039:0)));car.quaternion.copy(q)
   this.driver.visible=!cock;this.pillar.visible=!cock||!!this.solidHalo
-  let angle=clamp(Math.atan(f.k*3.56)*(d.assist?.88:.3)+d.steer*.11,-.146,.146)
+  let angle=clamp(Math.atan(f.k*3.56)*(d.assist?.88:.3)+d.steer*.11-d.slip*.68,-.17,.17)
   this.steer.rotation.z=-angle*7
   for(let i=0;i<4;i++)this.wheels[i].rotation.set(-d.spin,i<2?-angle:0,0,'YXZ')
   if(cock&&(this.multi||this.frame%2===0))this.dash(d)
@@ -286,6 +288,8 @@ export class World{
     fov=65+r*5
    }
    if(cam.aspect<1.2)fov+=12
+   d.surgeFov=mix(d.surgeFov||0,d.boost?7:0,1-Math.exp(-dt*6))
+   fov+=d.surgeFov
   }
   if(Math.abs(cam.fov-fov)>.012){cam.fov=fov;cam.updateProjectionMatrix()}
   sun.intensity=menu?3.7:3.19;sun.target.position.copy(menu?car.position:local(0,0,-12));sun.position.copy(sun.target.position).add(this.sunVector)

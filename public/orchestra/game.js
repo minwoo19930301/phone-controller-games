@@ -13,6 +13,7 @@ import {
 } from './parts.js';
 import { createScore } from './score.js';
 import { createHall } from './hall.js';
+import { loadCast } from '/common/cast.js';
 import { createRecorder } from './recorder.js';
 import { makeSfx, sampleKit, BIG_NAMES, registerChipText, orchVoice } from './sounds.js';
 
@@ -34,6 +35,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const songSub = (song) => (window.PCG && window.PCG.i18n && window.PCG.i18n.lang() !== 'ko' ? songComposer(song) : `${song.composer} · ${song.en}`);
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
+const portraits = loadCast();
 await Promise.race([
   Promise.all([document.fonts.load('400 64px Anton'), document.fonts.load('800 64px "Pretendard Variable"')]),
   new Promise((r) => setTimeout(r, 2000)),
@@ -103,6 +105,7 @@ function applause(sec = 4, gain = 0.5, cheer = 0) {
 function bumpPlayed(n) { const st = window.__orchestraSfx; if (st) st.played[n] = (st.played[n] || 0) + 1; }
 
 // ═══════════════ 3D 공연장 ═══════════════
+await portraits;
 const hall = createHall($('cv'));
 
 // ═══════════════ 연결 ═══════════════

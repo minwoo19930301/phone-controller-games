@@ -1,5 +1,6 @@
 // All coordinates in metres. X is east. Negative Z is north.
 import * as T from 'three'
+import {surfaceMaps,cladding,shopAtlas,publicArt} from './facades/finish.js'
 import {addGrove} from '../golf/nature.js'
 const PI=Math.PI, C=v=>new T.Color(v)
 export const imageMap=(path,tile=1,linear=false)=>{
@@ -47,9 +48,9 @@ export function buildCity(scene,plan) {
  const boxes=new Map(),unit=new T.Object3D()
  const stone=new T.MeshStandardMaterial({roughness:.84}),steel=new T.MeshStandardMaterial({metalness:.48,roughness:.36})
  const glow=new T.MeshBasicMaterial(),flat=new T.MeshStandardMaterial({roughness:.91})
- function box(x,y,z,w,h,d,color,yaw=0,mat=stone){
+ function box(x,y,z,w,h,d,color,yaw=0,mat=stone,roll=0){
   if(!boxes.has(mat))boxes.set(mat,[])
-  boxes.get(mat).push([x,y,z,w,h,d,color,yaw])
+  boxes.get(mat).push([x,y,z,w,h,d,color,yaw,roll])
  }
  function sign(text,x,y,z,w,h,yaw,bg='#145342',color='#fff',sub=''){
   const map=canvas(768,Math.max(88,Math.round(768*h/w)),(g,W,H)=>{
@@ -147,63 +148,100 @@ export function buildCity(scene,plan) {
   paintArrow(axis(z-44)-1.5-3.3*lane,z-44,PI+.027)
  }
  // City blocks use the source footprint, with height or floor count where present.
- function facade(k,night){
-  return canvas(1024,1024,g=>{
-   const c=seeded(1229+k)
-   g.fillStyle=night?'#000':['#a2acae','#d8d4c9','#68808a','#d4c6aa','#999697','#d4c9ab'][k]
-   g.fillRect(0,0,1024,1024)
-   for(let j=0;j<8;j++)for(let i=0;i<12;i++){
-    const x=i*85.33,y=j*128,gap=[3,10,3,11,5,14][k],h=[116,78,119,94,86,66][k]
-    const wide=85.33-gap*2,top=y+10
-    const win=c(),blind=c(),lit=c()
-    if(night){
-     if(lit>.62){g.fillStyle=lit>.88?'#ffdc91':'#8c9699';g.fillRect(x+gap,top,wide,h)}
-     continue
-    }
-    g.fillStyle='rgba(15,24,27,.5)';g.fillRect(x+gap-2,top-3,wide+4,h+6)
-    const grad=g.createLinearGradient(x,top,x,top+h)
-    grad.addColorStop(0,['#52687a','#334752','#244350','#424d59','#3b4b51','#384c56'][k]);grad.addColorStop(.72,win>.55?'#91a0a5':'#6b899a')
-    grad.addColorStop(1,'#415060');g.fillStyle=grad;g.fillRect(x+gap,top,wide,h)
-    if(blind>.52){g.fillStyle='rgba(183,185,171,.48)';g.fillRect(x+gap,top,wide,h*win)}
-    g.fillStyle='#2c3639';g.fillRect(x+gap,top,wide,4);g.fillRect(x+gap,top+h*.7,wide,2)
-    if(k%2){g.fillRect(x+42,top,2,h);g.fillStyle='#dddacc';g.fillRect(x+gap-5,top,3,h)}
-    g.fillStyle='#fff3';g.fillRect(x+gap,top+h-2,wide,2)
-   }
-  })
- }
- const roofs=new Batch(),wallSets=Array.from({length:6},()=>new Batch()),glass=[]
- for(const [loop,h,name] of plan.buildings){
+ const textures=surfaceMaps(imageMap)
+ const rooms=shopAtlas(canvas)
+ const roofs=new Batch(),wallSets=Array.from({length:8},()=>new Batch()),glass=[]
+ const trim=new T.MeshStandardMaterial({metalness:.58,roughness:.34})
+ const roofExtras=new T.MeshStandardMaterial({roughness:.76})
+ const illuminated=new T.MeshStandardMaterial({roughness:.4,emissive:0xffdca1})
+ glass.push(illuminated)
+ const detailRand=seeded(1139)
+ for(const [outline,h,name] of plan.buildings){
+  const area=outline.reduce((sum,[x,z],i)=>{
+   const [u,v]=outline[(i+1)%outline.length]
+   return sum+x*v-z*u
+  },0)
+  // Face normals point outwards even when a footprint arrived clockwise.
+  const loop=area>0?outline:outline.slice().reverse()
   const xs=loop.map(p=>p[0]),zs=loop.map(p=>p[1])
   const x=(Math.min(...xs)+Math.max(...xs))/2,z=(Math.min(...zs)+Math.max(...zs))/2
   const ex=Math.max(...xs)-Math.min(...xs),ez=Math.max(...zs)-Math.min(...zs)
-  const near=Math.abs(x)<172 || Math.abs(z-637)<80
-  let k=name.includes('KT')?2:name.includes('교보')?1:name.includes('세종문화')?5:Math.floor(rand()*6)
-  const tone=C(pick([0xfffdfa,0xf0ebe6,0xcfdae0,0xbecad5,0xc4bfb8,0xf2f4fc]))
-  const count=Math.max(1,Math.round(h/3.75))
+  const near=Math.abs(x)<172||Math.abs(z-637)<80
+  const hero=name.includes('KT')?2:name.includes('교보')?6:name.includes('대한민국역사')?7:name.includes('세종문화')?5:null
+  const k=hero??Math.floor(rand()*6)
+  const tone=C(hero===null?pick([0xfffdfa,0xf0ebe6,0xcfdae0,0xbecad5,0xc4bfb8,0xf2f4fc]):0xffffff)
+  const count=Math.max(1,Math.round(h/(k===7?4:3.78)))
+  const level=h/count
   for(let j=0;j<loop.length;j++){
    const [a,b]=loop[j],[u,v]=loop[(j+1)%loop.length],len=Math.hypot(u-a,v-b)
    if(len<.01)continue
-   wallSets[k].wall(a,b,u,v,-.05,h+.05,tone,Math.max(1,Math.round(len/2.55))/12,count/8)
-   if(near && h>13 && len>6){
-    const angle=Math.atan2(b-v,u-a)
-    box((a+u)/2,h-.28,(b+v)/2,len+.25,.61,.6,0x999c9a,angle)
-    box((a+u)/2,4.5,(b+v)/2,len+.28,.39,1.1,0x6b7071,angle,steel)
-    if(Math.abs(x)<130&&len>15){
-     const n=Math.ceil(len/(k===2?2.8:5.3))
-     for(let f=0;f<n;f++)box(a+(u-a)*f/n,h/2,b+(v-b)*f/n,.42,h,.48,k===2?0x778389:0xc5c3ba,angle)
+   const bays=Math.max(1,Math.round(len/[2.4,2.65,2.92,2.1,2.64,3.42,2.06,3.03][k]))
+   const material=k===6&&Math.abs(v-b)<8?2:k
+   wallSets[material].wall(a,b,u,v,-.05,h+.05,tone,bays,count)
+   if(!near||h<=11||len<5)continue
+   const tx=(u-a)/len,tz=(v-b)/len,nx=tz,nz=-tx,angle=Math.atan2(-tz,tx)
+   const part=(s,y,q,w,height,depth,col,mat=trim)=>
+    box(a+tx*s+nx*q,y,b+tz*s+nz*q,w,height,depth,col,angle,mat)
+   part(len*.5,h-.28,.10,len+.25,.61,.6,0x999c9a,stone)
+   part(len*.5,level,.23,len+.19,.41,1.05,0x626b72,steel)
+   const street=Math.abs(x)<135&&z>20&&z<710&&len>9&&
+      ((x>0?nx<-.3:nx>.3)||Math.abs(nz)>.85)
+   if(!street)continue
+   const step=len/bays
+   const pier=[0x738589,0xada592,0x51656e,0xa69983,0x7b7878,0x9c9279,0x643a32,0xd9d9d3][k]
+   const span=k===2||k===7?1:2
+   for(let f=0;f<=bays;f+=span){
+    part(f*step,h*.5,.04,k===2?.17:.29,h,k===7?.56:.33,pier)
+    part(f*step,level/2,.15,.38,level,.38,0x625f58)
+   }
+   if(k===7||k===2||k===6||k===5){
+    for(let f=2;f<count;f++){
+     part(len*.5,level*f,k===7?.5:.14,len+.27,k===7?.22:.14,k===7?1.3:.46,pier)
+     if(k===6)part(len*.5,level*(f+.408),.125,len,.083,.22,0x412820)
+    }
+   }
+   // Recessed main doors, projecting metal canopy, handles and lit soffit.
+   if(len>14){
+    const mid=len*.5, width=Math.min(11.7,len*.51)
+    part(mid,.12,.58,width+.96,.22,1.4,0x9c978f)
+    part(mid,.07,1.62,width+1.27,.13,.76,0xb3aca4)
+    part(mid,level-.37,1.35,width,.16,2.94,0x344650)
+    part(mid,level-.27,2.79,width+.12,.29,.12,0x6a777c)
+    part(mid,level-.469,2.52,width-.43,.04,.085,0xe6d5b3,illuminated)
+    for(const side of [-1,1]){
+     part(mid+side*(width*.5-.32),level*.46,2.52,.138,level-.66,.138,0x47505a)
+     part(mid+side*1.31,1.52,.2,.13,2.81,.16,0x373f44)
+     part(mid+side*.175,1.43,.33,.045,.91,.052,0xc6b595)
+    }
+    part(mid,1.56,.16,2.64,2.75,.055,0x20313a)
+    part(mid,1.56,.22,.034,2.75,.062,0x8f9292)
+    part(mid,2.92,.195,2.95,.125,.29,0x454d55)
+   }
+  }
+  roofs.patch(loop,[],h,C(pick([0x7b8480,0x999c97,0x9e9a91,0x63797a])),.1)
+  if(h>13&&ex>11&&ez>9){
+   box(x,h+1.4,z,ex*.34,2.8,ez*.32,0x868b87)
+   if(near){
+    box(x+1,h+4.9,z,.12,5,.12,0x697070,0,steel)
+    box(x+1,h+7.4,z,.21,.24,.21,0xe54e39,0,glow)
+    box(x,h+2.85,z,ex*.34+.5,.2,ez*.32+.5,0x566568,0,roofExtras)
+    if(Math.abs(x)<150){
+     for(let row=0;row<2;row++){
+      const fanX=x+(row?1:-1)*Math.min(2.1,ex*.08)
+      box(fanX,h+3.4,z,2.06,.97,2.04,0xa2a79e,0,roofExtras)
+      box(fanX,h+3.92,z,1.82,.11,1.8,0x283438,0,roofExtras)
+      for(let i=0;i<5;i++)box(fanX+i*.34-.68,h+4,z,.091,.058,1.78,0x818784,0,roofExtras)
+     }
+     const shaft=detailRand()*3+1.8
+     box(x-1.4,h+3+shaft/2,z+1.32,.14,shaft,.14,0x676f74,0,roofExtras)
     }
    }
   }
-  roofs.patch(loop,[],h,C(pick([0x7b8480,0x999c97,0x9e9a91,0x63797a])))
-  if(h>13 && ex>11 && ez>9){
-   box(x,h+1.4,z,ex*.34,2.8,ez*.32,0x868b87)
-   if(near){box(x+1,h+4.9,z,.12,5,.12,0x697070,0,steel);box(x+1,h+7.4,z,.21,.24,.21,0xe54e39,0,glow)}
-  }
  }
- roofs.finish(base,new T.MeshStandardMaterial())
+ roofs.finish(base,new T.MeshStandardMaterial({...textures[1],normalScale:new T.Vector2(.3,.3),color:new T.Color(2,2,2)}))
  wallSets.forEach((walls,k)=>{
-  const m=new T.MeshStandardMaterial({side:T.DoubleSide,map:facade(k,false),emissiveMap:facade(k,true),emissive:0xffd09a,emissiveIntensity:0,roughness:k===2?.22:.45,metalness:k%2?.19:.4})
-  glass.push(m); walls.finish(base,m,true)
+  const m=cladding(k,textures,night,rooms)
+  glass.push(m);walls.finish(base,m,true)
  })
  // Sejong Center's deeply recessed front colonnade, overhang and granite stairs.
  for(let i=0;i<14;i++)box(-43.8+i*.52,1.37-i*.103,374,.57,2.8-i*.2,68,0xa8a498)
@@ -213,9 +251,43 @@ export function buildCity(scene,plan) {
  }
  box(-44.9,24,374,12,2,79,0xafa28a);box(-44.9,26,374,13,.52,80,0x8a7b62)
  sign('세 종 문 화 회 관',-38.75,24,374,26,2.25,PI/2,'#63543d','#fff0bb')
- sign('대한민국역사박물관',74.8,28.2,232,30,3.4,-PI/2,'#424d57')
- sign('교보문고',77.3,8.1,552,16,3,-PI/2,'#203843','#f8f3dc')
- sign('오늘의 서울',74.1,21,421,32,17,-PI/2,'#325885','#faf0bc','SEOUL   /   CITY OF LIGHT')
+ sign('대한민국역사박물관',74.61,29.5,234,22.4,2.49,-PI/2-.013,'#424d57')
+ sign('교보문고',77.3,6.45,552,16,2.38,-PI/2,'#203843','#f8f3dc')
+ publicArt(base,canvas,box,trim,night)
+ // Stone ribs, ceiling beams and the shadow gap behind the theatre colonnade.
+ for(let i=0;i<15;i++){
+  const z=340+i*4.86
+  for(let d=0;d<4;d++)box(-40.835,11.08,z-.409+.27*d,.114,17.82,.12,0x958875)
+  box(-41.65,20.75,z,4.98,.38,1.94,0x716352)
+  box(-40.41,21.59,z,2.35,.72,2.15,0xc1b292)
+  box(-41.4,22.18,z,5.4,.46,2.68,0x9e8f75)
+ }
+ box(-44.04,12.65,374,.62,20,72,0x353536,0,stone)
+ for(let i=0;i<51;i++)box(-43.58,12.65,339+i*1.42,.11,19.86,.128,0x8d816b,0,trim)
+ for(let i=0;i<4;i++)box(-44.5,25.36+i*.18,374,13.4,.095,80,0xb4a688)
+ // Bronze rails at the top of the steps, foyer lanterns and entrance recesses.
+ const foyer=new T.MeshStandardMaterial({color:0x7295a3,metalness:.33,roughness:.2,emissive:0x94703f})
+ glass.push(foyer)
+ for(let j=0;j<14;j++){
+  const z=342.43+4.86*j
+  box(-43.24,5.45,z,.18,5.55,4.33,0xcfc2a9,0,foyer)
+  for(const side of [-1,1]){
+   box(-43.09,5.45,z+side*1.34,.14,5.59,.12,0x9e8667,0,trim)
+   box(-42.96,4.49,z+side*.19,.11,1.17,.05,0xf2e2b2,0,trim)
+  }
+  box(-43.09,5.45,z,.14,5.59,.07,0x826844,0,trim)
+  box(-43.08,6.25,z,.14,.131,4.39,0x8b765f,0,trim)
+  box(-42.33,8.28,z,2.45,.34,4.45,0xb09875)
+  box(-41.28,8.04,z,.28,.094,3.46,0xe0d8bd,0,illuminated)
+  box(-43.24,14.8,z,.21,11.79,.14,0x745d41,0,trim)
+ }
+ for(const z of [342,355,367,381,393,406]){
+  box(-40.42,2.381,z,7.51,.078,.078,0xb39a65,0,trim,-Math.atan(.203/.52))
+  for(let j=0;j<14;j+=3)box(-43.8+j*.52,3.27-j*.203,z,.055,.94,.055,0xad996b,0,trim)
+ }
+ box(-38.61,22.69,374,.38,.14,78,0xe1ae6d,0,illuminated)
+ box(-38.66,23.15,374,.51,.28,78,0xb2a685)
+
  // Garden ribbon west of Sejong-daero with a stone walking spine down the centre.
  const greens=new Batch(),plants={oak:[],canopy:[],redpine:[],pine:[],gorse:[]}
  function tree(x,z,h,k='oak'){
@@ -285,8 +357,8 @@ export function buildCity(scene,plan) {
  }
  for(const [m,list] of boxes){
   const mesh=new T.InstancedMesh(new T.BoxGeometry(),m,list.length)
-  list.forEach(([x,y,z,w,h,d,color,yaw],i)=>{
-   unit.position.set(x,y,z);unit.scale.set(w,h,d);unit.rotation.y=yaw;unit.updateMatrix()
+  list.forEach(([x,y,z,w,h,d,color,yaw,roll],i)=>{
+   unit.position.set(x,y,z);unit.scale.set(w,h,d);unit.rotation.set(0,yaw,roll);unit.updateMatrix()
    mesh.setMatrixAt(i,unit.matrix);mesh.setColorAt(i,C(color))
   })
   mesh.receiveShadow=m!==glow;mesh.castShadow=m===steel||m===stone;base.add(mesh)

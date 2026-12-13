@@ -1,0 +1,175 @@
+import * as T from 'three'
+import {ITEMS,gates,column,prize} from './items.js'
+import {LEN} from './drive.js'
+
+// Reuse the same small pool for every viewport. No textures or geometry are built mid-lap.
+function paintTile(draw){
+ const cv=document.createElement('canvas')
+ cv.width=cv.height=256
+ const g=cv.getContext('2d')
+ draw(g)
+ const tex=new T.CanvasTexture(cv)
+ tex.colorSpace=T.SRGBColorSpace
+ return tex
+}
+function medallion({color,path}){
+ return paintTile(g=>{
+  g.translate(128,128)
+  g.lineJoin=g.lineCap='round'
+  const edge=new Path2D()
+  for(let i=0;i<6;i++)edge.lineTo(101*Math.sin(i*Math.PI/3),-101*Math.cos(i*Math.PI/3))
+  edge.closePath()
+  g.shadowColor=color;g.shadowBlur=24
+  g.fillStyle='#08131e';g.fill(edge)
+  g.lineWidth=10;g.strokeStyle=color;g.stroke(edge)
+  g.shadowBlur=0
+  const grad=g.createLinearGradient(0,-96,0,91)
+  grad.addColorStop(0,color+'aa');grad.addColorStop(.5,color+'19');grad.addColorStop(1,color+'50')
+  g.fillStyle=grad;g.fill(edge)
+  g.scale(.86,.86);g.strokeStyle='#ffffffe3';g.lineWidth=2;g.stroke(edge)
+  g.scale(5.1,5.1);g.translate(-16,-16);g.lineWidth=3.1;g.strokeStyle='#fff'
+  g.stroke(new Path2D(path))
+ })
+}
+function opacityMap(smoke=false){
+ return paintTile(g=>{
+  const grad=g.createRadialGradient(128,128,0,128,128,127)
+  grad.addColorStop(0,smoke?'#ffffffda':'#fff')
+  grad.addColorStop(.55,smoke?'#ffffff43':'#ffffff87')
+  grad.addColorStop(1,'#ffffff00')
+  g.fillStyle=grad;g.fillRect(0,0,256,256)
+ })
+}
+export function raceEffects(scene,road,loc,rot){
+ const disc=opacityMap(),puff=opacityMap(true)
+ const materials={}
+ for(const [k,v] of Object.entries(ITEMS)){
+  materials[k]=new T.MeshBasicMaterial({map:medallion(v),transparent:true,depthWrite:false,toneMapped:false,side:T.DoubleSide})
+ }
+ const add=o=>{o.visible=false;scene.add(o);return o}
+ const plane=new T.PlaneGeometry(1,1)
+ const light=(color,map=disc)=>new T.MeshBasicMaterial({color,map,transparent:true,depthWrite:false,toneMapped:false,blending:T.AdditiveBlending})
+ const floors=Array.from({length:5},()=>add(new T.Mesh(plane,light(0xffffff))))
+ const signs=floors.map(()=>add(new T.Mesh(plane,materials.turbo)))
+ // Ground patches use a ring of iridescent bubbles and a translucent centre.
+ const bubbles=paintTile(g=>{
+  const c=g.createRadialGradient(128,128,0,128,128,123)
+  c.addColorStop(0,'#5518be69');c.addColorStop(.78,'#ad6effaa');c.addColorStop(1,'#dfdcff00')
+  g.fillStyle=c;g.fillRect(0,0,256,256)
+  for(let i=0;i<49;i++){
+   const a=i*2.4,r=Math.sqrt(i)*15,x=128+r*Math.sin(a),y=128+r*Math.cos(a),s=8+i%11
+   const b=g.createRadialGradient(x-s*.36,y-s*.33,0,x,y,s)
+   b.addColorStop(0,'#fff');b.addColorStop(.3,'#e3b6ff');b.addColorStop(.72,'#ab23e4cc');b.addColorStop(1,'#efe2ffdb')
+   g.beginPath();g.arc(x,y,s,0,Math.PI*2);g.fillStyle=b;g.fill()
+  }
+ })
+ const mat=new T.MeshBasicMaterial({map:bubbles,depthWrite:false,transparent:true,toneMapped:false})
+ const spots=Array.from({length:24},()=>add(new T.Mesh(plane,mat)))
+ const ring=new T.RingGeometry(.956,1,48).rotateX(-Math.PI/2)
+ const shells=new T.SphereGeometry(1,24,12)
+ const guard=new T.ShaderMaterial({
+  transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+  vertexShader:`varying float edge;
+   void main(){
+    vec4 v=modelViewMatrix*vec4(position,1.);
+    edge=1.-max(0.,dot(normalize(normalMatrix*normal),normalize(-v.xyz)));
+    gl_Position=projectionMatrix*v;
+   }`,
+  fragmentShader:`varying float edge;
+   void main(){gl_FragColor=vec4(.14,.77,1.,.07+.8*pow(edge,2.));}`
+ })
+ const ringFx=new T.MeshBasicMaterial({color:0xff467e,toneMapped:false,transparent:true,opacity:.82,depthWrite:false,side:T.DoubleSide})
+ const flare=light(0xff8438),glint=light(0xfffcaa),slow=light(0xe144b7)
+ const pool=Array.from({length:9},()=>({
+  shell:add(new T.Mesh(shells,guard)),pulse:add(new T.Mesh(ring,ringFx)),
+  tail:add(new T.Mesh(plane,flare)),core:add(new T.Mesh(plane,glint)),glow:add(new T.Mesh(plane,slow))
+ }))
+ const smoke=Array.from({length:16},()=>add(new T.Mesh(plane,new T.MeshBasicMaterial({map:puff,color:0xbebbb7,depthWrite:false,transparent:true}))))
+ const rubber=paintTile(g=>{
+  const fade=g.createLinearGradient(0,0,0,256)
+  fade.addColorStop(0,'#ffffff82');fade.addColorStop(.18,'#fff');fade.addColorStop(1,'#ffffff00')
+  g.fillStyle=fade
+  for(let i=0;i<64;i++){
+   g.globalAlpha=(.7+.26*Math.sin(i*592))*Math.min(1,i/5,(64-i)/5)
+   g.fillRect(i*4,0,4,256)
+  }
+ })
+ const roadmark=new T.MeshBasicMaterial({map:rubber,color:0x10151c,opacity:.67,transparent:true,depthWrite:false})
+ const tireMarks=Array.from({length:2},()=>add(new T.Mesh(plane,roadmark)))
+ for(const strip of tireMarks)strip.renderOrder=-1
+ const hide=arr=>{for(const o of arr)o.visible=false}
+ function flat(o,f,x,y,w,h,along=0,yaw=0){
+  o.visible=true
+  o.position.copy(loc(f,x,y));o.quaternion.copy(rot(f.yaw+yaw,f.pitch))
+  if(along)o.translateZ(along)
+  o.rotateX(-Math.PI/2);o.scale.set(w,h,1)
+ }
+ return function show(p,cars,patches,t,items){
+  hide(floors);hide(signs);hide(spots);hide(smoke);hide(tireMarks)
+  for(const set of pool)hide(Object.values(set))
+  if(!p||p.done)return
+  if(items){
+   // A gate disappears only for the driver who has just crossed it.
+   const index=gates.findIndex(d=>d>p.d)
+   const n=index<0?0:index,gate=gates[n],distance=(gate-p.d+LEN)%LEN
+   if(distance<175&&(index>=0||!p.finalLap)){
+    const point=road.at(gate)
+    for(let i=0;i<5;i++){
+     const x=column(i-2,point.w),key=prize(n,i-2)
+     const o=signs[i],floor=floors[i]
+     o.material=materials[key];o.visible=true
+     o.position.copy(loc(point,x,1.24+.12*Math.sin(t*4+i*.57)))
+     o.quaternion.copy(rot(point.yaw,point.pitch));o.scale.setScalar(2.07)
+     flat(floor,point,x,.05,2.8,4)
+     floor.material.color.set(ITEMS[key].color)
+    }
+   }
+   let used=0
+   for(const q of patches){
+    const d=(q.d-p.d+LEN*1.5)%LEN-LEN*.5
+    if(used>=spots.length||d>145||d< -10)continue
+    const scale=Math.min(1,q.life*2)
+    flat(spots[used++],road.at(q.d),q.offset,.064,3.65*scale,3.8*scale)
+   }
+  }
+  let i=0
+  for(const q of cars){
+   const distance=(q.d-p.d+LEN*1.5)%LEN-LEN*.5
+   if(q.done||distance>145||distance< -10)continue
+   if(!q.shield&&!q.boost&&!q.slow&&!q.pulse&&!q.blocked)continue
+   const fx=pool[i++],f=road.at(q.d)
+   if(q.shield||q.blocked){
+    const s=fx.shell
+    s.visible=true;s.position.copy(loc(f,q.offset,.52));s.quaternion.copy(rot(f.yaw+q.heading+q.slip,f.pitch))
+    s.scale.set(1.47,1.27,3.24).multiplyScalar(1+.025*Math.sin(t*7)+q.blocked*.3)
+   }
+   if(q.boost){
+    const v=.94+.08*Math.sin(t*49)
+    flat(fx.tail,f,q.offset,.24,1.02,4.48*v,3.5,q.heading+q.slip)
+    flat(fx.core,f,q.offset,.26,.45,3.4*v,3.1,q.heading+q.slip)
+   }
+   if(q.pulse||q.slow){
+    const wave=fx.pulse
+    wave.visible=true;wave.position.copy(loc(f,q.offset,.45))
+    wave.quaternion.copy(rot(f.yaw,f.pitch))
+    wave.scale.setScalar(q.pulse?1.4+(.55-q.pulse)*12:1.69+.2*Math.sin(t*12))
+    if(q.slow)flat(fx.glow,f,q.offset,.085,4,7)
+   }
+  }
+  const gain=Math.min(1,Math.abs(p.slip)*4.5)
+  if(gain>.1){
+   const yaw=p.heading+p.slip,frame=road.at(p.d),smokeRotation=rot(frame.yaw,frame.pitch)
+   for(const side of [-1,1]){
+    const x=p.offset+side*.81-1.67*Math.sin(yaw)
+    flat(tireMarks[side<0?0:1],road.at(p.d-1.62),x,.041,.31,4.2*gain,1.82*gain,p.heading)
+    for(let j=0;j<8;j++){
+     const a=(t*2.82+j*.125)%1,d=a*5.62
+     const o=smoke[(side<0?0:8)+j]
+     o.visible=true
+     o.position.copy(loc(road.at(p.d-1.68-d),x+side*a*.67-d*Math.sin(p.heading),.19+a*.95))
+     o.quaternion.copy(smokeRotation);o.scale.setScalar(.6+1.87*a);o.material.opacity=(1-a)*.46*gain
+    }
+   }
+  }
+ }
+}
