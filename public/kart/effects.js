@@ -78,12 +78,23 @@ export function raceEffects(scene,road,loc,rot){
   fragmentShader:`varying float edge;
    void main(){gl_FragColor=vec4(.14,.77,1.,.07+.8*pow(edge,2.));}`
  })
- const ringFx=new T.MeshBasicMaterial({color:0xff467e,toneMapped:false,transparent:true,opacity:.82,depthWrite:false,side:T.DoubleSide})
- const flare=light(0xff8438),glint=light(0xfffcaa),slow=light(0xe144b7)
- const pool=Array.from({length:9},()=>({
-  shell:add(new T.Mesh(shells,guard)),pulse:add(new T.Mesh(ring,ringFx)),
-  tail:add(new T.Mesh(plane,flare)),core:add(new T.Mesh(plane,glint)),glow:add(new T.Mesh(plane,slow))
- }))
+ const strike=paintTile(g=>{
+  g.shadowColor=ITEMS.bolt.color;g.shadowBlur=15;g.lineJoin='round'
+  const flash=new Path2D('M154 -4 91 103 156 81 109 166 143 151 128 255M111 70 182 45 199 5M126 138 60 169 35 202')
+  for(const [color,width] of [[ITEMS.bolt.color,13],['#fff',5]]){
+   g.strokeStyle=color;g.lineWidth=width;g.stroke(flash)
+  }
+ })
+ const lightning=new T.MeshBasicMaterial({map:strike,transparent:true,depthWrite:false,toneMapped:false})
+ const flare=light(0xff8438),glint=light(0xfffcaa)
+ const pool=Array.from({length:9},()=>{
+  const ripple=new T.MeshBasicMaterial({toneMapped:false,transparent:true,depthWrite:false,side:T.DoubleSide})
+  return {
+   shell:add(new T.Mesh(shells,guard)),pulse:add(new T.Mesh(ring,ripple)),echo:add(new T.Mesh(ring,ripple)),
+   badge:add(new T.Mesh(plane,materials.pulse)),bolt:add(new T.Mesh(plane,lightning)),
+   tail:add(new T.Mesh(plane,flare)),core:add(new T.Mesh(plane,glint)),glow:add(new T.Mesh(plane,light(0xffffff)))
+  }
+ })
  const smoke=Array.from({length:16},()=>add(new T.Mesh(plane,new T.MeshBasicMaterial({map:puff,color:0xbebbb7,depthWrite:false,transparent:true}))))
  const rubber=paintTile(g=>{
   const fade=g.createLinearGradient(0,0,0,256)
@@ -115,7 +126,7 @@ export function raceEffects(scene,road,loc,rot){
    if(distance<175&&(index>=0||!p.finalLap)){
     const point=road.at(gate)
     for(let i=0;i<5;i++){
-     const x=column(i-2,point.w),key=prize(n,i-2)
+     const x=column(i-2,point.w),key=prize(n,i-2,p.slot)
      const o=signs[i],floor=floors[i]
      o.material=materials[key];o.visible=true
      o.position.copy(loc(point,x,1.24+.12*Math.sin(t*4+i*.57)))
@@ -149,11 +160,51 @@ export function raceEffects(scene,road,loc,rot){
     flat(fx.core,f,q.offset,.26,.45,3.4*v,3.1,q.heading+q.slip)
    }
    if(q.pulse||q.slow){
-    const wave=fx.pulse
+    // Direction, radius and colour distinguish a cast from a hit, even in split-screen.
+    const cast=q.pulse>0,item=cast?q.cast:q.effect,phase=cast?1-q.pulse/.55:(t*1.9)%1
+    const wave=fx.pulse,pose=rot(f.yaw,f.pitch)
+    wave.material.color.set(ITEMS[item].color)
+    wave.material.opacity=cast?Math.min(.94,q.pulse*5):.8
     wave.visible=true;wave.position.copy(loc(f,q.offset,.45))
-    wave.quaternion.copy(rot(f.yaw,f.pitch))
-    wave.scale.setScalar(q.pulse?1.4+(.55-q.pulse)*12:1.69+.2*Math.sin(t*12))
-    if(q.slow)flat(fx.glow,f,q.offset,.085,4,7)
+    wave.quaternion.copy(pose)
+    wave.scale.setScalar(cast?1.4+phase*6.6:1.69+.2*Math.sin(t*12))
+    if(item==='wave'||item==='magnet'||item==='gust'){
+     const echo=fx.echo
+     echo.visible=true;echo.quaternion.copy(pose);echo.position.copy(wave.position)
+     if(item==='wave'){
+      wave.scale.setScalar(cast?2+phase*33:2+phase)
+      echo.scale.setScalar(wave.scale.x*.75)
+     }else if(item==='magnet'){
+      wave.scale.setScalar(5-3.6*phase)
+      echo.scale.setScalar(5-3.6*((phase+.5)%1))
+     }else{
+      wave.scale.set(3.5,1,.85);echo.scale.copy(wave.scale)
+      wave.translateZ(phase*9-3);echo.translateZ(phase*9-5)
+     }
+    }
+    if(q.slow){
+     fx.glow.material.color.set(ITEMS[q.effect].color)
+     flat(fx.glow,f,q.offset,.085,4,7)
+     if(q.effect==='bolt'&&q.slow>1.12){
+      const flash=fx.bolt
+      flash.visible=true
+      if(q===p&&p.view){
+       // In the onboard cameras land the strike on a front wheel, clear of the driver's sightline.
+       flash.position.copy(loc(f,q.offset,.02));flash.quaternion.copy(rot(f.yaw+q.heading+q.slip,f.pitch))
+       flash.translateX(-1.48);flash.translateZ(-1.9);flash.translateY(1.85)
+       flash.scale.set(1.65,3.7,1)
+      }else{
+       flash.position.copy(loc(f,q.offset,4.25));flash.quaternion.copy(pose)
+       flash.scale.set(3.8+.4*Math.sin(t*48),7.6,1)
+      }
+     }
+     if(q!==p){
+      const badge=fx.badge
+      badge.visible=true;badge.material=materials[q.effect]
+      badge.position.copy(loc(f,q.offset,2+.12*Math.sin(t*8)))
+      badge.quaternion.copy(pose);badge.scale.setScalar(1.4)
+     }
+    }
    }
   }
   const gain=Math.min(1,Math.abs(p.slip)*4.5)

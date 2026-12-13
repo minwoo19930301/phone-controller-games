@@ -1,4 +1,4 @@
-import { speaker } from '/common/sound-output.js';
+import { speaker, whenSoundReady } from '/common/sound-output.js';
 // 그려서 맞혀요 큰 화면. 한 명이 폰으로 제시어를 그리고, 나머지가 채팅(글·말)으로 맞힙니다. 2~10명.
 //
 // 흐름(phase 는 lobby / playing / over 만 씁니다. 한 판 안의 단계는 game_state.stage):
@@ -39,11 +39,21 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // ================================================================
 // 소리(간단한 합성음. 첫 입력 뒤에 켜집니다)
 // ================================================================
-let actx = null;
+let actx = null, output = null;
+function chipUpdate() { $('soundChip').classList.toggle('hidden', !actx || actx.state === 'running'); }
+function initAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC || actx) return;
+  try { actx = new AC(); } catch { return; }
+  output = speaker(actx);
+  actx.addEventListener('statechange', chipUpdate);
+  chipUpdate();
+}
+// 준비 카운트다운 중 Enter는 공통 코드에서 먼저 처리하므로 대기실에서 출력에 연결합니다.
+initAudio();
 function audio() {
-  if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) { try { actx = new AC(); } catch (e) { actx = null; } } }
+  initAudio();
   if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
-  $('soundChip').classList.toggle('hidden', !actx || actx.state === 'running');
   return actx;
 }
 for (const ev of ['pointerdown', 'keydown', 'touchstart', 'click']) addEventListener(ev, audio, { passive: true });
@@ -54,13 +64,18 @@ function tone(freq, dur, { type = 'sine', gain = 0.12, at = 0, slide = 0 } = {})
   o.type = type; o.frequency.setValueAtTime(freq, t0);
   if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t0 + dur);
   g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g); g.connect(speaker(actx)); o.start(t0); o.stop(t0 + dur + 0.05);
+  o.connect(g); g.connect(output); o.start(t0); o.stop(t0 + dur + 0.05);
 }
 const sfx = {
   join() { tone(660, 0.12, { type: 'triangle' }); tone(880, 0.14, { type: 'triangle', at: 0.09 }); },
   correct() { tone(784, 0.14, { type: 'triangle', gain: 0.16 }); tone(1175, 0.28, { type: 'triangle', gain: 0.16, at: 0.1 }); },
   tick() { tone(1400, 0.05, { type: 'square', gain: 0.05 }); },
-  start() { tone(440, 0.12, { type: 'triangle' }); tone(660, 0.2, { type: 'triangle', at: 0.1 }); },
+  start() {
+    whenSoundReady(actx, () => {
+      tone(440, 0.12, { type: 'triangle' });
+      tone(660, 0.2, { type: 'triangle', at: 0.1 });
+    });
+  },
   end() { tone(523, 0.16, { type: 'triangle' }); tone(392, 0.3, { type: 'triangle', at: 0.14 }); },
   fanfare() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.26, { type: 'triangle', gain: 0.14, at: i * 0.12 })); }
 };

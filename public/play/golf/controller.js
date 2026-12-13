@@ -300,11 +300,14 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
   }
 
   // ---------- 소리 ----------
-  let actx = null;
+  let actx = null, output = null;
   function audio() {
     if (!actx) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) actx = new AC();
+      if (AC) {
+        try { actx = new AC(); } catch { return null; }
+        output = speaker(actx); // 첫 타구 전에도 준비 버튼으로 이 컨텍스트가 깨어나도록 연결합니다.
+      }
     }
     if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
     return actx;
@@ -318,7 +321,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     o.frequency.value = 2400;
     g.gain.setValueAtTime(0.4, a.currentTime);
     g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.25);
-    o.connect(g).connect(speaker(a));
+    o.connect(g).connect(output);
     o.start();
     o.stop(a.currentTime + 0.3);
   }

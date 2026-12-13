@@ -1,5 +1,5 @@
 // Kart Game uses the existing kart room ID to preserve QR links and reconnections.
-import {Drive,Road,LEN,clamp} from './drive.js'
+import {Drive,Road,LEN,clamp,updatePack} from './drive.js'
 import {ITEMS,collect,activate,updatePatches,emblem} from './items.js'
 import {World} from './world.js'
 import {Motor} from './sound.js'
@@ -17,7 +17,7 @@ const laps=clamp(parseInt(query.get('laps'),10)||1,1,9)
 const motor=new Motor(), keys=new Set()
 const socket=io({transports:['websocket','polling'],tryAllTransports:true})
 let roster=[],ready=new Set(),phase='lobby',sub='',demo=false,road,world,preview,people=[],cars=[],lastPush=0,waiting=false
-let itemMode=false,patches=[]
+let itemMode=false,packRace=false,patches=[]
 let clock=0,grid=0,lights=0,carry=0,deadline=Infinity,diff='easy',layout,local=false
 const settings=createSettings({game:'kart',keys:false,fields:[
  fields.difficulty({hints:{easy:'자동 가속과 코너 보조',normal:'페달 직접 조작과 코너 보조',hard:'조향과 제동 직접 조작'}}),
@@ -72,9 +72,23 @@ socket.on('camera',({slot})=>{
  const car=people.find(p=>p.slot===slot)
  if(car){car.view=(car.view+1)%3;push()}
 })
+function itemHit(source,target,item,blocked){
+ if(!source.cpu){
+  // A wave can hit several rivals. Keep the successful hit in preference to a shield.
+  if(!blocked||!(source.feedbackUntil>clock&&source.hitItem===item&&source.hitSuccess)){
+   source.hitItem=item;source.hitSuccess=!blocked;source.feedbackUntil=clock+.85
+  }
+ }
+ if(!target.cpu||!source.cpu)motor.cue(blocked?'crash-2':'rocket',blocked?.24:.34)
+}
 function useItem(car){
  if(!car||!itemMode||sub!=='race'||phase!=='playing')return
- if(activate(car,cars,patches,LEN)&&!car.cpu)push()
+ const item=car.item
+ if(activate(car,cars,patches,LEN,itemHit)&&!car.cpu){
+  if(car.boost)motor.cue('boost',.57)
+  else if(item==='shield'||item==='foam')motor.cue('item-pickup',.32)
+  push()
+ }
 }
 socket.on('use_item',({slot})=>useItem(people.find(p=>p.slot===slot)))
 function slots(){
@@ -98,6 +112,7 @@ function push(){
  const players={},sorted=order()
  for(const p of people)players[p.slot]={rank:sorted.indexOf(p)+1,n:cars.length,lap:Math.min(p.lap,laps),fin:p.done,late:p.late,time:p.finish,best:p.best,speed:Math.round(p.speed*3.6),view:p.view,
   item:p.item,drifting:p.drifting,driftBoost:!!p.driftBoost,charge:Math.round(p.charge*100),boost:Math.ceil(p.boost*10)/10,
+  bump:p.bump>0,grass:p.grass,catchup:p.catchup>.07,hitItem:p.feedbackUntil>clock?p.hitItem:'',hitSuccess:p.hitSuccess,
   shield:Math.ceil(p.shield),blocked:!!p.blocked,slow:p.slow?p.effect:''}
  send('game_state',{phase,sub,laps,players,itemMode,diff:phase==='playing'?diff:settings.difficulty(),settings:settings.forState({lite:phase==='playing'})})
  lastPush=performance.now()
@@ -114,6 +129,7 @@ function start(useKeyboard=false,watch=false){
  if(useKeyboard&&roster.some(p=>p.connected))return
  const players=useKeyboard?[{slot:1,bot:watch}]:roster.filter(p=>p.connected)
  if(!players.length)return
+ if(soundEnabled())motor.start()
  local=useKeyboard;demo=watch;waiting=false
  if(useKeyboard)for(let i=1;i<=clamp(Number(query.get('bots'))||0,0,8);i++)players.push({slot:i+1,bot:true})
  diff=settings.difficulty()
@@ -121,7 +137,8 @@ function start(useKeyboard=false,watch=false){
  cars=[...people]
  itemMode=settings.get('session')==='items'&&!watch
  patches=[]
- if(settings.get('session')!=='time'&&!watch)while(cars.length<4){
+ packRace=settings.get('session')!=='time'&&!watch
+ if(packRace)while(cars.length<4){
   const i=cars.length
   cars.push(entrant({slot:10+i,name:'CPU '+i,color:['#dfae27','#c4d6dc','#66a865','#cf5ba1'][i]},i,true))
  }
@@ -168,6 +185,11 @@ function advance(dt,now){
  carry+=dt
  while(carry>=1/120){
   clock+=1/120;carry-=1/120
+  if(packRace)for(const {a,b,intensity} of updatePack(cars,1/120)){
+   if(a.cpu&&b.cpu)continue
+   motor.cue(intensity>.58?'crash-1':'crash-2',.34+.46*intensity)
+   for(const car of [a,b])if(!car.cpu&&!local)sendHaptic(socket,car.slot,'hit',intensity)
+  }
   for(const p of cars){
    if(p.done)continue
    let {gas=0,turn=0,brake=0,ts=0}=p.input||{}
@@ -178,16 +200,23 @@ function advance(dt,now){
     brake=+(keys.has('ArrowDown')||keys.has('KeyS')||keys.has('Space'))
    }else if(now-ts>700){turn=0;brake=0;gas=0}
    if(diff==='easy'&&!brake)gas=1
-   const prev=p.d,hadItem=p.item,drift=p.driftBoost
+   const prev=p.d,hadItem=p.item,drift=p.driftBoost,sliding=p.drifting
    p.step(p.pace/120,gas,brake,turn,auto)
    if(itemMode){
     collect(p,prev)
     if(auto&&p.item&&(p.autoDelay-=1/120)<=0)useItem(p)
-    if(!auto&&!hadItem&&p.item)sendHaptic(socket,p.slot,'good',.52)
+    if(!auto&&!hadItem&&p.item){
+     motor.cue('item-pickup',.36)
+     sendHaptic(socket,p.slot,'good',.52)
+    }
    }
-   if(!auto&&p.driftBoost>drift)sendHaptic(socket,p.slot,'great',.7)
+   if(!auto&&!sliding&&p.drifting)motor.cue(p.speed>48?'skid-1':'skid-2',.28)
+   if(!auto&&p.driftBoost>drift){
+    motor.cue('boost',.64)
+    sendHaptic(socket,p.slot,'great',.7)
+   }
    if(p.finished){
-    if(!p.wasInvalid&&(!p.best||p.last*1000<p.best))p.best=p.last*1000
+    if(!p.best||p.last*1000<p.best)p.best=p.last*1000
     if(p.lap>laps){
      p.done=true;p.finish=Math.round(1000*(clock-p.clock/p.pace))
      if(!p.cpu){send('cue',{type:'finish'},p.slot);deadline=Math.min(deadline,clock+35);slots()}
@@ -195,7 +224,7 @@ function advance(dt,now){
    }
    if(!p.cpu&&!auto&&p.kerb&&now-(p.hit||0)>550){sendHaptic(socket,p.slot,'tick',.35);p.hit=now}
   }
-  if(patches.length)updatePatches(patches,cars,1/120,LEN)
+  if(patches.length)updatePatches(patches,cars,1/120,LEN,itemHit)
   if(clock>=Math.min(deadline,laps*300)||people.every(p=>p.done)){
    if(demo)home();else complete()
    break
@@ -235,7 +264,8 @@ function hud(p,sorted){
  write('.lap',time(p.done?p.finish:clock*1000))
  write('.speed b',p.speed<.1?'N':p.gear)
  write('.speed span',Math.round(p.speed*3.6))
- write('.warn',p.invalid?'TRACK LIMITS':!p.assist&&p.speed>road.at(p.d+.25*p.speed).target+1?'BRAKE':'')
+ cell.classList.toggle('contact',p.bump>0&&!p.done)
+ write('.warn',p.done?'':p.bump?t('충돌'):p.grass?t('코스 밖 · 감속'):!p.assist&&p.speed>road.at(p.d+.25*p.speed).target+1?'BRAKE':'')
  write('.result',p.done?'P'+rank+'  ·  '+time(p.finish):'')
  if(itemMode){
   const tile=p.inventory,item=ITEMS[p.item]
@@ -258,9 +288,10 @@ function hud(p,sorted){
  let effect='',accent
  if(p.blocked){effect=t('방어 성공');accent=ITEMS.shield.color}
  else if(p.slow){effect=t(ITEMS[p.effect].label)+' · '+t('감속');accent=ITEMS[p.effect].color}
+ else if(p.feedbackUntil>clock){effect=t(ITEMS[p.hitItem].label)+' · '+t(p.hitSuccess?'명중':'상대가 방어');accent=ITEMS[p.hitItem].color}
  else if(p.boost){effect=t(p.driftBoost?'드리프트 부스트':'터보')+'  '+p.boost.toFixed(1);accent=ITEMS.turbo.color}
  else if(p.shield){effect=t('실드')+'  '+Math.ceil(p.shield);accent=ITEMS.shield.color}
- else if(p.pulse){effect=t('펄스');accent=ITEMS.pulse.color}
+ else if(p.catchup>.07){effect=t('추격 가속');accent='#80f5ce'}
  p.effectLabel.style.color=accent||''
  write('.effect',p.done?'':effect)
  const c=p.map;c.clearRect(0,0,440,300);c.lineJoin='round'
@@ -310,6 +341,7 @@ $('return').onclick=$('home').onclick=home
 for(const event of ['pointerdown','keydown'])window.addEventListener(event, e=>{
  if(soundEnabled()&&!e.target.closest?.('#pcg-sound')&&motor.ctx?.state!=='running')motor.start()
 })
+window.addEventListener('pcg-room-audio',()=>{if(soundEnabled()&&!motor.ctx)motor.start()})
 window.addEventListener('pcg-sound-change',e=>{if(e.detail)motor.start()})
 window.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return

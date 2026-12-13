@@ -5,7 +5,9 @@
 .intro{margin:auto 4.5vw;width:min(46vw,625px);padding:4vh 0 8vh}.brand,.meta,.entry,#slots,#buttons,#lights,.line,#join,.driver{display:flex;align-items:center}
 .brand{font:1000 italic clamp(16px,1.55vw,30px) Arial;letter-spacing:-.055em;transform:scaleX(1.13);transform-origin:left;gap:10px}
 .brand i{background:repeating-linear-gradient(90deg,#ff5326 0 24%,transparent 24% 36%);width:1.72em;height:.77em;transform:skew(-32deg)}
-h1{font:800 clamp(65px,min(8.6vw,15vh),160px)/1 Grid;margin:1.8vh 0 .7vh;letter-spacing:-.018em}
+h1{font:950 clamp(48px,min(8.6vw,15vh),150px)/1.08 "Pretendard Variable",sans-serif;margin:1.8vh 0 1.5vh;letter-spacing:-.072em;transform:skew(-9deg);white-space:nowrap}
+html:lang(en) h1{font-family:Grid;letter-spacing:-.03em}
+html:lang(ja) h1{font-size:min(7vw,13vh)}
 .meta{font-size:clamp(11px,.83vw,15px);letter-spacing:.13em;font-weight:800;gap:10px}.meta i{width:24px;height:15px;transform:skew(-12deg);background:linear-gradient(#db1034 33%,white 33% 66%,#db1034 66%)}
 p{margin:3vh 0 1.6vh;font-size:clamp(15px,1.26vw,22px)}
 #langBox{position:fixed;top:3.5vh;right:3.5vw;z-index:10}
@@ -28,6 +30,7 @@ button{font:750 14px "Pretendard Variable",sans-serif;color:#fff;background:#0e1
 .speed{right:5cqw;bottom:6cqh;background:var(--panel);font-size:clamp(23px,7cqh,77px);padding:1.3cqh 1.6cqw;border-top:4px solid var(--c);transform:skew(-5deg)}
 .speed b{display:inline-block;min-width:1.07em;text-align:center;background:var(--c);color:#07121d;font-size:.75em;margin-right:.2em;padding:.05em .14em}
 .speed small{font:800 clamp(8px,1.4cqh,15px) Arial;margin-left:.5em}
+.cell.contact::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 8cqh #ff702c88;pointer-events:none}
 .cell canvas{width:min(18cqw,29cqh);position:absolute;bottom:5cqh;left:3cqw;filter:drop-shadow(0 1px 4px #000a)}
 .warn,.result{top:76%;left:50%;transform:translateX(-50%);padding:.45em 1em;background:#dd4119;white-space:nowrap}.result{top:42%;background:var(--panel);font-size:clamp(21px,5cqh,50px)}.result:empty,.warn:empty{display:none}
 @media(max-width:800px){#lobby{background:linear-gradient(90deg,#081322cf,#08132255)}.intro{width:90%;padding-top:10vh}.entry{flex-wrap:wrap;gap:9px}.options{min-width:192px;padding:6px;max-width:58%}#ticket{width:110px}#loading{bottom:2%;right:2%}#hint,#url{margin:9px 0}#langBox{top:12px}}

@@ -62,15 +62,24 @@ settings.mount($('setBox'));
 settings.mount($('setBoxOver'), { compact: true });
 
 // ---------- 소리(아주 작은 합성음) ----------
-let actx = null;
-function audio() {
-  if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
-  if (actx && actx.state === 'suspended') actx.resume().then(chipUpdate, () => {});
+let actx = null, output = null;
+function initAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC || actx) return;
+  try { actx = new AC(); } catch { return; }
+  output = speaker(actx);
+  actx.addEventListener('statechange', chipUpdate);
   chipUpdate();
+}
+// 준비 카운트다운 중 Enter는 공통 코드에서 먼저 처리하므로 대기실에서 출력에 연결합니다.
+initAudio();
+function audio() {
+  initAudio();
+  if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
   return actx;
 }
 for (const ev of ['pointerdown', 'keydown', 'touchstart', 'click']) addEventListener(ev, audio, { passive: true });
-function chipUpdate() { $('soundChip').classList.toggle('on', !actx || actx.state !== 'running'); }
+function chipUpdate() { $('soundChip').classList.toggle('on', !!actx && actx.state !== 'running'); }
 function tone(freq, dur = 0.3, type = 'sine', gain = 0.12, delay = 0) {
   if (!actx || actx.state !== 'running') return;
   const o = actx.createOscillator();
@@ -81,7 +90,7 @@ function tone(freq, dur = 0.3, type = 'sine', gain = 0.12, delay = 0) {
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(speaker(actx));
+  o.connect(g).connect(output);
   o.start(t0);
   o.stop(t0 + dur + 0.05);
 }

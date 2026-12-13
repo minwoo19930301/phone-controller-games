@@ -1,3 +1,4 @@
+import { createSamples } from '/common/samples.js'
 import { speaker } from '/common/sound-output.js';
 // APEX 27. All layers are synthesized locally at the device sample rate.
 // A 720° cycle keeps the six exhaust pulses phase coherent through rpm changes.
@@ -90,6 +91,9 @@ export class Motor {
     limiter.release.value = .14
     limiter.connect(this.gate)
     this.mix = filter(limiter, 'highpass', 36)
+    this.samples = createSamples(c, this.mix)
+    this.samples.preload(['kart/crash-', 'kart/skid-', 'kart/item-pickup', 'kart/rocket', 'kart/boost'])
+    this.lastCue = new Map()
     this.cabin = filter(this.mix, 'lowpass', 8000)
     this.motor = gain(this.cabin, 1)
     this.cut = gain(this.motor, 1)
@@ -225,9 +229,18 @@ export class Motor {
     this.set(this.cabin.frequency, cockpit ? 3540 : view === 1 ? 6300 : 9130, .087)
   }
 
+  cue(name, gain, pan = 0) {
+    const c = this.ctx
+    if (c?.state !== 'running' || document.hidden) return
+    // Shared TV mix: simultaneous impacts from split screens should sound like one hit.
+    const group = name.split('-')[0]
+    if (c.currentTime - (this.lastCue.get(group) ?? -1) < (group === 'skid' ? .65 : .09)) return
+    if (this.samples.play('kart/' + name, {gain, pan})) this.lastCue.set(group, c.currentTime)
+  }
+
   beep(go) {
     const c = this.ctx
-    if (!c) return
+    if (c?.state !== 'running') return
     const t = c.currentTime
     for (const [ratio, volume] of [[1,.154],[2,.032]]) {
       const tone = c.createOscillator(), g = c.createGain()

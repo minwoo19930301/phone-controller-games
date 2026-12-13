@@ -99,7 +99,7 @@ function audio() {
   if (!actx) {
     const AC = W.AudioContext || W.webkitAudioContext;
     if (!AC) return null;
-    try { actx = new AC(); } catch (e) { return null; }
+    try { actx = new AC(); speaker(actx); } catch (e) { return null; }
   }
   if (actx.state === 'suspended') actx.resume().catch(() => {});
   return actx;

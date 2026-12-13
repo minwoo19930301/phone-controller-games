@@ -230,6 +230,15 @@
       s.on('room_expired', onExpired);
       s.on('assigned', (d) => { if (d && d.slot != null) mySlot = Number(d.slot); });
       if (!isPhone) {
+        // A remote ready can start playback only if this display already has permission.
+        let inCountdown = false;
+        const requestAudio = countdown => window.dispatchEvent(new CustomEvent('pcg-room-audio', {detail:{countdown}}));
+        s.on('ready_state', state => {
+          const next = state?.startIn > 0;
+          if (state?.need > 0) requestAudio(next && !inCountdown);
+          inCountdown = next;
+        });
+        s.on('start_game', () => { inCountdown = false; requestAudio(false); });
         // 큰 화면이 폰들에게 보내는 game_state 를 엿봐서 지금이 대기실인지 경기 중인지 압니다.
         const emit = s.emit.bind(s);
         const q = new URLSearchParams(location.search);

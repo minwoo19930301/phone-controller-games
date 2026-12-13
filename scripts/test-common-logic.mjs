@@ -139,6 +139,71 @@ test('일반 사용자는 소리가 켜지고 무음 테스트 설정은 해당 
   assert.equal(player.muted, true);
 });
 
+test('준비 중 소리 열기, 눌렀다 놓는 사이 재생 허용, 수동 음소거와 중단 복구', async t => {
+  const saved = {window, document, location};
+  t.after(() => Object.assign(globalThis, saved));
+  setUrl('');
+  globalThis.window = new EventTarget();
+  let button, resumes = 0, notes = 0;
+  const elem = () => Object.assign(new EventTarget(), {
+    style:{}, dataset:{}, lang:'ko', append(){},
+    hasAttribute(k){ return !!this[k]; }, toggleAttribute(k,v){ this[k]=v; },
+    setAttribute(k,v){ this[k]=v; }, appendChild(node){ if (node.id === 'pcg-sound') button=node; }
+  });
+  globalThis.document = Object.assign(new EventTarget(), {
+    readyState:'complete', hidden:false, head:elem(), body:elem(), documentElement:elem(), createElement:elem
+  });
+  const bus = await load('sound-output.js','ready');
+  const ctx = Object.assign(new EventTarget(), {
+    state:'suspended', currentTime:0, resume(){ resumes++; return Promise.resolve(); },
+    createGain(){ return {gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){}}; },
+    createOscillator(){ return {frequency:{},connect(g){return g;},start(){notes++;},stop(){}}; }
+  });
+  const output = bus.speaker(ctx);
+  const state = s => { ctx.state = s; ctx.dispatchEvent(new Event('statechange')); };
+  const press = () => button.dispatchEvent(new Event('pointerdown'));
+  const click = () => button.dispatchEvent(new Event('click'));
+  assert.equal(button['data-locked'], true);
+  window.dispatchEvent(new Event('pcg-room-audio'));
+  assert.equal(resumes,1);
+  press();
+  state('running');
+  click();
+  assert.equal(button['aria-pressed'],'true');
+  assert.equal(output.gain.value,1);
+  assert.ok(notes > 0);
+  press(); click();
+  assert.equal(output.gain.value,0);
+  state('interrupted');
+  window.dispatchEvent(new Event('touchend'));
+  window.dispatchEvent(new Event('pcg-room-audio'));
+  assert.equal(resumes,1);
+  press(); click();
+  assert.equal(resumes,2);
+  state('running');
+  state('interrupted');
+  window.dispatchEvent(new Event('touchend'));
+  assert.equal(resumes,3);
+  assert.equal(output.gain.value,1);
+});
+
+test('시작 효과음은 재생 허용 직후 한 번만 울리고 늦게 풀린 소리는 버린다', async () => {
+  setUrl('');
+  const {whenSoundReady} = await load('sound-output.js','intro');
+  const ctx = Object.assign(new EventTarget(), {state:'suspended'});
+  let n = 0;
+  const signal = () => ctx.dispatchEvent(new Event('statechange'));
+  whenSoundReady(ctx, () => n++);
+  assert.equal(n,0);
+  ctx.state='running'; signal(); signal();
+  assert.equal(n,1);
+  ctx.state='suspended';
+  whenSoundReady(ctx, () => n++);
+  await new Promise(resolve => setTimeout(resolve,320));
+  ctx.state='running'; signal();
+  assert.equal(n,1);
+});
+
 // 실제 기기, 카메라 및 오디오 출력 없이 브라우저에 요청하는 진동과 대체 효과를 기록합니다.
 async function phone(t, search = '') {
   setUrl(search);

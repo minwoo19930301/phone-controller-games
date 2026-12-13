@@ -390,7 +390,7 @@ function sendDrive(force) {
   const sig = `${steer}|${pedal.gas}|${pedal.brake}`;
   if (!force && sig === lastSig && sentCount % 6) { sentCount++; return; } // 같은 값은 6번에 한 번만(끊김 감지용 하트비트)
   lastSig = sig;
-  if (send('drive', { steer, gas: pedal.gas, brake: pedal.brake, t: Math.round(performance.now() * 10) / 10 }, true)) sentCount++;
+  if (send('drive', { steer, gas: pedal.gas, brake: pedal.brake, t: Math.round(performance.now() * 10) / 10 }, !force)) sentCount++;
 }
 setInterval(() => { sendDrive(false); tutSteerTick(); }, 33);
 
@@ -546,7 +546,7 @@ function paintRace(p) {
     $('powerIcon').innerHTML = emblem(p.item);
     $('powerName').textContent = label ? t(label.label) : t('아이템');
     $('powerDetail').textContent = !label ? t('트랙에서 획득') :
-      p.item === 'pulse' && p.rank === 1 ? t('선두 보너스 가속') : t(label.detail);
+      (p.item === 'pulse' || p.item === 'magnet') && p.rank === 1 ? t('선두 보너스 가속') : t(label.detail);
     slot.setAttribute('aria-label', (label ? t(label.label)+' · ' : '') + t('아이템 사용'));
   }
   $('pBrake').classList.toggle('drifting', Boolean(p.drifting));
@@ -555,8 +555,9 @@ function paintRace(p) {
   $('brakeText').textContent = t(p.drifting ? '드리프트' : '브레이크');
   $('driftText').textContent = p.drifting ? (p.charge >= 36 ? t('놓으면 부스트') : p.charge+'%') :
     t(fallback ? '조향하며 드리프트' : '기울여서 드리프트');
-  const v = p.blocked ? t('방어 성공') : p.slow ? t(ITEMS[p.slow].label)+' · '+t('감속') :
-    p.boost ? t(p.driftBoost?'드리프트 부스트':'터보')+' · '+p.boost.toFixed(1) : p.shield ? t('실드')+' · '+p.shield : '';
+  const v = p.fin ? '' : p.bump ? t('충돌') : p.grass ? t('코스 밖 · 감속') : p.blocked ? t('방어 성공') : p.slow ? t(ITEMS[p.slow].label)+' · '+t('감속') :
+    p.hitItem ? t(ITEMS[p.hitItem].label)+' · '+t(p.hitSuccess?'명중':'상대가 방어') :
+    p.boost ? t(p.driftBoost?'드리프트 부스트':'터보')+' · '+p.boost.toFixed(1) : p.shield ? t('실드')+' · '+p.shield : p.catchup ? t('추격 가속') : '';
   $('effect').textContent = v;
 }
 const KEYMAP = { Space: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' };

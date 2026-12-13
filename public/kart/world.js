@@ -197,7 +197,7 @@ export class World{
   for(const p of racers){
    if(p===own||p.done)continue
    const delta=(p.d-own.d+6477)%4318-2159
-   if(delta>185||delta< -14||(Math.abs(delta)<4.6&&Math.abs(own.offset-p.offset)<1.87))continue
+   if(delta>185||delta< -14)continue
    let obj=this.rivals[count++]
    if(!obj){
     obj=this.car.clone()
