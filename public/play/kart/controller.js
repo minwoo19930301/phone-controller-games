@@ -813,8 +813,15 @@ socket.on('disconnect', () => {
 });
 socket.on('game_state', (s) => {
   const prev = state.phase;
+  const before = state.sub === 'race' && mine();
 
   state = s || { phase: 'lobby' };
+  // 아이템 효과는 여러 번 전송됩니다. 내 차가 맞거나 막은 순간에만 울립니다.
+  const car = mine();
+  if (before && car && !car.fin && state.sub === 'race' && state.itemMode) {
+    if (car.blocked && !before.blocked) haptics.play('block', 1, { noFlash: true, silent: true });
+    else if (car.slow && car.slow !== before.slow) haptics.play('clash', 1, { noFlash: true, silent: true });
+  }
   if (state.phase !== prev && (state.phase === 'playing' || state.phase === 'lobby')) {
     readyPressed = false;
     if (state.phase === 'playing') result = null;
@@ -830,6 +837,7 @@ socket.on('ready_state', (st) => {
   if (mode === 'wait') paintReady();
 });
 socket.on('result', (r) => {
+  if (r?.finished === false && !result) haptics.play('warn', 1, { noFlash: true, silent: true });
   result = r;
   if (mode === 'wait') render();
 });
@@ -841,7 +849,7 @@ function popCd(text) {
   cd.classList.add('on');
 }
 socket.on('cue', (c) => {
-  if (!c) return;
+  if (!c || !mine()) return;
   if (c.type === 'count') {
     if (mode === 'play') alignForRace(false);
     popCd(c.n);

@@ -4,6 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {addPlaza} from './plaza.js'
 import {streetFurniture} from './street.js'
 import {buildCity} from './city.js'
+import {paint} from './loading.mjs'
 import {lighting} from './light.js'
 const color=id=>[0x126bbd,0xdf4025,0xf8b723,0x1ba491,0xc9cdd1,0x61457d,0x172834][id-1]
 export async function init(canvas,progress){
@@ -12,13 +13,16 @@ export async function init(canvas,progress){
  renderer.setPixelRatio(Math.min(1.65,devicePixelRatio,Math.sqrt((matchMedia('(pointer:coarse)').matches?920000:2180000)/innerWidth/innerHeight)))
  renderer.setSize(innerWidth,innerHeight,false)
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(57,innerWidth/innerHeight,.12,7200)
- const manager=new T.LoadingManager(),loader=new GLTFLoader(manager)
- manager.onProgress=(_,n,total)=>progress?.(n/total*.74)
+ const loader=new GLTFLoader()
+ let completed=0
  async function fetchData(f,fmt){const r=await fetch('/seoul/'+f); if(!r.ok)throw Error(f);return r[fmt]()}
  const [plan,region,gate,sejong,yi,coupe]=await Promise.all([
   fetchData('./plan.json','json'),fetchData('./relief.bin','arrayBuffer'),...['gate','sejong','yi','coupe'].map(n=>loader.loadAsync('/seoul/'+n+'.glb').then(g=>g.scene))
- ])
+ ].map(task=>task.then(value=>{progress?.(++completed/10);return value})))
+ await paint()
  const city=buildCity(scene,plan)
+ progress?.(.75)
+ await paint()
  const plaza=addPlaza(scene)
  streetFurniture(scene).traverse(m=>{
   if(m.name==='shrub'||m.name==='tuft')city.foliage.push(m.material)
@@ -66,8 +70,10 @@ export async function init(canvas,progress){
   scene.environment=cube.texture
   renderer.shadowMap.enabled=true;renderer.setScissorTest(scissor);renderer.setViewport(view)
  }
+ progress?.(.9)
+ await paint()
  sky.follow(34,128);reflect(37,180)
- progress?.(.94)
+ progress?.(1)
  function makeCar(id){
   const car=coupe.clone(true),wheels=[],finish=[]
   const tag=statusTag('차량','#6ae2fc')

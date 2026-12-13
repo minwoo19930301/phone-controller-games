@@ -230,6 +230,9 @@ function showPlay() {
   const key = `${state.day}:${state.stage}`;
   if (key !== stageKey) {
     stageKey = key;
+    if (you.alive && (state.stage === 'vote' || (state.stage === 'verdict' && state.candidate !== me.slot))) {
+      haptics.play('great', 1, { noFlash: true, silent: true });
+    }
     if (state.stage === 'night' || state.stage === 'vote' || state.stage === 'verdict') pick = { night: null, vote: undefined, verdict: undefined };
     else if (state.stage === 'tally') { /* 투표 결과는 선택 유지 */ }
   }
@@ -387,7 +390,7 @@ socket.on('you', (d) => {
   const checks = you && you.checks;
   you = d || null;
   if (you && you.role === 'police') you.checks = { ...(checks || {}), ...(you.checks || {}) };
-  if (prevAlive && you && you.alive === false) { flash(); haptics.buzz([200, 80, 200], { noFlash: true }); }
+  if (prevAlive && you && you.alive === false) flash(); // 탈락 진동은 큰 화면의 fail 신호로 한 번만
   render();
 });
 socket.on('check', (d) => {
@@ -405,8 +408,13 @@ socket.on('chat', (m) => {
 });
 socket.on('cue', (c) => { if (c && c.text) toast(c.text); });
 socket.on('result', (r) => {
+  if (!lastResult && r) {
+    if (r.win) {
+      flash();
+      haptics.play('perfect', 1, { pattern: [80, 60, 80, 60, 240], noFlash: true, silent: true });
+    } else if (r.win === false) haptics.play('warn', 1, { noFlash: true, silent: true });
+  }
   lastResult = r || null;
-  if (r && r.win) { flash(); haptics.buzz([80, 60, 80, 60, 240], { noFlash: true }); }
   render();
 });
 

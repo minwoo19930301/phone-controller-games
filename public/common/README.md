@@ -113,7 +113,7 @@ function onSwing(d) { haptics.hit(d.power); if (tut.signal('swing', d)) return; 
 | --- | --- |
 | `attach(socket)` | `game_state`(`.settings`)·`msg`(`pcg-settings`)·`assigned` 듣기 |
 | `update(state)` | `game_state` 를 직접 처리할 때 `ps.update(s.settings)` |
-| `mount(el, { compact })` | 대기 화면 안에 그리기. 아직 설정을 못 받았으면 숨어 있습니다. 경기 화면에는 `compact` 로 한 번 더 붙여도 됩니다 |
+| `mount(el, { compact })` | 대기 화면에 이 기기의 진동 스위치를 붙입니다. 방 설정은 수신하면 함께 표시합니다. 경기 화면에는 `compact` 로 한 번 더 붙여도 됩니다 |
 | `bindReady(btn, { hint })` | 질문에 답할 때까지 준비 버튼을 흐리게 하고, 누르면 질문 카드를 흔들고 안내합니다(`disabled` 를 쓰지 않으므로 종목 코드가 버튼을 다시 그려도 됩니다). `hint: false` 면 안내 글 없음 |
 | `isAnswered()`, `unanswered()` | 고른 직후(화면 확인 전)도 답한 것으로 봅니다 |
 | `get(key)`, `values`, `pick(table)`, `difficulty()` | 내 자리 값(각자 항목은 내 값) |
@@ -178,6 +178,10 @@ function onSwing(d) { haptics.hit(d.power); if (tut.signal('swing', d)) return; 
 
 `import { haptics, sendHaptic } from '/common/haptics.js'`
 
+진동은 기본으로 켜져 있습니다. `phone-settings.js`를 쓰지 않는 컨트롤러는 `haptics.mountToggle(container)`로 스위치를 붙입니다.
+이 설정은 같은 기기와 브라우저에서 종목 간에 공유합니다(`localStorage`의 `pcg-vibration`). 방 설정이 잠겨도 변경할 수 있고 다른 플레이어에게 전송하지 않습니다.
+`haptics.enabled`로 설정을 읽고 `haptics.setEnabled(false)`로 진행 중인 진동과 이후 진동을 끕니다. 화면 효과, 소리, 손전등 설정은 그대로 유지합니다.
+
 | 함수 | 진동(ms) | iPhone·PC 대체 |
 | --- | --- | --- |
 | `haptics.hit(strength 0~1)` | 12~50 | 내 색 번쩍(세기만큼) + 틱 |
@@ -187,7 +191,10 @@ function onSwing(d) { haptics.hit(d.power); if (tut.signal('swing', d)) return; 
 | `haptics.tick()` | 8 | 틱 소리만 |
 | `haptics.play(kind, strength)` | `strong` `block` `clash` `perfect` `great` `good` `miss` `bite` `warn` 도 있음 | |
 | `haptics.flash(color, { opacity, ms })` | 진동과 상관없이 화면 번쩍 | |
-| `haptics.buzz(pattern)` | 무늬 그대로 | |
+| `haptics.buzz(pattern)` | 최대 11개 구간, 총 1.5초 이내 | |
+
+진동만 필요한 동작에는 `haptics.buzz([25, 30, 25], { noFlash: true, noTone: true })` 또는 `haptics.play('good', 1, { noFlash: true, noTone: true })`를 씁니다. 기존 `silent: true`도 `noTone: true`와 같습니다.
+페이지를 떠나거나 화면이 숨겨지면 진동을 중단합니다. 진행 중인 진동보다 짧거나 같은 길이의 신호는 건너뜁니다.
 
 - `haptics.unlock()`: 시작 버튼 탭 안에서 한 번. 대체용 소리를 엽니다(안 불러도 첫 터치 때 엽니다).
 - `haptics.listen(socket, { slot, dedupeMs = 220 })`: `d2c haptic` 받기. 폰이 방금 스스로 울린 같은 계열(`hit`·`judge`)은 220ms 안이면 한 번만 울립니다. 그래서 "폰이 스윙을 잡자마자 진동 + 화면이 판정한 뒤 확인 진동"을 둘 다 불러도 됩니다.

@@ -252,6 +252,7 @@ window.addEventListener('keydown', (e) => {
 let braceShown = false;
 let sprintNow = false;
 function fireBeat(b) {
+  if (!inGame()) return;
   const id = { one: 'bOne', two: 'bTwo', pull: 'bPull' }[b.kind];
   if (id) {
     const el = $(id);
@@ -310,6 +311,7 @@ function startBraceWindow(pullAtLocal) {
   bar.style.width = '100%';
   setTimeout(() => {
     if (braceWin !== w) return;
+    if (!inGame()) { braceWin = null; return; }
     // 쉬움·보통: 당기지만 않으면 성공. 어려움: 폰이 가만히 있었는지도 봄
     const ok = !w.pulled && (!w.manual || w.max < STILL_MAX);
     braceWin = null;

@@ -1,4 +1,5 @@
 import { speaker } from '/common/sound-output.js';
+import { haptics } from '/common/haptics.js';
 import { CLUBS as BAG } from '/golf/clubs.js';
 import { createSwingCapture, synthSwing, feedSwing } from './swing-capture.js';
 import { resolveSwingSpeed } from './swing-speed.mjs';
@@ -9,6 +10,8 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
 // 좌표는 어드레스 때 정한 기준축으로 보냅니다: r = 목표 오른쪽(공 쪽), u = 위, f = 목표 쪽.
 (() => {
   const $ = (id) => document.getElementById(id);
+  const buzz = (pattern) => haptics.buzz(pattern, { noFlash: true, noTone: true });
+  haptics.mountToggle($('vWait'));
   const RD = Math.PI / 180;
   const params = new URLSearchParams(location.search);
   const ROOM = (params.get('room') || '').toUpperCase();
@@ -36,6 +39,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
   const capture=createSwingCapture({send:(event,data)=>send(event,data),club:()=>club,onDone:packet=>{lastSwing=packet}});
   const isTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
   let impactAt = 0;
+  let turnShot = -1;
   let holdTimer = null;
   let noRoomTries = 0;
   let me = null;
@@ -209,7 +213,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
       return;
     }
     impactAt = performance.now();
-    if (navigator.vibrate) navigator.vibrate(60);
+    buzz(60);
     ting();
     mode = 'result';
     $('resT').textContent = '굿 샷!';
@@ -238,7 +242,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
   // 스윙이 안 잡히는 동안 짧은 힌트와 진동 한 번
   function hint(text) {
     $('swingB').textContent = text;
-    if (navigator.vibrate) navigator.vibrate(25);
+    buzz(25);
   }
   function armHint() {
     clearTimeout(hintTimer);
@@ -342,10 +346,10 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     drawAim();
     send('aim', { yaw: aim }, true);
   });
-  const endDrag = () => {
+  const endDrag = (e) => {
     if (dragX == null) return;
     dragX = null;
-    send('aim', { yaw: aim, done: true });
+    if (send('aim', { yaw: aim, done: true }) && e.type === 'pointerup' && aim !== dragAim) buzz(8);
   };
   $('pad').addEventListener('pointerup', endDrag);
   $('pad').addEventListener('pointercancel', endDrag);
@@ -372,11 +376,12 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
       b.className = c.id === club ? 'on' : '';
       b.innerHTML = `<b>${c.name}</b><span>${c.sub}</span>`;
       b.addEventListener('click', () => {
+        const changed = club !== c.id;
         club = c.id;
         drawClubs();
         drawAimTools();
         keepAwake();
-        send('club', { club });
+        if (send('club', { club }) && changed) buzz(8);
       });
       box.appendChild(b);
     }
@@ -417,7 +422,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
       n -= 1;
       if (n > 0) {
         $('holdN').textContent = n;
-        if (navigator.vibrate) navigator.vibrate(15);
+        buzz(15);
         return;
       }
       clearInterval(holdTimer);
@@ -444,7 +449,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     $('btnRedo').classList.toggle('hidden', tapOnly);
     show('vSwing');
     armHint();
-    if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+    buzz([30, 40, 30]);
     ting();
   }
   $('btnAddress').addEventListener('click', () => {
@@ -540,6 +545,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
       ? `<span class="chip">최고 <b>${mine.best.toFixed(1)}m</b></span>` : '';
     if (state.phase === 'lobby' || state.phase === 'over') {
       clearInterval(holdTimer);
+      turnShot = -1;
       mode = 'wait';
       $('waitT').textContent = state.phase === 'over' ? '경기 끝' : '대기실';
       $('waitB').textContent = state.phase === 'over' ? '큰 화면에서 순위를 확인하세요.' : '모두 준비를 누르면 시작해요.';
@@ -577,7 +583,10 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     drawClubs();
     drawAimTools();
     show('vAim');
-    if (navigator.vibrate) navigator.vibrate([20, 60, 20]);
+    if (turnShot !== state.shot) {
+      turnShot = state.shot;
+      buzz([20, 60, 20]);
+    }
   }
 
   // 스윙 분석: 큰 화면이 보내 주면 바로 보여 줍니다.
@@ -635,7 +644,7 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
     $('resChips').innerHTML = (r.chips || []).map(([k, v]) => `<span class="chip">${k}<b>${v}</b></span>`).join('');
     $('resB').textContent = r.note || '';
     show('vResult');
-    if (r.great && navigator.vibrate) navigator.vibrate([80, 60, 160]);
+    if (r.great) buzz([80, 60, 160]);
   });
 
   $('btnStart').addEventListener('click', async () => {

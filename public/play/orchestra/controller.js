@@ -586,8 +586,11 @@ socket.on('picker', (p) => { picker = { ...(picker || {}), ...p }; if (state.pha
 socket.on('tempo', (d) => syncTempo(d));
 socket.on('cue', (d) => {
   if (!d) return;
-  if (d.count != null) { showCount(String(d.count)); haptics.play('tick', 1, { silent: true }); }
-  else if (d.go) { showCount('시작!', true); setTimeout(() => $('count').classList.add('hidden'), 650); }
+  if (d.count != null) {
+    showCount(String(d.count));
+    const p = myInfo();
+    if (p && !p.waitingNext) haptics.tick({ silent: true });
+  } else if (d.go) { showCount('시작!', true); setTimeout(() => $('count').classList.add('hidden'), 650); }
   else if (d.text) showCount(d.text, true);
   else if (d.hide) $('count').classList.add('hidden');
 });
@@ -607,11 +610,17 @@ socket.on('judge', (d) => {
   showJudge(d.j);
   combo = d.combo || 0;
   $('combo').textContent = combo >= 3 ? `${combo} COMBO` : '';
-  // 타악기는 칠 때 이미 진동했으니, 나머지만 판정 진동
-  const k = INSTRUMENTS[myInst] ? INSTRUMENTS[myInst].kind : '';
-  if (d.j !== 'miss' && !['strike', 'tap', 'harp'].includes(k)) haptics.play(d.j === 'perfect' ? 'perfect' : 'good', 1, { silent: true, remote: true, noFlash: isSustain(myInst) });
+  // 타악기·건반·하프·지휘봉은 입력 순간에 이미 울렸습니다.
+  if (d.j !== 'miss' && isSustain(myInst)) haptics.play(d.j === 'perfect' ? 'perfect' : 'good', 1, { silent: true, remote: true, noFlash: true });
 });
-socket.on('result', (r) => { result = r || null; if (r && r.grade === 'S') haptics.play('success'); if (mode === 'app') render(); });
+socket.on('result', (r) => {
+  if (!result && r?.grade) {
+    if (r.grade === 'S') haptics.success();
+    else haptics.play('great', 1, { noFlash: true, silent: true });
+  }
+  result = r || null;
+  if (mode === 'app') render();
+});
 socket.on('clip', (c) => { clip = c && c.url ? c : null; if (mode === 'app' && state.phase === 'over') renderOver(); if (clip) haptics.play('success', 0.6); });
 
 // ───────── 동작 센서(드럼·지휘봉만) ─────────

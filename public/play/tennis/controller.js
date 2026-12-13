@@ -842,6 +842,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     if (r.kmh) chips.push(['속도', `${r.kmh}km/h`]);
     if (lastSwing && performance.now() - lastSwing.at < 1500) chips.push(['감지', swingLabel(lastSwing.data)]);
     setChips(chips);
+    if (r.kind === 'point') haptics.play(r.good ? 'success' : 'fail', 1, { noFlash: true, noTone: true });
     if (r.good) {
       // 잘 맞으면 '퐁'. 손에 오는 진동은 큰 화면이 haptic 으로 따로 보냅니다(맞힌 순간 확인).
       pong();

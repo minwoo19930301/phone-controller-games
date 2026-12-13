@@ -1,4 +1,5 @@
 import { speaker } from '/common/sound-output.js';
+import { haptics } from '/common/haptics.js';
 import { resolveSwingSpeed } from '../golf/swing-speed.mjs';
 import { requestMotionPermission } from '/common/motion.js';
 import { createSamples } from '/common/samples.js';
@@ -7,6 +8,8 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
 // 좌표는 어드레스 때 정한 기준축으로 보냅니다: u = 위, f = 홀 쪽(어드레스 때 화면이 보는 수평 방향), r = f × u(오른쪽).
 (() => {
   const $ = (id) => document.getElementById(id);
+  const buzz = (pattern) => haptics.buzz(pattern, { noFlash: true, noTone: true });
+  haptics.mountToggle($('vWait'));
   const RD = Math.PI / 180;
   const params = new URLSearchParams(location.search);
   const ROOM = (params.get('room') || '').toUpperCase();
@@ -234,7 +237,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
       return;
     }
     strokeAt = performance.now();
-    if (navigator.vibrate) navigator.vibrate(35);
+    buzz(35);
     tock(Math.min(1, speed / 2.5));
     mode = 'result';
     $('resT').textContent = '굴러가요';
@@ -338,10 +341,10 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     $('aimLine').setAttribute('d', `M150 238 L${x.toFixed(1)} ${y.toFixed(1)}`);
     $('aimDeg').textContent = Math.abs(aim) < 0.05 ? '홀 방향' : `${aim > 0 ? '오른쪽' : '왼쪽'} ${Math.abs(aim).toFixed(1)}°`;
   }
-  function setAim(v, done) {
+  function setAim(v, done, previous = aim) {
     aim = Math.round(clamp(v, -AIM_MAX, AIM_MAX) * 10) / 10;
     drawAim();
-    send('aim', { yaw: aim, grid, done: Boolean(done) }, !done);
+    if (send('aim', { yaw: aim, grid, done: Boolean(done) }, !done) && done && aim !== previous) buzz(8);
   }
   let dragX = null;
   let dragAim = 0;
@@ -357,10 +360,10 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     // 패드 폭 전체를 밀면 12° (퍼팅은 작은 각도가 중요해서 촘촘하게)
     setAim(dragAim + ((e.clientX - dragX) / w) * 12, false);
   });
-  const endDrag = () => {
+  const endDrag = (e) => {
     if (dragX == null) return;
     dragX = null;
-    setAim(aim, true);
+    setAim(aim, true, e.type === 'pointerup' ? dragAim : aim);
   };
   $('pad').addEventListener('pointerup', endDrag);
   $('pad').addEventListener('pointercancel', endDrag);
@@ -374,7 +377,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     grid = !grid;
     drawGrid();
     // 끊겨 사라져도 다음 메시지가 바로잡도록 켜짐/꺼짐 상태를 그대로 보냅니다.
-    send('aim', { yaw: aim, grid, done: true });
+    if (send('aim', { yaw: aim, grid, done: true })) buzz(8);
   });
 
   // ---------- 어드레스 ----------
@@ -419,14 +422,14 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     drawMeter(0);
     show('vStroke');
     armHint();
-    if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+    buzz([30, 40, 30]);
     beep(1568, 0.18, 0.2);
   }
   // 스트로크가 안 잡히는 동안 짧은 힌트와 진동 한 번
   function hint(text) {
     if (mode !== 'stroke') return;
     $('strokeB').textContent = text;
-    if (navigator.vibrate) navigator.vibrate(25);
+    buzz(25);
   }
   function armHint() {
     clearTimeout(hintTimer);
@@ -458,7 +461,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
       return;
     }
     strokeAt = performance.now();
-    if (navigator.vibrate) navigator.vibrate(35);
+    buzz(35);
     tock(0.6);
     mode = 'result';
     $('resT').textContent = '굴러가요';
@@ -587,6 +590,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     const inGame = (state.players || []).includes(me.slot) && !(state.bots || []).includes(me.slot);
     if (state.phase === 'lobby' || state.phase === 'over') {
       clearInterval(holdTimer);
+      turnShot = -1;
       mode = 'wait';
       $('waitT').textContent = state.phase === 'over' ? '경기 끝' : '대기실';
       $('waitB').textContent = state.phase === 'over' ? '큰 화면에서 순위를 확인하세요.' : '';
@@ -642,7 +646,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     }
     if (!sameTurn) {
       turnShot = state.shot;
-      if (navigator.vibrate) navigator.vibrate([20, 60, 20]);
+      buzz([20, 60, 20]);
       beep(1046, 0.12, 0.12);
     }
     // 큰 화면은 아직 어드레스(hold·stroke)인데 폰은 조준 화면으로 돌아왔습니다(재연결·새로고침·확인 버튼): 큰 화면도 조준으로 되돌립니다.
@@ -705,14 +709,14 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
     void document.body.offsetWidth;
     if (r.holed) {
       document.body.classList.add('flash');
-      if (navigator.vibrate) navigator.vibrate([60, 50, 60, 50, 180]);
+      buzz([60, 50, 60, 50, 180]);
       const a = audio();
       if (!(a && a.state === 'running' && sam && sam.play('ui/success', { gain: 0.9 }))) {
         beep(784, 0.15, 0.2);
         beep(1046, 0.15, 0.2, 'sine', 0.12);
         beep(1568, 0.3, 0.2, 'sine', 0.24);
       }
-    } else if (navigator.vibrate) navigator.vibrate(40);
+    } else buzz(40);
   });
 
   $('btnStart').addEventListener('click', async () => {

@@ -346,6 +346,10 @@ socket.on('game_state', (s) => {
   const prev = state;
   state = s && typeof s === 'object' ? s : { phase: 'lobby' };
   stateAt = Date.now();
+  if (me && state.phase === 'playing' && state.stage === 'pick' && state.drawer === me.slot &&
+      (prev.stage !== 'pick' || prev.r !== state.r)) {
+    haptics.buzz([18, 50, 18], { noFlash: true, silent: true });
+  }
   if (state.phase === 'playing' && prev.phase !== 'playing') { lastResult = null; readyList = []; readyInfo = null; logLines.length = 0; }
   if (state.phase === 'playing' && state.r != null && state.r !== dr.r) { resetDrawing(state.r); pickedIdx = -1; $('log').textContent = ''; paintTools(); }
   render();

@@ -3,13 +3,83 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="stylesheet" href="/common/touch.css">
 <meta name="theme-color" content="#090e10"><title>광화문 배틀로얄 · 플레이어</title>
+<!-- Paint before the game, socket client and 3D modules arrive. -->
+<style>
+html,body{margin:0;background:#091213}
+#entry{--accent:#d3fa42;position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;justify-content:space-between;
+ padding:clamp(14px,calc(var(--sh,100dvh)*.095),72px) max(6%,var(--safe-r,0px)) max(6%,var(--safe-b,0px)) max(6%,var(--safe-l,0px));
+ color:white;background:linear-gradient(0deg,#051012 0%,#051012cc 17%,transparent 55%),linear-gradient(90deg,#051012fa,#061314a6 35%,transparent 73%),#192e32 url(/previews/seoul.jpg) 50% 34%/cover;
+ font:700 clamp(12px,calc(var(--sh,100dvh)*.038),19px)/1.3 "Pretendard Variable",system-ui,sans-serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+#entry[hidden],#entry [hidden]{display:none}
+#entryTop,#entryRow,#entryInfo{display:flex;align-items:center;justify-content:space-between;gap:.65em}
+#entryTag{display:flex;align-items:center;gap:.8em;color:var(--accent);font:800 .88em race,system-ui,sans-serif;letter-spacing:.14em}
+#entryTag:before{content:"";width:2.5em;height:.96em;background:repeating-linear-gradient(90deg,var(--accent) 0 23%,transparent 23% 35%);transform:skewX(-23deg)}
+#entryTitle{margin:.26em 0 0;font-size:3.25em;font-weight:950;line-height:.99;letter-spacing:-.065em}
+#entryTitle span,#entryPercent{color:var(--accent)}
+#entryRetry{font-size:.88em;padding:.65em .9em;color:white;background:#081214df;border:1px solid #fff7;border-radius:6px}
+#entryStatus{display:flex;gap:.6em;align-items:center;font-size:1.25em;font-weight:850;word-break:keep-all}
+#entryStatus:before{content:"";flex:none;width:.82em;height:.82em;border:2.5px solid #fff4;border-right-color:var(--accent);border-top-color:var(--accent);border-radius:50%;animation:entryRotate .78s linear infinite}
+@keyframes entryRotate{to{transform:rotate(360deg)}}
+#entryPercent{font:800 3em/1 race,system-ui,sans-serif;white-space:nowrap}
+#entryTrack{background:#eafdf533;margin:.64em 0 .8em;height:clamp(6px,.55em,10px);overflow:hidden;border-radius:2px}
+#entryFill{height:100%;background:var(--accent);transform-origin:left;transform:scaleX(0);transition:transform .18s ease-out}
+#entryInfo{font-size:.94em;color:#e4eced;min-height:1.3em}
+#entryTime{white-space:nowrap;color:#c6d3d3}
+#entry.error #entryStatus:before,#entry.error #entryPercent,#entry.error #entryTrack{display:none}
+#entry.error #entryInfo{margin-top:.75em}
+#entry.done{pointer-events:none;opacity:0;transition:opacity .24s}
+@media(orientation:portrait){
+ body:not(.rotated) #entry{padding:max(12%,env(safe-area-inset-top)) 6% max(10%,env(safe-area-inset-bottom));font-size:clamp(12px,3.4vw,19px);background-position:74% center}
+ body:not(.rotated) #entryTitle{font-size:2.7em}
+ body:not(.rotated) #entryRow{align-items:flex-end}
+ body:not(.rotated) #entryPercent{font-size:2.35em}
+}
+@media(prefers-reduced-motion:reduce){#entryStatus:before{animation:none}#entryFill,#entry.done{transition:none}}
+</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js","three/addons/":"/vendor/three-addons/"}}</script>
+</head><body>
+<section id="entry" aria-label="광화문 경기장 로딩">
+ <div>
+  <div id="entryTop">
+   <div id="entryTag">GWANGHWAMUN &nbsp; / &nbsp; SEOUL</div>
+   <button id="entryRetry" type="button" hidden>다시 불러오기</button>
+  </div>
+  <div id="entryTitle">광화문<br><span>배틀로얄</span></div>
+ </div>
+ <div>
+  <div id="entryRow"><span id="entryStatus" role="status">게임 불러오는 중</span><b id="entryPercent">0%</b></div>
+  <div id="entryTrack" role="progressbar" aria-label="경기장 준비" aria-valuenow="0"><div id="entryFill"></div></div>
+  <div id="entryInfo"><span id="entryDetail">휴대폰을 가로로 들고 기다려 주세요.</span><span id="entryTime"></span></div>
+ </div>
+</section>
+<script>
+{
+ const el=id=>document.getElementById(id), entry=el('entry'), start=performance.now()
+ const timer=setInterval(()=>{
+  const seconds=Math.floor((performance.now()-start)/1000)
+  el('entryTime').textContent=seconds+'초 경과'
+  if(seconds>=20)el('entryRetry').hidden=false
+ },1000)
+ el('entryRetry').onclick=()=>location.reload()
+ entry.stop=()=>clearInterval(timer)
+ function failed(){
+  entry.stop()
+  entry.classList.add('error')
+  el('entryStatus').textContent='게임을 불러오지 못했어요'
+  el('entryDetail').textContent='네트워크 연결을 확인하고 다시 불러와 주세요.'
+  el('entryTime').textContent=''
+  el('entryRetry').hidden=false
+ }
+ window.addEventListener('error',e=>{
+  if(e.target.id==='entryGame'||e.target.id==='entrySocket')failed()
+ },true)
+}
+</script>
 <link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
 <link rel="stylesheet" href="/seoul/style.css">
 <link rel="stylesheet" href="/play/seoul/controller.css">
 <link rel="stylesheet" href="/seoul/vitals.css">
-<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js","three/addons/":"/vendor/three-addons/"}}</script>
-</head><body>
 <canvas id="city" aria-label="광화문 경기장"></canvas>
-<script src="/socket.io/socket.io.js"></script>
-<script type="module" src="/seoul/game.js"></script>
+<script id="entrySocket" src="/socket.io/socket.io.js" defer></script>
+<script id="entryGame" type="module" src="/seoul/game.js"></script>
 </body></html>

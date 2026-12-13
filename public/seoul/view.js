@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {statusTag} from './status-tag.js'
-import {makeHoodGirl,loadHoods} from './hoods.js'
+import {sceneProgress,paint} from './loading.mjs'
+import {makeHoodGirl,loadHoods,hoodNames} from './hoods.js'
 import {createBroadcast} from './broadcast.js'
 import {init} from './world.js'
 import {createFreeCamera} from './free-camera.js'
@@ -41,12 +42,20 @@ function runner(w,n,cast){
  return {root,human,flag,locator,update}
 }
 export async function createView(progress){
- const [w,,cast]=await Promise.all([init($('city'),progress),loadRelics(),loadHoods()])
+ const tasks=sceneProgress(hoodNames.length,progress)
+ const [w,cast]=await Promise.all([
+  init($('city'),tasks.map),loadHoods(tasks.avatar),loadRelics().then(tasks.props)
+ ])
+ tasks.stage(.3)
+ await paint()
  const stage=lobbyStage(),lobby=stage.scene
  const origins=new Map(),hands=createFirstPerson(),feedHands=[]
  const {renderer:r,camera:c,scene}=w
  const world=district(w.plan),objects=props(scene)
+ tasks.stage(.6)
+ await paint()
  const abandoned=ruins(scene,makeCover(w.plan,world))
+ tasks.stage(1)
  let roaming=false
  const fly=createFreeCamera($('city'),()=>roaming&&$('manual').hidden&&!$('confirm').open&&!$('hud').hidden)
  const mainPose=c.clone()

@@ -139,4 +139,113 @@ test('일반 사용자는 소리가 켜지고 무음 테스트 설정은 해당 
   assert.equal(player.muted, true);
 });
 
+// 실제 기기, 카메라 및 오디오 출력 없이 브라우저에 요청하는 진동과 대체 효과를 기록합니다.
+async function phone(t, search = '') {
+  setUrl(search);
+  store.clear();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const previous = document;
+  const calls = [], buttons = [], effects = [];
+  const nav = {
+    userAgent: 'Android', maxTouchPoints: 5, userActivation: { hasBeenActive: true },
+    vibrate(p) { calls.push(p); return true; }
+  };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: nav });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else delete globalThis.navigator;
+    globalThis.document = previous;
+    store.clear();
+    setUrl('');
+  });
+  const box = { appendChild(el) { if (el.className === 'pcgh-vibration') buttons.push(el); } };
+  globalThis.window = Object.assign(new EventTarget(), {
+    location, AudioContext: class { constructor() { effects.push('audio'); } }
+  });
+  globalThis.document = Object.assign(new EventTarget(), {
+    hidden: false, readyState: 'loading', head: box, body: box, documentElement: { lang: 'ko' },
+    querySelectorAll: () => buttons,
+    createElement(tag) {
+      return Object.assign(new EventTarget(), {
+        style: {}, setAttribute(k, v) { this[k] = v; }, appendChild() {}, remove() {},
+        animate() { effects.push('flash'); },
+        click() { if (tag === 'label') effects.push('ios'); this.dispatchEvent(new Event('click')); }
+      });
+    }
+  });
+  const { haptics } = await load('haptics.js', t.name);
+  return { haptics, nav, calls, effects, box };
+}
+
+test('진동 스위치는 기기별로 저장되며 다른 설정과 무관하고 끄는 즉시 멈춤', async (t) => {
+  const { haptics: h, calls, effects, box } = await phone(t, '?mute=1');
+  assert.equal(h.mode, 'vibrate');
+  const a = h.mountToggle(box), b = h.mountToggle(box);
+  assert.equal(a.role, 'switch');
+  assert.equal(a['aria-checked'], 'true');
+  h.success();
+  h.tick(); // 짧은 터치가 결과 진동을 끊으면 안 됩니다.
+  a.click();
+  assert.equal(b['aria-checked'], 'false');
+  h.buzz(40);
+  h.play('strong', 1, { remote: true });
+  assert.deepEqual(calls, [[28, 50, 60], 0]);
+  assert.equal((await load('haptics.js', 'reload')).haptics.enabled, false);
+  assert.equal(h.config().sound, true);
+  assert.equal(h.config().flash, true);
+  assert.equal(h.torch.enabled, false);
+  b.click();
+  assert.equal(a['aria-checked'], 'true');
+  assert.equal(calls.at(-1), 20);
+  assert.deepEqual(effects, []);
+});
+
+test('내 자리의 진동만 받고 중복 확인을 거르며 페이지가 숨겨지면 멈춤', async (t) => {
+  const { haptics: h, calls, nav, effects } = await phone(t);
+  const socket = { on(k, fn) { this[k] = fn; }, off(k) { delete this[k]; } };
+  const detach = h.listen(socket, { slot: () => 2 });
+  socket.haptic({ slot: 1, kind: 'success' });
+  h.hit(0.8);
+  socket.haptic({ slot: 2, kind: 'strong', strength: 0.8 });
+  socket.haptic({ slot: 2, kind: 'success' });
+  assert.deepEqual(calls, [42, [28, 50, 60]]);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  socket.haptic({ slot: 2, kind: 'fail' });
+  h.success();
+  assert.deepEqual(calls, [42, [28, 50, 60], 0]);
+  document.hidden = false;
+  h.buzz([25, 30, 40]);
+  window.dispatchEvent(new Event('pagehide'));
+  h.tick();
+  window.dispatchEvent(new Event('pageshow'));
+  h.buzz([60000]);
+  nav.userActivation.hasBeenActive = false;
+  h.hit();
+  h.play('hit', 1, { noFlash: true });
+  assert.deepEqual(calls.slice(3), [[25, 30, 40], 0]);
+  assert.deepEqual(effects, ['flash']);
+  detach();
+  assert.equal(socket.haptic, undefined);
+});
+
+test('진동 전용 호출은 iPhone에서도 소리·화면 효과 없이 시도하며 일반 효과와 강제 모드는 유지', async (t) => {
+  const { haptics: h, calls, effects } = await phone(t, '?haptics=ios');
+  const quiet = { noTone: true, noFlash: true };
+  h.buzz(35, quiet);
+  assert.deepEqual(effects, ['ios']);
+  h.setEnabled(false);
+  h.play('strong', 1, quiet);
+  h.hit(1, { silent: true });
+  assert.deepEqual(effects, ['ios', 'flash']);
+  h.setEnabled(true);
+  h.config({ mode: 'visual' });
+  h.buzz(35, quiet);
+  h.play('hit', 1, quiet);
+  h.config({ mode: 'off' });
+  h.hit();
+  assert.deepEqual(calls, []);
+  assert.deepEqual(effects, ['ios', 'flash']);
+});
+
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

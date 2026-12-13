@@ -70,7 +70,15 @@ function poll() {
     next = (relay ? relayTracker : classicTracker).update(up, now);
     if (relay && state.stage === 'relay_play' && myWord && flashUntil < now) {
       const f = flipper.update(up);
-      if (f) { send('flip', { result: f }); showFlash(f === 'correct' ? t('정답!') : t('패스'), f === 'correct' ? 'ok' : 'bad', 900); haptics.hit(0.8); myWord = null; paintFace(); }
+      if (f) {
+        send('flip', { result: f });
+        const correct = f === 'correct';
+        showFlash(correct ? t('정답!') : t('패스'), correct ? 'ok' : 'bad', 900);
+        // 큰 화면에서 확인하는 신호와 같은 종류로 울려 중복을 막습니다.
+        haptics.play(correct ? 'success' : 'tick', 1, { noFlash: true, silent: true });
+        myWord = null;
+        paintFace();
+      }
     } else if (relay) flipper.update(up);
   } else next = manual.on ? 'forehead' : 'reading';
   if (next !== pose) { pose = next; paintFace(); }
@@ -276,6 +284,9 @@ socket.on('game_state', (s) => {
   if (state.phase === 'playing' && prev.phase !== 'playing') { lastResult = null; readyList = []; readyInfo = null; solvedWord = null; voteMine = null; manual.on = false; flipper.reset(); classicTracker.reset(); relayTracker.reset(); }
   if (state.phase !== 'playing' && prev.phase === 'playing') { myWord = null; manual.on = false; clearInterval(manual.timer); manual.counting = 0; }
   if (state.stage !== prev.stage && state.stage === 'vote') voteMine = null;
+  if (state.phase === 'playing' && state.stage === 'guess' && prev.stage !== 'guess' && me && state.turn === me.slot) {
+    haptics.play('great', 1, { noFlash: true, silent: true });
+  }
   tMax = Math.max(1, state.tMax || 1); tEnd = state.phase === 'playing' ? performance.now() + (state.tLeft || 0) * 1000 : 0;
   render();
 });
@@ -284,6 +295,7 @@ socket.on('cue', (c) => {
   if (!c || typeof c.text !== 'string') return;
   if (c.word) solvedWord = c.word;
   if (state.mode === 'relay') return; // 빨리 맞히기는 뒤집을 때 바로 보여 줍니다
+  if (c.kind === 'bad') haptics.play('warn', 1, { noFlash: true, silent: true });
   showFlash(t(c.text), c.kind === 'ok' ? 'ok' : 'bad', 1100);
   paintPlay(true);
 });

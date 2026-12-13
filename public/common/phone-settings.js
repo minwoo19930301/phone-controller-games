@@ -76,6 +76,7 @@ const CSS = `
 .pcgp.compact .pcgp-pill{min-height:36px;font-size:14px;}
 .pcgp.compact .pcgp-hint{display:none;}
 .pcgp.compact .pcgp-title{font-size:19px;}
+.pcgp-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .pcgp-opt{appearance:none;-webkit-appearance:none;align-self:flex-start;display:inline-flex;align-items:center;gap:6px;margin:0;min-height:36px;padding:6px 14px;border-radius:999px;
   border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#aab6cc;font:700 13px/1 var(--_sans);cursor:pointer;-webkit-tap-highlight-color:transparent;}
 .pcgp-opt svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s;}
@@ -235,7 +236,6 @@ export function createPhoneSettings(opts = {}) {
     injectCss();
     const root = document.createElement('div');
     root.className = 'pcgp' + (mo.compact || opts.compact ? ' compact' : '');
-    root.hidden = true;
     const parts = { root, sig: '', opt: false };
     root.addEventListener('click', (e) => {
       const ob = e.target.closest('[data-opt]');
@@ -274,19 +274,19 @@ export function createPhoneSettings(opts = {}) {
     const diff = list.filter((f) => f.key === 'difficulty');
     const rest = list.filter((f) => f.key !== 'difficulty');
     for (const f of diff) html += rowHtml(f);
-    if (rest.length) {
-      html += `<button type="button" class="pcgp-opt" data-opt aria-expanded="false" hidden><span>옵션</span><svg viewBox="0 0 12 12"><path d="M2 4.5l4 4 4-4"/></svg></button>` +
-        `<div class="pcgp-more" hidden>${rest.map(rowHtml).join('')}</div>`;
-    }
+    // 이 폰의 진동 설정은 방 설정이 아직 없거나 잠겼을 때도 바꿀 수 있습니다.
+    html += '<div class="pcgp-tools">';
+    if (rest.length) html += '<button type="button" class="pcgp-opt" data-opt aria-expanded="false" hidden><span>옵션</span><svg viewBox="0 0 12 12"><path d="M2 4.5l4 4 4-4"/></svg></button>';
+    html += '</div>';
+    if (rest.length) html += `<div class="pcgp-more" hidden>${rest.map(rowHtml).join('')}</div>`;
     html += '<div class="pcgp-note" hidden></div>';
     parts.root.innerHTML = html;
+    haptics.mountToggle(parts.root.querySelector('.pcgp-tools'));
     parts.opt = parts.opt || false; // 펼침 상태는 줄을 다시 그려도 유지
   }
 
   function paint(parts) {
     const list = fieldsList();
-    parts.root.hidden = !list.length;
-    if (!list.length) return;
     structure(parts);
     const { root } = parts;
     const locked = Boolean(st && st.locked);

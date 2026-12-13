@@ -12,6 +12,8 @@ body.rotated{--safe-l:env(safe-area-inset-top);--safe-r:env(safe-area-inset-bott
 .landscape #runners,.landscape #joinInfo{margin-top:-.25em}
 .landscape #lobby #intro{display:block;font-size:1em}
 .landscape #tools{right:max(12px,var(--safe-r))}
+#tools .pcgh-vibration{min-height:0;border-radius:6px;background:var(--panel);font:inherit;font-weight:800}
+#tools .pcgh-vibration[aria-checked=true]::after{background-color:var(--lime)}
 body.landscape #pcg-sound{right:max(12px,var(--safe-r))!important;bottom:auto!important;top:52px!important;width:33px!important;height:33px!important;padding:6px!important}
 .landscape #credit{left:max(8px,var(--safe-l));bottom:2px;font-size:8px}
 .touch #credit{pointer-events:none}

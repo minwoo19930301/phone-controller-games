@@ -945,7 +945,7 @@ function point(m, team, why) {
       const txt = gameOver
         ? `${good ? '게임 획득!' : '게임 내줌'} ${m.games[t]} : ${m.games[1 - t]}`
         : `${good ? '득점!' : '실점'} · ${reason} ${lab[0]}-${lab[1]}`;
-      send('result', { text: txt, good }, pl.slot);
+      send('result', { kind: 'point', text: txt, good }, pl.slot);
     }
   }
   sfx.point(humanWon);

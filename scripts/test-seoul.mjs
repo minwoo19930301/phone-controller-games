@@ -4,6 +4,9 @@ import { test } from 'node:test';
 import { Driver, district, dist, stages } from '../public/seoul/drive.mjs';
 import { seoulNow, sunDirection } from '../public/seoul/sun.mjs';
 
+import { sceneProgress } from '../public/seoul/loading.mjs';
+import { arenaFeedback } from '../public/play/seoul/feedback.mjs';
+
 const asset = name => readFileSync(new URL('../public/seoul/' + name, import.meta.url));
 const plan = JSON.parse(asset('plan.json'));
 const city = district(plan);
@@ -160,4 +163,75 @@ test('버스 또는 다른 운전자 앞에서 멈추고 후진하거나 옆 차
   bus.x += 4;
   for (let i = 0; i < 3 * 60; ++i) p.step(dt, { y: 1 });
   assert.ok(p.z < bus.z);
+});
+
+test('광장과 캐릭터를 어느 순서로 불러와도 첫 화면 전에는 완료를 표시하지 않는다', () => {
+  for (const mapFirst of [true, false]) {
+    const steps = [];
+    const p = sceneProgress(14, (value, label, detail) => steps.push({value, label, detail}));
+    p.map(.1);
+    p.props();
+    if (mapFirst) p.map(1);
+    for (let i = 0; i < 14; ++i) p.avatar();
+    assert.match(steps.at(-1).detail, /14 \/ 14/);
+    if (!mapFirst) p.map(1);
+    p.stage(.3);
+    p.stage(1);
+    assert.equal(steps.at(-1).value, 96);
+    assert.ok(steps.every(({value}, i) => value > (steps[i - 1]?.value ?? 0) && value < 100));
+  }
+});
+
+test('내 폰만 시작·장비·조준에 반응하고 겹친 효과와 재접속 기록은 다시 울리지 않는다', () => {
+  const pulse = arenaFeedback();
+  const player = {slot:2, hp:100, alive:true, aim:false, shield:10, kills:0};
+  const s = {players:[player], wait:2, round:1, phase:'playing', time:0, effects:[], cars:[]};
+  const read = () => pulse(s, 2);
+  assert.equal(read(), undefined);
+  s.wait = 0;
+  assert.ok(read());
+  s.effects.push({id:1, type:'take', slot:1});
+  assert.equal(read(), undefined);
+  player.gear = 'star';
+  s.effects.push({id:2, type:'take', slot:2});
+  assert.ok(read());
+  assert.equal(read(), undefined);
+  player.aim = true;
+  assert.deepEqual(read(), [9]);
+  s.effects.push({id:3, type:'star', slot:2, target:1}, {id:4, type:'star', slot:2, target:3});
+  assert.deepEqual(read(), [26]);
+  assert.equal(read(), undefined);
+  s.time = .13;
+  s.effects.push({id:5, type:'star', slot:2});
+  assert.equal(read(), undefined);
+  s.time = .45;
+  assert.equal(read(), undefined);
+  assert.equal(arenaFeedback()(s, 2), undefined);
+  player.car = 4;
+  s.cars = [{id:4, hp:75}];
+  assert.ok(read());
+  s.cars[0].hp -= 20;
+  assert.deepEqual(read(), [44]);
+  player.car = null;
+  s.cars[0].hp = 0;
+  assert.ok(read());
+  s.time = 1;
+  player.shield = 0;
+  assert.deepEqual(read(), [44]);
+  player.hp -= 10;
+  assert.equal(read(), undefined);
+  player.alive = false;
+  assert.ok(read());
+  s.effects.push({id:6, type:'take', slot:2});
+  assert.equal(read(), undefined);
+  player.alive = true;
+  s.round++;
+  assert.equal(read(), undefined);
+  s.phase = 'over';
+  s.winner = 2;
+  player.rank = 1;
+  assert.ok(read());
+  assert.equal(read(), undefined);
+  s.keyboard = true;
+  assert.equal(read(), undefined);
 });

@@ -27,7 +27,7 @@ const clamp01 = (x) => Math.max(0, Math.min(1, Number.isFinite(+x) ? +x : 1));
 function decideMode() {
   if (['vibrate', 'ios', 'visual', 'off'].includes(FORCE)) return FORCE;
   if (IS_IOS) return 'ios';
-  if (HAS_VIBRATE && IS_TOUCH) return 'vibrate';
+  if (HAS_VIBRATE && (IS_TOUCH || /Android/i.test(UA))) return 'vibrate';
   return 'visual';
 }
 
@@ -53,6 +53,14 @@ const KINDS = {
 const FAMILY = { hit: 'hit', strong: 'hit', block: 'hit', clash: 'hit', perfect: 'judge', great: 'judge', good: 'judge', miss: 'judge' };
 
 const CSS = `
+.pcgh-vibration{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  flex:none;width:max-content;min-height:36px;padding:6px 11px;margin:0;border-radius:999px;cursor:pointer;touch-action:manipulation;
+  font:700 13px/1.15 "Pretendard Variable",Pretendard,-apple-system,system-ui,sans-serif;letter-spacing:0;white-space:nowrap;
+  color:#f3f4f7;background:#172133;border:1px solid rgba(255,255,255,.18);-webkit-tap-highlight-color:transparent;}
+.pcgh-vibration:focus-visible{outline:2px solid #fff;outline-offset:2px;}
+.pcgh-vibration::after{content:"";width:32px;height:18px;border-radius:99px;
+  background:radial-gradient(circle at 9px 50%,#fff 6px,transparent 7px) #627087;}
+.pcgh-vibration[aria-checked="true"]::after{background:radial-gradient(circle at 23px 50%,#101928 6px,transparent 7px) #67e8b1;}
 .pcgh-flash{position:fixed;inset:0;pointer-events:none;opacity:0;z-index:2147483000;background:#fff;}
 .pcgh-torchbadge{position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 12px);z-index:2147483001;pointer-events:none;
   padding:6px 10px;border-radius:999px;background:#fff6c9;color:#2a2100;font:800 12px/1 "Pretendard Variable",Pretendard,system-ui,sans-serif;opacity:0;}
@@ -118,7 +126,7 @@ function tone(spec, strength) {
 }
 
 // ---------- iOS 18+ 스위치 햅틱(되면 좋고, 안 돼도 아무 일 없음) ----------
-let lastIos = 0;
+let lastIos = -Infinity;
 function iosTap() {
   const now = performance.now();
   if (now - lastIos < 45) return;
@@ -126,15 +134,15 @@ function iosTap() {
   try {
     const label = document.createElement('label');
     label.setAttribute('aria-hidden', 'true');
-    label.style.display = 'none';
+    label.style.cssText = 'position:fixed;left:-100px;top:0;opacity:0;pointer-events:none';
+    label.addEventListener('click', (e) => e.stopPropagation());
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.setAttribute('switch', '');
     input.tabIndex = -1;
     label.appendChild(input);
-    document.head.appendChild(label);
-    label.click();
-    label.remove();
+    document.body.appendChild(label);
+    try { label.click(); } finally { label.remove(); }
   } catch (e) { /* 지원하지 않으면 그냥 넘어갑니다 */ }
 }
 
@@ -183,6 +191,56 @@ const cfg = {
 };
 const listeners = new Set();
 const lastLocal = new Map(); // 계열 -> { at, strength }
+const VIBRATION_KEY = 'pcg-vibration';
+let enabled = true;
+try { if (W) enabled = localStorage.getItem(VIBRATION_KEY) !== 'off'; } catch (e) {}
+let vibratingUntil = 0, activeDuration = 0;
+let away = false;
+
+function stopVibration() {
+  if (performance.now() < vibratingUntil) {
+    try { NAV.vibrate(0); } catch (e) {}
+  }
+  vibratingUntil = 0;
+  lastIos = -Infinity;
+  lastLocal.clear();
+}
+
+function paintToggle(button) {
+  const lang = W.PCG?.i18n?.lang?.() || document.documentElement.lang?.slice(0, 2) || 'ko';
+  button.textContent = ({ ko: '진동', ja: '振動', zh: '振动' })[lang] || 'Vibration';
+  button.title = ({ ko: '이 기기에서 지원하는 경우 진동합니다', ja: '対応する端末で振動します', zh: '仅在支持的设备上振动' })[lang] || 'Vibrates on supported devices';
+  button.setAttribute('aria-checked', String(enabled));
+}
+function paintToggles() {
+  if (W) document.querySelectorAll('.pcgh-vibration').forEach(paintToggle);
+}
+function setEnabled(on, save = true) {
+  enabled = Boolean(on);
+  if (!enabled) stopVibration();
+  if (save) {
+    try { localStorage.setItem(VIBRATION_KEY, enabled ? 'on' : 'off'); } catch (e) {}
+  }
+  paintToggles();
+}
+
+/** 이 브라우저에서 모든 종목이 공유하는 진동 스위치. 게임 설정 전송이나 권한 요청이 없습니다. */
+function mountToggle(container) {
+  injectCss();
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'pcgh-vibration';
+  button.setAttribute('role', 'switch');
+  button.addEventListener('pointerdown', (e) => e.stopPropagation());
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setEnabled(!enabled);
+    if (enabled) play('tick', 1, { pattern: [20], noFlash: true, noTone: true });
+  });
+  paintToggle(button);
+  if (container) container.appendChild(button);
+  return button;
+}
 
 function emitDebug(info) {
   for (const fn of listeners) {
@@ -191,18 +249,31 @@ function emitDebug(info) {
 }
 
 function vibrate(pattern) {
-  if (!HAS_VIBRATE || !pattern || !pattern.length) return false;
+  if (!HAS_VIBRATE) return 'unsupported';
   // 화면을 한 번도 누르지 않은 페이지에서는 브라우저가 진동을 막고 콘솔에 경고를 남깁니다. 그때는 부르지 않습니다.
   const ua = NAV.userActivation;
-  if (ua && ua.hasBeenActive === false) return null;
+  if (ua && ua.hasBeenActive === false) return 'blocked';
   const k = Math.max(0.3, Math.min(1.6, cfg.intensity));
-  const p = pattern.map((v, i) => (i % 2 === 0 ? Math.max(1, Math.round(v * k)) : v));
-  try { return NAV.vibrate(p.length === 1 ? p[0] : p); } catch (e) { return false; }
+  // 원격 무늬도 짧게 제한합니다. 진행 중인 긴 진동을 짧은 입력 신호로 끊지 않습니다.
+  const p = pattern.slice(0, 11).map((v, i) => Math.round(v * (i % 2 === 0 ? k : 1)));
+  const duration = p.reduce((sum, v) => sum + v, 0);
+  if (p.some((v) => !Number.isFinite(v) || v < 0) || duration <= 0 || duration > 1500) return 'invalid';
+  const now = performance.now();
+  if (now < vibratingUntil && duration <= activeDuration) return 'busy';
+  try {
+    if (NAV.vibrate(p.length === 1 ? p[0] : p)) {
+      vibratingUntil = now + duration;
+      activeDuration = duration;
+      return 'vibrate';
+    }
+  } catch (e) {}
+  return 'blocked';
 }
 
 /** 종류별 느낌 하나. kind: tick|hit|strong|shot|block|clash|success|fail|perfect|great|good|miss|bite|warn */
 function play(kind, strength = 1, opts = {}) {
-  const k = KINDS[kind] ? kind : 'hit';
+  if (!W || away || document.hidden) return;
+  const k = Object.hasOwn(KINDS, kind) ? kind : 'hit';
   const def = KINDS[k];
   const s = clamp01(strength);
   const fam = FAMILY[k] || k;
@@ -219,26 +290,26 @@ function play(kind, strength = 1, opts = {}) {
   }
   const pattern = Array.isArray(opts.pattern) ? opts.pattern : typeof def.pattern === 'function' ? def.pattern(s) : def.pattern;
   const mode = cfg.mode;
+  const canTone = cfg.sound && !opts.silent && !opts.noTone;
+  const canFlash = cfg.flash && !opts.noFlash;
   let did = 'none';
   if (mode === 'off') did = 'off';
   else if (mode === 'vibrate') {
-    const r = vibrate(pattern);
-    did = r ? 'vibrate' : r === null ? 'blocked' : 'vibrate?';
-    // 아직 탭 전이라 막혔으면 화면 번쩍임으로 대신합니다.
-    if (r === null && cfg.flash && !opts.noFlash) {
+    if (enabled && pattern.length) did = vibrate(pattern);
+    // 진동 불가 시 기존 화면 피드백으로 대신합니다. 사용자가 끈 경우에는 효과를 추가하지 않습니다.
+    if (k === 'shot' && canFlash) flash('muzzle', 0.7, 140);
+    else if ((did === 'blocked' || did === 'unsupported') && canFlash) {
       const fl = typeof def.flash === 'function' ? def.flash(s) : def.flash;
       if (fl) flash(opts.color || fl[0], fl[1], fl[2]);
     }
   } else {
     // ios | visual: 번쩍 + 틱. iOS 는 스위치 햅틱도 한 번 시도합니다.
-    if (mode === 'ios' && pattern && pattern.length) iosTap();
+    if (mode === 'ios' && enabled && pattern.length) iosTap();
     const fl = typeof def.flash === 'function' ? def.flash(s) : def.flash;
-    if (cfg.flash && fl && !opts.noFlash) flash(opts.color || fl[0], fl[1], fl[2]);
-    if (cfg.sound && !opts.silent) tone(def.tone, s);
+    if (canFlash && fl) flash(opts.color || fl[0], fl[1], fl[2]);
+    if (canTone && def.tone) { installAutoUnlock(); tone(def.tone, s); }
     did = mode;
   }
-  // 총 쏘기는 진동이 있어도 화면을 번쩍입니다(총구 불꽃).
-  if (k === 'shot' && mode === 'vibrate' && cfg.flash && !opts.noFlash) flash('muzzle', 0.7, 140);
   if (def.torch && torchState.enabled && !opts.noTorch) torch.pulse(opts.torchMs || 70);
   emitDebug({ kind: k, strength: s, mode, did, pattern, remote: Boolean(opts.remote) });
 }
@@ -439,16 +510,21 @@ const torch = {
   }
 };
 
-// 화면이 꺼지거나 페이지를 떠나면 손전등을 끄고 카메라를 놓습니다.
+// 화면이 꺼지거나 페이지를 떠나면 진동과 손전등을 끄고 카메라를 놓습니다.
 if (W) {
-  const away = () => { if (document.hidden) releaseCamera(); };
-  document.addEventListener('visibilitychange', away);
-  W.addEventListener('pagehide', releaseCamera);
+  const stop = () => { stopVibration(); releaseCamera(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  W.addEventListener('pagehide', () => { away = true; stop(); });
+  W.addEventListener('pageshow', () => { away = false; });
+  W.addEventListener('pcg-langchange', paintToggles);
+  W.addEventListener('storage', (e) => {
+    if (e.key === VIBRATION_KEY || e.key === null) setEnabled(e.newValue !== 'off', false);
+  });
 }
 
 /** 화면 탭 안에서 한 번 부르면 소리(틱)가 바로 나도록 오디오를 엽니다. */
 function unlock() {
-  if (cfg.mode === 'ios' || cfg.mode === 'visual') audio();
+  if (cfg.sound && (cfg.mode === 'ios' || cfg.mode === 'visual')) audio();
   return cfg.mode;
 }
 // 첫 터치 때 저절로 열어 둡니다(폰 페이지에서 haptics 를 처음 쓸 때 한 번 설치).
@@ -472,38 +548,47 @@ function installAutoUnlock() {
  * 반환: 듣기를 끄는 함수.
  */
 function listen(socket, opts = {}) {
-  installAutoUnlock();
+  if (!opts.silent && !opts.noTone) installAutoUnlock();
   const h = (d) => {
-    if (!d || typeof d !== 'object') return;
+    if (!d || typeof d !== 'object' || away || document.hidden) return;
     const mine = typeof opts.slot === 'function' ? opts.slot() : opts.slot;
     if (d.slot != null && mine != null && Number(d.slot) !== Number(mine)) return;
-    if (d.kind === 'flash') { flash(d.color || null, d.opacity ?? 0.55, d.ms ?? 240); return; }
-    play(String(d.kind || 'hit'), d.strength ?? 1, { remote: true, dedupeMs: opts.dedupeMs, pattern: d.pattern, color: d.color });
+    if (d.kind === 'flash') {
+      if (!opts.noFlash && cfg.flash && cfg.mode !== 'off') flash(d.color || null, d.opacity ?? 0.55, d.ms ?? 240);
+      return;
+    }
+    play(String(d.kind || 'hit'), d.strength ?? 1, { ...opts, remote: true, pattern: d.pattern, color: d.color });
   };
   socket.on('haptic', h);
   return () => socket.off('haptic', h);
 }
 
 export const haptics = {
+  mountToggle,
+  get enabled() { return enabled; },
+  setEnabled(on) { setEnabled(on); },
   /** 공을 쳤을 때. strength 0~1 이 진동 길이(12~50ms)가 됩니다. */
-  hit(strength = 0.7, opts) { installAutoUnlock(); play('hit', strength, opts); },
+  hit(strength = 0.7, opts) { play('hit', strength, opts); },
   /** 총 한 발. 진동 + 총구 번쩍 + (켰으면) 손전등. */
-  shot(opts) { installAutoUnlock(); play('shot', 1, opts); },
-  success(opts) { installAutoUnlock(); play('success', 1, opts); },
-  fail(opts) { installAutoUnlock(); play('fail', 1, opts); },
-  tick(opts) { installAutoUnlock(); play('tick', 1, opts); },
+  shot(opts) { play('shot', 1, opts); },
+  success(opts) { play('success', 1, opts); },
+  fail(opts) { play('fail', 1, opts); },
+  tick(opts) { play('tick', 1, opts); },
   /** 아무 종류나: tick|hit|strong|shot|block|clash|success|fail|perfect|great|good|miss|bite|warn */
-  play(kind, strength = 1, opts) { installAutoUnlock(); play(kind, strength, opts); },
+  play,
   /** 화면 전체를 한 번 번쩍입니다(진동과 상관없이). color 없으면 내 색. */
   flash(color, opts = {}) { flash(color, opts.opacity ?? 0.55, opts.ms ?? 240); },
   /** 진동 무늬를 그대로(진동이 없는 폰은 번쩍+틱으로 바꿈). */
-  buzz(pattern, opts = {}) { installAutoUnlock(); play('hit', 0.8, { ...opts, pattern: Array.isArray(pattern) ? pattern : [pattern] }); },
+  buzz(pattern, opts = {}) { play('hit', 0.8, { ...opts, pattern: Array.isArray(pattern) ? pattern : [pattern] }); },
   unlock() { installAutoUnlock(); return unlock(); },
   listen,
   torch,
   /** cfg: { mode, sound, flash, color, intensity } 일부만 줘도 됩니다. */
   config(next = {}) {
-    if (next.mode && ['vibrate', 'ios', 'visual', 'off'].includes(next.mode)) cfg.mode = next.mode;
+    if (next.mode !== cfg.mode && ['vibrate', 'ios', 'visual', 'off'].includes(next.mode)) {
+      stopVibration();
+      cfg.mode = next.mode;
+    }
     for (const k of ['sound', 'flash', 'color', 'intensity']) if (k in next) cfg[k] = next[k];
     return { ...cfg };
   },

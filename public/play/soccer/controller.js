@@ -144,7 +144,8 @@ function paintShoot() {
   if (!shootT0) return;
   const f = clamp((performance.now() - shootT0) / CHARGE_FULL_MS, 0, 1);
   $('shootFill').style.height = `${f * 100}%`;
-  shootRaf = requestAnimationFrame(paintShoot);
+  if (f < 1) shootRaf = requestAnimationFrame(paintShoot);
+  else if (mode === 'play') haptics.play('great', 1, { noFlash: true, silent: true });
 }
 $('btShoot').addEventListener('pointerdown', (e) => {
   if (shootT0) return;
@@ -165,7 +166,8 @@ function releaseShoot(e) {
   $('shootFill').style.height = '0';
   $('btShoot').classList.remove('on');
   const power = clamp(held / CHARGE_FULL_MS, SHOOT_MIN, 1);
-  haptics.hit(power);
+  // 큰 화면은 공 속도를 세기로 보내므로, 확인 신호를 거를 때는 최댓값을 쓰고 진동 길이만 누른 시간에 맞춥니다.
+  haptics.play('shot', 1, { pattern: [Math.round(12 + 38 * power)], noTorch: true, noFlash: true, silent: true });
   send('shoot', { power: +power.toFixed(3) });
 }
 $('btShoot').addEventListener('pointerup', releaseShoot);
@@ -376,8 +378,11 @@ socket.on('game_state', (s) => {
   render();
 });
 socket.on('result', (r) => {
+  if (!lastResult && r?.win) {
+    vignette();
+    haptics.play('perfect', 1, { pattern: [80, 60, 80, 60, 240], noFlash: true, silent: true });
+  }
   lastResult = r || null;
-  if (r && r.win) { vignette(); haptics.buzz([80, 60, 80, 60, 240], { noFlash: true }); }
   render();
 });
 

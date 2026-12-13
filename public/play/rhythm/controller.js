@@ -70,6 +70,7 @@ function savePref(k, v) { pref[k] = v; saveJSON(PREF_KEY, pref); }
 
 // 폰에서 나는 틱 소리는 큰 화면 음악과 엇박이 나서 끕니다(iPhone 은 번쩍임으로 대신).
 haptics.config({ sound: false });
+haptics.mountToggle($('more'));
 
 const socket = io({ autoConnect: false, transports: ['websocket', 'polling'], tryAllTransports: true });
 let me = null; // { slot, name, color }
@@ -635,7 +636,8 @@ function onJudge(d) {
   el.dataset.sub = '';
   if (pad && Number.isFinite(Number(d.lane))) pad.judge(Number(d.lane), j);
   if (inputMode() === 'motion' && j !== 'miss') flashDir(DIRS[Number(d.lane)] || 'up');
-  // 진동: PERFECT·GREAT. iPhone(진동 없음)은 내 색으로 살짝 번쩍
+  // GOOD은 패드만 가볍게 울립니다. 모션은 감지할 때 이미 울렸습니다.
+  if (j === 'good' && inputMode() === 'pad') haptics.play('good', 1, { noFlash: true, silent: true });
   if (j === 'perfect' || j === 'great' || j === 'ok') {
     haptics.play(j === 'ok' ? 'good' : j, 1, { noFlash: true, silent: true });
     if (haptics.mode !== 'vibrate') {
@@ -665,6 +667,7 @@ function countdown(inSec) {
   const steps = [['3', inSec - 3], ['2', inSec - 2], ['1', inSec - 1], ['GO!', inSec - 0.05]];
   for (const [txt, at] of steps) {
     cdTimers.push(setTimeout(() => {
+      if (!iPlay()) return;
       el.textContent = txt;
       el.className = 'cd on' + (txt === 'GO!' ? ' go' : '');
       if (txt !== 'GO!') haptics.tick({ noFlash: true, silent: true });

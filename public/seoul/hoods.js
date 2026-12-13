@@ -125,7 +125,7 @@ function phoneTextures(parser){
 
 // Seats are unique on the server. Keep a single instance per character per
 // scene, including across rematches and AI swaps. Bound parallel decodes.
-export async function loadHoods(){
+export async function loadHoods(onAvatar){
  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
  const mobile=matchMedia('(pointer:coarse)').matches
  if(mobile)loader.register(phoneTextures)
@@ -135,6 +135,7 @@ export async function loadHoods(){
   while(cursor<avatars.length){
    const n=cursor++
    cast[n]=await loadAvatar(loader,avatars[n])
+   onAvatar?.()
   }
  }
  await Promise.all(Array.from({length:mobile?2:3},load))

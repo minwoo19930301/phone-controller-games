@@ -784,6 +784,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   let waitSince = 0;
   let waitHinted = false;
   let fight = { value: 0, dist: 0, drag: false, run: false, side: 0, at: 0 };
+  let lastTensionBuzz = -Infinity;
   let nibbleAt = -1e9;
   function setStatus(t, b, cls) {
     $('stT').textContent = t;
@@ -1345,7 +1346,11 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     }
     fight = { value: Number(d.value) || 0, dist: Number(d.dist) || 0, drag: Boolean(d.drag), run: Boolean(d.run), side: Number(d.side) || 0, at: performance.now() };
     if ((mode === 'play' || mode === 'tut') && myStage() === 'fight') drawTension();
-    if (fight.value > 0.8) vib(Math.round(Math.min(120, 50 + (fight.value - 0.8) * 400)));
+    // 장력은 초당 8번 오므로 줄이 팽팽한 동안에도 경고 사이에 여유를 둡니다.
+    if (fight.value > 0.8 && fight.at - lastTensionBuzz >= 800) {
+      lastTensionBuzz = fight.at;
+      vib(Math.round(Math.min(120, 50 + (fight.value - 0.8) * 400)));
+    }
     dragSound(fight.drag, fight.value);
   });
 

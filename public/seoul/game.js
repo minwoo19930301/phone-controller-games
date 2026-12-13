@@ -4,11 +4,19 @@ import {mount,$,colors} from './shell.js'
 import {createView} from './view.js'
 import {layout,say,radar,update,scoreboard,name,toast} from './hud.js'
 import {controls} from '/play/seoul/controller.js'
+import {haptics} from '/common/haptics.js'
+import {arenaFeedback} from '/play/seoul/feedback.mjs'
+import {loadingScreen} from '/play/seoul/entry.js'
+import {paint} from './loading.mjs'
 import {speaker,soundEnabled} from '/common/sound-output.js'
 
 const phone=location.pathname.startsWith('/play/'),query=new URLSearchParams(location.search)
 const hasTouch=phone||matchMedia('(pointer:coarse)').matches
 mount(phone)
+const loading=loadingScreen(),feedback=arenaFeedback()
+function pulse(pattern){
+ if(phone&&pattern)haptics.buzz(pattern,{noFlash:true,noTone:true})
+}
 // A second tab can open a different Pages room and change the shared cookie.
 // Keep this room's server number on socket reconnects and QR requests.
 const srv=/^\d+$/.test(query.get('srv'))?query.get('srv'):null
@@ -64,6 +72,8 @@ addEventListener('pointerdown',enableAudio,{passive:true})
 addEventListener('keydown',enableAudio,{passive:true})
 addEventListener('pcg-sound-change',e=>{if(e.detail)enableAudio()})
 function connection(title,reason='',form=false){
+ loading.suspend(form)
+ if(phone)$('retry').hidden=form
  $('connect').hidden=false;say($('connection'),title);say($('reason'),reason);$('form').hidden=!form
 }
 $('retry').onclick=()=>location.reload()
@@ -97,10 +107,11 @@ socket.on('assigned',p=>{
  if(p.game!=='seoul'){socket.disconnect();connection('다른 게임의 방이에요','광화문 중계 화면의 방 코드를 입력하세요.',true);return}
  misses=0;personalAvatar=null;seat=p.slot;joined=true;$('connect').hidden=true
  fitScreen()
+ loading.resume()
  if(ready)dispatch({type:'loaded'})
  boot()
 })
-socket.on('disconnect',()=>{joined=false;inputs.reset();connection('다시 연결 중','연결되면 같은 자리로 돌아갑니다.')})
+socket.on('disconnect',()=>{joined=false;feedback(null);inputs.reset();connection('다시 연결 중','연결되면 같은 자리로 돌아갑니다.')})
 socket.on('connect_error',()=>connection('서버 연결 중','잠시 후 다시 연결합니다.'))
 for(const [event,label] of Object.entries({no_room:'방을 찾을 수 없어요',room_expired:'경기가 만료됐어요',room_full:'10명 모두 참가했어요',room_closed:'방이 닫혔어요',replaced:'다른 기기에서 접속했어요',display_replaced:'다른 화면에서 중계 중입니다'})){
  socket.on(event,()=>{
@@ -117,9 +128,11 @@ socket.on('display_status',m=>{if(!m.connected)notice('중계 화면이 다시 �
 socket.on('arena:notice',notice)
 let personalAvatar=null,lineup=[]
 if(phone){
+ $('tools').prepend(haptics.mountToggle())
  $('prevHood').onclick=()=>dispatch({type:'avatar',direction:-1})
  $('nextHood').onclick=()=>dispatch({type:'avatar',direction:1})
  socket.on('arena:avatar',avatar=>{
+  if(personalAvatar!==null&&personalAvatar!==avatar)pulse([10])
   personalAvatar=avatar
   refreshLobby()
  })
@@ -168,8 +181,13 @@ function refreshLobby(){
  say($('after'),phone?'메인 화면에서 대기실로 돌아갈 때까지 기다려 주세요.':'')
 }
 socket.on('arena:roster',r=>{
+ if(phone&&seat&&ready&&r.phase==='lobby'&&roster.phase==='lobby'&&personalAvatar!==null){
+  const confirmed=r.ready.includes(seat)
+  if(confirmed!==roster.ready.includes(seat))pulse(confirmed?[15,32,28]:[10])
+ }
  roster=r
  if(r.phase==='lobby'||(latest&&latest.round!==r.round)){
+  feedback(null)
   latest=null;arena=null;pending=false
   mode='lobby';camera=0;key='';solo=false;fitScreen()
   $('lobby').hidden=false;$('hud').hidden=$('end').hidden=$('home').hidden=true
@@ -237,6 +255,7 @@ socket.on('arena:state',s=>{
  if(!first&&oldCar!==me()?.car)inputs.reset()
  if(!ready)return
  if(first)startFrame(s)
+ if(phone&&joined)pulse(feedback(s,seat))
  if(s.phase==='over'){
   afterMatch=0
   scoreboard(s);$('end').hidden=false;$('hud').hidden=true
@@ -283,12 +302,19 @@ function loop(now){
   }
  }else setLayout()
  if(latest?.phase!=='over'||afterMatch++<2)world.draw(latest,cells,mode,dt,camera,inputs.offset,inputs.tilt,inputs.heading,inputs.aiming)
+ // Wait for both the server's private avatar and the first rendered frame.
+ if(loading.active&&joined&&roster.loaded.includes(seat)&&
+    (roster.phase==='lobby'?personalAvatar!==null:latest))loading.finish()
  requestAnimationFrame(loop)
 }
 const clampStep=dt=>Math.max(.001,Math.min(.1,dt))
 function boot(){
  return loadPromise??=(async()=>{
-  world=await createView(n=>document.querySelector('progress').value=n)
+  loading.progress(10,'경기장 불러오는 중',phone?code+'  ·  '+seat+'P 연결 완료':'')
+  await paint()
+  world=await createView(loading.progress)
+  loading.progress(98,'화면 준비 중',latest?'경기 상황을 확인하고 있어요.':'내 캐릭터를 확인하고 있어요.')
+  await paint()
   drawMap=radar(world.plan)
   if(arena)world.setMap(arena)
   ready=true;refreshLobby()
@@ -302,7 +328,16 @@ function boot(){
   }
   if(joined)dispatch({type:'loaded'})
   requestAnimationFrame(loop)
- })().catch(e=>{console.error(e);socket.disconnect();$('retry').hidden=false;connection('경기장을 불러오지 못했습니다','WebGL 2 지원 브라우저로 새로고침해 주세요.')})
+ })().catch(e=>{
+  console.error(e)
+  loadError(/webgl/i.test(e.message)?'WebGL 2를 지원하는 브라우저에서 다시 열어 주세요.':'네트워크 연결을 확인한 뒤 다시 불러와 주세요.')
+ })
+}
+function loadError(reason){
+ socket.disconnect()
+ loading.suspend(true)
+ $('retry').hidden=false
+ connection('경기장을 불러오지 못했어요',reason)
 }
 const light=()=>world?.light()
 const view=()=>{
@@ -328,7 +363,11 @@ $('full').onclick=async()=>{
   else notice('브라우저 메뉴에서 홈 화면에 추가하면 전체 화면으로 열 수 있어요.')
  }catch{notice('브라우저에서 전체 화면을 허용해 주세요.')}
 }
+$('city').addEventListener('webglcontextlost',()=>loadError('그래픽 연결이 끊겼어요. 다시 불러와 주세요.'))
 addEventListener('resize',fitScreen)
 if(phone&&!/^[A-Z0-9]{4}$/.test(code))connection('광화문 배틀로얄','큰 화면의 방 코드를 입력하세요.',true)
-else socket.connect()
+else{
+ if(phone)loading.progress(5,'방에 연결하는 중','방 코드  '+code)
+ socket.connect()
+}
 if(!phone)boot()

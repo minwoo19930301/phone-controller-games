@@ -37,7 +37,7 @@ export function mount(phone){
    <div class="kicker"><i></i> GWANGHWAMUN &nbsp; / &nbsp; SEOUL</div>
    <h1>광화문<br><em>배틀로얄</em></h1>
    <p id="intro">${phone?'왼쪽 아래 스틱으로 이동하고<br>빈 곳을 쓸어 시점을 돌리세요.':'광장 곳곳에서 장비를 모으고<br>무너진 벽 뒤에 숨어 끝까지 살아남으세요.'}</p>
-   <div id="load">광장을 불러오고 있어요 <progress max="1" value=".01"></progress></div>
+   <div id="load"><span id="loadLabel">광장을 불러오고 있어요</span> <progress max="1" value=".01"></progress></div>
    <div id="joinLine" hidden><span id="count"></span><span id="wait"></span></div>
    <div id="runners"></div>
    <div id="choice" hidden>
