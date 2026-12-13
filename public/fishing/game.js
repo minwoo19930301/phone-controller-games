@@ -137,12 +137,6 @@ socket.on('players', (payload) => {
   pushState();
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
-socket.on('start_game', () => {
-  if (game.open) return;
-  game.open = true;
-  for (const a of anglers()) toast(a, T('반가워요! 휙 던져요'), 'join', 2600);
-  pushState();
-});
 socket.on('pose', (d) => onPose(d.slot, d));
 socket.on('calibrate', (d) => onCalibrate(d.slot, d));
 socket.on('cast', (d) => {
@@ -192,7 +186,8 @@ function newAngler(info) {
 // 폰(서버 자리) + ?bots=N 시험용 봇(빈 자리부터 채움). 폰이 봇 자리에 들어오면 봇은 다른 빈 자리로 옮깁니다.
 function syncRoster() {
   const phones = new Map(serverPlayers.map((p) => [p.slot, p]));
-  if (!phones.size && !BOTS) game.open = false;
+  // 방에 자리가 생기는 즉시 개장합니다. 재접속 대기 중인 자리도 유지합니다.
+  game.open = phones.size > 0 || BOTS > 0;
   // 폰 자리
   for (const [slot, p] of phones) {
     let a = game.players.get(slot);
@@ -205,7 +200,7 @@ function syncRoster() {
     if (!a) {
       a = newAngler({ ...p, bot: false });
       game.players.set(slot, a);
-      if (game.open) toast(a, T('반가워요! 휙 던져요'), 'join', 2600);
+      toast(a, T('반가워요! 휙 던져요'), 'join', 2600);
     }
     a.name = p.name;
     a.color = p.color;

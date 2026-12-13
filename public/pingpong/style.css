@@ -30,6 +30,12 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .badge { position: absolute; top: 3.2cqh; left: 2.2cqw; display: flex; align-items: stretch; height: clamp(38px, 9cqh, 82px);
   border-radius: 14px; overflow: hidden; background: var(--glass); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   border: 1px solid var(--line); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.3); }
+.feedback { position:absolute; top:calc(3.2cqh + clamp(38px, 9cqh, 82px) + 7px); left:2.2cqw; right:2.2cqw; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.grip { display:flex; align-items:center; gap:.55em;
+  color:white; background:#091421de; font-size:clamp(13px, 2.45cqh, 22px); font-weight:800; padding:.38em .8em; border-radius:8px; }
+.grip:empty { display:none; }
+.grip::before { content:''; width:.8em; height:.9em; border-radius:55% 55% 46% 46%; background:#ff5257; box-shadow:0 0 0 1px #fff7; transform:rotate(25deg); }
+.grip.back::before { background:#080c13; box-shadow:0 0 0 1.5px #cedbea; transform:rotate(-25deg); }
 .badge .who { display: grid; place-items: center; padding: 0 0.7em; min-width: 2.4em; background: var(--c); color: #0b0f17;
   font-family: var(--display); font-size: clamp(18px, 5.4cqh, 46px); }
 .badge .sc { display: flex; align-items: center; gap: 0.25em; padding: 0 0.55em; font-family: var(--display);
@@ -108,7 +114,7 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .banner.bad b { color: #dfe6ef; }
 .banner span { font-family: var(--display); font-size: clamp(18px, 5cqh, 46px); color: var(--fg); }
 
-.note { position: absolute; top: 14.5cqh; left: 2.2cqw; transform: translateY(-8px); opacity: 0; padding: 0.4em 1em; border-radius: 999px;
+.note { transform: translateY(-8px); opacity: 0; padding: 0.4em 1em; border-radius: 999px;
   background: var(--glass); border: 1px solid var(--line); font-weight: 800; font-size: clamp(11px, 2.6cqh, 22px); white-space: nowrap;
   transition: opacity 0.2s, transform 0.3s; }
 .note.on { opacity: 1; transform: none; }

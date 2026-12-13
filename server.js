@@ -53,7 +53,7 @@ const GAMES = {
     title: '배스 낚시',
     play: '/play/fishing/',
     max: 10,
-    fromController: ['pose', 'cast', 'hookset', 'reel', 'calibrate', 'start_game'],
+    fromController: ['pose', 'cast', 'hookset', 'reel', 'calibrate'],
     fromDisplay: ['game_state', 'bite', 'tension', 'result', 'cue'],
     volatile: ['pose', 'reel']
   },
@@ -401,7 +401,7 @@ function readyState(room) {
   const players = voters.map((e) => e.slot);
   const away = held.filter((e) => !e.connected).map((e) => e.slot);
   const ready = players.filter((s) => room.ready.has(s));
-  return { ready, players, away, need: players.length, startIn: 0, startTotal: 0, hostStart: true };
+  return { ready, players, away, need: players.length, startIn: 0, startTotal: 0, hostStart: room.game !== 'fishing' };
 }
 function emitReady(room) {
   const st = readyState(room);

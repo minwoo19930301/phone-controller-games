@@ -1,4 +1,4 @@
-// The display starts each game or photo decoration after all phones are ready.
+// Fishing opens on join. Other games wait for the host after all phones are ready.
 // 방 시간 제한(서버 ROOM_LIMITS)도 여기서 보여 줍니다.
 //  room_closing { minutes, afterRound:true } → "이번 판이 끝나면 방이 닫혀요" 안내
 //  room_closing { minutes, ms }               → "{n}초 뒤 이 방이 닫혀요" 경고
@@ -11,9 +11,10 @@
   // 번역: 이 파일은 일반 스크립트라 import 를 못 씁니다. 번역 모듈(window.PCG.t)이 없으면 {이름} 자리만 채운 한국어를 씁니다.
   const T = (tpl, vars) => (window.PCG && typeof window.PCG.t === 'function' ? window.PCG.t(tpl, vars)
     : String(tpl).replace(/\{(\w+)\}/g, (all, k) => (vars && k in vars ? String(vars[k]) : all)));
-  let bar, start, caption, last, sock;
+  let bar, start, caption, toggle, last, sock, tucked = false;
   let phase = 'lobby', waitingFlag = false, expired = false;
   const gameId = location.pathname.split('/').filter(Boolean).filter(p => p !== 'play')[0] || 'baseball';
+  const openOnJoin = gameId === 'fishing';
   const messages = {
     start: ['게임 시작','Start game','ゲーム開始','开始游戏'],
     over: ['다시 시작','Play again','もう一度','再来一局'],
@@ -21,6 +22,9 @@
     select: ['곡 선택으로','Choose a song','曲選択へ','选曲'],
     perform: ['연주 시작','Start performance','演奏開始','开始演奏'],
     ready: ['준비','Ready','準備','准备'],
+    done: ['준비 완료','Ready','準備完了','准备就绪'],
+    fold: ['시작 버튼을 위로 접기','Move start button to top','開始ボタンを上に移動','将开始按钮移到顶部'],
+    expand: ['시작 버튼을 중앙에 표시','Show start button in center','開始ボタンを中央に表示','在中央显示开始按钮'],
   };
   function label(key) {
     const i = ['ko','en','ja','zh'].indexOf(document.documentElement.lang.slice(0,2));
@@ -28,52 +32,166 @@
   }
   const waiting = () => phase === 'lobby' || phase === 'over' || waitingFlag;
   const allReady = st => !!st?.need && st.ready.length === st.need && !st.players.some(s => st.away?.includes(s));
+  // The orchestra song chooser has its own Enter shortcut. Restore the
+  // start button when the host returns to the stage.
+  const choosing = () => gameId === 'orchestra' && document.body.dataset.phase === 'select';
   function go() {
-    if (!sock?.connected || isPhone || expired || !waiting() || !allReady(last)) return;
+    if (!sock?.connected || isPhone || openOnJoin || expired || closeEnd || choosing() || !waiting() || !allReady(last)) return;
     window.dispatchEvent(new CustomEvent('pcg-room-audio', { detail: { countdown: true } }));
     sock.emit('ready_go');
   }
   function ensure() {
     if (bar) return;
+    const style = document.createElement('style');
+    style.textContent = `
+      #pcgHostControls {
+        position:fixed; z-index:10001; left:50%; top:max(6px, env(safe-area-inset-top));
+        transform:translateX(-50%); display:flex; align-items:center; justify-content:center;
+        gap:10px; padding:4px 4px 4px 14px; box-sizing:border-box; max-width:calc(100vw - 12px);
+        color:#fff; background:#091421f5; border:1px solid #ffffff45;
+        border-radius:30px; box-shadow:0 3px 16px #0004;
+        font:800 clamp(12px,1.15vw,16px)/1.2 "Pretendard Variable",system-ui,sans-serif;
+        white-space:nowrap; letter-spacing:0; text-align:center; pointer-events:auto;
+      }
+      #pcgHostControls[hidden], #pcgHostControls #pcgHostFold[hidden] { display:none !important }
+      #pcgHostControls button {
+        all:unset; box-sizing:border-box; display:flex; align-items:center; justify-content:center;
+        cursor:pointer; touch-action:manipulation; transition:filter .15s;
+      }
+      #pcgHostControls button:focus-visible { outline:3px solid #fff; outline-offset:3px }
+      #pcgHostControls button:hover:enabled { filter:brightness(1.11) }
+      #pcgHostControls #pcgHostStart {
+        min-height:34px; padding:8px 18px; border-radius:28px; background:#ffda58; color:#101a23;
+      }
+      #pcgHostControls #pcgHostStart:disabled { background:#9ba9b9; cursor:default }
+      #pcgHostControls #pcgHostFold {
+        width:32px; height:32px; border-radius:50%; background:#ffffff16; color:#e1eeff;
+      }
+      #pcgHostFold::before {
+        content:""; width:8px; height:8px; border:solid currentColor; border-width:0 2px 2px 0;
+        transform:translateY(-2px) rotate(45deg);
+      }
+      #pcgHostControls.center {
+        --head:clamp(36px,4.6vh,52px); --offset:0px;
+        top:calc(50% - var(--head)/2 + var(--offset)); transform:translate(-50%,-50%);
+        display:grid; grid-template-columns:1fr auto; gap:0; padding:8px;
+        background:linear-gradient(145deg,#182b40,#08111f 87%); border-color:#ffffff50;
+        border-radius:26px; box-shadow:0 12px 36px #0007,0 2px 8px #0005;
+      }
+      #pcgHostControls.center > span {
+        display:flex; align-items:center; gap:.48em; height:var(--head); padding:0 10px 6px;
+        font-weight:750; font-size:clamp(14px,1.2vw,20px); font-variant-numeric:tabular-nums;
+      }
+      #pcgHostControls.center > span::before {
+        content:""; width:.68em; height:.36em; border:solid #76efb2; border-width:0 0 .17em .17em;
+        transform:translateY(-.1em) rotate(-45deg);
+      }
+      #pcgHostControls.center #pcgHostFold { margin:0 1px 6px 0 }
+      #pcgHostControls.center #pcgHostFold::before { transform:translateY(2px) rotate(225deg) }
+      #pcgHostControls.center #pcgHostStart {
+        grid-column:1/-1; min-width:min(clamp(186px,17vw,338px),calc(100vw - 32px));
+        height:clamp(48px,7.2vh,90px); padding:0 .92em; gap:.46em; border-radius:18px;
+        background:linear-gradient(#ffe887,#ffce42);
+        box-shadow:inset 0 1px 0 #fff8,inset 0 -3px 0 #a6590040;
+        font-size:clamp(22px,min(2.22vw,3.7vh),44px); font-weight:900; letter-spacing:-.025em;
+      }
+      #pcgHostControls.center #pcgHostStart::before {
+        content:""; width:0; height:0; border-block:.32em solid transparent;
+        border-left:.5em solid currentColor;
+      }
+      #pcgHostControls.center #pcgHostStart:active { filter:brightness(.92) }
+      /* Leave the album carousel and leaderboard visible. */
+      #pcgHostControls.center.slim { --head:0px; display:flex; gap:7px; padding:5px; border-radius:21px }
+      #pcgHostControls.center.slim > span { display:none }
+      #pcgHostControls.center.slim #pcgHostFold {
+        position:absolute; left:calc(100% + 6px); margin:0; background:#14243a; border:1px solid #ffffff50;
+      }
+      #pcgHostControls.center.slim #pcgHostStart { border-radius:16px }
+      @media (max-width:460px), (max-height:500px) {
+        #pcgHostControls.center { --head:35px; padding:5px; border-radius:20px }
+        #pcgHostControls.center #pcgHostStart { height:43px; min-width:164px; font-size:19px; border-radius:15px }
+        #pcgHostControls:not(.center) { font-size:12px; gap:6px; padding-left:10px }
+        #pcgHostControls:not(.center) #pcgHostStart { padding-inline:10px }
+      }
+    `;
+    document.head.appendChild(style);
     bar = document.createElement('div');
     bar.id = 'pcgHostControls';
     bar.translate = false;
-    bar.style.cssText = 'position:fixed;z-index:10001;left:50%;transform:translateX(-50%);top:max(6px,env(safe-area-inset-top));' +
-      'box-sizing:border-box;align-items:center;justify-content:center;gap:12px;padding:4px 4px 4px 14px;' +
-      'color:#fff;font:800 clamp(12px,1.15vw,16px)/1.2 "Pretendard Variable",system-ui,sans-serif;white-space:nowrap;' +
-      'border-radius:30px;border:1px solid #ffffff45;background:#091421f2;box-shadow:0 3px 16px #0004;display:none';
     caption = document.createElement('span');
     caption.setAttribute('aria-live','polite');
     start = document.createElement('button');
     start.type = 'button';
     start.id = 'pcgHostStart';
-    start.style.cssText = 'display:block;appearance:none;position:static;transform:none;margin:0;min-height:34px;height:auto;width:auto;padding:8px 18px;' +
-      'border:0;border-radius:28px;letter-spacing:0;font:inherit;line-height:1.2;touch-action:manipulation;color:#101a23;transition:background .16s';
     start.addEventListener('click', go);
-    bar.append(caption, start);
+    toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.id = 'pcgHostFold';
+    toggle.setAttribute('aria-controls',start.id);
+    toggle.addEventListener('click', () => { tucked = !tucked; show(); });
+    bar.append(caption, toggle, start);
     document.body.appendChild(bar);
+    window.addEventListener('resize', place);
+    if (window.ResizeObserver) {
+      const observer = new ResizeObserver(place);
+      observer.observe(bar);
+      const qr = document.getElementById('qr');
+      if (qr) observer.observe(qr);
+    }
+  }
+
+  // Keep the action centred horizontally. On stacked or shorter lobbies the
+  // QR or difficulty controls may cross the centre line. Use the nearest gap.
+  function place() {
+    if (bar.hidden || !bar.classList.contains('center')) return;
+    const {width,height} = bar.getBoundingClientRect();
+    const cx = innerWidth / 2, cy = innerHeight / 2 - caption.offsetHeight/2;
+    const left = cx-width/2-8, right = cx+width/2+8, pad = height/2+8;
+    const targets = document.querySelectorAll('#qr, #code, #setBox, #settingsBox, .dp-info, .song-open, #closePicker');
+    const occupied = Array.from(targets, el => el.getBoundingClientRect())
+      .filter(r => r.width && r.height && r.left<right && r.right>left);
+    const choices = [cy];
+    for (const r of occupied) choices.push(r.top-pad,r.bottom+pad);
+    const rank = y => {
+      let cost = Math.abs(y-cy);
+      for (const r of occupied) {
+        const overlap = Math.min(y+pad,r.bottom)-Math.max(y-pad,r.top);
+        if(overlap>0) cost += overlap * (r.width===r.height ? 20 : 2);
+      }
+      return cost;
+    };
+    const fit = choices.filter(y => y>=pad && y<=innerHeight-pad).sort((a,b)=>rank(a)-rank(b))[0];
+    bar.style.setProperty('--offset', Math.round((fit??cy)-cy)+'px');
   }
   function show(st) {
     if (st && Array.isArray(st.players)) last = st;
-    if (isPhone || gameId === 'bowling' || gameId === 'seoul') return;
+    if (isPhone || openOnJoin || gameId === 'bowling' || gameId === 'seoul') return;
     const visible = !expired && !closeEnd && waiting() && last?.need > 0;
     if (!visible) {
-      if (bar) bar.style.display = 'none';
+      tucked = false;
+      if (bar) bar.hidden = true;
       return;
     }
     ensure();
-    const ready = allReady(last) && sock?.connected;
+    const ready = allReady(last) && !!sock?.connected;
+    if (!ready) tucked = false;
+    const center = ready && !tucked;
+    bar.hidden = !!choosing();
+    bar.classList.toggle('center',center);
+    bar.classList.toggle('slim',gameId === 'rhythm' || phase === 'over');
+    toggle.hidden = !ready;
+    toggle.title = label(center ? 'fold' : 'expand');
+    toggle.setAttribute('aria-label',toggle.title);
+    toggle.setAttribute('aria-expanded',String(center));
     const action = phase === 'review' ? 'decorate' :
       gameId === 'orchestra' ? 'perform' : (gameId === 'rhythm' && phase === 'over') ? 'select' :
       phase === 'over' ? 'over' : 'start';
     const n = last.ready.filter(s => !last.away?.includes(s)).length;
-    const title = label(action), status = label('ready') + ' ' + n + ' / ' + last.need;
+    const title = label(action), status = label(ready?'done':'ready') + ' ' + n + ' / ' + last.need;
     if (caption.textContent !== status) caption.textContent = status;
     if (start.textContent !== title) start.textContent = title;
     start.disabled = !ready;
-    start.style.background = ready ? '#ffda58' : '#9ba9b9';
-    start.style.cursor = ready ? 'pointer' : 'default';
-    bar.style.display = 'flex';
+    if (center && !window.ResizeObserver) place();
   }
 
   // ---------- 방 시간 제한 안내 ----------
@@ -135,7 +253,7 @@
     if (expired) return;
     expired = true;
     const m = (p && p.minutes) || noteMin;
-    if (bar) bar.style.display = 'none';
+    if (bar) bar.hidden = true;
     paintNote();
     const o = document.createElement('div');
     o.id = 'roomExpired';
@@ -184,7 +302,7 @@
         }
         return;
       }
-      if (e.key !== 'Enter' || !last?.need || !waiting() || gameId === 'bowling') return;
+      if (e.key !== 'Enter' || openOnJoin || !last?.need || !waiting() || choosing() || gameId === 'bowling') return;
       if (e.target?.closest?.('input,select,textarea,button,a,[contenteditable]')) return;
       e.preventDefault();
       e.stopImmediatePropagation();

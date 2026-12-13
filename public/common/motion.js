@@ -69,6 +69,10 @@ export function hasRotation(event) {
 
 /** 권한 요청 후 새 회전값을 기다립니다. 실패하면 재시도할 수 있습니다. */
 export function waitForRotation(ms = 2500) {
+  return waitForMotion(hasRotation, ms);
+}
+
+export function waitForMotion(accept, ms = 2500) {
   if (typeof window === 'undefined' || !window.DeviceMotionEvent) return Promise.resolve(false);
   return new Promise((resolve) => {
     const finish = (ok) => {
@@ -76,7 +80,7 @@ export function waitForRotation(ms = 2500) {
       window.removeEventListener('devicemotion', check);
       resolve(ok);
     };
-    const check = (e) => { if (hasRotation(e)) finish(true); };
+    const check = (e) => { if (accept(e)) finish(true); };
     const timer = setTimeout(() => finish(false), ms);
     window.addEventListener('devicemotion', check);
   });

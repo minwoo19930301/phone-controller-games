@@ -106,9 +106,30 @@ async function main() {
     assert.equal(d.starts, 1);
   }
 
-  // Each real room requires a new host action. Keep the protocol exercised
-  // for every shared lobby, including the song picker and fishing.
-  for (const game of ['baseball','golf','putting','tennis','saber','fishing','pingpong','airhockey','kart','gun','rhythm','orchestra','photobooth','bowling','archery','burger','mafia','draw','soccer']) {
+  // Fishing opens on entry. Both the first and a late player can cast
+  // independently, with no votes or display start event.
+  {
+    const { d, code } = await display('fishing');
+    const players = [];
+    for (let n = 1; n <= 2; n++) {
+      const state = until(d, 'ready_state', s => s.players.length === n);
+      const p = await phone(code, 'lake-player-' + n);
+      players.push(p);
+      assert.equal((await state).hostStart, false);
+      const cast = once(d, 'cast');
+      p.emit('c2d', { event: 'cast', data: { power: .5, speed: 180 } });
+      assert.equal((await cast).slot, p.slot);
+      d.emit('d2c', { event: 'game_state', data: { phase: 'open' } });
+    }
+    for (const p of players) ready(p);
+    d.emit('ready_go');
+    await wait(75);
+    assert.equal(d.starts, 0);
+    for (const p of players) p.close();
+    d.close();
+  }
+  // All other shared lobbies require a new host action.
+  for (const game of ['baseball','golf','putting','tennis','saber','pingpong','airhockey','kart','gun','rhythm','orchestra','photobooth','bowling','archery','burger','mafia','draw','soccer']) {
     const { d, code, room } = await display(game);
     assert.equal(room.game, game);
     const p = await phone(code, game + '-player-test');

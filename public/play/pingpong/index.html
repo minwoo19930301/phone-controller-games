@@ -119,7 +119,10 @@
   .steer-scale { display:flex; justify-content:space-between; width:min(90%,340px); font-size:13px; color:var(--dim); }
   .steer-btns { display:flex; width:100%; gap:8px; } .steer-btns button { flex:1; }
   .steer-play { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--dim); } .steer-play input { flex:1; min-width:0; accent-color:var(--c); }
-  .hand-buttons { display:flex; justify-content:center; gap:5px; } .hand-buttons button { padding:7px 9px; border-radius:10px; background:#ffffff12; color:var(--fg); font-size:12px; } .hand-buttons button.on { background:var(--c); color:#0b0f17; }
+  .grip { display:flex; align-self:center; align-items:center; justify-content:center; gap:.55em; color:var(--fg); font-size:15px; font-weight:800; }
+  .grip[data-hand=fore]::before, .grip[data-hand=back]::before { content:''; width:.85em; height:.95em; border-radius:55% 55% 46% 46%; background:#ff5257; box-shadow:0 0 0 1px #fff7; transform:rotate(25deg); }
+  .grip[data-hand=back]::before { background:#080c13; box-shadow:0 0 0 1.5px #cedbea; transform:rotate(-25deg); }
+  #gripHelp { font-size:14px; line-height:1.4; text-align:center; text-wrap:balance; }
   .wait-bottom { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin-top: auto; }
   .readyrow { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; font-size: 13px; font-weight: 700; color: var(--dim); }
   .readyrow .rp { display: inline-flex; align-items: center; gap: 3px; padding: 4px 10px; border-radius: 999px; font-family: Anton, Impact, sans-serif;
@@ -189,6 +192,8 @@
     <div class="setbox" id="setBox"></div>
     <div class="practice" id="practice"></div>
     <div class="wait-bottom">
+      <p id="gripHelp" class="hidden">폰을 세워 포핸드 자세로 준비를 누르세요. 반대 면은 백핸드예요.</p>
+      <div class="grip hidden" id="gripWait"></div>
       <div class="readyrow hidden" id="readyRow"></div>
       <button class="primary go" id="btnGo">준비</button>
       <details class="adv" id="adv">
@@ -234,13 +239,13 @@
   <!-- 경기 중 -->
   <section class="view" id="vPlay">
     <div class="steer-play hidden" id="touchSteer"><span>왼쪽</span><input id="touchPosition" type="range" min="-100" max="100" value="0" aria-label="라켓 좌우 위치"><span>오른쪽</span></div>
-    <div class="hand-buttons" id="handButtons" aria-label="포핸드 백핸드 선택"><button type="button" class="on" data-hand="auto">자동 판별</button><button type="button" data-hand="fore">포핸드</button><button type="button" data-hand="back">백핸드</button></div>
     <div class="score">
       <div class="side mine"><span class="who"><i class="srv" id="srvMe"></i>나</span><b id="scMe">0</b></div>
       <div class="mid"><span id="tableL">A 테이블</span><span class="colon">:</span><span id="ruleL"></span></div>
       <div class="side"><span class="who"><span id="oppName">상대</span><i class="srv" id="srvOpp"></i></span><b id="scOpp">0</b></div>
     </div>
     <div class="stage">
+      <div class="grip hidden" id="gripReadout"></div>
       <div class="orb" id="orb"><span class="orb-t" id="orbT">준비</span><span class="orb-h" id="orbH"></span></div>
       <div class="hint hidden" id="hint" role="status"></div>
       <p class="status" id="status">링이 닫힐 때 휘둘러요</p>

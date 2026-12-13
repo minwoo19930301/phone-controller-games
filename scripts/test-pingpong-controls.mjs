@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { swingPower, handAt, handZoneAt, positionMetres, reachQuality } from '../public/pingpong/controls.mjs';
+import { faceHand, poseAtPeak, strokeSide, validPose, swingPower, handAt, handZoneAt, positionMetres, reachQuality } from '../public/pingpong/controls.mjs';
 
 test('left/right control clamps to the playable width', () => {
   assert.equal(positionMetres(-2), -0.9);
@@ -37,4 +37,39 @@ test('swing speed separates soft, medium and full strokes with and without accel
       assert.ok(swingPower(dps + 10, acceleration) >= swingPower(dps, acceleration));
     }
   }
+});
+
+test('the measured paddle face survives edge-on jitter and changes only on a clear flip', () => {
+  const face = z => [Math.sqrt(1 - z*z), 0, z];
+  assert.equal(faceHand(face(0)), 'auto');
+  let last = faceHand(face(1));
+  for (const z of [.3, -.08, .06, -.18]) {
+    last = faceHand(face(z), last);
+    assert.equal(last, 'fore');
+  }
+  last = faceHand(face(-.36), last);
+  assert.equal(last, 'back');
+  assert.equal(faceHand(face(.17), last), 'back');
+  assert.equal(faceHand(face(1), last), 'fore');
+  assert.equal(strokeSide(last, 'left'), 1);
+  assert.equal(strokeSide(last, 'right'), -1);
+  assert.equal(strokeSide('fore', 'left'), -1);
+  assert.equal(strokeSide('any', 'right'), 0);
+});
+
+test('missing, malformed and parallel paddle axes do not overwrite a valid pose', () => {
+  const top = [0,1,0];
+  for (const bad of [null, undefined, [0,0], [1,Infinity,0], [NaN,0,1], top, [0,0,0]]) {
+    assert.equal(validPose(top, bad), false);
+  }
+  assert.ok(validPose(top, [.707,0,-.707]));
+  assert.equal(faceHand(null, 'back'), 'back');
+});
+
+test('the swing uses the face at contact, including a held pose, before the follow-through', () => {
+  const samples = [{t:80, hand:'fore'}, {t:101, hand:'back'}, {t:131, hand:'fore'}];
+  assert.equal(poseAtPeak(samples, 100).hand, 'back');
+  assert.equal(poseAtPeak(samples.slice(0,2), 1400).hand, 'back');
+  assert.equal(poseAtPeak(samples, 10), null);
+  assert.equal(poseAtPeak([], 100), null);
 });

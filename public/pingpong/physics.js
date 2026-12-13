@@ -9,6 +9,12 @@ export const K_DRAG = 0.12; // a = −k|v|v
 export const C_MAGNUS = 0.001; // a = c(ω × v). 회전은 실제 탁구처럼 수백 rad/s 입니다.
 export const DT = 1 / 240;
 export const STRIDE = 9; // 버퍼 한 칸: 위치 3 + 속도 3 + 회전 3
+export const SERVE = Object.freeze({ tossVy: 4.6, contactH: 0.48, minH: 0.4 });
+
+// 서브만 여유를 줍니다. 안내 링과 입력 판정은 같은 시간을 사용합니다.
+export function serveTiming(tune) {
+  return { window: tune.window + .1, lead: tune.lead + .1, perfect: tune.perfect + .025, good: tune.good + .055 };
+}
 
 const E_TABLE = 0.88; // 테이블 수직 반발
 const MU_TABLE = 0.35; // 테이블 마찰(회전이 속도로 바뀌는 정도의 한계)
@@ -220,6 +226,21 @@ export function sampleFlight(fl, t, out) {
 /** 비행이 끝나는 경기 시각 */
 export const flightEnd = (fl) => fl.t0 + (fl.n - 1) * DT;
 
+// 토스는 테이블 끝선 바깥에서 시작합니다. 실제 중력·공기 저항으로 계산한
+// 궤적에서 공이 내려오며 타점을 지나는 두 프레임을 보간합니다.
+export function serveToss(p, t0 = 0) {
+  const flight = simulate(p, [0, SERVE.tossVy, 0], [0, 0, 0], { t0, maxT: 2.4 });
+  const B = flight.buf, goal = TABLE.y + SERVE.contactH;
+  for (let i = 1; i < flight.n; i++) {
+    const before = B[(i - 1) * STRIDE + 1], after = B[i * STRIDE + 1];
+    if (before >= goal && after < goal) {
+      const t = t0 + (i - 1 + (before - goal) / (before - after)) * DT;
+      return { flight, t, p: sampleFlight(flight, t).p };
+    }
+  }
+  throw new RangeError('Serve toss did not reach the contact height');
+}
+
 /**
  * 타점(t0)보다 늦게(t1) 휘두른 스윙이 실제로 공을 치는 시각.
  * - t0 뒤 t1 까지 공이 다른 데(두 번째 바운드·바닥·네트)에 먼저 닿았으면 이미 끝난 공이라 null 입니다.
@@ -376,7 +397,7 @@ export function solveServe(p0, target, w, side, opts = {}) {
       }
       const err = Math.hypot(target[0] - e2.x, target[1] - e2.z);
       const clear = clearanceOf(r.fl);
-      if (clear > 0.012 && (!best || err < best.err)) best = { v: r.v, err, clear, e1, e2 };
+      if (clear > (opts.minClear ?? 0.012) && (!best || err < best.err)) best = { v: r.v, err, clear, e1, e2 };
       if (best && best.err < 0.03) return { ...best, sims };
       ax += target[0] - e2.x;
     }
@@ -493,7 +514,7 @@ export function aimShot(o) {
   if (o.serve) {
     // 서브는 두 코트에서 한 번씩 튀어야 하므로 무작정 속도를 곱하지 않습니다.
     // 느린 스윙은 아래로 눌러 높이 튀기고, 빠른 스윙은 낮고 길게 뻗는 궤적부터 풉니다.
-    const opts = { vy: [-2.9 + power * 1.6, -1.7, -2.1, -1.3, -2.6, -3.1, -1.0, -3.7] };
+    const opts = { minClear: .11, vy: [-2.75 + power * .85, -2.25, -2.5, -2.8, -3.1, -3.7] };
     let sol = solveServe(p, [tx, tz], w, o.side, opts);
     let serveKind = kind;
     // 낮은 타점(늦게 친 서브)에서 옆 회전으로 사이드라인 가까이 노리면 풀이가 없을 때가 있습니다.

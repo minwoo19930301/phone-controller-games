@@ -6,7 +6,7 @@ import { speaker } from '/common/sound-output.js';
 // 모든 난이도에서 실제 센서로 스윙과 세기를 측정합니다. 쉬움·보통에서는 타점과 방향을 보정합니다.
 // 진동: 휘두르는 순간 폰이 스스로 울리고, 큰 화면이 맞혔다고 확인하면 d2c haptic 으로 한 번 더(220ms 안이면 한 번만).
 import { hasRotation, requestMotionPermission } from '/common/motion.js';
-import { swingPower, TRIGGER_DPS } from '/pingpong/controls.mjs';
+import { swingPower, TRIGGER_DPS, faceHand, poseAtPeak, strokeSide } from '/pingpong/controls.mjs';
 import { haptics } from '/common/haptics.js';
 import { createSamples } from '/common/samples.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
@@ -73,7 +73,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   let sensorTimer;
   let pendingCal = false;
   let dominantHand = 'right';
-  let handOverride = 'auto';
+  let grip = 'auto';
   // 좌우 위치는 기본이 자동(공 쪽으로 라켓이 따라감)입니다. 맞추기 화면은 대기실의 작은 '고급' 안에서만 엽니다.
   const steering = { mode: 'auto', configured: true, stage: 0, center: 0, left: null, right: null, value: 0, raw: null, lastT: 0, freezeUntil: 0, awaitCenter: false };
 
@@ -159,11 +159,12 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   }
 
   function onOrientation(e) {
-    if (e.alpha == null && e.beta == null) return;
+    if (!Number.isFinite(e.beta) || !Number.isFinite(e.gamma) || (e.alpha != null && !Number.isFinite(e.alpha))) return;
     const t = evTime(e);
     oriCount += 1;
     ori = deviceVectors(e.alpha || 0, e.beta || 0, e.gamma || 0);
-    oriBuf.push({ t, top: ori.top, face: ori.face });
+    if (basis) readGrip();
+    oriBuf.push({ t, top: ori.top, face: ori.face, hand: grip });
     while (oriBuf.length && oriBuf[0].t < t - 400) oriBuf.shift();
     if (!gotOri) {
       gotOri = true;
@@ -173,9 +174,16 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     // 약 40Hz 로 줄여 보냅니다. 다음 보낼 시각을 정해 두는 방식이라 60Hz 이벤트에서도 40Hz 가 나옵니다.
     if (basis && t >= nextPoseAt) {
       nextPoseAt = Math.max(nextPoseAt + POSE_MS, t + POSE_MS * 0.4);
-      if (socket.connected) {
-        socket.volatile.emit('c2d', { event: 'pose', data: { s: r3(inBasis(basis, ori.top)), fc: r3(inBasis(basis, ori.face)), position: steering.mode === 'auto' ? null : round(steering.value, 3), dominantHand } });
-      }
+      emitPosition();
+    }
+  }
+
+  function readGrip() {
+    grip = faceHand(inBasis(basis, ori.face), grip);
+    for (const el of [$('gripReadout'), $('gripWait')]) {
+      if (el.dataset.hand === grip) continue;
+      el.dataset.hand = grip;
+      el.textContent = tr(HAND_KO[grip] || '폰을 세워 주세요');
     }
   }
 
@@ -274,24 +282,17 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
 
     const power = swingPower(rotPeak, hasAcc ? accPeak : null);
 
-    // 기준축. 아직 자세를 안 맞췄으면 지금 방향으로 임시 기준을 만듭니다.
-    const b = basis || (ori ? makeBasis(ori.top, ori.face) : null);
-
-    // 포핸드/백핸드와 조준: 맞는 순간 앞뒤 50ms 의 화면 방향 평균
-    let face = null;
-    const near = all.filter((m) => m.face && Math.abs(m.t - peak.t) <= 50);
-    if (near.length) face = norm(near.reduce((a, m) => add(a, m.face), [0, 0, 0]));
-    else if (ori) face = ori.face;
-    let hand = 'fore';
+    // 스마트폰의 방향은 스윙이 끝났을 때가 아니라 회전 속도가 가장 컸을 때 읽습니다.
+    const sample = poseAtPeak(oriBuf, peak.t);
+    const face = sample?.face;
+    const b = basis;
+    const hand = b && sample ? sample.hand : 'auto';
+    const handSign = hand === 'back' ? -1 : 1;
     let aim = 0;
-    if (face && b) {
-      const fc = inBasis(b, face);
-      hand = fc[2] >= 0 ? 'fore' : 'back';
-      // 치는 면(포핸드 = 화면 쪽 빨간 면, 백핸드 = 뒷면)의 방향으로 조준을 잽니다.
-      const n = hand === 'fore' ? fc : scale(fc, -1);
+    if (face && b && hand !== 'auto') {
+      const n = scale(inBasis(b, face), handSign);
       if (Math.hypot(n[0], n[2]) > 0.25) aim = clamp(Math.atan2(n[0], n[2]) / RD, -AIM_MAX, AIM_MAX);
     }
-    const handSign = hand === 'fore' ? 1 : -1;
 
     // 위아래: 세계 좌표 가속을 시작 직전부터 맞는 순간까지 더한 속도 변화
     // (앞뒤 vF 와 치는 면 방향 vN 은 백스윙 가리기에 씁니다)
@@ -300,7 +301,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     let vF = 0;
     let vN = 0;
     let nDir = 0;
-    const hitN = face ? scale(face, handSign) : null; // 치는 면의 바깥 방향(세계 좌표)
+    const hitN = face && hand !== 'auto' ? scale(face, handSign) : null; // 치는 면의 바깥 방향(세계 좌표)
     const tStop = Math.max(peak.t, t0 + 30);
     for (const m of all) {
       if (m.t > tStop) break;
@@ -364,7 +365,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
 
     const data = {
       power: round(power, 3), rotPeak: round(rotPeak, 2),
-      ago: Math.max(0, Math.round(performance.now() - t0)),
+      ago: Math.max(0, Math.round(performance.now() - peak.t)),
       rtt: Math.round(rtt()),
       spin,
       spinAmt: round(spinAmt, 2),
@@ -378,10 +379,9 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   }
 
   function deliverSwing(data) {
-    // 쉬움·보통: 포·백핸드, 회전, 조준은 자동입니다. 어려움만 폰이 가린 값(또는 고른 손)을 그대로 보냅니다.
-    const hard = isHard();
-    if (!hard) data = { ...data, hand: 'auto', spin: 'none', spinAmt: 0, aim: ps.difficulty() === 'easy' ? 0 : data.aim };
-    data = { ...data, hand: !hard ? 'auto' : handOverride === 'auto' ? data.hand : handOverride, dominantHand, position: 'position' in data ? data.position : steering.mode === 'auto' ? null : round(steering.value, 3) };
+    // 쉬움·보통의 회전/조준 보정과 관계없이 폰이 측정한 면을 보냅니다.
+    if (!isHard()) data = { ...data, spin: 'none', spinAmt: 0, aim: ps.difficulty() === 'easy' ? 0 : data.aim };
+    data = { ...data, dominantHand, position: 'position' in data ? data.position : steering.mode === 'auto' ? null : round(steering.value, 3) };
     steering.freezeUntil = performance.now() + 550;
     if (steering.mode === 'tilt') steering.awaitCenter = true;
     lastSwing = { data, at: performance.now() };
@@ -571,11 +571,18 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     const top = norm(src.reduce((a, o) => add(a, o.top), [0, 0, 0]));
     const face = norm(src.reduce((a, o) => add(a, o.face), [0, 0, 0]));
     basis = makeBasis(top, face);
+    grip = 'auto';
+    $('gripWait').classList.toggle('hidden', state.phase === 'playing');
+    readGrip();
+    oriBuf.length = 0;
+    oriBuf.push({ t, top: ori.top, face: ori.face, hand: grip });
+    swingWin = null;
     calAt = t;
     nextPoseAt = 0;
     // 큰 화면은 이 신호로 탁구채 기준을 다시 잡습니다. 이 뒤의 pose 는 새 기준축 값입니다.
     if (socket.connected && me) socket.emit('c2d', { event: 'calibrate', data: {} });
     else pendingCal = true;
+    emitPosition(true);
     tone(1320, 0.12, 0.35);
     debug(`calibrate f=${basis.f.map((x) => x.toFixed(2))} top=${top.map((x) => x.toFixed(2))} face=${face.map((x) => x.toFixed(2))}`);
     if (quiet) return true;
@@ -628,9 +635,19 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     $('steerNotice').textContent = '폰을 좌우로 기울여 조작해요. 몸의 실제 위치는 측정하지 않아요.';
     paintSteering(); show('vSteer');
   }
-  function emitPosition() {
-    if (socket.connected && me) socket.volatile.emit('c2d', { event: 'pose', data: { position: steering.mode === 'auto' ? null : round(steering.value, 3), dominantHand } });
+  function emitPosition(reliable = false) {
+    if (!socket.connected || !me) return;
+    const data = { position: steering.mode === 'auto' ? null : round(steering.value, 3), dominantHand };
+    if (basis && ori) {
+      data.s = r3(inBasis(basis, ori.top));
+      data.fc = r3(inBasis(basis, ori.face));
+    }
+    (reliable ? socket : socket.volatile).emit('c2d', { event: 'pose', data });
   }
+  // 폰을 가만히 두면 방향 이벤트가 멈출 수 있습니다. 마지막 패킷이 유실돼도 다시 맞춥니다.
+  setInterval(() => {
+    if (basis && !document.hidden && performance.now() - nextPoseAt > 200) emitPosition();
+  }, 350);
   function finishSteering(kind) {
     steering.mode = kind; steering.configured = true; steering.value = 0; steering.lastT = 0; steering.awaitCenter = false;
     $('touchPosition').value = 0;
@@ -708,7 +725,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
 
   function showPlay() {
     mode = 'play';
-    $('handButtons').classList.toggle('hidden', !isHard());
+    $('gripReadout').classList.toggle('hidden', !gotOri);
     $('touchSteer').classList.toggle('hidden', steering.mode !== 'touch');
     idleOrb();
     show('vPlay');
@@ -790,6 +807,8 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     paintReady();
     setChips(chips, 'waitChips');
     const canCal = gotOri;
+    $('gripWait').classList.toggle('hidden', !basis || phase === 'playing');
+    $('gripHelp').classList.toggle('hidden', !canCal || phase === 'playing');
     $('btnCalLobby').classList.toggle('hidden', !canCal || phase === 'playing');
     $('btnSteerLobby').classList.toggle('hidden', phase === 'playing');
     $('adv').classList.toggle('hidden', phase === 'playing');
@@ -820,7 +839,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
 
   // ---------- 난이도(큰 화면이 정하고, 아무 폰이나 바꿀 수 있음) ----------
   const ps = createPhoneSettings();
-  // 어려움에서만 포·백핸드, 회전, 조준을 직접 합니다(쉬움·보통은 자동).
+  // 어려움에선 공의 위치에 맞는 면을 안내합니다.
   const isHard = () => ps.difficulty() === 'hard';
   ps.attach(socket);
   ps.mount($('setBox'));
@@ -945,7 +964,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
       pendingCal = false;
       socket.emit('c2d', { event: 'calibrate', data: {} });
     }
-    emitPosition();
+    emitPosition(true);
     if (mode === 'connecting' || mode === 'msg') mode = 'idle';
     maybeTutorial();
     render();
@@ -1003,7 +1022,8 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     clearTimeout(cueTimer);
     cueTimer = setTimeout(clearCue, CUE_MS);
     const orb = $('orb');
-    setOrb('지금!', hand === 'back' ? '← 백핸드' : hand === 'fore' ? '포핸드 →' : '');
+    const side = strokeSide(hand, dominantHand);
+    setOrb('지금!', !side ? '' : side < 0 ? '← ' + tr(HAND_KO[hand]) : tr(HAND_KO[hand]) + ' →');
     orb.classList.add('cue');
     $('status').textContent = hand ? tr('링이 닫힐 때 {hand}', { hand: HAND_KO[hand] }) : '링이 닫힐 때 휘둘러요';
     buzz(kind === 'serve' ? [25, 40, 25] : [45]);
@@ -1134,10 +1154,6 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   $('steerTouch').addEventListener('click', () => finishSteering('touch'));
   $('steerAuto').addEventListener('click', () => finishSteering('auto'));
   $('touchPosition').addEventListener('input', (e) => { steering.value = Number(e.target.value) / 100; emitPosition(); });
-  for (const button of $('handButtons').querySelectorAll('button')) button.addEventListener('click', () => {
-    handOverride = button.dataset.hand;
-    for (const b of $('handButtons').querySelectorAll('button')) b.classList.toggle('on', b === button);
-  });
   $('btnCalLobby').addEventListener('click', () => {
     audio();
     openCal();
@@ -1168,7 +1184,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   // 시험용: 센서와 판정 상태 확인
   window.__ppc = {
     tut, ps, haptics, timing,
-    state: () => ({ mode, hint: $('hint').textContent, phase: state.phase, me: me && me.slot, basis: Boolean(basis), gotMotion, power: lastSwing?.data.power, ready: iAmReady(), cue: cueOn, tut: tut.isRunning() ? tut.current() && tut.current().title : null, steering: { ...steering }, dominantHand, handOverride }),
+    state: () => ({ mode, hint: $('hint').textContent, phase: state.phase, me: me && me.slot, basis: Boolean(basis), gotMotion, power: lastSwing?.data.power, ready: iAmReady(), cue: cueOn, tut: tut.isRunning() ? tut.current() && tut.current().title : null, steering: { ...steering }, dominantHand, grip, hand: lastSwing?.data.hand }),
   };
   if (DEBUG) window.__ppc.debugOrientation = (alpha, beta, gamma) => onOrientation({ alpha, beta, gamma });
   if (DEBUG) {

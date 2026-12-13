@@ -29,3 +29,31 @@ export function reachQuality(ballRight, position, difficulty = 'normal') {
   const reach = { easy: 0.72, normal: 0.52, hard: 0.40 }[difficulty] ?? 0.52;
   return Math.max(0.25, 1 - Math.max(0, Math.abs(ballRight - positionMetres(position)) - reach) * 1.3);
 }
+
+// The screen is the red rubber. Both players send axes relative to their own
+// table end. Crossing the edge of the paddle should not flicker between faces.
+export function faceHand(fc, previous = 'auto') {
+  if (!axis(fc)) return previous;
+  return fc[2] > 0.2 ? 'fore' : fc[2] < -0.2 ? 'back' : previous;
+}
+function axis(v) {
+  return Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) && Math.abs(Math.hypot(...v) - 1) < 0.02;
+}
+export function validPose(s, fc) {
+  return axis(s) && axis(fc) && Math.abs(s[0] * fc[0] + s[1] * fc[1] + s[2] * fc[2]) < 0.02;
+}
+// A left-handed player's forehand is on the left, but uses the same rubber.
+export function strokeSide(hand, dominantHand) {
+  if (hand !== 'fore' && hand !== 'back') return 0;
+  return (hand === 'fore' ? 1 : -1) * (dominantHand === 'left' ? -1 : 1);
+}
+// Orientation and motion events arrive at different rates. Keep the measured
+// face at peak speed, including the stable hand when crossing edge-on.
+export function poseAtPeak(samples, t) {
+  let nearest = null;
+  for (const sample of samples) {
+    if (sample.t > t + 30) break;
+    if (!nearest || Math.abs(sample.t - t) < Math.abs(nearest.t - t)) nearest = sample;
+  }
+  return nearest;
+}

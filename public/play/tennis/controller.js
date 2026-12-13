@@ -1,15 +1,17 @@
+import { createMotionReader, hasLinearAcceleration } from '/common/linear-motion.mjs';
+import { createStrokeGate, PRE_MS, shotStrength } from '/tennis/swing.mjs';
 import { speaker } from '/common/sound-output.js';
 // 테니스 컨트롤러. 폰이 라켓입니다.
 // 폰 방향(pose)을 경기 중에 큰 화면으로 흘려보내고(라켓이 폰을 따라 움직임), 스윙은 폰에서 직접 잡아 swing 으로 보냅니다.
 // 좌표는 '준비' 때 정한 기준축으로 보냅니다: r = 내 오른쪽, u = 위, f = 화면이 TV 를 보던 방향.
-// 스윙 판별: 회전 속도(rotationRate) 최고값 = 세기, 세계 좌표 가속의 위아래 성분 = 탑스핀(위)/슬라이스(아래),
+// 스윙 판별: 중력을 뺀 가속도로 짧은 구간의 속도 변화를 추정해 세기를 결정, 세계 좌표 가속의 위아래 성분 = 탑스핀(위)/슬라이스(아래),
 // 맞는 순간 화면이 TV 쪽이면 포핸드, 반대면 백핸드.
 // 공통 모듈: 난이도(phone-settings), 원할 때만 하는 연습(tutorial), 진동·번쩍임(haptics), 센서 권한(motion).
 // 기준축(자세)은 '준비'를 누를 때와 경기가 시작될 때 알아서 잡습니다. 따로 맞추는 단계는 없고, '다시 맞추기'만 선택입니다.
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
-import { requestMotionPermission, hasRotation, waitForRotation } from '/common/motion.js';
+import { requestMotionPermission, hasRotation, waitForMotion } from '/common/motion.js';
 import { createSamples } from '/common/samples.js';
 import '/tennis/i18n.js';
 import { t as T, mountSwitcher } from '/common/i18n.js';
@@ -17,7 +19,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
 (() => {
   const $ = (id) => document.getElementById(id);
   const RD = Math.PI / 180;
-  const G = 9.81;
   const params = new URLSearchParams(location.search);
   const ROOM = (params.get('room') || '').toUpperCase();
   const DEBUG = params.has('debug');
@@ -27,9 +28,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
   // ---------- 조정 값 (실폰 검증 전이라 바뀔 수 있습니다) ----------
   const POSE_MS = 25; // pose 전송 간격, 약 40Hz
   // 스윙 감지 값은 난이도별 표입니다(쉬움 = 살살 휘둘러도 잡힘, 어려움 = 예전 그대로).
-  //   trig: 회전 속도(도/초)가 이 값을 넘으면 스윙 시작   cool: 스윙 사이 최소 간격
+  //   trig와 full은 이동 가속도를 얻지 못한 기기에서만 쓰는 회전 속도 기준입니다.
   //   rearDps/rearMs: 테이크백이 먼저 스윙으로 잡혀도 앞스윙이 막히지 않게, 회전이 rearDps 아래로 떨어졌으면 rearMs 만 지나도 다음 스윙을 잡습니다.
-  //   full: 이 회전 속도면 회전 쪽 힘이 만점   aim: 조준 반영 비율(쉬움은 화면이 알아서 넣어 줌)
+  //   cool: 스윙 사이 최소 간격   aim: 조준 반영 비율(쉬움은 화면이 알아서 넣어 줌)
   const TH = {
     easy: { trig: 170, cool: 300, rearDps: 110, rearMs: 120, full: 800, aim: 0 },
     normal: { trig: 230, cool: 400, rearDps: 150, rearMs: 170, full: 1000, aim: 0.5 },
@@ -39,8 +40,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
   const WEAK_MIN = 0.45; // 최고 회전 속도가 trig 의 이 비율은 넘었는데 trig 에 못 미치면 '더 크게!' 를 보여 줍니다
   const HINT_GAP_MS = 1500; // 힌트 사이 최소 간격
   const WINDOW_MS = 110; // 시작 뒤 값을 모으는 시간
-  const PRE_MS = 70; // 위아래 판별에는 시작 직전 값도 씁니다(가속은 회전보다 먼저 붙습니다)
-  const ACC_FULL = 28; // 이 가속(m/s²)이면 가속 쪽 힘이 만점
   const VERT_MIN = 0.55; // 위아래 속도 변화(m/s)가 이 이상이어야 탑스핀/슬라이스
   const VERT_RATIO = 0.4; // 그리고 수평 속도 변화의 이 비율 이상이어야 '분명히' 위아래
   const VERT_FULL = 2.2; // 위아래 속도 변화가 이 값이면 스핀 양 최대
@@ -161,8 +160,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
   const motBuf = [];
   let lastMotionT = 0;
   let nextPoseAt = 0;
-  let accSign = 1; // 기기마다 가속 부호가 반대인 경우가 있어 중력 방향으로 확인합니다
-  let gAvg = 0;
+  const motion = createMotionReader((q, v) => qRot(q, devToModel(v)));
   let oriCount = 0;
   let motCount = 0;
 
@@ -190,42 +188,22 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     }
   }
 
+  const hasSwingSensor = e => hasLinearAcceleration(e) || hasRotation(e);
+  const gate = createStrokeGate();
   function onMotion(e) {
     const rr = e.rotationRate;
-    if (!hasRotation(e)) return;
+    if (!hasSwingSensor(e)) return;
     const t = evTime(e);
     motCount += 1;
-    // 스윙 세기는 회전 속도(자이로)로 잽니다. 방향 표본 차이로 재면 iPhone 에서 두 배로 튑니다.
-    const rot = Math.hypot(rr.alpha || 0, rr.beta || 0, rr.gamma || 0);
-    const ag = e.accelerationIncludingGravity;
-    const hasAg = ag && ag.x != null;
-    const agDev = hasAg ? [ag.x || 0, ag.y || 0, ag.z || 0] : null;
-    // 가만히 있을 때 중력 반작용은 위(+Y)를 향해야 합니다. 반대로 나오는 기기면 부호를 뒤집습니다.
-    if (agDev && ori && rot < 60) {
-      const gy = qRot(ori.q, devToModel(agDev))[1];
-      gAvg += (gy - gAvg) * 0.08;
-      if (Math.abs(gAvg) > 5) accSign = gAvg > 0 ? 1 : -1;
-    }
-    // 중력을 뺀 가속을 세계 좌표로
-    let acc = 0;
-    let aW = null;
-    const la = e.acceleration;
-    if (la && la.x != null) {
-      const d = [la.x || 0, la.y || 0, la.z || 0];
-      acc = Math.hypot(d[0], d[1], d[2]);
-      if (ori) aW = scale(qRot(ori.q, devToModel(d)), accSign);
-    } else if (agDev && ori) {
-      const w = scale(qRot(ori.q, devToModel(agDev)), accSign);
-      aW = [w[0], w[1] - G, w[2]];
-      acc = Math.hypot(aW[0], aW[1], aW[2]);
-    }
+    // 자이로는 자세 보정과 가속도가 없는 폰의 보조 입력으로 사용합니다.
+    const rot = Math.hypot(rr?.alpha || 0, rr?.beta || 0, rr?.gamma || 0);
+    const { linear, local } = motion.read(e, ori?.q, rot);
     const dt = lastMotionT ? clamp((t - lastMotionT) / 1000, 0, 0.04) : 1 / 60;
     lastMotionT = t;
-    motBuf.push({ t, dt, rot, acc, accOk: aW != null || acc > 0, aW, face: ori ? ori.face : null });
+    motBuf.push({ t, dt, rot, linear, local, aW: local ? null : linear, face: ori ? ori.face : null });
     while (motBuf.length && motBuf[0].t < t - 600) motBuf.shift();
 
     const T = th();
-    if (rot < T.rearDps) armed = true;
     // 가만히 있는 순간이 이어지면 그 자세를 기준으로(준비 전이라 아직 기준이 없을 때)
     if (!basis && ori) {
       if (rot < STILL_DPS) {
@@ -233,15 +211,11 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
         else if (t - stillSince > STILL_MS) autoBasis();
       } else stillSince = 0;
     }
-    if (swingWin) return;
-    const gap = t - lastTrig;
-    if (rot > T.trig && (gap > T.cool || (armed && gap > T.rearMs)) && canSwing(t)) {
-      lastTrig = t;
-      armed = false;
+    if (gate(motBuf, ps.difficulty(), T, !swingWin && canSwing(t))) {
       weakPeak = 0;
       swingWin = { t0: t, mode, practice: tut.isRunning() };
       setTimeout(finishSwing, WINDOW_MS);
-    } else if (mode === 'play' && state.phase === 'playing') {
+    } else if (!swingWin && !linear && mode === 'play' && state.phase === 'playing') {
       // 아무 반응이 없던 동작을 알려 줍니다: 너무 작게 휘둘렀거나, 직전 스윙 직후라 막혔을 때
       if (rot > T.trig) hint('한 번씩!', t);
       else if (rot > weakPeak) weakPeak = rot;
@@ -269,8 +243,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
 
   // ---------- 스윙 판별 ----------
   let swingWin = null;
-  let lastTrig = -1e9;
-  let armed = true; // 지난 스윙 뒤 회전이 REARM_DPS 아래로 떨어진 적이 있는지
   let lastSwing = null;
 
   function canSwing(t) {
@@ -285,22 +257,10 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     const t0 = w.t0;
     const all = motBuf.filter((m) => m.t >= t0 - PRE_MS && m.t <= t0 + WINDOW_MS + 8);
     if (!all.length) return;
-    const post = all.filter((m) => m.t >= t0);
-    // 가장 빨리 돈 순간 = 공에 맞는 순간
-    let peak = post.length ? post[0] : all[all.length - 1];
-    for (const m of post) if (m.rot > peak.rot) peak = m;
-    const rotPeak = peak.rot;
-    let accPeak = 0;
-    for (const m of all) accPeak = Math.max(accPeak, m.acc);
-    const hasAcc = all.some((m) => m.accOk);
     const T = th();
-    // 손목 회전 속도가 주 신호입니다. 가속도계가 튀어도 약한 스윙이 강타로 바뀌지 않게 합니다.
-    const rate = (rotPeak - T.trig) / (T.full - T.trig);
-    const rotN = clamp01(rate);
-    const accN = clamp01(accPeak / ACC_FULL);
-    const x = hasAcc ? rotN + .12 * clamp(accN - rotN, -.3, .3) : rotN;
-    const power = x * x * (3 - 2 * x);
-    const raw = Math.max(power, rate);
+    const strength = shotStrength(all, ps.difficulty(), T.trig, T.full);
+    if (!strength) return;
+    const { peak, power, raw, speed } = strength;
 
     const b = basis || (ori ? makeBasis(ori.top, ori.face) : null);
 
@@ -353,8 +313,8 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
       hand,
       aim: round(aim, 1)
     };
-    debug(`swing ${JSON.stringify(data)}\nrot ${rotPeak.toFixed(0)} acc ${accPeak.toFixed(1)} vUp ${vUp.toFixed(2)} vH ${vH.toFixed(2)} vR ${vR.toFixed(2)} sign ${accSign} n ${all.length}`);
-    // 가장 빨리 돈 순간 = 공을 맞히는 순간(연습의 타이밍 판정에 씀)
+    debug(`swing ${JSON.stringify(data)}\ndv ${speed?.toFixed(2) ?? "gyro"} vUp ${vUp.toFixed(2)} vH ${vH.toFixed(2)} vR ${vR.toFixed(2)} sign ${motion.sign} n ${all.length}`);
+    // 힘과 타이밍은 같은 순간을 사용합니다.
     deliverSwing(data, peak.t);
   }
 
@@ -922,14 +882,14 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
       return;
     }
     if (permission !== 'granted' || !window.DeviceMotionEvent) {
-      sensorHelp('회전 센서를 지원하는 폰에서 QR을 다시 찍어 주세요.');
+      sensorHelp('동작 센서가 있는 폰에서 QR을 다시 찍어 주세요.');
       return;
     }
     $('msgT').textContent = T('동작 센서 확인 중…');
     $('msgB').textContent = T('폰을 살짝 기울여 주세요.');
     show('vMsg');
-    if (!await waitForRotation()) {
-      sensorHelp('회전값이 없어요. 동작 센서 권한을 확인하고 폰을 살짝 기울여 주세요.');
+    if (!await waitForMotion(hasSwingSensor)) {
+      sensorHelp('동작 센서 권한을 확인하고 폰을 살짝 움직여 주세요.');
       return;
     }
     gotMotion = true;
@@ -984,7 +944,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     let lastM = 0;
     setInterval(() => {
       if (lastSwing && performance.now() - lastSwing.at < 5000) return;
-      debug(`ori ${(oriCount - lastO) * 2}Hz motion ${(motCount - lastM) * 2}Hz rtt ${Math.round(rtt())}ms sign ${accSign} g ${gAvg.toFixed(1)} ` +
+      debug(`ori ${(oriCount - lastO) * 2}Hz motion ${(motCount - lastM) * 2}Hz rtt ${Math.round(rtt())}ms sign ${motion.sign} g ${motion.gravity.toFixed(1)} ` +
         `basis ${basis ? 'Y' : 'N'} mode ${mode}`);
       lastO = oriCount;
       lastM = motCount;

@@ -114,6 +114,8 @@ const ROWS = [
   ['링이 닫힐 때 휘두르세요.', 'Swing when the ring closes.', 'リングが閉じたら振ろう。', '圆环合拢时挥拍。'],
   ['시작하기', 'Start', 'はじめる', '开始'],
   ['동작 센서 확인 중…', 'Checking motion sensor…', 'モーションセンサーを確認中…', '正在检查动作传感器…'],
+  ['동작 센서가 있는 폰에서 QR을 다시 찍어 주세요.', 'Scan the QR code with a phone that supports motion input.', 'モーションセンサー付きのスマホでQRコードを読み直してください。', '请使用带动作传感器的手机重新扫码。'],
+  ['동작 센서 권한을 확인하고 폰을 살짝 움직여 주세요.', 'Check motion permissions and move your phone slightly.', 'モーションの許可を確認し、スマホを少し動かしてください。', '请检查动作权限并轻轻移动手机。'],
   ['폰을 살짝 기울여 주세요.', 'Tilt your phone slightly.', 'スマホを少し傾けてください。', '请稍微倾斜手机。'],
   ['센서 다시 확인', 'Check sensor again', 'センサーを再確認', '重新检查传感器'],
   ['폰을 꽉 잡고 동작 센서를 허용해 주세요.', 'Hold your phone firmly and allow motion access.', 'スマホをしっかり持ってモーションを許可してください。', '请握紧手机并允许访问动作传感器。'],

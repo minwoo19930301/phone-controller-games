@@ -42,6 +42,8 @@ const ROWS = [
   ['다시 토스해요', 'Toss again', 'もう一度トス', '重新抛球'],
   ['준비 완료', 'Ready', '準備OK', '已准备'],
   ['아무 손이나', 'Either hand', 'どちらの手でも', '任意手'],
+  ['폰을 세워 포핸드 자세로 준비를 누르세요. 반대 면은 백핸드예요.', 'Hold the phone upright in your forehand grip and tap Ready. Flip it over for a backhand.', 'スマホを縦に構えてフォアの姿勢で準備を押します。反対の面がバックです。', '竖握手机，以正手姿势点准备。翻面就是反手。'],
+  ['폰을 세워 주세요', 'Hold your phone upright', 'スマホを立ててください', '请竖起手机'],
   ['포핸드', 'Forehand', 'フォアハンド', '正手'],
   ['백핸드', 'Backhand', 'バックハンド', '反手'],
   ['{hand} · {wrong} 쪽 공', '{hand} · {wrong}-side ball', '{hand} · {wrong}側のボール', '{hand} · {wrong}侧来球'],

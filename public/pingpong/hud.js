@@ -38,9 +38,12 @@ export function createHud(root) {
     const banner = el('div', 'banner', '<b></b><span></span>');
     const note = el('div', 'note');
     const handtag = el('div', 'handtag');
-    c.append(svg, handtag, badge, call, toast, banner, note);
+    const grip = el('div', 'grip');
+    const feedback = el('div', 'feedback');
+    feedback.append(grip, note);
+    c.append(svg, handtag, feedback, badge, call, toast, banner);
     return {
-      el: c, kind: 'player', svg, halo, outer, inner, handtag, badge, call, toast, banner, note,
+      el: c, kind: 'player', svg, halo, outer, inner, handtag, grip, badge, call, toast, banner, note,
       me: badge.querySelector('.me'), op: badge.querySelector('.op'), opn: badge.querySelector('.opn'),
       tbl: badge.querySelector('.tbl'), srv: badge.querySelector('.srv'), timers: {}, last: {}
     };
@@ -106,6 +109,8 @@ export function createHud(root) {
       setText(c.opn, `vs ${s.oppName}`);
       c.opn.style.color = s.oppColor;
       setText(c.tbl, `TABLE ${s.table}`);
+      setText(c.grip, s.grip);
+      c.grip.classList.toggle('back', s.back);
       c.srv.classList.toggle('on', Boolean(s.serving));
       c.badge.classList.toggle('away', Boolean(s.away));
     },
