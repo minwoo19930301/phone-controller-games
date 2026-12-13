@@ -2,6 +2,8 @@
 // inventories, scores or claimed hits. Positive X is east, camera yaw zero is north.
 import { district, Driver, clamp, dist, wrap, vehicleBody as carBody, vehicleKind } from './drive.mjs'
 import { makeCover } from './ruin-layout.mjs'
+import {SKILLS,isItem,inSmoke} from './powers.mjs'
+import {actions,active,hidden,reveal,status} from './animal-actions.mjs'
 import {createSkyfall} from './skyfall.mjs'
 import { BUILDINGS, buildingAt, liftAt, groundY, floorY, levelHit, sightBlocked } from './levels.mjs'
 
@@ -51,7 +53,7 @@ const supplies = [
   [18,340],[-2,362],[27,366],[48,381],[13,396],[2,407],[35,426],[47,451],
   [-5,471],[33,483],[56,492],[3,510],[21,534],[38,564],[-5,582],[46,605],[17,622]
 ]
-export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random()*4294967296), teams=false, starts, pickups, respawns=1}={}) {
+export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random()*4294967296), teams=false, starts, pickups, respawns=1, avatars=[]}={}) {
   if (!maps.has(plan)) maps.set(plan,district(plan))
   const map=maps.get(plan)
   let randomState=seed>>>0
@@ -68,7 +70,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
   // Scripted practice encounters keep their authored positions. Live games
   // draw new seats and parking places from the same seed on every round.
   const authored=!!(starts||pickups)
-  const cars=[]
+  const cars=[],smokes=[]
   let time=0, winner=null, winnerTeam=null, phase='playing', nextId=1
   const sky=createSkyfall(seed,BOUNDS),collapsed=new Map()
   let refillAt=0,reissued=false,lastImpact=-1
@@ -131,6 +133,8 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     if(!humans.has(slot)&&!bots)continue
     players.push({
       slot,team:teamFor(slot,humans,teams),bot:!humans.has(slot),x,y,z,a,face:a,hp:MAX_HP,kills:0,gear:null,heals:0,
+      avatar:Number.isInteger(avatars[slot-1])&&SKILLS[avatars[slot-1]]?avatars[slot-1]:slot-1,
+      item:null,buff:null,buffUntil:0,bonusLife:false,skillUntil:0,skillReady:0,hop:null,
       ammo:0,reserve:0,refill:0,ride:null,fall:null,
       respawns:humans.has(slot)&&respawns?1:0,respawnAt:0,protectedUntil:0,
       car:null,alive:true,shield:0,speed:0,rank:0,readyAt:0,slowUntil:0,healAt:0,
@@ -182,6 +186,32 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     for(const q of sites.slice(0,9))place('ammo',q.x,q.z,q.y)
     refillSites.push(...sites.slice(9),...pool.filter(q=>!sites.includes(q)))
   }
+  let stage=1
+  function supplyPowers(){
+    // One per starting district. Repeat the draw independently of the
+    // simulation so movement, pickups and AI timing cannot bias the result.
+    let state=(seed^Math.imul(stage,0x924ad7b1))>>>0
+    const random=()=> (state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296
+    const bag=['cloak','scan','smoke','cloak','scan','smoke','cloak','scan','smoke','life']
+    for(const [x,z,yaw] of spawns){
+      const type=bag.splice(Math.floor(random()*bag.length),1)[0]
+      candidate:for(let i=0;i<90;i++){
+        const a=yaw+(random()-.5)*(i<30?1.45:2*PI)
+        const d=stage===1?7.5+random()*6:14+random()*20
+        const q={x:cents(x+sin(a)*d),z:cents(z-cos(a)*d)}
+        if(!floor(q.x,q.z,.75)||groundY(q.x,q.z)!==0||buildingAt(q.x,q.z,1)||covered(q.x,q.z,1.1,0))continue
+        if(players.some(p=>p.alive&&within(p,q,4))||loot.some(item=>within(item,q,3))||
+            [...later,...refillSites].some(item=>within(item,q,2)))continue
+        if(stage===1){
+          if(!clear({x,z},q,.9))continue
+          for(let r=.5;r<d;r+=.5)if(!floor(x+sin(a)*r,z-cos(a)*r,.54))continue candidate
+        }
+        place(type,q.x,q.z)
+        break
+      }
+    }
+  }
+  if(!authored)supplyPowers()
   const practice=players.length<2
   const get=slot=>players.find(p=>p.slot===slot)
   const contenders=()=>players.filter(p=>p.alive||p.respawnAt)
@@ -189,6 +219,8 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     id:nextId++,type,time:cents(time),slot:p.slot,target:to.slot||null,
     x:cents(p.x),z:cents(p.z),y:cents(p.y||0),tx:cents(to.x),tz:cents(to.z),ty:cents((to.y||0)+1.18),...(c?{car:c.id}:{}),...extra
   })
+  const talent=actions({players,smokes,emit,clear,floor,take,loseHP,sameTeam,maxHP:MAX_HP})
+  const detected=(p,q)=>!hidden(q,time)&&!inSmoke(p,q,smokes)
   const currentInput=p=>time-p.inputAt<.45
   const aiming=p=>!!(p.alive&&p.gear&&!p.ride&&!p.fall&&!p.car&&currentInput(p)&&p.control.aim)
   function input(slot,m) {
@@ -244,12 +276,13 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     p.gear=null;p.control.aim=false
     return item
   }
-  function take(p,manual=false){
+  function take(p,manual=false,range){
     if(p.car)return
-    let best=manual?3.5:2,choice
+    let best=range??(manual?3.5:2),choice
     for(const item of loot){
       const {type}=item
       if((item.unlock??0)>time||!within(p,item,best)||!closeHeight(p,item))continue
+      if(isItem(type)&&(p.item||p.bot||type==='life'&&p.bonusLife))continue
       if(type==='ammo'&&(!p.gear||p.reserve>=capacity(p)*3))continue
       if(type==='heal' && p.heals>=3)continue
       if(type==='shield' && p.shield>=50)continue
@@ -261,7 +294,8 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     }
     if(!choice)return
     loot.splice(loot.indexOf(choice),1)
-    if(choice.type==='heal') p.heals++
+    if(isItem(choice.type))p.item=choice.type
+    else if(choice.type==='heal') p.heals++
     else if(choice.type==='shield')p.shield=50
     else if(choice.type==='ammo')p.reserve=min(capacity(p)*3,p.reserve+capacity(p))
     else {
@@ -271,7 +305,8 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       p.ammo=choice.ammo;p.reserve=choice.reserve
     }
     if(!p.ammo)reload(p)
-    emit(choice.type==='shield'?'shield':'take',p,choice)
+    emit(choice.type==='shield'?'shield':'take',p,choice,null,isItem(choice.type)?{item:choice.type}:undefined)
+    return true
   }
   function leave(p,forced=false){
     const c=cars[p.car-1]
@@ -310,6 +345,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     const c=cars.find(c=>c.hp>0&&closeHeight(p,c)&&within(p,c,4.5)&&abs(c.speed)<=3&&c.lock<=time&&clear(p,{...c,car:c.id}))
     if(!c)return
     if(c.driver!==null&&(sameTeam(p,get(c.driver))||!leave(get(c.driver))))return
+    reveal(p)
     c.driver=p.slot;c.speed=0;c.lock=time+2
     p.control={};p.pull=null;p.refill=0
     p.driver=new Driver(p.slot,traffic)
@@ -326,7 +362,11 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
   function action(slot,type){
     const p=get(slot)
     if(!p?.alive || p.bot || phase!=='playing')return
-    if(p.ride||p.fall)return
+    if(p.ride||p.fall||p.hop)return
+    if(type==='skill'||type==='power'){
+      if(p.car)return '차에서 내린 뒤 사용할 수 있어요'
+      return talent[type](p,time)
+    }
     if(type==='reload')reload(p)
     if(type==='lift')useLift(p)
     if(type==='take'||type==='drop'){
@@ -339,6 +379,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     if(type==='car')car(p)
   }
   function down(p,source,reason) {
+    if(p.hop)talent.hop(p,time,true)
     if(p.car)leave(p,true)
     if(p.ride){p.y=p.ride.from;p.ride=null}
     if(p.fall){p.y=p.fall.to;p.fall=null}
@@ -352,8 +393,10 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     const lost=drop(p)
     const mark=item=>Object.assign(item,{born:cents(time),unlock:cents(time+.78),from:p.slot})
     if(lost)mark(lost)
-    const count=max(p.heals,lost?0:1)
-    for(let i=0;i<count;i++){
+    const contents=Array(p.heals).fill('heal')
+    if(p.item)contents.push(p.item)
+    if(!contents.length&&!lost)contents.push(rand()<.5?'heal':'shield')
+    for(const [i,type] of contents.entries()){
       let x=p.x,z=p.z
       if(lost||i)for(let j=0;j<8;j++){
         const a=(i*2.4+j*.785)+p.a,u=p.x+sin(a)*1.22,v=p.z+cos(a)*1.22
@@ -362,16 +405,16 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
           x=u;z=v;break
         }
       }
-      mark(place(p.heals?'heal':rand()<.5?'heal':'shield',x,z,floorY(x,z,p.y)))
+      mark(place(type,x,z,floorY(x,z,p.y)))
     }
-    p.heals=0
+    p.heals=0;p.item=null;p.skillUntil=p.buffUntil=0;p.buff=null
     emit('down',source||p,p,null,reason?{reason}:undefined)
   }
   // Health is three discrete hearts. Only shield and vehicle durability use
-  // the old damage scale. Time spent outside the circle drains hearts gradually.
+  // the old damage scale.
   function heartLoss(amount){return amount>=100?3:amount>=55?2:amount>0?1:0}
   function loseHP(q,amount,source,reason){
-    if(!q.alive||time<q.protectedUntil||sameTeam(q,source))return
+    if(!q.alive||time<q.protectedUntil||sameTeam(q,source)||source&&active(q,'turtle',time))return
     const blocked=min(q.shield,amount)
     q.shield-=blocked
     if(amount<=blocked||time<(q.graceUntil||0))return
@@ -409,16 +452,17 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
   }
   function tag(p) {
     const skill=GEAR[p.gear]
-    if(!skill||time<p.readyAt||p.car||p.ride||p.fall||p.refill)return
+    if(!skill||time<p.readyAt||p.car||p.ride||p.fall||p.hop||p.refill)return
     if(!p.ammo){reload(p);return}
     p.ammo--
     if(!p.ammo)reload(p)
     p.readyAt=time+skill.delay*(p.bot ? 2.25 : 1)
+    reveal(p)
     p.alertAt=time;p.protectedUntil=0
     const type=p.gear,focus=aiming(p)&&type!=='frost'
     const range=focus?(skill.focusedRange??skill.range*1.2):skill.range
     const arc=skill.arc*(focus?.38:1)
-    const available=q=>q!==p&&q.alive&&!q.ride&&time>=q.protectedUntil&&!sameTeam(p,q)&&
+    const available=q=>q!==p&&q.alive&&!q.ride&&time>=q.protectedUntil&&!sameTeam(p,q)&&detected(p,q)&&!active(q,'turtle',time)&&
       (!p.bot||(q.bot||q.alertAt<=time)&&p.tracking===q.slot)
     const candidates=[]
     function consider(q,c){
@@ -474,7 +518,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       emit(type,p,c||q,c,extra)
       if(c)dent(c,amount,p)
       else{
-        if(type==='frost')q.slowUntil=time+.85
+        if(type==='frost'&&!active(q,'flamingo',time))q.slowUntil=max(q.slowUntil,time+.85)
         loseHP(q,amount,p)
       }
     }
@@ -501,7 +545,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       const well={cx:cents(center.x),cz:cents(center.z)}
       for(const other of players){
         if(!available(other)||other.car||!closeHeight(other,q,2)||!within(center,other,skill.radius)||!clear(center,other))continue
-        other.pull={...center,until:time+.38}
+        if(!active(other,'flamingo',time))other.pull={...center,until:time+.38}
         hit({q:other},q===other?1:.62,well)
       }
     }else if(type==='star'){
@@ -524,6 +568,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     p.pull=null;p.control={};p.tap=false;p.speed=0
   }
   function changeLevel(p,dt){
+    if(p.hop){talent.hop(p,time);return true}
     const r=p.ride
     if(r){
       const u=clamp(1-(r.until-time)/1.8,0,1)
@@ -548,7 +593,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       p.y-=f.v*dt
       if(p.y<=f.to){
         p.y=f.to;p.fall=null
-        const damage=heartLoss(round(max(0,f.from-p.y-4)*11))
+        const damage=f.safe?0:heartLoss(round(max(0,f.from-p.y-4)*11))
         emit('fall',p,p,null,{damage})
         p.hp-=damage
         if(p.hp<=0)down(p,null,'fall')
@@ -577,10 +622,11 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       p.spin=(p.spin||0)+clamp(rate-(p.spin||0),-dt*5.8,dt*5.8)
       p.a=wrap(p.a+p.spin*dt)
     }else p.a=wrap(p.a+dt*(m.turn||0)*2.7)
-    const target=(m.walk||aiming(p)?SPEED.walk:m.run?SPEED.run:SPEED.jog)*(time<p.slowUntil ? .48 : 1)
-    const rate=min(target,p.speed+dt*24)
+    const sprint=active(p,'cat',time)
+    const target=(sprint?13.2:m.walk||aiming(p)?SPEED.walk:m.run?SPEED.run:SPEED.jog)*(time<p.slowUntil ? .48 : 1)
+    const rate=min(target,p.speed+dt*(sprint?90:24))
     const facing=p.bot?Math.max(0,cos(wrap((p.heading??p.a)-p.a))):1
-    const x=m.x||0,y=(m.y||0)*facing,scale=rate*dt/max(1,hypot(x,y))
+    const x=m.x||0,y=(m.y||0)*facing,scale=rate*dt/max(sprint?.045:1,hypot(x,y))
     let dx=(x*cos(p.a)+y*sin(p.a))*scale,dz=(x*sin(p.a)-y*cos(p.a))*scale
     if(p.pull&&time<p.pull.until){
       // Apply the pull through ordinary movement checks, never teleport.
@@ -600,7 +646,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
         const x=abs(u-b.x)>=b.w/2?b.x+Math.sign(u-b.x)*(b.w/2+.66):u
         const z=abs(v-b.z)>=b.d/2?b.z+Math.sign(v-b.z)*(b.d/2+.66):v
         if(!floor(x,z,.4,y))return false
-        p.fall={from:p.y,to:y,v:0,x,z}
+        p.fall={from:p.y,to:y,v:0,x,z,safe:active(p,'flamingo',time)}
       }
       return true
     }
@@ -661,7 +707,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       if(q===p||!q.alive||q.ride||sameTeam(p,q)||(!q.bot&&q.alertAt>time))return false
       const d=dist(p,q)
       if(d>34||d>3&&abs(wrap(bearing(p,q)-p.a))>.84)return false
-      return clear(p,q)
+      return detected(p,q)&&clear(p,q)
     }
     const seen=players.filter(visible)
     const other=seen.find(q=>q.slot===p.tracking)||nearest(seen)
@@ -675,7 +721,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     if(p.gear&&!p.ammo)reload(p)
     const danger=sky.visible.find(s=>s.at>time&&s.at-time<3&&within(p,s,s.r+1))
     const storm=!!danger
-    const finds=loot.filter(i=>i.id!==p.ignore&&closeHeight(p,i)&&within(p,i,48)&&
+    const finds=loot.filter(i=>!isItem(i.type)&&i.id!==p.ignore&&closeHeight(p,i)&&within(p,i,48)&&
       (!GEAR[i.type]||i.ammo+i.reserve)&&clear(p,i,.45))
     const gear=!skill&&nearest(finds.filter(i=>GEAR[i.type]||p.gear&&i.type==='ammo'))
     const supply=skill && (time<p.seekUntil||p.hp<=1||!p.reserve) && nearest(finds.filter(i=>
@@ -821,6 +867,9 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
   function advance(dt) {
     time+=dt
     while(effects.length&&effects[0].time<time-.4)effects.shift()
+    for(let i=smokes.length-1;i>=0;i--)if(time+1e-7>=smokes[i].until)smokes.splice(i,1)
+    if(stage===1&&time>=55-1e-7){stage=2;if(!authored)supplyPowers()}
+    if(stage===2&&time>=100-1e-7)stage=3
     for(const p of players)if(p.respawnAt&&time>=p.respawnAt)revive(p)
     sky.advance(time,strike)
     if(phase==='over')return
@@ -857,10 +906,11 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
   }
   function snapshot({includeCover=true}={}) {
     return {
-      phase,time:cents(time),winner,teams,winnerTeam,
+      phase,time:cents(time),winner,teams,winnerTeam,stage,
+      smokes:smokes.map(s=>({...s})),
       players:players.map(p=>({
-        slot:p.slot,team:p.team,bot:p.bot,x:cents(p.x),y:cents(p.y),z:cents(p.z),a:precision(p.a),face:precision(p.face),
-        level:p.fall?'fall':p.y<-.15?'tunnel':p.y>1?'roof':buildingAt(p.x,p.z)?'inside':'street',
+        ...status(p,time),slot:p.slot,team:p.team,bot:p.bot,x:cents(p.x),y:cents(p.y),z:cents(p.z),a:precision(p.a),face:precision(p.face),
+        jumping:!!p.hop,level:p.hop?'street':p.fall?'fall':p.y<-.15?'tunnel':p.y>1?'roof':buildingAt(p.x,p.z)?'inside':'street',
         lift:!!(p.alive&&!p.car&&!p.ride&&!p.fall&&liftAt(p.x,p.z)),riding:p.ride?cents(p.ride.until-time):0,
         ammo:p.ammo,reserve:p.reserve,capacity:capacity(p),reload:cents(max(0,p.refill-time)),
         aim:aiming(p),pitch:p.alive&&currentInput(p)?cents(p.pitch):0,pan:p.alive&&currentInput(p)?cents(p.pan):0,

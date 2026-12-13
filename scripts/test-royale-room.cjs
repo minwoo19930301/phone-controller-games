@@ -335,6 +335,17 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
   const restoredMap = await currentMap;
   assert.deepEqual(restoredMap.loot, after.loot);
   assert.deepEqual(restoredMap.cover, map.cover);
+  // Room ownership and slot assignment remain authoritative after reconnection.
+  arena(replacement,'skill',{slot:9});
+  arena(phones[0],'power',{slot:8,item:'life'});
+  const activated=until(phones[1],'arena:state',f=>seat(f,1).skillLeft>0);
+  arena(phones[0],'skill',{slot:8,avatar:7});
+  const skillFrame=await activated;
+  assert.equal(seat(skillFrame,1).avatar,13);
+  assert.equal(seat(skillFrame,1).sight,0);
+  assert.equal(seat(skillFrame,1).respawns,1);
+  assert.ok(skillFrame.players.every(p=>p.slot===1||p.cooldown===0));
+  assert.ok(skillFrame.effects.some(e=>e.type==='skill'&&e.ability==='flamingo'&&e.slot===1));
   assert.equal(host.lastState.phase,'playing');
   const readyAgain = until(replacement,'arena:roster',r=>r.loaded.includes(0));
   arena(replacement,'loaded');

@@ -14,6 +14,8 @@ import {makeVehicle,riderPose} from './vehicles.js'
 import {hitWall,ceilingY,floorY} from './levels.mjs'
 import {footHeading,viewYaw} from '/play/seoul/motion.mjs'
 import {props} from './props.js'
+import {createPowerVisuals} from './power-visuals.js'
+import {SKILLS,canSpot} from './powers.mjs'
 import {smooth} from './render-motion.mjs'
 import {viewport} from './viewport.js'
 import {loadRelics} from './relics.js'
@@ -111,6 +113,7 @@ export async function createView(progress){
  scene.add(sunLamp,sunLamp.target)
  let broadcast,wasLive=false
  const mobile=matchMedia('(pointer:coarse)').matches
+ const powers=createPowerVisuals(scene,cast,mobile),shadowCasters=[]
  let lastRound,elapsed=0,phase=0,minute=-1,ratio=0,rows=0,active=false
  function changeLight(mode,reflect=true){
   const sun=w.sky.set(mode)
@@ -141,8 +144,13 @@ export async function createView(progress){
    const yaw=viewYaw(p,undefined,offset),sn=Math.sin(yaw),cs=Math.cos(yaw)
    const base=p.y??0,spec=vehicleSpec(vehicles[car])
    const height=car?spec.height:0
-   const angle=pitch-(car?.114:aiming?0:close?.024:wide?.255:.14)
-   const orbit=wide?6.65:mobile?3.54:4.02
+   // Ease into a raised chase shot. The same collision ray keeps the
+   // higher lens underneath intact roofs and behind the current room wall.
+   const skill=SKILLS[p.avatar]
+   const lift=!car&&!close&&skill?.id==='giraffe'&&p.skillLeft>0?
+    T.MathUtils.smoothstep(Math.min(p.skillLeft,skill.duration-p.skillLeft),0,.42):0
+   const angle=clamp(pitch-(car?.114:aiming?0:close?.024:wide?.255:.14)-lift*.57,-1.28,1.28)
+   const orbit=(wide?6.65:mobile?3.54:4.02)+lift*4.1
    const pivot=car?height*.77:mobile&&!wide?1.01:1.34
    const range=car?(close?.19:wide?11:5.15+spec.length):(close?.12:orbit*Math.cos(angle))
    const y=car?(close?clamp(height*.79,1.4,1.85):wide?5.8:height+1.47):(close?aiming?1.38:1.6:Math.max(.28,pivot-orbit*Math.sin(angle)))
@@ -219,6 +227,7 @@ export async function createView(progress){
     if(tip)origins.set(id,tip)
    }
   }
+  powers.frame(packet,people,elapsed,cut)
   w.plaza(elapsed);abandoned.update(elapsed,w.sky.sun.intensity)
   const first=packet?people.get(cells[0]?.slot)||data.players[0]:lobby.players[0]||opening
   if(live)broadcast??=createBroadcast(r)
@@ -234,7 +243,9 @@ export async function createView(progress){
    const eye=roaming?c.position:high?studio:packet?people.get(slot)||first:first
    const aiming=!!(packet&&!high&&!roaming&&!overhead&&!eye.car&&eye.gear&&eye.alive&&
     (mode==='solo'?localAim:eye.aim))
-   const pov=entry||aiming?1:multiple||high||roaming?0:view
+   const viewer=packet&&!high&&!roaming&&!overhead?eye:null
+   const raised=viewer?.skillLeft>0&&SKILLS[viewer.avatar]?.id==='giraffe'
+   const pov=entry||aiming?1:multiple||high||roaming||raised?0:view
    if(!high&&!roaming){
     c.aspect=width/height
     const local=mode==='solo'||entry&&data.keyboard&&slot===1
@@ -257,13 +268,20 @@ export async function createView(progress){
     r.setScissor(x,viewport.height-y-height,width,height);r.setViewport(x,viewport.height-y-height,width,height)
    }
    for(const [model,range] of w.landmarks)model.visible=high||overhead||roaming||dist(eye,model.position)<(entry||multiple?Math.min(220,range):range)
+   const visible=powers.prepare(viewer,c,pov===1,high?studio:null)
    for(const a of data.players){
     const p=people.get(a.slot),d=dist(eye,p),obj=drivers[a.slot]
     const own=a.slot===slot&&!overhead&&!high&&!roaming&&active
     const featured=high&&studio.visible.has(a.slot)
     obj.root.scale.setScalar(featured?studio.scales.get(a.slot):1)
     obj.locator.visible=featured&&!p.car
-    obj.root.visible=p.alive&&(high||overhead||roaming||d<(!scoped&&(multiple||entry)?65:140))&&!(own&&pov===1)
+    obj.root.visible=(!active||visible.has(a.slot))&&p.alive&&(high||overhead||roaming||d<(!scoped&&(multiple||entry)?65:140))&&!(own&&pov===1)
+    // A split-screen frame shares its first sun shadow map. Do not bake
+    // somebody's silhouette into another feed when they cannot be seen.
+    if(obj.root.visible&&(live||multiple)&&r.shadowMap.needsUpdate&&
+       (p.cloaked||packet?.smokes?.length&&data.players.some(q=>!canSpot(q,p,packet.smokes)))){
+     obj.root.traverseVisible(m=>{if(m.castShadow){m.castShadow=false;shadowCasters.push(m)}})
+    }
     const range=c.position.distanceTo(obj.root.position)
     obj.flag.visible=active&&mode!=='solo'&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
     const size=clamp(range*(mobile?.176:.113),1.07,overhead?42:54)
@@ -290,6 +308,9 @@ export async function createView(progress){
    r.render(scene,c)
    if(held)grip.draw(r)
    scene.fog.density=haze
+   for(const m of shadowCasters)m.castShadow=true
+   shadowCasters.length=0
+   powers.restore()
   }
   for(const cell of cells)paint(cell)
   if(live){

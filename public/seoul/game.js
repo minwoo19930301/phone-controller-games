@@ -3,7 +3,7 @@ import {viewport,syncViewport} from './viewport.js'
 import {hoodNames} from './hoods.js'
 import {mount,$,colors} from './shell.js'
 import {createView} from './view.js'
-import {teamLobby,tint,createPlayerOverlay,layout,say,radar,update,scoreboard,name,toast} from './hud.js'
+import {showSkill,teamLobby,tint,createPlayerOverlay,layout,say,radar,update,scoreboard,name,toast} from './hud.js'
 import {controls} from '/play/seoul/controller.js'
 import {viewYaw} from '/play/seoul/motion.mjs'
 import {loadingScreen} from '/play/seoul/entry.js'
@@ -54,7 +54,7 @@ function dispatch(data,volatile=false){
 }
 // Touch browsers can defer activation until release. A display must also
 // unlock on keyboard start or a click after rejoining a match.
-const tagTone=(type,hit)=>{if(phone)sound.cue(type,hit)}
+const tagTone=(type,hit,ability)=>{if(phone)sound.cue(type,hit,ability)}
 for(const event of ['pointerdown','pointerup','click','keydown'])addEventListener(event,sound.unlock,{passive:true})
 addEventListener('pcg-sound-change',e=>{if(e.detail)sound.unlock()})
 function connection(title,reason='',form=false){
@@ -149,6 +149,7 @@ function refreshLobby(){
   $('ready').setAttribute('aria-pressed',String(locked))
   say($('ready'),locked?'준비 취소':'준비하기')
   say($('hoodName'),hoodNames[selected])
+  if(ready&&seat&&personalAvatar!==null)showSkill(selected)
   say($('hoodIndex'),locked?'✓  준비 완료':'내 캐릭터  '+String(selected+1).padStart(2,'0')+' / '+hoodNames.length)
   say($('joinInfo'),locked?'메인 화면에서 경기를 시작하면 입장해요.':'준비하면 메인 화면에 내 캐릭터가 나타나요.')
  }else{

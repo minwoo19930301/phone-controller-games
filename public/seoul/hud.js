@@ -4,7 +4,8 @@ import {BUILDINGS,buildingAt} from './levels.mjs'
 import {WARNING_SECONDS} from './skyfall.mjs'
 import {viewport} from './viewport.js'
 import {makeCover} from './ruin-layout.mjs'
-import {colors,$,icon,gear} from './shell.js'
+import {colors,$,icon,gear,glyph} from './shell.js'
+import {SKILLS,ITEMS,isItem,canSpot,showsOnMap} from './powers.mjs'
 import {dist,clamp,wrap,vehicleSpec} from './drive.mjs'
 
 export const say=(el,value)=>{const str=String(value);if(el.textContent!==str)el.textContent=str}
@@ -17,6 +18,61 @@ export const floorLabel=p=>p.riding>0?'층 이동':floors[floorOf(p)]
 const sameLevel=(p,q)=>Math.abs((p.y||0)-(q.y||0))<1.25
 const range=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z,(p.y||0)-(q.y||0))
 const guidanceDistance=28
+export function showSkill(avatar){
+ const panel=$('skillPreview')
+ if(!panel)return
+ const skill=SKILLS[avatar]
+ panel.hidden=!skill
+ if(!skill||panel.dataset.animal===skill.id)return
+ panel.dataset.animal=skill.id
+ panel.style.setProperty('--ability',skill.color)
+ $('skillIcon').innerHTML=glyph(skill.icon)
+ say($('skillName'),skill.name)
+ say($('skillTiming'),'재사용 '+skill.cooldown+'초')
+ say($('skillDescription'),skill.description)
+}
+const stages=['','탐색','재보급','폭격']
+function stageNotice(s){
+ const stage=$('stage'),n=s.stage||1
+ if(stage.dataset.round===String(s.round)&&Number(stage.dataset.index)===n)return
+ if(stage.dataset.round===String(s.round)&&!s.wait){
+  if(n===2)toast('2단계  ·  특수 아이템 4종 재보급')
+  if(n===3)toast('3단계  ·  폭격 시작')
+ }
+ stage.dataset.round=s.round;stage.dataset.index=n
+ say(stage,n+'단계 '+stages[n])
+}
+// Each slot keeps its own clock. A newly collected item can wait in the
+// right-hand slot while the previous effect is still counting down.
+function abilityButton(button,ability,blocked,remaining,active){
+ const name=ability?.name||'아이템'
+ if(button.dataset.name!==name){
+  button.dataset.name=name
+  button.style.setProperty('--ability',ability?.color||'#d0e5ec')
+  button.querySelector('i').innerHTML=ability?glyph(ability.icon):icon('empty')
+  say(button.querySelector('span'),name)
+  button.title=ability?ability.name+' · '+ability.description:'특수 아이템을 주우면 사용할 수 있어요'
+ }
+ const disabled=!!blocked||!ability||remaining>0
+ if(button.disabled!==disabled)button.disabled=disabled
+ button.classList.toggle('empty',!ability)
+ button.classList.toggle('cooling',remaining>0)
+ button.classList.toggle('running',!!active)
+ say(button.querySelector('b'),remaining>0?Math.ceil(remaining)+'초':'')
+ const badge=button.querySelector('small')
+ badge.hidden=!active
+ say(badge,active)
+}
+function abilities(p,s){
+ const skill=SKILLS[p.avatar],active=p.buffLeft>0&&ITEMS[p.buff]
+ const blocked=!!s.wait||!!p.car||p.jumping||p.riding>0||p.level==='fall'||(skill?.id==='rabbit'&&p.skillLeft>0)
+ const left=p.skillLeft>0?Math.ceil(p.skillLeft)+'초':''
+ const buff=active?(p.item?active.name:'효과')+' '+Math.ceil(p.buffLeft)+'초':''
+ abilityButton($('skill'),skill,blocked,p.cooldown,left?'발동 '+left:'')
+ const power=$('power')
+ abilityButton(power,ITEMS[p.item]||active,blocked||!p.item||!!active||p.item==='life'&&p.bonusLife,0,buff)
+ if(active)power.style.setProperty('--effect',active.color)
+}
 export function teamLobby(roster,slot){
  const {teams,teamBySlot={}}=roster
  const own=teamBySlot[slot],badge=$('teamBadge')
@@ -144,10 +200,28 @@ export function radar(plan){
  }
  const ctx=$('map').getContext('2d')
  return (p,s,items,watch)=>{
-  const d=p.car?1.03:1.56
+  const d=p.car?1.03:p.radar>0?Math.min(1.56,160/p.radar):1.56
   ctx.fillStyle='#142931';ctx.fillRect(0,0,360,360)
   ctx.save();ctx.translate(180,180);ctx.scale(d,d);ctx.translate(-p.x,-p.z)
   ctx.drawImage(atlas,-380,-160,760,995)
+  const clouds=s.smokes||[]
+  for(const cloud of clouds){
+   ctx.beginPath();ctx.arc(cloud.x,cloud.z,cloud.r,0,Math.PI*2)
+   ctx.fillStyle='#cfdeff80';ctx.fill()
+   ctx.strokeStyle='#dbe7ffbd';ctx.lineWidth=2/d;ctx.stroke()
+  }
+  if(p.radar>0){
+   ctx.beginPath();ctx.arc(p.x,p.z,p.radar,0,Math.PI*2)
+   ctx.fillStyle='#3efcd524';ctx.fill()
+   ctx.strokeStyle='#79ffe4bd';ctx.lineWidth=4/d;ctx.stroke()
+   ctx.beginPath();ctx.arc(p.x,p.z,p.radar*(s.time%1.6)/1.6,0,Math.PI*2)
+   ctx.strokeStyle='#79ffe483';ctx.lineWidth=2/d;ctx.stroke()
+  }
+  if(p.sight>0){
+   const a=p.a-Math.PI/2,arc=Math.acos(.46)
+   ctx.beginPath();ctx.moveTo(p.x,p.z);ctx.arc(p.x,p.z,p.sight,a-arc,a+arc)
+   ctx.closePath();ctx.fillStyle='#d1adff50';ctx.fill()
+  }
   function circle(o,r,col){
    ctx.beginPath();ctx.arc(o.x,o.z,r/d,0,Math.PI*2)
    ctx.fillStyle=col;ctx.fill();ctx.lineWidth=2/d;ctx.strokeStyle='#000a';ctx.stroke()
@@ -184,7 +258,7 @@ export function radar(plan){
   }
   for(const item of items.loot){
    if(!watch&&range(p,item)>guidanceDistance)continue
-   marker(item,gear[item.type]?.[1]||'#fff',item.type==='ammo'?7:5.8)
+   marker(item,gear[item.type]?.[1]||'#fff',isItem(item.type)?9:item.type==='ammo'?7:5.8)
   }
   for(const car of s.cars)if(!car.driver&&car.hp!==0){
    if(!sameLevel(p,car)){marker(car,'#eef5ff',7);continue}
@@ -192,11 +266,14 @@ export function radar(plan){
   }
   for(const other of s.players)if(other.alive&&other.slot!==p.slot){
    const ally=p.team&&p.team===other.team
-   if(watch||ally||dist(p,other)<25)marker(other,tint(other),ally?12:9)
+   if(showsOnMap(p,other,clouds)||watch&&canSpot(p,other,clouds)){
+    marker(other,tint(other),ally?12:p.radar>0?13:9)
+   }
   }
   ctx.translate(p.x,p.z);ctx.rotate(p.a);ctx.scale(1/d,1/d)
   ctx.lineWidth=2;ctx.strokeStyle='#03141c'
-  ctx.fillStyle=sides[p.team]||'#f6ffad';ctx.beginPath();ctx.moveTo(0,-21);ctx.lineTo(14,15);ctx.lineTo(0,9);ctx.lineTo(-14,15);ctx.closePath();ctx.fill();ctx.stroke()
+  if(p.cloaked){ctx.strokeStyle='#eedfff';ctx.lineWidth=4}
+  ctx.fillStyle=p.cloaked?'#b881f48c':sides[p.team]||'#f6ffad';ctx.beginPath();ctx.moveTo(0,-21);ctx.lineTo(14,15);ctx.lineTo(0,9);ctx.lineTo(-14,15);ctx.closePath();ctx.fill();ctx.stroke()
   ctx.restore()
   ctx.font='800 22px sans-serif';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.fillText('N',180,29)
  }
@@ -242,6 +319,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   }
  }
  say($('timer'),time(s.time))
+ stageNotice(s)
  say($('field'),s.players.length===1?'연습':mode==='grid'?'모든 시점':mode==='drone'?'전경':mode==='free'?'자유 시점':playing?'광화문':'중계')
  if(s.wait!==lastBadge&&s.wait>0)tagTone('wait')
  lastBadge=s.wait
@@ -249,6 +327,8 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  $('cross').hidden=hide||!playing||!!p.car||!!s.wait
  $('keys').hidden=!playing||hasTouch
  $('controls').hidden=!playing||!hasTouch
+ $('abilities').hidden=!playing
+ if(playing)abilities(p,s)
  $('watch').hidden=!watching||hide||!p.alive
  if(watching)say($('watch').querySelector('span'),'관전 중  ·  '+name(p))
  if(!hide&&!waiting){
@@ -262,7 +342,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   if(!reserve.hidden){
    reserve.classList.toggle('protected',p.protected>0)
    reserve.classList.toggle('spent',!p.respawns&&!(p.protected>0))
-   say(reserve,p.protected>0?'보호 '+Math.ceil(p.protected)+'초':p.respawns?'부활 1회':'마지막 생명')
+   say(reserve,p.protected>0?'보호 '+Math.ceil(p.protected)+'초':p.respawns?'부활 '+p.respawns+'회':'마지막 생명')
   }
   $('shield').hidden=!p.shield
   $('shield').style.width=clamp(100*p.shield/50,0,100)+'%'
@@ -299,6 +379,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  let instruction=''
  if(playing&&!s.wait){
   const nearby=data.loot.filter(o=>sameLevel(p,o)&&
+   !(isItem(o.type)&&(p.item||o.type==='life'&&p.bonusLife))&&
    !(o.type==='ammo'&&(!p.gear||p.reserve>=p.capacity*3))&&
    !(o.type==='heal'&&p.heals>=3)&&!(o.type==='shield'&&p.shield>=50)&&
    !(o.type===p.gear&&p.ammo+p.reserve>=o.ammo+o.reserve))
@@ -368,8 +449,13 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
    while($('feed').childElementCount>4)$('feed').lastChild.remove()
   }
   if(e.slot===p.slot){
+   if(playing&&(e.type==='skill'||e.type==='power')){
+    const ability=e.type==='power'?ITEMS[e.ability]:SKILLS.find(q=>q.id===e.ability)
+    if(ability)toast(ability.name+'  ·  '+(e.ability==='life'?'부활 기회 +1':ability.description),1550)
+   }
    const msg={heal:'HP 회복',shield:'보호막 획득',car:p.car?'탈것 탑승':'하차',take:'아이템 획득',lift:floorLabel(p)+' 도착',fall:'낙하 피해  −'+e.damage+' HP'}
-   if(!hide&&msg[e.type])toast(msg[e.type],950)
+   if(!hide&&e.type==='take'&&isItem(e.item))toast(ITEMS[e.item].name+' 획득  ·  '+(hasTouch?'아이템 버튼으로 사용':'T 키로 사용'),1400)
+   else if(!hide&&msg[e.type])toast(msg[e.type],950)
    if(e.target&&e.target!==p.slot||e.car&&GEAR[e.type])hitUntil=now+170
    // A burst or arc can tag multiple players with a single cast.
    if(!hide&&e.headshot)toast('헤드샷!',850)
@@ -383,7 +469,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
     const delay=(GEAR[e.type]?.delay??.3)*1000
     ring?.animate([{opacity:1,transform:'scale(.8)'},{opacity:0,transform:'scale(1.23)'}],delay)
    }
-   tagTone(e.type,!!(e.target||e.car))
+   tagTone(e.type,!!(e.target||e.car),e.ability)
   }
  }
  if(now>expires)say($('toast'),'')

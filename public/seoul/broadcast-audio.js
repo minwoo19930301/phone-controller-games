@@ -161,6 +161,25 @@ function mix(ctx,noise){
   const pan=side(e.x),type=e.type
   if(GEAR[type]){
    impact(type,{time:t,level,pan,hit:!!(e.target||e.car)})
+  }else if(type==='skill'||type==='power'){
+   const key=e.ability
+   if(['bear','tiger','turtle'].includes(key)){
+    air(t,490,.53,.65*level,pan,.014,83)
+    note(t,137,45,.41,.24*level,pan,'triangle')
+    if(key==='turtle')metal(t+.025,190,pan,.42*level)
+   }else if(['owl','dog','scan','giraffe'].includes(key)){
+    const f=key==='owl'?370:493
+    for(const delay of [0,.155]){
+     note(t+delay,f,f*.82,.45,.105*level,pan,'sine',.05)
+     air(t+delay,f*2,.42,.19*level,pan,.038,f)
+    }
+   }else if(['panda','life','flamingo'].includes(key)){
+    for(const [i,n] of [50,57,62].entries())note(t+i*.084,hz(n),hz(n),.81,.088*level,pan,'triangle',.05)
+   }else{
+    const fade=['fox','cloak','smoke'].includes(key)
+    air(t,fade?1250:310,fade?1.16:.43,.58*level,-pan,.055,fade?142:1720)
+    air(t+.064,285,.64,.42*level,pan,.036,90)
+   }
   }else if(type==='strike'){
    const weight=e.building?1.25:1
    air(t,920,.26,.64*level,pan,.008,140)
@@ -281,12 +300,12 @@ function output(){
 // A phone only plays the accepted events for its player.
 export function createPlayerAudio(){
  const {unlock,quiet,current}=output()
- function cue(type,hit=false){
+ function cue(type,hit=false,ability){
   const stage=current()
   if(!stage)return
   if(type==='wait'||type==='go')stage.count(stage.now,type==='wait'?2:0)
   else if(type==='win')stage.win(stage.now)
-  else stage.effect({type,x:10,target:hit},stage.now,.85)
+  else stage.effect({type,x:10,target:hit,ability},stage.now,.85)
  }
  return {unlock,cue,lobby:quiet}
 }

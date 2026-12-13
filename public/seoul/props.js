@@ -2,6 +2,8 @@ import {aerial} from './aerial.js'
 import * as T from 'three'
 import {makeRelic} from './relics.js'
 import {gear} from './shell.js'
+import {isItem} from './powers.mjs'
+import {powerModel,posePower} from './power-pickups.js'
 import {GEAR} from './arena.mjs'
 
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
@@ -13,8 +15,20 @@ export function glyph(type,color){
  const c=document.createElement('canvas');c.width=c.height=160
  const g=c.getContext('2d')
  g.translate(80,80)
- g.fillStyle='#061718';g.beginPath();g.arc(0,0,72,0,Math.PI*2);g.fill()
- g.lineWidth=6;g.strokeStyle=color;g.stroke()
+ const special=isItem(type)
+ g.fillStyle=special?'#13162a':'#061718';g.beginPath()
+ if(special){
+  for(let i=0;i<6;i++)g.lineTo(75*sin(i*PI/3),75*cos(i*PI/3))
+  g.closePath()
+ }else g.arc(0,0,72,0,Math.PI*2)
+ g.fill();g.lineWidth=special?8:6;g.strokeStyle=color;g.stroke()
+ if(special){
+  g.lineWidth=4;g.strokeStyle='#ffdf89'
+  for(const side of [-1,1]){
+   g.beginPath();g.moveTo(-19,side*62);g.lineTo(0,side*73);g.lineTo(19,side*62);g.stroke()
+  }
+  g.strokeStyle=color
+ }
  g.lineCap=g.lineJoin='round';g.lineWidth=2;g.scale(4.3,4.3);g.translate(-12,-12)
  g.stroke(new Path2D(gear[type][2]))
  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace
@@ -42,6 +56,13 @@ function cases(scene){
   for(const mesh of batches.values())mesh.count=0
   for(const {x,y=0,z,type} of loot){
    const color=gear[type][1]
+   if(isItem(type)){
+    // A low diamond-shaped seal replaces the ordinary rectangular case.
+    boxAt(dark,0x171c30,x,y+.116,z,.71,.14,.71,PI/4)
+    boxAt(lit,color,x,y+.176,z,.725,.048,.725,PI/4)
+    boxAt(dark,0x253048,x,y+.212,z,.61,.054,.61,PI/4)
+    continue
+   }
    boxAt(wall,type==='heal'?0xbbe1ce:type==='ammo'?0x9f672b:0x27343e,x,y+.233,z,.78,.38,.56)
    boxAt(dark,0x17272d,x,y+.39,z,.81,.11,.59)
    boxAt(lit,color,x,y+.33,z,.83,.059,.60)
@@ -498,6 +519,16 @@ function animate(scene){
      glow(x,y+lift,z,1.52,col,.62*intensity)
     }
    }
+   if(isItem(type)){
+    const a=id+age*1.17
+    for(let i=0;i<3;i++){
+     const angle=a+i*TAU/3,h=frac(q+i/3)
+     shard(x+.38*cos(angle),y+.29+h*.94,z+.38*sin(angle),.032,.079,angle,col,sin(PI*h))
+    }
+    hoop(x,y+.25,z,.262+q*.34,col,.84*(1-q))
+    glow(x,y+1,z,1.52,col,.34)
+    continue
+   }
    fx.field(matrix(x,y+.97,z,1,.98,1),col,.45)
    hoop(x,y+.48,z,.238,col,.91)
    hoop(x,y+.105,z,.513+q*.31,col,.86*(1-q))
@@ -508,6 +539,7 @@ function animate(scene){
  return {step,reset}
 }
 function miniature(type){
+ if(isItem(type))return powerModel(type,colors[type])
  const preview=new T.Group()
  if(type==='ammo'){
   // Floating energy stack with three illuminated cells.
@@ -565,7 +597,7 @@ export function props(scene){
     if(!models.has(type))models.set(type,miniature(type))
     const marker=new T.Sprite(icons[type]),preview=models.get(type).clone()
     marker.renderOrder=5
-    item={id,x,z,type,marker,preview}
+    item={id,x,z,type,marker,preview,power:isItem(type)}
     scene.add(marker,preview);drops.set(id,item)
    }
    item.x=x;item.y=y;item.z=z;item.born=born
@@ -575,19 +607,20 @@ export function props(scene){
   // Re-evaluate for each split-screen camera. Distant drops use a single glyph.
   for(const item of drops.values()){
    const {marker,preview,id}=item,d=Math.hypot(x-item.x,z-item.z)
-   const reward=item.born!=null
-   preview.visible=d<(reward?36:22)&&!overview
-   marker.visible=reward&&item.life<3&&overview?d<155:d<(reward?84:72)&&!overview
+   const reward=item.born!=null,power=item.power
+   preview.visible=d<(reward?36:power?29:22)&&!overview
+   marker.visible=reward&&item.life<3&&overview?d<155:d<(power?92:reward?84:72)&&!overview
    if(!marker.visible)continue
    const lift=reward?Math.sin(Math.min(1,item.life/.78)*PI)*1.07+.28:0
    const bob=lift+sin(t*2.35+id)*.068
-   marker.position.set(item.x,item.y+1.72+bob,item.z)
-   marker.scale.setScalar(overview?4.6:Math.max(reward?.6:.47,.029*d))
+   marker.position.set(item.x,item.y+(power?1.91:1.72)+bob,item.z)
+   marker.scale.setScalar(overview?4.6:power?Math.max(.64,.041*d):Math.max(reward?.6:.47,.029*d))
    if(preview.visible){
     preview.position.set(item.x,item.y+1.02+bob,item.z)
     const support=!GEAR[item.type]
     const yaw=support?Math.atan2(x-item.x,z-item.z)+.52*sin(t*1.32+id):t*1.32+id
     preview.rotation.set(.13*sin(t+id),yaw,.09*cos(t*1.2))
+    if(power)posePower(preview,item.type,t+id)
    }
   }
  }

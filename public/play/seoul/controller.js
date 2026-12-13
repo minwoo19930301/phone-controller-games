@@ -137,6 +137,15 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   swipe(e,begin)
  },()=>{fire=false;$('fire').classList.remove('pressed');push(true)})
  for(const id of ['take','heal','car','reload','lift'])$(id).onclick=()=>{if(canPlay())dispatch({type:id})}
+ function ability(id){
+  if(!canPlay()||$(id).disabled||$('abilities').hidden)return
+  dispatch({type:id})
+ }
+ for(const id of ['skill','power']){
+  // Start immediately, including when the other thumb is running or turning.
+  bind(id,(_,begin)=>{if(begin)ability(id)},()=>{})
+  $(id).onclick=e=>{if(!e.detail)ability(id)}
+ }
  $('cam').onclick=()=>{if(canPlay()){setAim(false);view();push(true)}}
  const keys={KeyF:'car',KeyE:'take',KeyH:'heal',KeyG:'drop',KeyR:'reload',KeyV:'lift'}
  addEventListener('keydown',e=>{
@@ -158,6 +167,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
    return
   }
   if(e.code==='KeyQ'){toggleAim();return}
+  if(e.code==='KeyX'||e.code==='KeyT'){ability(e.code==='KeyX'?'skill':'power');return}
   if(e.code==='KeyC'){setAim(false);view()}
   if(keys[e.code])dispatch({type:keys[e.code]})
   if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()

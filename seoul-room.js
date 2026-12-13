@@ -1,7 +1,7 @@
 // Only the server advances a match. A phone may submit controls for its own
 // reserved slot, never positions, hits, health, gear, or someone else's input.
 const plan = require('./public/seoul/plan.json');
-const actions = new Set(['car','heal','take','drop','reload','lift']);
+const actions = new Set(['car','heal','take','drop','reload','lift','skill','power']);
 const axis = v => typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
 const warmup = 3;
 const avatarCount = 14;
@@ -39,7 +39,6 @@ function arenaRoom(room, io, onPhase) {
   }
   function publish(full = false) {
     const {cover, loot, ...data} = sim.snapshot({includeCover:full});
-    for (const player of data.players) player.avatar = avatars[player.slot - 1];
     const key = JSON.stringify(loot);
     if (full || key !== lootKey) {
       staticMap = {round, cover:cover ?? staticMap.cover, loot};
@@ -89,7 +88,7 @@ function arenaRoom(room, io, onPhase) {
     }
     const {createArena} = require('./public/seoul/arena.mjs');
     keyboard = !present.length;
-    sim = createArena(plan, keyboard ? [1] : present, { bots, teams, seed:Math.floor(Math.random()*2147483647) });
+    sim = createArena(plan, keyboard ? [1] : present, { bots, teams, avatars, seed:Math.floor(Math.random()*2147483647) });
     round++;
     ready.clear();
     onPhase('playing');
@@ -190,7 +189,8 @@ function arenaRoom(room, io, onPhase) {
         walk:!!data.walk, brake:!!data.brake, run:!!data.run, aim:!!data.aim, fire:!!data.fire
       });
     } else if (actions.has(data.type)) {
-      sim.action(slot,data.type);
+      const message = sim.action(slot,data.type);
+      if (message) socket.emit('arena:notice', message);
     }
   }
   return {handle,join,leave,stop};

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {hoodNames} from './hoods.js'
+import {SKILLS,ITEMS} from './powers.mjs'
 import {colors,$,gear,icon} from './shell.js'
 import {carFor,healthPercent,healthColor,name,tint,floorLabel} from './hud.js'
 import {placeBalloons} from './balloons.mjs'
@@ -66,10 +67,15 @@ function activity(p,data,entry){
  for(const e of data.effects)if(e.slot===p.slot)recent=e
  if(recent&&entry.id!==recent.id){
   entry.id=recent.id
-  entry.label=recent.headshot?'헤드샷!':({lift:'도착',fall:'착지',shield:'보호막 획득',heal:'HP 회복',car:p.car?'승차':'하차',take:'아이템 획득',down:'KO'})[recent.type]||(gear[recent.type]&&gear[recent.type][0]+' 발동')
+  const ability=recent.type==='skill'?SKILLS.find(k=>k.id===recent.ability):recent.type==='power'?ITEMS[recent.ability]:null
+  entry.label=ability?ability.name:recent.headshot?'헤드샷!':({lift:'도착',fall:'착지',shield:'보호막 획득',heal:'HP 회복',car:p.car?'승차':'하차',take:'아이템 획득',down:'KO'})[recent.type]||(gear[recent.type]&&gear[recent.type][0]+' 발동')
   entry.expires=recent.time+.8
  }
  if(entry.expires>data.time&&entry.label)return entry.label
+ if(p.cloaked)return '은신 중'
+ if(p.sight>0)return '밤눈'
+ if(p.skillLeft>0&&SKILLS[p.avatar])return SKILLS[p.avatar].name
+ if(p.buffLeft>0&&ITEMS[p.buff])return ITEMS[p.buff].name
  if(p.riding>0)return '층 이동'
  if(p.reload>0)return '충전 중'
  if(p.level==='fall')return '낙하'
