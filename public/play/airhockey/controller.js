@@ -605,10 +605,10 @@ import { t, mountSwitcher } from '/common/i18n.js';
     const need = st ? st.need : 0;
     if (readyPressed) {
       $('goT').textContent = t('준비 완료 ✓');
-      $('goS').textContent = need > 1 ? t('다른 사람 기다리는 중 · {n}/{need}', { n, need }) : t('곧 시작해요');
+      $('goS').textContent = n < need ? t('다른 사람 기다리는 중 · {n}/{need}', { n, need }) : t('큰 화면에서 시작해요');
     } else {
-      $('goT').textContent = t(over ? '다시 하기' : '준비');
-      $('goS').textContent = need > 1 ? t('모두 준비하면 시작 · 지금 {n}/{need}', { n, need }) : t('누르면 바로 시작해요');
+      $('goT').textContent = t(over ? '다시 준비' : '준비');
+      $('goS').textContent = need > 1 ? t('큰 화면에서 시작 · {n}/{need}', { n, need }) : t('큰 화면에서 시작해요');
     }
     // 누가 준비했는지(폰에도 보여 줍니다). 이 줄이 보이면 ready.js 의 아래 띠는 겹치니 숨깁니다.
     const ro = $('roster');
@@ -680,7 +680,7 @@ import { t, mountSwitcher } from '/common/i18n.js';
     } else {
       $('waitT').textContent = t('대기실');
       $('waitT').className = 'big';
-      $('waitB').textContent = t('모두 준비를 누르면 시작해요.');
+      $('waitB').textContent = t('큰 화면에서 시작해요');
       if (p) {
         ws.classList.remove('hidden');
         document.documentElement.style.setProperty('--t', p.teamColor || me.color);
@@ -876,7 +876,7 @@ import { t, mountSwitcher } from '/common/i18n.js';
     audio();
     haptics.unlock();
     if (readyPressed) {
-      goNote(t('모두 준비하면 바로 시작해요'));
+      goNote(t('큰 화면에서 시작해요'));
       return;
     }
     if (!send('start_game', {})) {

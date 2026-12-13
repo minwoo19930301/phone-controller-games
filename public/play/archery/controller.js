@@ -599,18 +599,18 @@ function showWait(info) {
       $('waitT').textContent = '경기 종료';
       $('waitB').textContent = '큰 화면에서 순위를 확인해요.';
     }
-    go.innerHTML = '다시 하기';
+    go.innerHTML = '다시 준비';
   } else if (spectating) {
     $('waitT').textContent = '관전 중';
     $('waitB').textContent = '다음 엔드부터 함께 쏴요.\n자리는 이미 잡혀 있어요.';
     go.style.display = 'none';
   } else {
     $('waitT').textContent = '대기실';
-    $('waitB').textContent = '모두 준비를 누르면 시작해요.';
+    $('waitB').textContent = '큰 화면에서 시작해요';
     go.innerHTML = '준비';
   }
   if (mineReady && phase !== 'playing') {
-    go.innerHTML = '준비 완료 ✓<small>다른 사람을 기다려요</small>';
+    go.innerHTML = '준비 완료 ✓<small>큰 화면에서 시작해요</small>';
     go.disabled = true;
     go.classList.add('waiting', 'ready');
   } else if (phase !== 'playing' && !gotOri && !fallback) {

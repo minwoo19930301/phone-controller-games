@@ -5,6 +5,11 @@ import { register } from '/common/i18n.js';
 
 // [원문, en, ja, zh]
 const ROWS = [
+  ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['폰을 먼저 연결해 주세요. QR을 찍고 참가하기를 누르면 자리가 생겨요.', 'Scan the QR code and tap Join on your phone.', 'スマホでQRコードを読み取り参加を押してください。', '请在手机上扫描二维码并点加入。'],
   ['CO-OP · 1~10인 협동','CO-OP · 1–10 players','CO-OP · 1〜10人','CO-OP · 1–10人'],
   ['드론을 막아내고 광선검 보스를 함께 쓰러뜨리세요. 드론을 세 대 격추할 때마다 팀이 회복해요.','Hold off the drones and defeat the blade boss together. Every three drones restore team health.','ドローンを防ぎ、全員でボスを倒そう。3機撃墜するごとにチームのHPが回復。','抵御无人机，联手击败光剑首领。每击落三架，全队恢复生命值。'],
   ['협동 성공','Mission complete','協力成功','合作成功'],

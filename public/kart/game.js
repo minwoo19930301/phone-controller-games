@@ -26,8 +26,8 @@ const settings=createSettings({game:'kart',keys:false,fields:[
 settings.attach(socket);settings.mount($('setBox'));settings.onChange(()=>push())
 createTutorialBoard({mount:$('tutBox')}).attach(socket)
 mountSwitcher($('langBox'),{reload:true,compact:true})
-$('hint').innerHTML=t('폰에서 <b>준비</b>를 누르면 출발해요')
-$('again').innerHTML=t('폰에서 <b>다시 하기</b>를 누르면 출발해요')
+$('hint').innerHTML=t('폰에서 준비하고 큰 화면에서 시작해요')
+$('again').innerHTML=t('폰에서 준비하고 큰 화면에서 시작해요')
 const send=(event,data,slot)=>{if(socket.connected)socket.emit('d2c',{event,data,slot})}
 function connect(){
  let room=query.get('room')

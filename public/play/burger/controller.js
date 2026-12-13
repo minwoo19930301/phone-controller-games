@@ -393,8 +393,8 @@ function showWait() {
   go.disabled = false; go.classList.remove('ready');
   setText('waitT', over ? t('영업 끝!') : t('대기실'));
   setText('waitB', '');
-  if (mineReady) { go.innerHTML = ''; go.append(t('준비 완료 ✓'), el('small', '', t('다른 사람을 기다려요'))); go.disabled = true; go.classList.add('ready'); }
-  else go.textContent = over ? t('다시 하기') : t('준비');
+  if (mineReady) { go.innerHTML = ''; go.append(t('준비 완료 ✓'), el('small', '', t('큰 화면에서 시작해요'))); go.disabled = true; go.classList.add('ready'); }
+  else go.textContent = over ? t('다시 준비') : t('준비');
   const box = $('waitChips'); box.textContent = '';
   if (roster.length) box.append(chip(t('참가 인원'), t('{n}명', { n: roster.length })));
   box.append(chip(t('조작'), t('끌기')));

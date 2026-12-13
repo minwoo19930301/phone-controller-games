@@ -570,13 +570,13 @@ function paintReady() {
   const others = st ? st.players.filter((s) => s !== (me && me.slot) && !st.ready.includes(s)) : [];
   if (ready) {
     $('goT').textContent = '준비 완료 ✓';
-    $('goS').textContent = others.length ? t('{who} 기다리는 중', { who: others.map((s) => `${s}P`).join('·') }) : t('곧 시작해요');
+    $('goS').textContent = others.length ? t('{who} 기다리는 중', { who: others.map((s) => `${s}P`).join('·') }) : t('큰 화면에서 시작해요');
   } else if (needsMotion) {
     $('goT').textContent = motionPerm === 'checking' ? '동작 센서 확인 중' : '준비';
     $('goS').textContent = '센서가 켜지면 준비할 수 있어요';
   } else {
     $('goT').textContent = '준비';
-    $('goS').textContent = st && st.ready.length ? t('{n}명 준비 · 모두 준비하면 시작', { n: st.ready.length }) : t('모두 준비하면 시작해요');
+    $('goS').textContent = st && st.ready.length ? t('{n}명 준비 · 큰 화면에서 시작', { n: st.ready.length }) : t('큰 화면에서 시작해요');
   }
   // 누가 아직인지
   const players = (st && st.players) || roster.map((p) => p.slot);
@@ -811,7 +811,7 @@ $('btnRecal').addEventListener('click', openCal);
 $('btnGo').addEventListener('click', () => {
   haptics.unlock();
   if (!me || state.phase !== 'select') return;
-  if (iAmReady()) { haptics.tick(); toast('준비 완료 · 다른 사람을 기다려요'); return; }
+  if (iAmReady()) { haptics.tick(); toast('준비 완료 · 큰 화면에서 시작해요'); return; }
   if (inputMode() === 'motion' && !motionLive()) {
     readyMotion(sendReady);
     return;

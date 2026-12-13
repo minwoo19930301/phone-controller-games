@@ -1,4 +1,4 @@
-// 오케스트라 폰 악기 10가지: 화면·감지기·소리·튜토리얼 단계(오르간은 피아노 건반을, 하프는 가로 화면 다섯 줄을 씁니다).
+// 오케스트라 폰 악기 14가지: 화면·감지기·소리·튜토리얼 단계(오르간은 피아노 건반을, 하프는 가로 화면 다섯 줄을 씁니다).
 // 모든 소리는 이 폰 스피커에서 납니다(공용 synth.js). 판정은 큰 화면이 하고, 폰은 동작을 잡자마자 소리·진동을 냅니다.
 //
 // createInstrument(inst, env) → { el, kind, frame(now), tutorial(), destroy(), test }
@@ -6,7 +6,7 @@
 //        dyn(), openMic(voice), debug(text), action(kind, data) }
 //   clock() → { song: 곡 진행 중인지, beat, bpm, live: 판정 중인지 }
 import {
-  INSTRUMENTS, ICONS, targetAt, valvesFor, pitchForValves, valveLabel, FREE_VALVE_NOTE, STRINGS, OPEN_STRING, stringFor,
+  INSTRUMENTS, ICONS, targetAt, valvesFor, pitchForValves, valveLabel, FREE_VALVE_NOTE, FLUTE_NOTES, fluteKeys, flutePitch, stringFor,
   solfa, noteName, patternOf, PATTERNS, DIR_ARROW, DIR_KO, VOICE_FIX, PITCH_TOL, T, harpStrings, HARP_N,
 } from '/orchestra/parts.js';
 import { createFlick, createHarpTracker } from '/orchestra/gesture.js';
@@ -89,6 +89,7 @@ function createDrum(env) {
   const nudge = createNudge(el);
   const drums = env.voice('drums');
   const off = sensors.onMotion((d) => {
+    if (env.active && !env.active()) return;
     const a = Math.hypot(d.lin[0], d.lin[1], d.lin[2]);
     const r = Math.hypot(d.rot[0], d.rot[1], d.rot[2]);
     const s = a + r * 0.01;
@@ -160,7 +161,7 @@ function createDrum(env) {
 
 // ═════════════════════ 캐스터네츠(손목을 탁! 털기 · 빠르게 흔들면 드르륵) ═════════════════════
 // 폰을 쥐고 손목을 탁 털면(회전 속도가 확 튐) 딸깍. 빠르게 흔들면 드르륵. 감지는 /orchestra/gesture.js 의 createFlick.
-// 화면 톡톡은 동작 센서가 없거나 막힌 폰에서만 먹습니다(센서가 있으면 털어 달라고 알려 줌).
+// 손목 동작과 화면 터치를 모두 받습니다.
 function createCastanets(env) {
   const el = div('ins cast', `
     <div class="cast-stage">
@@ -172,7 +173,6 @@ function createCastanets(env) {
     <div class="ins-hint"><b id="castHow">손목을 탁! 털어요</b><span id="castSub">빠르게 흔들면 드르륵</span></div>`);
   const stage = el.querySelector('.cast-stage');
   const cast = env.voice('castanets');
-  const nudge = createNudge(el);
   function anim(roll) {
     stage.classList.remove('clap', 'roll');
     void stage.offsetWidth;
@@ -200,6 +200,7 @@ function createCastanets(env) {
   const noGyro = () => !sawRot && firstMotion && now() - firstMotion > 1500;
   const flick = createFlick({ diff: () => env.diff(), gyro: () => !noGyro() });
   const off = sensors.onMotion((d) => {
+    if (env.active && !env.active()) return;
     if (!firstMotion) firstMotion = now();
     if (!sawRot && (d.rot[0] || d.rot[1] || d.rot[2])) sawRot = true;
     const e = flick.feed(d);
@@ -207,14 +208,13 @@ function createCastanets(env) {
     if (e.type === 'roll') roll(e.t, Math.max(0.6, e.vel));
     else tap(e.vel, e.t);
   });
-  // 화면 톡톡(센서 없는 폰만). 두 손가락을 거의 같이 대면 드르륵.
+  // 두 손가락을 거의 같이 대면 드르륵.
   const tapsOk = () => env.noSensor() || DEBUG || noGyro();
-  function bindPad(pad, always = false) {
+  function bindPad(pad) {
     const active = new Map();
     let lastRoll = -1e9;
     const down = (e) => {
       e.preventDefault();
-      if (!always && !tapsOk()) { nudge('손목을 탁! 털어요', 1600); return; }
       const t = now();
       let two = false;
       for (const [id, t0] of active) if (id !== e.pointerId && t - t0 < 120) two = true;
@@ -265,7 +265,7 @@ function createCastanets(env) {
 }
 
 // ═════════════════════ 피아노(진짜 건반) ═════════════════════
-function mountKeyboard(host, { lo, hi, mini = false, vis: vis0 = 0, onDown, onUp }) {
+function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }) {
   // 흰 건반 경계(C·F)로 넓히고, 최소 1.5옥타브(18반음)를 보장합니다.
   let a = Math.floor(lo), b = Math.ceil(hi);
   while (b - a < 18) { a -= 1; b += 1; }
@@ -288,9 +288,18 @@ function mountKeyboard(host, { lo, hi, mini = false, vis: vis0 = 0, onDown, onUp
     track.appendChild(k);
     keys.set(m, k);
   }
-  let vis = mini ? whites.length : Math.min(whites.length, vis0 || (window.innerWidth > window.innerHeight ? 17 : 10));
+  const horizontal = matchMedia('(orientation: landscape)');
+  const visible = () => mini ? whites.length : Math.min(whites.length, big ? (horizontal.matches ? 12 : 7) : (horizontal.matches ? 17 : 10));
+  let vis = visible();
+  let landscape = horizontal.matches;
   let off = 0, ww = 40, userAt = 0;
   function layout() {
+    if (landscape !== horizontal.matches) {
+      landscape = horizontal.matches;
+      const mid = off + vis / 2;
+      vis = visible();
+      off = mid - vis / 2;
+    }
     const W = view.clientWidth || 360;
     ww = W / vis;
     const bw = ww * 0.6;
@@ -403,8 +412,9 @@ function mountKeyboard(host, { lo, hi, mini = false, vis: vis0 = 0, onDown, onUp
 // 오르간도 같은 건반을 씁니다. 다른 점: 누르고 있는 동안 소리가 이어지고(파이프 오르간), 묶인 빠른 음(fill)은 치지 않고 한 음을 길게 끕니다.
 function createPiano(env) {
   const organ = env.inst === 'organ';
-  const el = div('ins piano' + (organ ? ' organ' : ''), `<canvas class="fall" id="fallCv"></canvas><div class="kb-host"></div><div class="ins-mini-hint" id="pianoHint"></div>`);
-  const piano = env.voice(organ ? 'organ' : 'piano');
+  const glock = env.inst === 'glock';
+  const el = div('ins piano' + (organ ? ' organ' : glock ? ' glock' : ''), `<canvas class="fall" id="fallCv"></canvas><div class="kb-host"></div><div class="ins-mini-hint" id="pianoHint"></div>`);
+  const piano = env.voice(env.inst);
   const nudge = createNudge(el);
   const voices = new Map(); // pointerId -> { v, m }
   const played = new Set();
@@ -417,12 +427,11 @@ function createPiano(env) {
     partRef = p;
     played.clear();
     if (kb) kb.destroy();
-    const lo = p && p.notes.length ? p.lo : 60;
-    const hi = p && p.notes.length ? p.hi : 76;
-    // 쉬움·보통은 건반을 크게(흰 건반 7개, 가로 11개). 어려움은 예전 그대로
-    const big = env.diff() !== 'hard' ? (window.innerWidth > window.innerHeight ? 11 : 7) : 0;
-    kb = mountKeyboard(el.querySelector('.kb-host'), { lo, hi, vis: big, onDown: (m, id, vel) => down(m, id, vel), onUp: (m, id) => up(m, id) });
-    const first = p && p.notes[0] ? p.notes[0].m : 64;
+    const lo = p && p.notes.length ? p.lo : glock ? 79 : 60;
+    const hi = p && p.notes.length ? p.hi : glock ? 98 : 76;
+    const big = env.diff() !== 'hard';
+    kb = mountKeyboard(el.querySelector('.kb-host'), { lo, hi, big, onDown: (m, id, vel) => down(m, id, vel), onUp: (m, id) => up(m, id) });
+    const first = p && p.notes[0] ? p.notes[0].m : glock ? 84 : 64;
     kb.centerOn(first);
   }
   function target(beat, bpm) {
@@ -491,7 +500,7 @@ function createPiano(env) {
     fg.clearRect(0, 0, W, H);
     const showFall = c.song && p && diff !== 'hard';
     el.classList.toggle('hard', diff === 'hard' || !c.song);
-    el.querySelector('#pianoHint').textContent = c.song && diff !== 'hard' ? T(organ ? '아무 건반이나 꾹 누르고 있어요' : '아무 건반이나 톡') : organ && !c.song ? T('누르고 있는 동안 울려요') : '';
+    el.querySelector('#pianoHint').textContent = c.song && diff !== 'hard' ? T(glock ? '음판을 톡톡 쳐요' : organ ? '아무 건반이나 꾹 누르고 있어요' : '아무 건반이나 톡') : organ && !c.song ? T('누르고 있는 동안 울려요') : '';
     if (showFall) {
       const ahead = 2.4;
       const col = env.color();
@@ -527,16 +536,16 @@ function createPiano(env) {
   return {
     el, kind: 'keys', frame,
     tutorial() {
-      const seq = [60, 64, 67];
+      const seq = glock ? [84, 88, 91] : [60, 64, 67];
       let k = 0;
       return [
-        { title: organ ? '빛나는 건반을 꾹 눌러요' : '빛나는 건반을 눌러요', waitFor: 'key', count: 3, hint: '도 · 미 · 솔',
+        { title: glock ? '빛나는 음판을 톡 쳐요' : organ ? '빛나는 건반을 꾹 눌러요' : '빛나는 건반을 눌러요', waitFor: 'key', count: 3, hint: '도 · 미 · 솔',
           check: (d) => (d.key === seq[k] ? (k++, true) : `${solfa(seq[k])} 건반이 빛나요`),
           render: (s) => {
             k = 0;
             const box = div('tut-kb');
             s.appendChild(box);
-            const mk = mountKeyboard(box, { lo: 60, hi: 72, mini: true, onDown: (m, id, vel) => down(m, 'tut' + id, vel), onUp: (m, id) => up(m, 'tut' + id) });
+            const mk = mountKeyboard(box, { lo: seq[0], hi: seq[0] + 12, mini: true, onDown: (m, id, vel) => down(m, 'tut' + id, vel), onUp: (m, id) => up(m, 'tut' + id) });
             const tm = setInterval(() => mk.highlight(new Map([[seq[Math.min(k, 2)], 'next']])), 120);
             return () => { clearInterval(tm); mk.destroy(); box.remove(); };
           } },
@@ -574,7 +583,7 @@ function mountValves(host, onChange, cls = '') {
   const mask = () => { let m = 0; for (const v of press.values()) m |= 1 << (v - 1); return m; };
   const paint = () => { const m = mask(); btns.forEach((b, i) => b.classList.toggle('on', Boolean(m & (1 << i)))); onChange(m); };
   btns.forEach((b) => {
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.releasePointerCapture(e.pointerId); } catch (err) {} press.set(e.pointerId, Number(b.dataset.v)); paint(); });
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) {} press.set(e.pointerId, Number(b.dataset.v)); paint(); });
   });
   const up = (e) => { if (press.delete(e.pointerId)) paint(); };
   box.addEventListener('pointerup', up);
@@ -588,20 +597,27 @@ function mountValves(host, onChange, cls = '') {
   };
 }
 function createWind(env) {
-  const horn = env.inst === 'horn';
-  const el = div('ins wind' + (horn ? ' horn' : ''), `
+  const horn = env.inst === 'horn', flute = env.inst === 'flute';
+  const fingering = flute ? fluteKeys : valvesFor;
+  const el = div('ins wind' + (horn ? ' horn' : flute ? ' flute' : ''), `
     <div class="wind-top"><div class="wind-meter"></div><div class="wind-side"><div class="wind-now" id="windNow"></div><div class="wind-next" id="windNext"></div></div></div>
     <div class="valve-host"></div>
     <button type="button" class="blowbtn" id="blowBtn">눌러서 불기</button>
     <div class="ins-hint" id="windHint"><b>후~ 불어요</b></div>
     <div class="ins-note hidden" id="micNote"></div>`);
-  const synthInst = env.voice(horn ? 'horn' : 'trumpet');
+  const synthInst = env.voice(env.inst);
   const nudge = createNudge(el);
   const meter = ringMeter();
   el.querySelector('.wind-meter').appendChild(meter.el);
   let mask = 0, lastMask = 0, voice = null, curM = null, lastSend = 0, button = false;
   const valveSrc = { main: 0, tut: 0 };
-  const setMask = (src, m) => { valveSrc[src] = m; mask = valveSrc.main | valveSrc.tut; };
+  const setMask = (src, m) => {
+    valveSrc[src] = m;
+    mask = valveSrc.main | valveSrc.tut;
+    // 숨을 넣지 않고 키만 누르면 음을 미리 듣습니다. 이 소리는 채점하지 않습니다.
+    if (src === 'main' && m && !voice && !button)
+      synthInst.play(pitchNow().m, { vel: 0.62, dur: 0.2 });
+  };
   const valves = mountValves(el.querySelector('.valve-host'), (m) => setMask('main', m));
   let breath = null, micState = 'opening';
   const meters = new Set();
@@ -610,8 +626,9 @@ function createWind(env) {
     breath = createBreath(mic);
     micState = mic.sim ? 'sim' : 'on';
   });
+  let breathUntil = 0;
   const blowBtn = el.querySelector('#blowBtn');
-  blowBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); button = true; blowBtn.classList.add('on'); });
+  blowBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); button = true; breathUntil = now() + 115; blowBtn.classList.add('on'); });
   const bUp = () => { button = false; blowBtn.classList.remove('on'); };
   blowBtn.addEventListener('pointerup', bUp);
   blowBtn.addEventListener('pointercancel', bUp);
@@ -623,16 +640,15 @@ function createWind(env) {
     if (c.song && p && p.notes.length) {
       const tg = targetAt(p, c.beat);
       const t = tg ? tg.m : 67;
-      return { m: env.diff() !== 'hard' ? t : pitchForValves(mask, t), want: tg ? valvesFor(tg.m) : null, tg };
+      return { m: env.diff() !== 'hard' ? t : flute ? flutePitch(mask, t) : pitchForValves(mask, t), want: tg ? fingering(tg.m) : null, tg };
     }
     const base = FREE_VALVE_NOTE[mask] ?? 67;
-    return { m: horn ? base - 7 : base, want: null, tg: null };
+    return { m: flute ? FLUTE_NOTES[mask] : horn ? base - 7 : base, want: null, tg: null };
   }
   function frame(t = now()) {
-    let st;
-    if (breath) st = breath.read(t);
-    else st = { on: button, onset: button && !wasOn, level: button ? 0.8 : 0 };
-    if (button && breath && !st.on) st = { on: true, onset: !wasOn, level: 0.8 };
+    const pressed = button || t < breathUntil;
+    let st = breath && (!env.active || env.active()) ? breath.read(t) : { on: false, level: 0 };
+    if (pressed && !st.on) st = { on: true, onset: !wasOn, level: 0.8 };
     // 큰 버튼은 마이크와 똑같이 먹습니다(늘 보임)
     const note = el.querySelector('#micNote');
     note.classList.toggle('hidden', micState !== 'denied');
@@ -646,7 +662,7 @@ function createWind(env) {
     valves.hint(env.clock().song && d === 'normal' && pn.want != null ? pn.want : null);
     el.querySelector('#windNow').innerHTML = `<b>${solfa(pn.m)}</b><span>${noteName(pn.m)}</span>`;
     const nx = pn.tg && pn.tg.next;
-    el.querySelector('#windNext').textContent = env.clock().song && nx ? (d !== 'hard' ? T('다음 {n}', { n: solfa(nx.m) }) : T('다음 {n} · 밸브 {v}', { n: solfa(nx.m), v: valveLabel(valvesFor(nx.m)) })) : '';
+    el.querySelector('#windNext').textContent = env.clock().song && nx ? (d !== 'hard' ? T('다음 {n}', { n: solfa(nx.m) }) : T(flute ? '다음 {n} · 키 {v}' : '다음 {n} · 밸브 {v}', { n: solfa(nx.m), v: valveLabel(fingering(nx.m)) })) : '';
     meter.set(lv, st.on ? T('후~') : '', st.on ? '' : T('불어요'));
     for (const f of meters) f(lv, st.on, pn.m);
     if (st.on) {
@@ -705,8 +721,8 @@ function createWind(env) {
       };
       return [
         { title: '마이크에 후~ 불어요', waitFor: 'blow', okText: '소리가 났어요!', render: (s) => meterStage(s, false) },
-        { title: '밸브를 누르며 불어요', waitFor: ['valve', 'blow'],
-          check: (d) => (d.mask ? true : '밸브를 눌러요'), render: (s) => meterStage(s, true) },
+        { title: flute ? '키를 누르며 불어요' : '밸브를 누르며 불어요', waitFor: ['valve', 'blow'],
+          check: (d) => (d.mask ? true : flute ? '키를 눌러요' : '밸브를 눌러요'), render: (s) => meterStage(s, true) },
       ];
     },
     destroy() { if (voice) voice.off(); valves.destroy(); },
@@ -768,21 +784,23 @@ function mountBowPad(host, { onStroke, onMove, onStop, minSpeed = () => 140 }, c
   pad.addEventListener('pointercancel', up);
   return { el: pad, destroy() { clearTimeout(stopTimer); pad.remove(); } };
 }
-function createViolin(env) {
-  const el = div('ins violin', `
+function createBowed(env) {
+  const inst = env.inst;
+  const { strings: STRINGS, open: OPEN_STRING } = INSTRUMENTS[inst];
+  const el = div(inst === 'violin' ? 'ins violin' : 'ins violin ' + inst, `
     <div class="vio-top">
       <div class="vio-body"><i class="vio-f l"></i><i class="vio-f r"></i><div class="vio-strings">${STRINGS.map((s) => `<i data-s="${s}"></i>`).join('')}</div><i class="vio-bridge"></i></div>
       <div class="vio-info"><div class="wind-now" id="vioNow"></div><div class="wind-next" id="vioNext"></div></div>
     </div>
     <div class="vio-strbtns">${STRINGS.map((s, i) => `<button type="button" class="strbtn" data-i="${i}">${s}</button>`).join('')}</div>
     <div class="bow-host"></div>`);
-  const vio = env.voice('violin');
+  const vio = env.voice(inst);
   let voice = null, curM = null, level = 0, strHeld = null, scaleI = 4, lastSend = 0, bowing = false;
-  const SCALE = [62, 64, 66, 67, 69, 71, 73, 74, 76, 78, 79];
+  const SCALE = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17].map(offset => OPEN_STRING[1] + offset);
   const strBtns = [...el.querySelectorAll('.strbtn')];
   const strSrc = new Map();
   const strPaint = () => { const v = [...strSrc.values()]; strHeld = v.length ? v[v.length - 1] : null; strBtns.forEach((b, i) => b.classList.toggle('on', strHeld === i)); };
-  strBtns.forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.releasePointerCapture(e.pointerId); } catch (err) {} strSrc.set(e.pointerId, Number(b.dataset.i)); strPaint(); }));
+  strBtns.forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) {} strSrc.set(e.pointerId, Number(b.dataset.i)); strPaint(); if (!bowing) vio.play(OPEN_STRING[strHeld], { vel: 0.55, dur: 0.22 }); }));
   const strUp = (e) => { if (strSrc.delete(e.pointerId)) strPaint(); };
   el.querySelector('.vio-strbtns').addEventListener('pointerup', strUp);
   el.querySelector('.vio-strbtns').addEventListener('pointercancel', strUp);
@@ -793,7 +811,7 @@ function createViolin(env) {
       const t = tg ? tg.m : 69;
       if (env.diff() !== 'hard') return { m: t, tg };
       // 어려움: 고른 현이 맞아야 그 음. 틀린 현이면 같은 손가락 자리로 다른 현 음(5도 어긋남)
-      const want = stringFor(t);
+      const want = stringFor(t, inst);
       if (strHeld == null) return { m: OPEN_STRING[want] === t ? t : OPEN_STRING[want], tg };
       return { m: strHeld === want ? t : t + (OPEN_STRING[strHeld] - OPEN_STRING[want]), tg };
     }
@@ -838,9 +856,11 @@ function createViolin(env) {
       if (t - lastSend > 80) { lastSend = t; env.send('level', { lv: r2(level), m: curM, str: strHeld }, true); }
     }
     const pn = c.song && env.part() ? targetAt(env.part(), c.beat) : null;
-    const showM = voice ? curM : pn ? pn.m : SCALE[scaleI];
-    el.querySelector('#vioNow').innerHTML = `<b>${solfa(showM)}</b><span>${noteName(showM)}${hard && pn ? ` · ${T('{s}현', { s: STRINGS[stringFor(pn.m)] })}` : ''}</span>`;
-    el.querySelector('#vioNext').textContent = !c.song ? '' : pn && pn.next ? (hard ? T('다음 {n} · {s}현', { n: solfa(pn.next.m), s: STRINGS[stringFor(pn.next.m)] }) : T('다음 {n}', { n: solfa(pn.next.m) })) : '';
+    const showM = voice ? curM : pn ? pn.m : strHeld != null ? OPEN_STRING[strHeld] : SCALE[scaleI];
+    const wanted = hard && pn ? stringFor(pn.m, inst) : -1;
+    strBtns.forEach((btn,i) => btn.classList.toggle('want', i === wanted));
+    el.querySelector('#vioNow').innerHTML = `<b>${solfa(showM)}</b><span>${noteName(showM)}${hard && pn ? ` · ${T('{s}현', { s: STRINGS[stringFor(pn.m, inst)] })}` : ''}</span>`;
+    el.querySelector('#vioNext').textContent = !c.song ? '' : pn && pn.next ? (hard ? T('다음 {n} · {s}현', { n: solfa(pn.next.m), s: STRINGS[stringFor(pn.next.m, inst)] }) : T('다음 {n}', { n: solfa(pn.next.m) })) : '';
   }
   return {
     el, kind: 'bow', frame,
@@ -852,7 +872,7 @@ function createViolin(env) {
         return () => { pp.destroy(); box.remove(); };
       };
       return [
-        { title: '화면을 좌우로 쓱쓱', waitFor: 'stroke', count: 3, hint: '세 번 그어요', render: mini },
+        { title: inst === 'violin' ? '화면을 좌우로 쓱쓱' : INSTRUMENTS[inst].how, waitFor: 'stroke', count: 3, hint: '세 번 그어요', render: mini },
       ];
     },
     destroy() { if (voice) voice.off(); pad.destroy(); },
@@ -886,8 +906,9 @@ function createVoice(env) {
     pitch = createPitch(mic);
     micState = mic.sim ? 'sim' : 'on';
   });
+  let humUntil = 0;
   const humBtn = el.querySelector('#humBtn');
-  humBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); hum = true; humBtn.classList.add('on'); });
+  humBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); hum = true; humUntil = now() + 115; humBtn.classList.add('on'); });
   const hUp = () => { hum = false; humBtn.classList.remove('on'); };
   humBtn.addEventListener('pointerup', hUp);
   humBtn.addEventListener('pointercancel', hUp);
@@ -912,12 +933,12 @@ function createVoice(env) {
   }
   function frame(t = now()) {
     const c = env.clock(), p = env.part(), diff = env.diff();
-    let rd = pitch ? pitch.read() : { midi: null, level: 0 };
+    let rd = pitch && (!env.active || env.active()) ? pitch.read() : { midi: null, level: 0 };
     const tg = c.song && p && p.notes.length ? targetAt(p, c.beat) : null;
     const target = tutTarget != null ? tutTarget : tg ? tg.m : null;
-    if (hum && rd.midi == null) rd = { midi: target != null ? target : 67, level: 0.75 };
+    if ((hum || t < humUntil) && rd.midi == null) rd = { midi: target != null ? target : 67, level: 0.75 };
     // 쉬움·보통은 큰 버튼이 늘 보이고 마이크와 똑같이 먹습니다. 어려움은 마이크를 못 쓸 때만(버튼은 음정이 늘 맞아서)
-    humBtn.classList.toggle('hidden', diff === 'hard' && (micState === 'on' || micState === 'sim'));
+    humBtn.classList.toggle('hidden', c.song && diff === 'hard' && (micState === 'on' || micState === 'sim'));
     if (dueSilent(env, t, voiced0(rd))) nudge(micState === 'denied' ? '버튼을 눌러요' : '더 크게 불러요');
     const voiced = voiced0(rd);
     let fix = null;
@@ -1293,6 +1314,7 @@ function createBaton(env) {
     return { x: -x, y: pitch };
   }
   const offO = sensors.onOrient((o) => {
+    if (env.active && !env.active()) return;
     const p = pos(o);
     const t = o.t;
     if (last && p.x === last.x && p.y === last.y) return; // 같은 값이 겹쳐 오는 폰
@@ -1340,12 +1362,11 @@ function createBaton(env) {
     return Math.abs(a) <= 45 ? 'right' : 'left';
   }
   function ictus(t, dir, size) {
-    const c = env.clock();
     hits.push({ t, dir });
     while (hits.length > 8) hits.shift();
     const sz = clamp(size, 2, 120);
     dynWord = sz < 10 ? 'pp' : sz < 18 ? 'p' : sz < 28 ? 'mp' : sz < 40 ? 'mf' : sz < 56 ? 'f' : 'ff';
-    if (!c.song) { tick.play(dir === 'down' ? 76 : 77, { vel: dir === 'down' ? 0.75 : 0.45 }); }
+    tick.play(dir === 'down' ? 76 : 77, { vel: dir === 'down' ? 0.75 : 0.45 });
     haptics.hit(dir === 'down' ? 0.55 : 0.3, { silent: true, noFlash: true });
     env.send('beat', stamp(env, t, { dir, size: Math.round(sz) }));
     env.action('beat', { dir });
@@ -1365,7 +1386,7 @@ function createBaton(env) {
     sw = null;
     if (len < 18) {
       // 톡 치기: 쉬움·보통은 화면을 톡 쳐도 박(아래)으로 인정. 어려움은 방향이 있어야 해서 안 먹음
-      if (env.diff() !== 'hard') { trail.push({ t: now(), x: 0, y: -6 }); ictus(now(), 'down', 30); } else nudge('저어요');
+      if (env.diff() !== 'hard') { trail.push({ t: now(), x: 0, y: -6 }); ictus(now(), 'down', 30); } else { tick.play(76, { vel: 0.55 }); nudge('저어요'); }
       return;
     }
     const d = dirOf([dx, dy]);
@@ -1485,7 +1506,7 @@ export function createInstrument(inst, env) {
     case 'tap': return createCastanets(env);
     case 'keys': return createPiano(env);
     case 'wind': return createWind(env);
-    case 'bow': return createViolin(env);
+    case 'bow': return createBowed(env);
     case 'voice': return createVoice(env);
     case 'baton': return createBaton(env);
     case 'harp': return createHarp(env);

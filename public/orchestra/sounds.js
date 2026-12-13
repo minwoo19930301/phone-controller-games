@@ -1,9 +1,9 @@
-// 오케스트라 실제 녹음 소리: 공용 라이브러리(/common/sfx)의 타악기·박수 녹음을 틀고, 못 받았으면 예전 합성음으로 되돌아갑니다.
+// 오케스트라 실제 녹음 소리: 공용 라이브러리(/common/sfx)의 타악기·박수 녹음을 씁니다.
 // 큰 화면(game.js)과 폰(controller.js)이 같이 씁니다. 악기 하나를 감싸 play(midi) 가 녹음을 먼저 시도하게 만듭니다.
 import { createSamples } from '/common/samples.js';
 import { SFX } from '/common/sfx/manifest.js';
 
-// 시험용 카운터: window.__orchestraSfx.played[이름] = 튼 횟수, missed[이름] = 못 받아서 합성음으로 넘긴 횟수
+// 시험용 카운터: window.__orchestraSfx.played[이름] = 튼 횟수, missed[이름] = 녹음을 틀지 못한 횟수
 const G = typeof window !== 'undefined' ? window : globalThis;
 export const stats = (G.__orchestraSfx = G.__orchestraSfx || { played: {}, missed: {} });
 const bump = (k, n) => { stats[k][n] = (stats[k][n] || 0) + 1; };
@@ -27,17 +27,18 @@ export const KIT = {
 };
 const CAST_GAIN = 0.55;
 
-// 큰 화면이 미리 받아 둘 것(대기실에서). 폰은 고른 악기에 따라 1~3개만.
-export const BIG_NAMES = [...new Set([...Object.values(KIT).map((k) => k[0]), 'crowd/applause-long', 'crowd/cheer-small'])];
+// 큰 화면이 미리 받아 둘 것(대기실에서). 폰은 고른 악기에 필요한 소리만.
+const PERC_NAMES = [...new Set(Object.values(KIT).map(k => k[0]))];
+export const BIG_NAMES = [...PERC_NAMES, 'crowd/applause-long', 'crowd/cheer-small'];
 export const PHONE_NAMES = {
-  drum: ['perc/snare', 'perc/kick', 'perc/crash'],
-  castanets: ['perc/castanet'],
-  conductor: ['perc/woodblock'],
+  drum: PERC_NAMES,
+  castanets: ['perc/castanet', 'perc/snare-rim'],
+  conductor: ['perc/woodblock', 'perc/snare-rim'],
 };
 
 const subset = (names) => Object.fromEntries(names.filter((n) => SFX[n]).map((n) => [n, SFX[n]]));
 
-/** 이름 목록만 아는 재생기(그 밖의 이름은 못 튼 것으로 쳐서 합성음으로 넘어감). 만들자마자 미리 받기 시작합니다. */
+/** 이름 목록만 아는 재생기. 만들자마자 미리 받기 시작합니다. */
 export function makeSfx(ctx, dest, names) {
   const sfx = createSamples(ctx, dest, { manifest: subset(names) });
   const loading = sfx.preload();
@@ -54,6 +55,7 @@ const velGain = (vel) => Math.pow(0.25 + 0.75 * Math.min(1, Math.max(0, vel)), 1
 export function sampleKit(inst, names = BIG_NAMES) {
   if (!inst || (inst.name !== 'drums' && inst.name !== 'castanets')) return inst;
   const sfx = makeSfx(inst.ctx, inst.out, names);
+  inst.ready = Promise.all([inst.ready, sfx.loading]);
   const base = inst.play;
   const isCast = inst.name === 'castanets';
   inst.play = function play(midi, o = {}) {
@@ -61,11 +63,19 @@ export function sampleKit(inst, names = BIG_NAMES) {
     if (isCast) { name = 'perc/castanet'; rate = Math.pow(2, (((midi % 12) + 12) % 12 - 6) / 48); g = CAST_GAIN; }
     else { const k = KIT[midi]; if (k) [name, rate, g] = k; }
     if (name) {
-      const delay = o.when != null ? Math.max(0, o.when - inst.ctx.currentTime) : 0;
-      if (sfx.play(name, { gain: g * velGain(o.vel ?? 0.8), rate, when: delay })) { bump('played', name); return null; }
+      const when = o.when ?? inst.ctx.currentTime;
+      const play = () => sfx.play(name, {
+        gain: g * velGain(o.vel ?? 0.8) * (inst.acoustic ? 0.69 : 1),
+        rate, when: Math.max(0, when - inst.ctx.currentTime),
+      });
+      if (play()) { bump('played', name); return null; }
+      if (inst.acoustic) {
+        sfx.loading.then(() => bump(inst.ctx.currentTime - when < 0.09 && play() ? 'played' : 'missed', name));
+        return null;
+      }
       bump('missed', name);
     }
-    return base.call(inst, midi, o);
+    return inst.acoustic ? null : base.call(inst, midi, o);
   };
   inst.sfx = sfx;
   return inst;
@@ -228,7 +238,8 @@ function harpVoice(inst, midi, t, vel) {
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass'; lp.frequency.value = 2600 + vel * 3800; lp.Q.value = 0.3;
   const amp = ctx.createGain();
-  amp.gain.value = 0.8 * (0.35 + 0.65 * Math.min(1, vel));
+  const strength = inst.acoustic ? 0.52 : 0.8;
+  amp.gain.value = strength * (0.35 + 0.65 * Math.min(1, vel));
   src.connect(body).connect(lp).connect(amp).connect(inst.out);
   src.start(t);
   const natural = t + it.buf.duration / src.playbackRate.value;
@@ -246,12 +257,33 @@ function harpVoice(inst, midi, t, vel) {
       v.stopAt = at + 0.3;
       try { src.stop(v.stopAt); } catch (e) {}
     },
-    setPitch() {}, setBend() {}, setLevel(x) { amp.gain.setTargetAtTime(Math.max(0, x) * 0.8, ctx.currentTime, 0.03); },
+    setPitch() {}, setBend() {}, setLevel(x) { amp.gain.setTargetAtTime(Math.max(0, x) * strength, ctx.currentTime, 0.03); },
   };
   return v;
 }
 /** 미리 계산(첫 뜯기가 늦지 않게). 줄 음이 정해지면 불러 둡니다. */
 export function warmHarp(ctx, midis) { for (const m of midis) { try { harpBuffer(ctx, m); } catch (e) {} } }
+
+// 실제 파이프 오르간 녹음이 없어, 플루트 녹음으로 8·4·16피트 관의 조합을 만듭니다.
+// 원 악기의 음량·패닝·allOff를 공유하고 전자 발진기나 인위적인 떨림은 넣지 않습니다.
+function pipeOrgan(synth, opts) {
+  const inst = synth.instrument('flute', { reverb: 0.48, maxVoices: 54, ...opts });
+  const pipe = inst.noteOn.bind(inst);
+  inst.name = 'organ';
+  inst.noteOn = (midi, { when = inst.ctx.currentTime, vel = 0.8 } = {}) => {
+    const ranks = [[0, 0.78], [12, 0.19], [-12, 0.29]].filter(([d]) => !d || (midi + d >= 46 && midi + d <= 94));
+    const voices = ranks.map(([d, gain]) => pipe(midi + d, { when, vel: vel * gain }));
+    return {
+      midi,
+      get stopAt() { return Math.max(...voices.map(v => v.stopAt)); },
+      off(at) { for (const v of voices) v.off(at); },
+      setPitch(note, glide) { this.midi = note; voices.forEach((v, i) => v.setPitch(note + ranks[i][0], glide)); },
+      setBend(cents) { for (const v of voices) v.setBend(cents); },
+      setLevel(level, tc) { for (const v of voices) v.setLevel(level, tc); },
+    };
+  };
+  return inst;
+}
 
 export const CUSTOM_VOICES = ['organ', 'harp'];
 /**
@@ -260,6 +292,7 @@ export const CUSTOM_VOICES = ['organ', 'harp'];
  */
 export function orchVoice(synth, name, opts = {}) {
   if (!CUSTOM_VOICES.includes(name)) return synth.instrument(name, opts);
+  if (synth.acoustic && name === 'organ') return pipeOrgan(synth, opts);
   // 잔향: 오르간은 성당처럼 넉넉히, 하프는 맑게
   const base = synth.instrument(name === 'organ' ? 'choir' : 'celesta', { reverb: name === 'organ' ? 0.5 : 0.34, ...opts });
   const ctx = base.ctx;

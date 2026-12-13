@@ -3,6 +3,10 @@ import '/common/i18n-common.js';
 import { register } from '/common/i18n.js';
 // [원문, en, ja, zh]
 const ROWS = [
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
   ['마피아 게임', 'Mafia Game', 'マフィアゲーム', '黑手党游戏'],
   ['4~10인 · 마피아 찾기', '4-10 players · Find the mafia', '4~10人 · マフィア探し', '4~10人 · 找出黑手党'],
   ['밤엔 몰래 움직이고, 낮엔 이야기해서 마피아를 찾아요', 'Move in secret at night, talk by day, and find the mafia', '夜はこっそり動き、昼は話し合ってマフィアを探そう', '夜里暗中行动,白天讨论找出黑手党'],

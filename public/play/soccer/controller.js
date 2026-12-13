@@ -298,7 +298,7 @@ function showWait() {
     go.innerHTML = T('준비');
   }
   if (mineReady && !inMatch) {
-    go.innerHTML = `${T('준비 완료')} ✓<small>${T('다른 사람을 기다려요')}</small>`;
+    go.innerHTML = `${T('준비 완료')} ✓<small>${T('큰 화면에서 시작해요')}</small>`;
     go.disabled = true;
     go.classList.add('waiting', 'ready');
   }

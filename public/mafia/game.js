@@ -228,9 +228,8 @@ function renderLobby() {
   }
   el.innerHTML = html;
   const n = serverPlayers.length;
-  const k = `<b>${t('준비')}</b>`;
-  $('hintGo').innerHTML = `${t('폰에서 모두 {k}를 누르면 시작해요', { k })} · ${t('{n}명', { n })}${n < MIN_PLAYERS ? ` (${t('4명부터, 모자라면 봇이 채워요')})` : ''}`;
-  $('hintAgain').innerHTML = `${t('폰에서 모두 {k}를 누르면 다시 시작해요', { k })}`;
+  $('hintGo').innerHTML = `${t('폰에서 준비하고 큰 화면에서 시작해요')} · ${t('{n}명', { n })}${n < MIN_PLAYERS ? ` (${t('4명부터, 모자라면 봇이 채워요')})` : ''}`;
+  $('hintAgain').innerHTML = `${t('폰에서 준비하고 큰 화면에서 시작해요')}`;
 }
 
 // ---------- 시작 ----------

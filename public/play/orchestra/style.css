@@ -23,7 +23,7 @@ header { position: relative; z-index: 3; display: flex; align-items: center; gap
 .inst-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 7px; border-radius: 999px; background: rgba(255,255,255,.07);
   border: 1.5px solid color-mix(in srgb, var(--c) 55%, transparent); font-size: 14px; font-weight: 800; }
 .inst-chip i { display: grid; width: 26px; height: 26px; color: var(--c); }
-.inst-chip i svg, .halo i svg, .card i svg, .hero i svg { width: 100%; height: 100%; }
+.inst-chip i svg, .card i svg, .hero i svg { width: 100%; height: 100%; }
 .banner { position: relative; z-index: 3; margin: 4px 0 0; padding: 9px 12px; border-radius: 12px; background: rgba(255,90,95,.14); color: #ffb3b5; font-size: 13px; text-align: center; }
 
 main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -62,41 +62,7 @@ main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: c
 .card.mine i { color: #fff; }
 .card:active { transform: scale(.98); }
 
-/* 대기실 */
-.mycard { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 22px; background: linear-gradient(135deg, color-mix(in srgb, var(--c) 22%, rgba(255,255,255,.04)), rgba(255,255,255,.02));
-  border: 1.5px solid color-mix(in srgb, var(--c) 45%, transparent); }
-.halo { flex: none; width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center;
-  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--c) 45%, #1b1424), #120d18 72%); box-shadow: 0 0 34px color-mix(in srgb, var(--c) 40%, transparent); }
-.halo i { width: 58px; height: 58px; color: #fff; }
-.mycard-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.role { font-size: 12px; font-weight: 800; color: var(--c); letter-spacing: .06em; }
 .setbox:empty { display: none; }
-.roster { display: flex; flex-direction: column; gap: 6px; }
-.roster div { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; background: rgba(255,255,255,.05); font-size: 14px; font-weight: 700; }
-.roster s { text-decoration: none; font: 400 15px/1 Anton, Impact, sans-serif; padding: 3px 9px; border-radius: 999px; color: #0b0f17; }
-.roster i { width: 22px; height: 22px; color: var(--gold); display: grid; }
-.roster i svg { width: 100%; height: 100%; }
-.roster em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--dim); }
-.roster em.ok { color: #8cf0a8; }
-.links { display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 20px; }
-.linkbtn { appearance: none; padding: 8px 12px; border: 0; background: none; color: #9aa8bf; font: 700 14px/1.2 inherit; text-decoration: underline; text-underline-offset: 3px; }
-.linkbtn.on { color: var(--gold); text-decoration: none; }
-
-/* 곡 고르기 */
-.songcard { display: flex; gap: 14px; align-items: center; padding: 12px; border-radius: 20px; background: rgba(255,255,255,.05); border: 1px solid var(--line); }
-.songcard img { width: 108px; height: 108px; border-radius: 12px; background: #1b1424; box-shadow: 0 10px 26px rgba(0,0,0,.5); flex: none; object-fit: cover; }
-.songcard-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.songcard h2 { font-size: 22px; }
-.meta { font-size: 13px; color: var(--gold); }
-.swipe { flex: 1; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 22px;
-  border: 1.5px dashed rgba(255,255,255,.22); background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--c) 14%, transparent), transparent 70%); touch-action: none; }
-.swipe-arrows { display: flex; align-items: center; gap: 18px; font-size: 18px; font-weight: 800; }
-.swipe-arrows .sw-b { font-size: 46px; line-height: 1; color: var(--c); background: none; border: 0; padding: 8px 22px; min-width: 64px; touch-action: manipulation; }
-.swipe-arrows .sw-b:active { background: color-mix(in srgb, var(--c) 18%, transparent); border-radius: 16px; }
-@keyframes nudge { 50% { transform: translateX(-6px); } }
-.swipe-driver { font-size: 13px; color: var(--dim); }
-.swipe.flick { animation: flick .3s ease-out; }
-@keyframes flick { 30% { background-color: color-mix(in srgb, var(--c) 18%, transparent); } }
 
 /* 아래 버튼 줄 */
 .dock { position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
@@ -363,9 +329,111 @@ body[data-inst="harp"] .stage.playing .stage-top { height: 92px; }
   .wind-meter .ring { width: 30vh; }
   .ins.wind { flex-direction: row; flex-wrap: wrap; }
   .vio-top { display: none; }
-  .ins.violin { flex-direction: row; }
+  .ins.violin { flex-direction: row; align-items: stretch; }
   .ins.violin .vio-strbtns { flex-direction: column; width: 70px; }
   .kb-host { height: 58%; }
   .grid { grid-template-columns: repeat(4, 1fr); }
   .card { min-height: 92px; }
+}
+
+/* Instrument chooser and wide stage */
+body { padding-inline:max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+#pcg-sound { bottom:auto !important; top:calc(env(safe-area-inset-top) + 8px); }
+header { padding-right:44px; }
+.hero i { width:32px; height:32px; }
+#vOver,#instGrid { overflow-y:auto; touch-action:pan-y; }
+#vOver > * { flex-shrink:0; }
+#vOver { justify-content:safe center; }
+.turn-tip { display:none; }
+@media (orientation:portrait) {
+  body:has(#vStage.on,#vPick.on) .turn-tip { display:flex; flex:none; justify-content:center; align-items:center; gap:6px; color:var(--gold); font-size:13px; font-weight:750; margin:4px 0; }
+  .turn-tip i { font-size:18px; font-style:normal; }
+  .ins.harp.portrait .harp-turn { display:none; }
+}
+.grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.card { min-height:93px; padding:9px; border-radius:15px; }
+.card b { font-size:16px; }
+.card i { width:32px; height:32px; top:7px; left:9px; }
+.card em { top:7px; right:7px; padding:3px 6px; font-size:10px; }
+.card span { font-size:11px; }
+.card .who { top:29px; right:6px; }
+.card .who s { padding:2px 5px; font-size:10px; }
+.ins.cello .vio-body { background:radial-gradient(ellipse at 34% 20%,#ca7940,#782b19 68%,#381a14); }
+.ins.bass .vio-body { background:radial-gradient(ellipse at 34% 20%,#b0734a,#512b25 60%,#2d1c19); }
+.bass .vio-strings i { width:3px; }
+.flute .valve { background:radial-gradient(ellipse at 40% 30%,#fafaff,#96adc0 67%,#546985); }
+.flute .valve i { background:linear-gradient(#a0bcd7,#f9fbff); }
+.flute .valve b { color:#243046; }
+.glock .key.wht:not(.on,.next,.soon) { background:linear-gradient(110deg,#95adb6,#e3f6ff 35%,#9db5c8); }
+.glock .key { border:2px solid #151728; border-radius:10px; }
+.glock .key.wht::before { content:''; position:absolute; bottom:22%; width:7px; height:7px; border-radius:50%; background:#334058; box-shadow:0 1px 2px white; }
+@media (min-width:570px) { .grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media (max-width:360px) {
+  .card span { font-size:10px; }
+  .card i { width:28px; }
+  .card { min-height:100px; }
+  .card em { font-size:9px; }
+}
+@media (max-height:530px) {
+  .hero { display:none; }
+  #vStart { gap:7px; }
+  #vStart .primary { padding:11px; max-width:340px; }
+  .view { gap:7px; }
+  .pick-head { flex-direction:row; align-items:center; gap:12px; }
+  .pick-head h2 { font-size:18px; }
+  .grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .card { min-height:91px; }
+  .card em { font-size:9px; }
+  .card b { font-size:15px; }
+  .card span { font-size:10px; }
+  .card i { width:27px; }
+  .dock { flex-direction:row; align-items:center; padding-top:5px; gap:6px; }
+  .dock-status { flex:1; font-size:12px; text-wrap:balance; }
+  #btnReady { padding:11px; font-size:15px; flex:1; width:auto; }
+  .dock-row button, #btnPickBack { font-size:13px; padding:10px; white-space:nowrap; }
+  .grade { font-size:62px; }
+}
+@media (orientation:portrait) and (max-height:730px) {
+  #vStage:not(.playing) .stage-top, .vio-top { display:none; }
+  .wind-meter .ring { width:min(22vw,17dvh); }
+  .valve { width: min(24vw,15dvh); }
+  .dock { gap:5px; }
+  #btnReady { padding:12px; }
+  .dock-row button { padding-block:9px; }
+}
+@media (orientation:landscape) {
+  .grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  #vStage .kb-host { flex:1; height:auto; }
+  #vStage .fall { flex:0 0 27%; min-height:0; }
+  #vStage .piano.hard .fall, #vStage:not(.playing) .fall { display:none; }
+  #vStage .piano { gap:4px; }
+  #vStage .ins.wind { display:grid; grid-template-columns:1fr 1.2fr; grid-template-rows:1fr auto; gap:12px; }
+  .wind-top { justify-content:center; }
+  .valve { width:min(12vw,24dvh,94px); }
+  .wind-meter .ring { width:min(20vw,27dvh); }
+  .wind .blowbtn { grid-column:2; grid-row:2; }
+  .wind .ins-hint { grid-column:1; grid-row:2; }
+  .ins.wind .ins-note { position:absolute; top:0; left:0; pointer-events:none; }
+  .strbtn { min-height:0; padding-block:0; }
+  .ins.drum { flex-direction:row; gap:10vw; }
+  .ins.cast .cast-stage { width:min(36dvh,28vw); }
+  .ins.cast .ins-hint { flex-basis:auto; }
+}
+@media (orientation:landscape) and (max-height:540px) {
+  body { padding-block:calc(env(safe-area-inset-top) + 4px) max(5px,env(safe-area-inset-bottom)); }
+  #pcg-sound { top:calc(env(safe-area-inset-top) + 2px); }
+  header { height:36px; }
+  .inst-chip { padding-block:2px; }
+  .me { font-size:20px; }
+  #vStage .stage-top { height:clamp(54px,19dvh,80px); }
+  #vStage:not(.playing) .stage-top { display:none; }
+  .kb-bar { height:25px; }
+  .kb-z { height:25px; }
+  .ins.wind .blowbtn { padding:10px; }
+  .wind-now b { font-size:28px; }
+  .ins.baton { flex-direction:row; }
+  .bat-cv { min-width:0; height:100%; }
+  .bat-info { width:104px; flex-direction:column; }
+  .bat-info div { padding:3px; }
+  .bat-info b { font-size:18px; }
 }

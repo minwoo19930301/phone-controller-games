@@ -7,6 +7,9 @@ import { register } from '/common/i18n.js';
 
 // [한국어 원문, English, 日本語, 简体中文] — 표 하나로 적어 세 언어의 열쇠가 어긋나지 않게 합니다.
 const ROWS = [
+  ['{n}명 준비 · 큰 화면에서 시작', '{n} ready · start on main screen', '{n}人準備完了 · 大画面で開始', '{n}人已准备 · 大屏幕开始'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
   ['음원 불러오는 중','Loading track','楽曲を読み込み中','正在加载曲目'],
   ['음원을 불러오지 못했어요. 다시 선택해 주세요.','Could not load the track. Select it again.','曲を読み込めませんでした。もう一度選んでください。','无法加载曲目，请重新选择。'],
   // ── 큰 화면: 대기실·안내

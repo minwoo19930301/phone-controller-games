@@ -301,9 +301,9 @@ function showWait() {
   const go = $('btnGo'); go.disabled = false; go.classList.remove('ready');
   $('waitT').textContent = over ? t('최종 결과') : t('대기실');
   const alone=roster.filter(p=>p.connected).length===1;
-  $('waitB').textContent = alone ? t('혼자 준비하면 연습, 두 명부터는 대전이에요.') : over ? '' : t('모두 준비하면 시작해요');
-  if (mineReady) { go.textContent = ''; go.append(t('준비 완료 ✓'), el('small', '', t(alone?'곧 연습이 시작돼요':'다른 사람을 기다려요'))); go.disabled = true; go.classList.add('ready'); }
-  else go.textContent = alone ? t('혼자 연습 준비') : over ? t('다시 하기') : t('준비');
+  $('waitB').textContent = alone ? t('혼자 준비하면 연습, 두 명부터는 대전이에요.') : over ? '' : t('큰 화면에서 시작해요');
+  if (mineReady) { go.textContent = ''; go.append(t('준비 완료 ✓'), el('small', '', t('큰 화면에서 시작해요'))); go.disabled = true; go.classList.add('ready'); }
+  else go.textContent = alone ? t('혼자 연습 준비') : over ? t('다시 준비') : t('준비');
   const box = $('waitChips'); box.textContent = '';
   if (roster.length) { const c = el('span', 'chip', `${t('참가 인원')} `); c.append(el('b', '', t('{n}명', { n: roster.length }))); box.append(c); }
   const r = over ? myResult() : null;

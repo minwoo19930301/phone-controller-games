@@ -5,6 +5,9 @@ import { register } from '/common/i18n.js';
 
 // [원문, en, ja, zh]
 const ROWS = [
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
   // ----- 큰 화면: 대기실 -----
   ['동네 축구', 'Local Soccer', 'まちかどサッカー', '社区足球'],
   ['1~12인 · 6 대 6 · 자리 고르기', '1–12 players · 6 v 6 · Pick your position', '1〜12人 · 6対6 · ポジションを選ぶ', '1~12人 · 6对6 · 选位置'],

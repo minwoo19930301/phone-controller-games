@@ -6,6 +6,10 @@ import { register } from '/common/i18n.js';
 
 // [원문, en]
 const ROWS = [
+  ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
   ['그려서 맞혀요', 'Draw & Guess'],
   ['그려서 맞혀요 컨트롤러', 'Draw & Guess controller'],
   ['방 {code}', 'Room {code}'],

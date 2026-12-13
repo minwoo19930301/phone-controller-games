@@ -7,6 +7,11 @@ import { register } from '/common/i18n.js';
 // 용어: 가게=shop, 영업=business day, 발판=pad, 쟁반=tray, 조립대=assembly station, 계산대=register, 러너=runner
 // [원문, en, ja, zh]
 const ROWS = [
+  ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 {d}일째 영업을 시작해요', 'Start day {d} on the main screen', '大画面で{d}日目を開始', '在大屏幕开始第{d}天'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
   // ----- 대기실 -----
   ['버거 크루', 'Burger Crew', 'バーガークルー', '汉堡小队'],
   ['1~8인 · 함께 장사', '1-8 players · run a shop together', '1〜8人 · みんなでお店', '1~8人 · 一起开店'],

@@ -7,6 +7,10 @@ import '/common/i18n-common.js';
 import { register } from '/common/i18n.js';
 
 const ROWS = [
+  ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
   // ───── 큰 화면: 대기실 ─────
   ['1~6인 · 차례로 한 발씩', '1–6 players · One arrow each, in turn', '1〜6人 · 順番に1射ずつ', '1~6人 · 轮流各射一箭'],
   ['{n}명 이상은 3엔드 · 한 발 {s}초', '{n}+ players: 3 ends · {s}s per arrow', '{n}人以上は3エンド · 1射{s}秒', '{n}人以上固定3局 · 每箭{s}秒'],

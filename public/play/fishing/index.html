@@ -185,11 +185,15 @@
     <h1>폰이 낚싯대가 됩니다</h1>
     <p>폰을 뒤로 젖혔다가 앞으로 휙!</p>
     <p class="note hidden" id="httpNote">방향 센서를 사용하려면 HTTPS 주소로 열어 주세요.</p>
-    <button class="primary" id="btnStart" style="margin-top:10px">시작하기</button>
+    <button class="primary" id="btnStart" style="margin-top:10px">참가하기</button>
     <div id="langBox" style="margin-top:14px"></div>
   </section>
 
   <!-- 메시지 -->
+  <section class="view center" id="vHold">
+    <h1>낚시 준비</h1><p id="readyNote">폰에서 준비한 뒤 큰 화면에서 시작해 주세요.</p>
+    <button class="primary" type="button" id="btnGo">준비</button>
+  </section>
   <section class="view center" id="vMsg"><h1 id="msgT"></h1><p id="msgB" role="status"></p><button class="ghost" id="btnSensor" hidden>동작 센서 다시 연결</button></section>
 
   <!-- 경기 중 -->

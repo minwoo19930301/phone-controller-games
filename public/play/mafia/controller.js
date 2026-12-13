@@ -266,7 +266,7 @@ function showWait() {
       sum.innerHTML = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn">${q.slot}P</span><span class="rl" data-r="${state.result.roles[q.slot]}">${esc(roleName(state.result.roles[q.slot]))}</span></div>`).join('');
       sum.classList.remove('hidden');
     }
-    go.innerHTML = T('다시 하기');
+    go.innerHTML = T('다시 준비');
   } else if (inMatch) {
     $('waitT').textContent = you ? T('관전 중') : T('역할을 받는 중');
     $('waitB').textContent = you ? T('다음 판부터 같이 해요') : '';
@@ -277,7 +277,7 @@ function showWait() {
     go.innerHTML = T('준비');
   }
   if (mineReady && !inMatch) {
-    go.innerHTML = `${T('준비 완료')} ✓<small>${T('다른 사람을 기다려요')}</small>`;
+    go.innerHTML = `${T('준비 완료')} ✓<small>${T('큰 화면에서 시작해요')}</small>`;
     go.disabled = true;
     go.classList.add('waiting', 'ready');
   }

@@ -1,8 +1,7 @@
-// 모두 준비 카운트다운과 방 시간 제한을 짧은 시간으로 줄여 검사합니다(폰·화면은 가짜 소켓).
+// 큰 화면 시작과 방 시간 제한을 짧은 시간으로 줄여 검사합니다(폰·화면은 가짜 소켓).
 const assert = require('assert');
 const { io: client } = require('socket.io-client');
 process.env.RESERVE_MS = '300';
-process.env.READY_COUNTDOWN_MS = '600';
 process.env.ROOM_PLAY_LIMIT_MS = '1500';
 process.env.ROOM_HARD_LIMIT_MS = '2500';
 process.env.ROOM_CLOSE_WARN_MS = '500';
@@ -46,6 +45,36 @@ async function main() {
   }
   const ready = (p) => p.emit('c2d', { event: 'start_game', data: {} });
 
+  // 오케스트라에서 자유 연습과 선곡은 준비를 유지하며 취소한 후에는 시작되지 않습니다.
+  {
+    const { d, code } = await display('orchestra');
+    const a = await phone(code, 'orchestra-1-abcdef');
+    let songInput = 0;
+    d.on('nav', () => songInput++);
+    d.on('pick', () => songInput++);
+    a.emit('c2d', { event: 'nav', data: { dir: 1 } });
+    a.emit('c2d', { event: 'pick', data: {} });
+    const voted = until(d, 'ready_state', st => st.ready.length === 1);
+    ready(a);
+    await voted;
+    assert.equal(songInput, 0);
+    d.emit('d2c', { event: 'game_state', data: { phase: 'select', waiting: true } });
+    const removed = until(d, 'ready_state', st => !st.ready.length);
+    a.emit('c2d', { event: 'unready', data: {} });
+    await removed;
+    d.emit('ready_go');
+    await wait(80);
+    assert.equal(d.starts, 0);
+    const again = until(d, 'ready_state', st => st.ready.length === 1);
+    ready(a);
+    await again;
+    const began = once(d, 'start_game');
+    d.emit('ready_go');
+    await began;
+    assert.equal(d.starts, 1);
+    a.disconnect(); d.disconnect();
+  }
+
   // 볼링은 폰이 전부 준비해도 큰 화면에서 한 번 더 시작해야 합니다.
   {
     const { d, code } = await display('bowling');
@@ -77,118 +106,54 @@ async function main() {
     assert.equal(d.starts, 1);
   }
 
-  // 1) 한 명만 있어도 바로 시작하지 않고 카운트다운 뒤 한 번 시작합니다.
-  {
-    const { d, code } = await display();
-    const p1 = await phone(code, 'cd-1-abcdef');
-    const st = until(d, 'ready_state', (s) => s.startIn > 0);
-    const pst = until(p1, 'ready_state', (s) => s.startIn > 0);
-    ready(p1);
-    const [s1, ps1] = await Promise.all([st, pst]);
-    assert.ok(s1.startIn > 400 && s1.startIn <= 600, `startIn=${s1.startIn}`);
-    assert.strictEqual(s1.startTotal, 600);
-    assert.deepStrictEqual(ps1.ready, [1], '폰도 카운트다운을 받아야 함');
-    await wait(300);
-    assert.strictEqual(d.starts, 0, '카운트다운 전에 시작하면 안 됨');
-    ready(p1); // 같은 사람이 또 눌러도 다시 세지 않음
-    await wait(450);
-    assert.strictEqual(d.starts, 1, '카운트다운이 끝나면 한 번 시작');
-    await wait(300);
-    assert.strictEqual(d.starts, 1, '두 번 시작하면 안 됨');
-  }
-
-  // 2) 카운트다운 중 새 폰이 들어오면 멈추고, 그 사람까지 준비하면 처음부터 다시 셉니다.
-  {
-    const { d, code } = await display();
-    const p1 = await phone(code, 'nc-1-abcdef');
-    ready(p1);
-    await until(d, 'ready_state', (s) => s.startIn > 0);
-    await wait(300);
-    const cancelled = until(d, 'ready_state', (s) => s.need === 2 && s.startIn === 0);
-    const p2 = await phone(code, 'nc-2-abcdef');
-    const cst = await cancelled;
-    assert.deepStrictEqual(cst.ready, [1], '먼저 누른 사람의 준비는 남아 있어야 함');
-    await wait(500);
-    assert.strictEqual(d.starts, 0, '새 사람이 들어오면 카운트다운이 멈춰야 함');
-    const t0 = Date.now();
-    const restarted = until(d, 'ready_state', (s) => s.ready.length === 2 && s.startIn > 0);
-    ready(p2);
-    assert.ok((await restarted).startIn > 400, '처음부터 다시 세야 함');
-    await once(d, 'start_game');
-    assert.ok(Date.now() - t0 >= 550, '두 번째 카운트다운도 끝까지 기다려야 함');
-    await wait(200);
-    assert.strictEqual(d.starts, 1);
-  }
-
-  // 3) 준비한 유일한 폰이 아주 나가면 카운트다운이 멈춥니다(잠깐 끊긴 동안은 계속).
-  {
-    const { d, code } = await display();
-    const p1 = await phone(code, 'lv-1-abcdef');
-    const p2 = await phone(code, 'lv-2-abcdef');
-    ready(p1);
-    ready(p2);
-    await until(d, 'ready_state', (s) => s.startIn > 0);
-    p2.disconnect(); // 자리는 RESERVE_MS 동안 잡아 둠 → 준비 그대로, 카운트다운도 그대로
-    await once(d, 'start_game', 1000);
-    assert.strictEqual(d.starts, 1, '잠깐 끊긴 준비 완료 폰 때문에 멈추면 안 됨');
-
-    const { d: d2, code: code2 } = await display();
-    const q1 = await phone(code2, 'lv-3-abcdef');
-    ready(q1);
-    await until(d2, 'ready_state', (s) => s.startIn > 0);
-    q1.disconnect();
-    await until(d2, 'ready_state', (s) => s.need === 0 && s.startIn === 0, 1000);
-    await wait(500);
-    assert.strictEqual(d2.starts, 0, '아무도 없으면 시작하면 안 됨');
-  }
-
-  // 4) 카운트다운 중 화면이 먼저 경기를 시작하면(playing) 뒤늦은 start_game 은 없습니다.
-  {
-    const { d, code } = await display();
-    const p1 = await phone(code, 'pl-1-abcdef');
-    ready(p1);
-    await until(d, 'ready_state', (s) => s.startIn > 0);
-    const cleared = until(d, 'ready_state', (s) => s.startIn === 0 && s.ready.length === 0);
-    d.emit('d2c', { event: 'game_state', data: { phase: 'playing' } });
-    await cleared;
-    await wait(800);
-    assert.strictEqual(d.starts, 0, '이미 시작한 경기에 start_game 을 또 보내면 안 됨');
-  }
-
-  // 5) 큰 화면 Enter(ready_go)는 카운트다운을 건너뛰고 같은 길로 한 번만 시작합니다. 카운트다운이 없을 때는 무시합니다.
-  {
-    const { d, code } = await display();
+  // Each real room requires a new host action. Keep the protocol exercised
+  // for every shared lobby, including the song picker and fishing.
+  for (const game of ['baseball','golf','putting','tennis','saber','fishing','pingpong','airhockey','kart','gun','rhythm','orchestra','photobooth','bowling','archery','burger','mafia','draw','soccer']) {
+    const { d, code, room } = await display(game);
+    assert.equal(room.game, game);
+    const p = await phone(code, game + '-player-test');
+    const vote = until(d, 'ready_state', s => s.ready.length === 1);
+    ready(p);
+    const st = await vote;
+    assert.equal(st.startIn, 0);
+    assert.equal(st.hostStart, true);
+    p.emit('ready_go');
+    await wait(35);
+    assert.equal(d.starts, 0, game);
+    const go = once(d, 'start_game');
     d.emit('ready_go');
-    await wait(100);
-    assert.strictEqual(d.starts, 0, '준비가 없으면 ready_go 는 아무것도 안 함');
-    const p1 = await phone(code, 'go-1-abcdef');
-    ready(p1);
-    await until(d, 'ready_state', (s) => s.startIn > 0);
-    const t0 = Date.now();
-    d.emit('ready_go');
-    await once(d, 'start_game');
-    assert.ok(Date.now() - t0 < 400, 'Enter 는 바로 시작');
-    await wait(800);
-    assert.strictEqual(d.starts, 1, '카운트다운 타이머가 또 시작하면 안 됨');
+    await go;
+    assert.equal(d.starts, 1, game);
+    d.close();
+    p.close();
   }
-
-  // 6) 사진관 '사진 확인 → 꾸미기' 는 같은 판 안이라 기다리지 않습니다.
+  // The voter set can change right before the host starts.
   {
-    const { d, code } = await display('photobooth');
-    const p1 = await phone(code, 'ph-1-abcdef');
-    d.emit('d2c', { event: 'game_state', data: { phase: 'review' } });
-    await once(p1, 'game_state');
-    const t0 = Date.now();
-    ready(p1);
-    await once(d, 'start_game');
-    assert.ok(Date.now() - t0 < 300, '사진 확인 단계는 바로 넘어가야 함');
+    const { d, code } = await display('orchestra');
+    const a = await phone(code, 'music-1-test');
+    const vote = until(d, 'ready_state', s => s.ready.length === 1);
+    ready(a);
+    await vote;
+    const b = await phone(code, 'music-2-test');
+    d.emit('ready_go');
+    await wait(65);
+    assert.equal(d.starts, 0);
+    const both = until(d, 'ready_state', s => s.ready.length === 2);
+    ready(b);
+    await both;
+    const go = once(d, 'start_game');
+    d.emit('ready_go');
+    await go;
+    assert.equal(d.starts, 1);
   }
 
   // 7) 시간 제한: 판 도중에는 "이번 판 끝나면 닫힘" 만 알리고, 결과 화면이 되면 닫습니다.
   {
     const { d, code } = await display();
     const p1 = await phone(code, 'lim-1-abcdef');
+    const prepared = until(d, 'ready_state', s => s.ready.length === 1);
     ready(p1);
+    await prepared;
     d.emit('ready_go');
     await once(d, 'start_game');
     d.emit('d2c', { event: 'game_state', data: { phase: 'playing' } });
@@ -241,7 +206,9 @@ async function main() {
   {
     const { d, code } = await display('tennis', { limitSec: 1 });
     const p1 = await phone(code, 'ov-1-abcdef');
+    const prepared = until(d, 'ready_state', s => s.ready.length === 1);
     ready(p1);
+    await prepared;
     d.emit('ready_go');
     await once(d, 'start_game');
     d.emit('d2c', { event: 'game_state', data: { phase: 'playing' } });
@@ -270,7 +237,10 @@ async function main() {
     // 실제 사진관은 확인 단계에 waiting:true 를 같이 보냅니다.
     d.emit('d2c', { event: 'game_state', data: { phase: 'review', waiting: true } });
     await once(p1, 'game_state');
+    const prepared = until(d, 'ready_state', s => s.ready.length === 1);
     ready(p1);
+    await prepared;
+    d.emit('ready_go');
     await once(d, 'start_game', 1000);
     // 같은 코드로 큰 화면이 다시 붙음(소켓 재접속·새로고침): 코드 유지, 바로 닫지 않음
     const d2 = mk();
@@ -313,7 +283,7 @@ async function main() {
   sockets.forEach((s) => s.close());
   io.close();
   httpServer.close();
-  console.log('ok: 준비 카운트다운·방 시간 제한 검사 통과');
+  console.log('ok: 폰 준비·큰 화면 시작·방 시간 제한 검사 통과');
   process.exit(0);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

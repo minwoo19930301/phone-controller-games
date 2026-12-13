@@ -229,7 +229,7 @@ function feedAdd(slot, text, via, cls) {
 }
 
 function renderLobby() {
-  $('soloStart').hidden = activeList().length > 1;
+  $('soloStart').hidden = activeList().length > 0;
   const box = $('slots');
   const list = [];
   for (let s = 1; s <= MAX_PLAYERS; s++) {
@@ -312,7 +312,7 @@ function startPractice(slot) {
   showPractice();
 }
 $('soloStart').addEventListener('click',()=>{
-  if (game.phase!=='playing' && activeList().length<=1) startGame();
+  if (game.phase!=='playing' && activeList().length===0) startGame();
 });
 function startGame() {
   if (game.phase === 'playing') return;

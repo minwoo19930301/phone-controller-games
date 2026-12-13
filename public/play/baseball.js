@@ -885,8 +885,8 @@ function paintReady() {
   b.classList.toggle('done', readyPressed);
   b.setAttribute('aria-pressed', readyPressed ? 'true' : 'false');
   b.innerHTML = readyPressed
-    ? '<b>준비 완료 ✓</b><small>다른 사람을 기다려요</small>'
-    : `<b>${over ? '다시 하기' : '준비'}</b><small>${over ? '모두 누르면 다음 판이 시작돼요' : '모두 준비하면 시작해요'}</small>`;
+    ? '<b>준비 완료 ✓</b><small>큰 화면에서 시작해요</small>'
+    : `<b>${over ? '다시 준비' : '준비'}</b><small>큰 화면에서 시작해요</small>`;
   // 누가 아직 준비 전인지
   const box = $('readyChips');
   const st = readySt;

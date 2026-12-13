@@ -727,20 +727,25 @@ const SAMPLE_NOTES = {
 };
 const SAMPLE_BASE = new URL('./samples/', import.meta.url);
 const sampleContexts = new WeakMap();
-function sampleBank(ctx, name) {
+function sampleBank(ctx, name, acoustic = false) {
   if (!SAMPLE_NOTES[name] || typeof fetch !== 'function') return null;
   let banks = sampleContexts.get(ctx);
   if (!banks) { banks = new Map(); sampleContexts.set(ctx, banks); }
-  if (banks.has(name)) return banks.get(name);
-  const bank = { notes: [], promise: null };
-  banks.set(name, bank);
-  bank.promise = Promise.all(SAMPLE_NOTES[name].map(async (midi) => {
+  const key = acoustic ? 'concert:' + name : name;
+  if (banks.has(key)) return banks.get(key);
+  const bank = { name, notes: [], promise: null, loaded: false };
+  banks.set(key, bank);
+  const loads = SAMPLE_NOTES[name].map(async (midi) => {
     const response = await fetch(new URL(`${name}-${midi}.mp3`, SAMPLE_BASE));
     if (!response.ok) throw new Error(`sample ${name}-${midi}: ${response.status}`);
     return { midi, buffer: await ctx.decodeAudioData(await response.arrayBuffer()) };
-  })).then((notes) => { bank.notes = notes; }).catch(() => {
-    // Failed loads never silence the game: use the existing synthesis instead.
-    bank.notes = [];
+  });
+  // 오케스트라는 한 음의 다운로드가 실패해도 가까운 음의 녹음을 씁니다.
+  bank.promise = (acoustic ? Promise.allSettled(loads).then(results =>
+    results.filter(r => r.status === 'fulfilled').map(r => r.value)
+  ) : Promise.all(loads).catch(() => [])).then(notes => {
+    bank.notes = notes;
+    bank.loaded = true;
   });
   return bank;
 }
@@ -769,8 +774,54 @@ function nearestSample(notes, midi) {
   }
   return best;
 }
+// 악보의 현악 합주가 넓은 음역을 오갈 때 한 녹음을 여러 옥타브만큼 늘이지 않습니다.
+function concertSection(name, midi) {
+  if (name === 'strings' || name === 'violin') {
+    if (midi < 36) return 'bass';
+    if (midi < 52) return 'cello';
+    if (midi > 80) return 'violin';
+  }
+  if (name === 'trumpet' && midi < 50) return 'horn';
+  if (name === 'cello' && midi < 36) return 'bass';
+  return name;
+}
+
+// 로딩 중 연주한 첫 음도 같은 녹음을 사용합니다. 이미 지나간 박자가 뒤늦게 쏟아지지 않게 합니다.
+function concertVoice(inst, midi, t, vel, bank) {
+  const { ctx } = inst;
+  if (bank.loaded && bank.notes.length) return sampleVoice(inst, midi, t, vel, bank);
+  let voice, offAt = Infinity, pitch = midi, bend = 0, level = 1;
+  const pending = {
+    midi, stopAt: Infinity,
+    off(when = ctx.currentTime) {
+      offAt = Math.min(when, offAt);
+      if (voice) voice.off(offAt);
+      pending.stopAt = voice ? voice.stopAt : offAt;
+    },
+    setPitch(p, glide) { pending.midi = pitch = p; if (voice) voice.setPitch(p, glide); },
+    setBend(x) { bend = x; if (voice) voice.setBend(x); },
+    setLevel(x, tc) { level = x; if (voice) voice.setLevel(x, tc); },
+  };
+  bank.promise.then(() => {
+    const at = Math.max(t, ctx.currentTime);
+    if (offAt <= at || at - t > 0.25) { pending.stopAt = at; return; }
+    // 악기 전체를 받지 못했을 때만 다른 실제 녹음으로 대체합니다.
+    const source = bank.notes.length ? bank : sampleBank(ctx, 'piano', true);
+    if (!source.notes.length) { pending.stopAt = at; return; }
+    voice = sampleVoice(inst, pitch, at, vel, source);
+    if (level !== 1) voice.setLevel(level);
+    if (bend) voice.setBend(bend);
+    if (Number.isFinite(offAt)) voice.off(offAt);
+    pending.stopAt = voice.stopAt;
+  });
+  return pending;
+}
+
+// 녹음별 어택과 음량 차이를 줄여 작은 현악 선율이 금관·건반 뒤에 묻히지 않게 합니다.
+const CONCERT_BALANCE = { strings: 1.21, violin: 1.18, cello: 0.88, trumpet: 0.84, glock: 0.74, celesta: 0.59 };
 function sampleVoice(inst, midi, t, vel, bank) {
-  const { ctx, name } = inst;
+  const { ctx, acoustic } = inst;
+  const { name } = bank;
   const sample = nearestSample(bank.notes, midi);
   const fx = SAMPLE_FX[name] || SAMPLE_FX.piano;
   const sustained = !!SUSTAIN[name];
@@ -782,15 +833,16 @@ function sampleVoice(inst, midi, t, vel, bank) {
   tone.type = 'lowpass';
   tone.Q.value = 0.5;
   tone.frequency.value = Math.min(18000, fx.top * (0.62 + 0.38 * Math.min(1, vv * 1.4)) * (shift > 3 ? Math.pow(2, -(shift - 3) / 24) : 1));
+  if (acoustic && inst.name === 'celesta') tone.frequency.value = 4800;
   tone.connect(amp).connect(level).connect(inst.out);
   level.gain.value = 1;
   const rate = (pitch) => Math.pow(2, (pitch - sample.midi) / 12);
   // 겹: [음높이 어긋남(센트), 늦게 시작(초), 좌우, 세기]
   // 두 번째 겹은 녹음의 조금 뒤 지점에서 시작해(같은 소리의 복사가 아니게) 맥놀이·코러스 느낌을 줄입니다.
-  const layers = fx.layer ? [[-3, 0, -0.45, 0.64, 0], [3, 0.012, 0.45, 0.6, 0.11]] : [[0, 0, 0, 1, 0]];
+  const layers = fx.layer && !acoustic ? [[-3, 0, -0.45, 0.64, 0], [3, 0.012, 0.45, 0.6, 0.11]] : [[0, 0, 0, 1, 0]];
   const srcs = [];
   let vib = null;
-  if (fx.vib) {
+  if (fx.vib && !acoustic) {
     vib = { o: ctx.createOscillator(), g: ctx.createGain() };
     vib.o.frequency.value = fx.vib[0] * (0.96 + 0.08 * Math.abs(hash01(midi, Math.round(t * 100), 1)));
     vib.g.gain.setValueAtTime(0, t);
@@ -814,8 +866,10 @@ function sampleVoice(inst, midi, t, vel, bank) {
     source.start(t + delay, offset);
     srcs.push({ source, cents });
   }
-  const atk = fx.atk + (1 - vv) * fx.softAtk;
-  const peak = (0.25 + vv * 0.75) * (sustained ? 0.7 : 0.9);
+  // 녹음 자체의 활·호흡·비브라토가 살아있도록 인위적인 코러스와 긴 페이드인을 피합니다.
+  const atk = (fx.atk + (1 - vv) * fx.softAtk) * (acoustic && sustained ? 0.42 : 1);
+  const balance = acoustic ? CONCERT_BALANCE[inst.name === 'celesta' ? 'celesta' : name] ?? 1 : 1;
+  const peak = (acoustic ? Math.pow(vv, 0.8) : 0.25 + vv * 0.75) * (sustained ? 0.7 : 0.9) * balance;
   amp.gain.setValueAtTime(0, t);
   amp.gain.linearRampToValueAtTime(peak, t + atk);
   let ended = false;
@@ -830,7 +884,11 @@ function sampleVoice(inst, midi, t, vel, bank) {
       ended = true;
       const at = Math.max(when ?? ctx.currentTime, t + 0.02);
       if (at >= natural) return;
-      holdAt(amp.gain, at);
+      // cancelAndHoldAtTime 없는 브라우저에서도 짧은 스타카토의 어택이 사라지지 않도록 합니다.
+      if (acoustic && at < t + atk) {
+        amp.gain.cancelScheduledValues(at);
+        amp.gain.linearRampToValueAtTime(peak * (at - t) / atk, at);
+      } else holdAt(amp.gain, at);
       // 피아노는 낮은 음일수록 댐퍼가 늦게 먹고, 높은 음은 빨리 멎습니다
       const release = name === 'piano' ? fx.rel * Math.max(0.45, Math.min(1.4, 1.4 - (midi - 40) * 0.016)) : fx.rel;
       amp.gain.setTargetAtTime(0, at, release / 3);
@@ -855,9 +913,12 @@ const VERB = { piano: 0.24, strings: 0.36, violin: 0.3, cello: 0.27, trumpet: 0.
 const MASTER_TRIM = 1;
 const VERB_TRIM = 1.5; // 잔향이 직접음보다 약 9~17dB 아래(곡마다)에 오도록 측정해 맞춤
 
-export function createSynth({ ctx, destination, volume = 0.85, reverb = 0.9, silent = false } = {}) {
+export function createSynth({ ctx, destination, volume = 0.85, reverb = 0.9, silent = false, acoustic = false } = {}) {
   const AC = typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : null;
   ctx = ctx || new AC({ latencyHint: 'interactive' });
+  // 오케스트라만 대기실부터 녹음을 준비합니다. 녹화용 믹스도 같은 컨텍스트의 디코딩 결과를 공유합니다.
+  const ready = acoustic ? Promise.all(Object.keys(SAMPLE_NOTES).map(name => sampleBank(ctx, name, true)?.promise)) : Promise.resolve();
+  const reverbTrim = acoustic ? 1.24 : VERB_TRIM;
   const mkChain = () => {
     const bus = ctx.createGain();
     // 다듬기: 쓸데없는 초저역 덜기 → 귀를 찌르는 고역 살짝 낮추기 → 천천히 붙는 부드러운 압축(펌핑 없이) → 끝단 리미터
@@ -869,6 +930,11 @@ export function createSynth({ ctx, destination, volume = 0.85, reverb = 0.9, sil
     warm.type = 'peaking'; warm.frequency.value = 3200; warm.Q.value = 0.9; warm.gain.value = -1.5;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -20; comp.knee.value = 14; comp.ratio.value = 2.2; comp.attack.value = 0.025; comp.release.value = 0.3;
+    if (acoustic) {
+      comp.threshold.value = -17;
+      comp.ratio.value = 1.7;
+      comp.release.value = 0.42;
+    }
     const lim = ctx.createDynamicsCompressor();
     lim.threshold.value = -3; lim.knee.value = 1.5; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.22;
     const trim = ctx.createGain();
@@ -884,7 +950,7 @@ export function createSynth({ ctx, destination, volume = 0.85, reverb = 0.9, sil
     const conv = ctx.createConvolver();
     conv.buffer = hallImpulse(ctx);
     const vout = ctx.createGain();
-    vout.gain.value = reverb * VERB_TRIM;
+    vout.gain.value = reverb * reverbTrim;
     vin.connect(pre).connect(vhp).connect(conv).connect(vout).connect(bus);
     return { bus, out, vin, vout };
   };
@@ -897,7 +963,7 @@ export function createSynth({ ctx, destination, volume = 0.85, reverb = 0.9, sil
   const instruments = new Set();
 
   const synth = {
-    ctx,
+    ctx, acoustic, ready,
     bus: main.bus,
     output: main.out,
     now: () => ctx.currentTime,
@@ -914,7 +980,7 @@ export function createSynth({ ctx, destination, volume = 0.85, reverb = 0.9, sil
       return ctx.state;
     },
     setVolume(v, tc = 0.05) { main.out.gain.setTargetAtTime(v, ctx.currentTime, tc); if (rec) rec.out.gain.setTargetAtTime(v, ctx.currentTime, tc); },
-    setReverb(v) { main.vout.gain.value = v * VERB_TRIM; if (rec) rec.vout.gain.value = v * VERB_TRIM; },
+    setReverb(v) { main.vout.gain.value = v * reverbTrim; if (rec) rec.vout.gain.value = v * reverbTrim; },
     /** 전체 믹스(스피커 길 + 녹화 전용 길)를 다른 노드로도 보냅니다. 돌려받은 함수로 끊습니다. */
     renderTo(dest) {
       main.out.connect(dest);
@@ -951,14 +1017,18 @@ function makeInstrument(synth, name, { gain = 1, pan = 0, dest = null, reverb = 
   send.gain.value = reverb ?? VERB[name] ?? 0.2;
   out.connect(send).connect(chain.vin);
   const voices = [];
-  const samples = sampleBank(ctx, name);
+  // 합창·첼레스타 합성 반주는 각각 현악 합주·부드러운 글로켄슈필 음색으로 편곡합니다.
+  const sampleName = synth.acoustic ? ({ choir: 'strings', celesta: 'glock' }[name] || name) : name;
+  const samples = sampleBank(ctx, sampleName, synth.acoustic);
   const inst = {
-    name, ctx, out, info: INSTRUMENT_INFO[name],
+    name, ctx, out, acoustic: synth.acoustic, info: INSTRUMENT_INFO[name],
     /** 녹음 샘플을 다 불러오면(또는 실패해 합성 음색으로 정해지면) 풀리는 약속 */
     ready: samples ? samples.promise : Promise.resolve(),
     /** 길이를 아는 음. 타악기(drums)는 midi 가 GM 타악기 번호입니다. */
     play(midi, { when, dur = 0.4, vel = 0.8 } = {}) {
       const t = Math.max(when ?? ctx.currentTime, ctx.currentTime);
+      // 콘서트의 실제 타악기는 orchestra/sounds.js 에서만 연주합니다.
+      if (synth.acoustic && INSTRUMENT_INFO[name].family === 'perc') return null;
       if (name === 'drums') { drumHit(ctx, out, midi, t, vel); return null; }
       if (name === 'castanets') { castanet(ctx, out, t, vel, (midi % 12) - 6); return null; }
       const v = inst.noteOn(midi, { when: t, vel });
@@ -968,11 +1038,12 @@ function makeInstrument(synth, name, { gain = 1, pan = 0, dest = null, reverb = 
     /** 누르고 있는 동안 이어지는 음. 돌려받은 v 로 off / setPitch / setLevel / setBend */
     noteOn(midi, { when, vel = 0.8 } = {}) {
       const t = Math.max(when ?? ctx.currentTime, ctx.currentTime);
-      if (name === 'drums' || name === 'castanets') { inst.play(midi, { when: t, vel }); return { midi, off() {}, setPitch() {}, setBend() {}, setLevel() {}, stopAt: t }; }
+      if (name === 'drums' || name === 'castanets' || (synth.acoustic && name === 'timpani')) { inst.play(midi, { when: t, vel }); return { midi, off() {}, setPitch() {}, setBend() {}, setLevel() {}, stopAt: t }; }
       const now = ctx.currentTime;
       for (let i = voices.length - 1; i >= 0; i--) if (voices[i].stopAt < now) voices.splice(i, 1);
       if (voices.length >= maxVoices) { const old = voices.shift(); old.off(t); }
-      const v = samples && samples.notes.length ? sampleVoice(inst, midi, t, vel, samples) : name === 'choir' ? choirVoice(inst, midi, t, vel) : SUSTAIN[name] ? sustainVoice(inst, midi, t, vel) : BELLS[name] ? bellVoice(inst, midi, t, vel) : pianoVoice(inst, midi, t, vel);
+      const v = synth.acoustic && samples ? concertVoice(inst, midi, t, vel, sampleBank(ctx, concertSection(sampleName, midi), true))
+        : samples && samples.notes.length ? sampleVoice(inst, midi, t, vel, samples) : name === 'choir' ? choirVoice(inst, midi, t, vel) : SUSTAIN[name] ? sustainVoice(inst, midi, t, vel) : BELLS[name] ? bellVoice(inst, midi, t, vel) : pianoVoice(inst, midi, t, vel);
       voices.push(v);
       return v;
     },
@@ -1189,10 +1260,11 @@ export function playPreview(synth, song, { fromBeat, seconds = 12, gain = 0.85, 
 /**
  * 오프라인 렌더(검사·내려받기용): 곡의 구간을 AudioBuffer 로 만듭니다. 브라우저 전용.
  */
-export async function renderOffline(song, { fromBeat = 0, seconds = 8, sampleRate = 44100, parts, orch, single, noSamples = false } = {}) {
+export async function renderOffline(song, { fromBeat = 0, seconds = 8, sampleRate = 44100, parts, orch, single, noSamples = false, acoustic = false } = {}) {
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const ctx = new OAC(2, Math.ceil(sampleRate * (seconds + 1.5)), sampleRate);
-  const synth = createSynth({ ctx });
+  const synth = createSynth({ ctx, acoustic: acoustic && !noSamples });
+  if (synth.acoustic) await synth.ready;
   const o = { ...defaultOrch(song), ...(orch || {}) };
   const t0 = 0.05;
   const sec = (b) => {

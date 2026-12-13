@@ -1,6 +1,6 @@
 // Original vector props. One compositor serves the local mirror, room thumbnails
 // and full JPEG. Positions are fractions of the uncropped, mirrored source.
-import { register, t } from '/common/i18n.js';
+import { register, t, lang } from '/common/i18n.js';
 
 const words = [
   ['필터와 소품', 'Filters & props', 'フィルターと小物', '滤镜和道具'],
@@ -164,8 +164,6 @@ function samplePortrait() {
   fill(g,'M116 254Q120 130 232 128Q379 142 357 269Q294 247 240 192Q195 246 116 254','#492736');
   for (const x of [184,296]) oval(g,x,292,11,16,'#34182b');
   fill(g, 'M205 376 Q240 389 275 376 Q240 422 205 376', '#b54566');
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 30px sans-serif';
-  g.fillText(t('예시'),240,574);
   return c;
 }
 
@@ -178,6 +176,7 @@ export function createEffects() {
   const $ = id => document.getElementById(id);
   const panel = document.createElement('div');
   panel.className = 'fx-panel';
+  if (['ko','en','ja','zh'].includes(lang())) panel.translate = false;
   panel.hidden = true;
   panel.innerHTML = `
     <div class="fx-tools">
@@ -311,6 +310,7 @@ export function createEffects() {
       observer.disconnect();
       box = next;
       observer.observe(box);
+      box.dataset.fxSample = t('예시');
       box.appendChild(mirror);
     }
     if (src !== source) face = null;

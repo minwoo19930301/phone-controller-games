@@ -5,7 +5,7 @@
 //   sc.setPart(part, song, 'trumpet', '#ff5a5f', 'normal');
 //   sc.mark(i, 'perfect');                 // 판정 표시
 //   sc.draw(beat, { bpm, level, trace });  // 매 프레임
-import { INSTRUMENTS, valveLabel, STRINGS, solfa, DIR_ARROW, T } from './parts.js';
+import { INSTRUMENTS, valveLabel, solfa, DIR_ARROW, T } from './parts.js';
 
 const FLAT_KEYS = ['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Dm', 'Gm', 'Cm', 'Fm', 'Bbm', 'Ebm'];
 const SHARP_MAP = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
@@ -23,6 +23,7 @@ export function createScore(canvas, opts = {}) {
   const o = { compact: false, ahead: 3.4, behind: 0.7, ...opts };
   const g = canvas.getContext('2d');
   let part = null, inst = null, color = '#ff5a5f', diff = 'normal', kind = 'keys', flats = false, shift = 0, barLen = 4;
+  let stepRadius = 4;
   const marks = new Map(); // i -> { kind, at }
   let W = 0, H = 0, dpr = 1;
 
@@ -41,11 +42,16 @@ export function createScore(canvas, opts = {}) {
     flats = Boolean(song && FLAT_KEYS.includes(song.key));
     barLen = (song && song.barLen) || 4;
     shift = 0;
+    stepRadius = 4;
     if (p && p.notes.length && ['keys', 'wind', 'bow', 'voice'].includes(kind)) {
-      const ms = p.notes.filter((n) => n.m).map((n) => n.m).sort((a, b) => a - b);
-      const med = ms[ms.length >> 1];
-      if (med < 58) shift = 12;
-      else if (med > 84) shift = -12;
+      // One fixed octave and staff scale for the whole part. Keep bass and
+      // glockenspiel ledger lines visible even in a ten-player score panel.
+      const ms = p.notes.map(n => n.m).filter(Number.isFinite);
+      if (ms.length) {
+        const lo = Math.min(...ms), hi = Math.max(...ms);
+        shift = 12 * Math.round((71 - (lo + hi) / 2) / 12);
+        stepRadius = Math.max(4, 4 - stepOf(lo).step, stepOf(hi).step - 4);
+      }
     }
     marks.clear();
   }
@@ -72,7 +78,7 @@ export function createScore(canvas, opts = {}) {
     const xOf = (b) => hitX + (b - beat) * pxPerBeat;
     const pitched = ['keys', 'wind', 'bow', 'voice'].includes(kind);
     const u = H / 150; // 크기 단위(높이 150 기준)
-    const s = Math.max(6, Math.min(H * (o.compact ? 0.11 : 0.1), 22 * dpr)); // 줄 간격
+    const s = Math.min(H / (stepRadius + 3), Math.max(6, Math.min(H * (o.compact ? 0.11 : 0.1), 22 * dpr))); // 줄 간격
     const midY = H * (pitched ? 0.5 : 0.52);
     const bottom = midY + s * 2; // E4 줄
     const harp = kind === 'harp';
@@ -98,7 +104,9 @@ export function createScore(canvas, opts = {}) {
     if (pitched && shift) {
       g.fillStyle = 'rgba(255,255,255,.4)';
       g.font = `700 ${Math.round(11 * u)}px ${SANS}`;
-      g.fillText(shift > 0 ? '8vb' : '8va', 6 * dpr, shift > 0 ? bottom + s * 1.6 : bottom - s * 5);
+      const oct = Math.abs(shift) / 12;
+      const octaveMark = oct === 1 ? (shift > 0 ? '8vb' : '8va') : (7 * oct + 1) + (shift > 0 ? 'mb' : 'ma');
+      g.fillText(octaveMark, 6 * dpr, shift > 0 ? bottom + s * 1.6 : bottom - s * 5);
     }
 
     // 마디 줄
@@ -284,7 +292,8 @@ export function createScore(canvas, opts = {}) {
         if (x - half < labRight + 3 * dpr && !isNext) { g.globalAlpha = 1; return; }
         labRight = x + half;
         g.textAlign = 'center';
-        const ty = pitched ? (lab.top ? Math.min(bottom - 4 * s - s * 1.2, y - s * 2) : Math.max(bottom + s * 1.9, y + s * 1.9)) : harp ? harpY(4) - s * 0.9 : midY - s * 2.2;
+        const labelY = pitched ? (lab.top ? Math.min(bottom - 4 * s - s * 1.2, y - s * 2) : Math.max(bottom + s * 1.9, y + s * 1.9)) : harp ? harpY(4) - s * 0.9 : midY - s * 2.2;
+        const ty = Math.max(fs, Math.min(labelY, H - fs * .35));
         if (lab.pill) {
           const tw = g.measureText(lab.text).width + fs * 0.9;
           g.fillStyle = state ? 'rgba(255,255,255,.12)' : hexA(color, 0.22);
@@ -308,7 +317,7 @@ export function createScore(canvas, opts = {}) {
 
   function labelOf(n) {
     if (kind === 'wind' && diff !== 'easy' && n.valves != null) return { text: valveLabel(n.valves), top: true, pill: true };
-    if (kind === 'bow' && diff === 'hard' && n.str != null) return { text: STRINGS[n.str], top: true, pill: true };
+    if (kind === 'bow' && diff === 'hard' && n.str != null) return { text: INSTRUMENTS[inst].strings[n.str], top: true, pill: true };
     if ((kind === 'keys' || kind === 'voice') && diff !== 'hard' && !n.chord && n.m) return { text: solfa(n.m), top: false };
     if (kind === 'tap' && n.roll) return { text: T('드르륵'), top: true, pill: true };
     if (kind === 'harp' && n.str != null) return { text: String(n.str + 1), top: false };

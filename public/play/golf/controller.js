@@ -460,10 +460,10 @@ import { levelOf, swingDetect, HINT_AFTER_MS } from '/golf/assist.mjs';
       turnShot = -1;
       mode = 'wait';
       $('waitT').textContent = state.phase === 'over' ? '경기 끝' : '대기실';
-      $('waitB').textContent = state.phase === 'over' ? '큰 화면에서 순위를 확인하세요.' : '모두 준비를 누르면 시작해요.';
+      $('waitB').textContent = state.phase === 'over' ? '큰 화면에서 순위를 확인하세요.' : '큰 화면에서 시작해요';
       $('btnGo').classList.remove('hidden');
       $('btnGo').style.display = '';
-      $('btnGo').textContent = state.phase === 'over' ? '다시 하기' : '준비';
+      $('btnGo').textContent = state.phase === 'over' ? '다시 준비' : '준비';
       show('vWait');
       return;
     }

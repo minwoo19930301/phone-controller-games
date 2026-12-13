@@ -440,7 +440,7 @@ function paintPolaroidPv(slot) {
 function renderHint() {
   const n = lobbyPlayers().length;
   const bots = !phonesPresent() && BOTS > 0;
-  $('lobbyHint').innerHTML = (n ? T('폰에서 모두 준비를 누르면 바로 찍어요') : T('QR로 들어와요')) +
+  $('lobbyHint').innerHTML = (n ? T('폰에서 준비하고 큰 화면에서 시작해요') : T('QR로 들어와요')) +
     (bots ? '<span class="dot"></span><kbd style="margin:0 6px 0 0">Enter</kbd>봇과 시작' : '');
 }
 

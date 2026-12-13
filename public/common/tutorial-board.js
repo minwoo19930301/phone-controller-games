@@ -128,7 +128,7 @@ export function createTutorialBoard(opts = {}) {
     let line;
     let sub;
     if (d.done && d.skipped) { line = '<b>연습 건너뜀</b>'; sub = '바로 준비할 수 있어요'; }
-    else if (d.done) { line = '<b>연습 끝</b>'; sub = '준비를 누르면 시작해요'; }
+    else if (d.done) { line = '<b>연습 끝</b>'; sub = '폰에서 준비하고 큰 화면에서 시작해요'; }
     else { line = `<b>연습 중</b><span class="pcgb-n">${step}/${total}</span>`; sub = d.title || ''; }
     const bar = Array.from({ length: total }, (_, k) => `<i class="${d.done || k < step - 1 ? 'd' : k === step - 1 ? 'c' : ''}"></i>`).join('');
     t.el.innerHTML = `<div class="pcgb-badge">${esc(nameOf(slot))}</div>` +

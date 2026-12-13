@@ -19,7 +19,7 @@
 <canvas id="cv"></canvas>
 <div class="vig"></div>
 
-<!-- 대기실·연습·곡 고르기·결과에서 오른쪽 위 작은 참가 QR -->
+<!-- 곡 고르기·결과에서 오른쪽 위 작은 참가 QR -->
 <div id="join" class="join hidden">
   <img id="qrMini" alt="">
   <div><span>참가</span><b id="codeMini">----</b></div>
@@ -30,7 +30,10 @@
   <div class="lob">
     <div class="lob-left">
       <div class="eyebrow">PHONE ORCHESTRA · 1~10인</div>
-      <h1 class="wordmark">오케스트라<span>각자 폰이 악기가 돼요</span></h1>
+      <div class="lob-title">
+        <h1 class="wordmark">오케스트라<span>각자 폰이 악기가 돼요</span></h1>
+        <button type="button" class="song-open" aria-controls="select"><img alt=""><span><small>곡 바꾸기</small><strong></strong></span><i aria-hidden="true">›</i></button>
+      </div>
       <p class="lede">QR을 찍고 폰에서 악기를 골라요.</p>
       <div class="setbox" id="settingsBox"></div>
       <div class="insts" id="insts"></div>
@@ -48,24 +51,12 @@
   <div class="sound-chip hidden" id="soundChip" role="status">화면을 한 번 눌러 소리 켜기</div>
   <div class="lob-bottom">
     <div class="slots" id="slots"></div>
-    <div class="tutboard" id="tutBoard"></div>
   </div>
 </section>
 
-<!-- 2. 연습(처음 악기는 튜토리얼, 다른 사람은 자유 연습) -->
-<section id="practice" class="screen hidden">
-  <div class="sec-head">
-    <div>
-      <div class="eyebrow">STEP 1 · 연습</div>
-      <h2>각자 폰으로 연습해요</h2>
-    </div>
-  </div>
-  <div class="tiles" id="tiles" data-n="1"></div>
-</section>
-
-<!-- 3. 곡 고르기(CD 넘기기) -->
+<!-- 큰 화면에서만 여는 선곡 창 -->
 <section id="select" class="screen hidden">
-  <div class="sel-msg" id="selMsg"></div>
+  <button id="closePicker" type="button"><i aria-hidden="true">‹</i> 선곡 닫기</button>
   <div class="picker-host" id="pickerHost"></div>
   <div class="sel-players" id="selPlayers"></div>
 </section>
@@ -105,7 +96,7 @@
         <a class="dlbtn off" id="oDlBtn" download><b>아까 한 거 다운받기</b><span>연주 영상 · 소리 포함</span></a>
         <p id="oDlSub"></p>
       </div>
-      <div class="ov-next"><b id="oReady"></b><span>모두 준비하면 다음 곡을 골라요</span></div>
+      <div class="ov-next"><b id="oReady"></b><button type="button" class="song-open" aria-controls="select"><img alt=""><span><small>곡 바꾸기</small><strong></strong></span><i aria-hidden="true">›</i></button></div>
     </div>
   </div>
 </section>

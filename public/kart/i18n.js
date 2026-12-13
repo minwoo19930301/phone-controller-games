@@ -6,6 +6,10 @@ import '/common/i18n-common.js';
 import { register } from '/common/i18n.js';
 
 const ROWS = [
+  ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
   ['아이템전','Items','アイテム戦','道具赛'],
   ['아이템','Item','アイテム','道具'],
   ['아이템 사용','Use item','アイテムを使う','使用道具'],

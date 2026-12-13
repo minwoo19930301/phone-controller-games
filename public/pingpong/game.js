@@ -1061,7 +1061,7 @@ function startGame() {
   }
   const list = lobbyPlayers().filter((p) => p.connected);
   if (!list.length) {
-    lobbyMessage('폰을 먼저 연결해 주세요. QR을 찍고 시작하기를 누르면 자리가 생겨요.');
+    lobbyMessage('폰을 먼저 연결해 주세요. QR을 찍고 참가하기를 누르면 자리가 생겨요.');
     return;
   }
   audio();

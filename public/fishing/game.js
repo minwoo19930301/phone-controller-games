@@ -137,16 +137,21 @@ socket.on('players', (payload) => {
   pushState();
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
-socket.on('start_game', () => {}); // 늘 열린 호수: 시작 버튼이 없습니다
+socket.on('start_game', () => {
+  if (game.open) return;
+  game.open = true;
+  for (const a of anglers()) toast(a, T('반가워요! 휙 던져요'), 'join', 2600);
+  pushState();
+});
 socket.on('pose', (d) => onPose(d.slot, d));
 socket.on('calibrate', (d) => onCalibrate(d.slot, d));
 socket.on('cast', (d) => {
-  if (Number.isFinite(d.speed) && d.speed > 0 && Number.isFinite(d.power)) onCast(d.slot, d);
+  if (game.open && Number.isFinite(d.speed) && d.speed > 0 && Number.isFinite(d.power)) onCast(d.slot, d);
 });
 socket.on('hookset', (d) => {
-  if (d.motion && Number.isFinite(d.speed) && d.speed > 0) onHookset(d.slot, d, performance.now());
+  if (game.open && d.motion && Number.isFinite(d.speed) && d.speed > 0) onHookset(d.slot, d, performance.now());
 });
-socket.on('reel', (d) => onReel(d.slot, d));
+socket.on('reel', (d) => game.open && onReel(d.slot, d));
 // 폰 튜토리얼: 진행 칸(tutorial)과, 지금 연습 단계(msg {type:'tut', stage})
 socket.on('tutorial', (d) => onTutorial(d && d.slot, d || {}));
 socket.on('msg', (d) => {
@@ -157,6 +162,7 @@ socket.on('msg', (d) => {
 // 사람(낚싯대) 목록
 // ================================================================
 const game = {
+  open: BOTS > 0,
   players: new Map(), // slot -> 낚시꾼
   record: null, // 오늘의 최대어 { slot, name, color, weight, fish }
   cards: [],
@@ -186,6 +192,7 @@ function newAngler(info) {
 // 폰(서버 자리) + ?bots=N 시험용 봇(빈 자리부터 채움). 폰이 봇 자리에 들어오면 봇은 다른 빈 자리로 옮깁니다.
 function syncRoster() {
   const phones = new Map(serverPlayers.map((p) => [p.slot, p]));
+  if (!phones.size && !BOTS) game.open = false;
   // 폰 자리
   for (const [slot, p] of phones) {
     let a = game.players.get(slot);
@@ -198,7 +205,7 @@ function syncRoster() {
     if (!a) {
       a = newAngler({ ...p, bot: false });
       game.players.set(slot, a);
-      toast(a, T('반가워요! 휙 던져요'), 'join', 2600);
+      if (game.open) toast(a, T('반가워요! 휙 던져요'), 'join', 2600);
     }
     a.name = p.name;
     a.color = p.color;
@@ -264,7 +271,7 @@ function pushState() {
   }
   const r = game.record;
   send('game_state', {
-    phase: 'open', players, record: r ? { slot: r.slot, weight: r.weight, name: r.name, fish: r.fish } : null,
+    phase: game.open ? 'open' : 'lobby', players, record: r ? { slot: r.slot, weight: r.weight, name: r.name, fish: r.fish } : null,
     settings: settings.forState(), hookWin: A.hookWin
   });
 }

@@ -484,7 +484,7 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
       $('waitT').textContent = state.phase === 'over' ? '경기 끝' : '대기실';
       $('waitB').textContent = state.phase === 'over' ? '큰 화면에서 순위를 확인하세요.' : '';
       $('btnGo').style.display = '';
-      $('btnGo').textContent = state.phase === 'over' ? '다시 하기' : '준비';
+      $('btnGo').textContent = state.phase === 'over' ? '다시 준비' : '준비';
       show('vWait');
       return;
     }

@@ -165,7 +165,7 @@ export function perform(m, time, beat, strength, hit) {
   if (conductor) return;
   // Bow, mouthpiece and head are under the same pivot. A small forward
   // downbeat keeps them together, without moving the seated player's feet.
-  if (m.sw && m.kind !== 'kit' && m.kind !== 'timpani') {
+  if (m.sw && m.kind !== 'kit' && m.kind !== 'glock' && m.kind !== 'timpani') {
     m.sw.rotation.x = m.swayK * (.006 * phrase + a * (.022 * Math.cos(phase - m.phase*.84) + .014 * hit));
   }
   if (m.p.tier !== 'hero') return;

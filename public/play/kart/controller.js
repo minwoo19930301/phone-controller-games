@@ -772,7 +772,7 @@ function paintReady() {
   b.classList.toggle('waiting', readyPressed);
   b.disabled = readyPressed;
   if (readyPressed) b.textContent = '준비 완료 ✓';
-  else b.textContent = state.phase === 'over' ? '다시 하기' : '준비';
+  else b.textContent = state.phase === 'over' ? '다시 준비' : '준비';
 }
 
 // ---------- 소켓 ----------
@@ -950,13 +950,6 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('blur', () => { releaseAll(); });
 if (!window.isSecureContext) $('httpNote').classList.remove('hidden');
-
-// 모두 준비 띠(ready.js)는 body 에 붙으므로, 무대 안으로 옮겨 무대와 같이 돌게 합니다.
-new MutationObserver(() => {
-  const bar = document.getElementById('readyBar');
-  const box = document.querySelector('#stage .stage-in');
-  if (bar && box && bar.parentNode !== box) box.appendChild(bar);
-}).observe(document.body, { childList: true });
 
 // Keep the speaker inside the rotated safe area on portrait-locked phones.
 function moveSoundControl() {

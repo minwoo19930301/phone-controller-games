@@ -25,9 +25,10 @@ const { SONGS, chordAt } = await import('/common/music/songs.js');
 const { INSTRUMENTS, INST_ORDER, MAX_PLAYERS, buildPart, harpStrings, harpPlan, keyChord, HARP_FREE, windowFor } = parts;
 const { createFlick, createHarpTracker } = gesture;
 
-test('10명 · 악기 10가지(오르간·하프 포함), 서버 자리도 10', () => {
+test('10명 · 악기 14가지(첼로·더블베이스·플루트·글로켄슈필 포함), 서버 자리도 10', () => {
   assert.equal(MAX_PLAYERS, 10);
-  assert.equal(INST_ORDER.length, 10);
+  assert.equal(INST_ORDER.length, 14);
+  assert.equal(new Set(INST_ORDER).size, 14);
   for (const k of ['organ', 'harp', 'piano', 'castanets']) assert.ok(INST_ORDER.includes(k) && INSTRUMENTS[k], k);
   assert.equal(INSTRUMENTS.organ.kind, 'keys');
   assert.equal(INSTRUMENTS.harp.kind, 'harp');
@@ -224,4 +225,30 @@ test('자이로 없는 폰: 가속도만으로도 털기를 잡고, 가만히 �
   assert.equal(run2((t, n) => ({ lin: [n(0.3), n(0.3), n(0.3)] }), 3).length, 0);
   const ev = run2((t, n) => ({ lin: [17 * pulse(t, 1, 0.04), 6 * pulse(t, 1, 0.05), n(0.2)] }), 2);
   assert.deepEqual(ev.map((e) => e.type), ['click']);
+});
+
+
+test('모든 곡과 난이도에서 새 네 파트를 연주할 수 있고 악기 음역에 맞는다', () => {
+  for (const [key, kind, lo, hi] of [['cello','bow',36,72],['bass','bow',28,55],['flute','wind',60,96],['glock','keys',79,103]]) {
+    assert.ok(INST_ORDER.includes(key) && parts.ICONS[key]);
+    assert.equal(INSTRUMENTS[key].synth, key);
+    assert.equal(INSTRUMENTS[key].kind, kind);
+    for (const song of SONGS) for (const diff of parts.DIFFS) {
+      const p = buildPart(song, key, diff);
+      assert.ok(p.notes.length > 4, song.id + ' ' + key);
+      assert.equal(p.sustain, kind !== 'keys');
+      assert.ok(p.lo >= lo && p.hi <= hi);
+      for (const [i,n] of p.notes.entries()) {
+        assert.equal(n.i, i);
+        assert.ok(n.d > 0 && n.b < song.beats && (!i || n.b > p.notes[i-1].b));
+        if (kind === 'wind') {
+          assert.ok(n.valves >= 0 && n.valves < 8);
+          assert.equal(parts.flutePitch(n.valves, n.m), n.m);
+        } else if (kind === 'bow') {
+          const opens = INSTRUMENTS[key].open;
+          assert.ok(opens[n.str] <= n.m && (n.str === 3 || opens[n.str+1] > n.m));
+        }
+      }
+    }
+  }
 });

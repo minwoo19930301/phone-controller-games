@@ -5,6 +5,11 @@ import '/common/i18n-common.js'; // 공통 사전을 먼저 등록(첫 번역 �
 import { register } from '/common/i18n.js';
 
 const ROWS = [
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작 · {n}/{need}', 'Start on main screen · {n}/{need}', '大画面で開始 · {n}/{need}', '大屏幕开始 · {n}/{need}'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['폰을 먼저 연결해 주세요. QR을 찍고 참가하기를 누르면 자리가 생겨요.', 'Scan the QR code and tap Join on your phone.', 'スマホでQRコードを読み取り参加を押してください。', '请在手机上扫描二维码并点加入。'],
   // ───────── 큰 화면: 경기 중 HUD ─────────
   ['퍽 속도', 'Puck speed', 'パック速度', '冰球速度'],
   ['{name} 강슛!', '{name} smash!', '{name}の強打！', '{name}强力扣杀！'],

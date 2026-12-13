@@ -19,6 +19,7 @@
   <button type="button" class="inst-chip hidden" id="instChip"><i id="instChipIcon"></i><b id="instChipName"></b></button>
 </header>
 <div class="banner hidden" id="banner"></div>
+<div class="turn-tip"><i aria-hidden="true">↻</i>폰을 가로로 돌려요</div>
 <main>
   <!-- 처음 -->
   <section class="view center on" id="vStart">
@@ -26,7 +27,7 @@
     <div class="eyebrow">PHONE ORCHESTRA</div>
     <h1>폰이 악기가 돼요</h1>
     <p>악기를 골라 다 같이 연주해요 🔊</p>
-    <button type="button" class="primary" id="btnStart">시작하기</button>
+    <button type="button" class="primary" id="btnStart">참가하기</button>
     <div class="langbox" id="langBox"></div>
     <p class="note hidden" id="httpNote">http라서 센서·마이크가 꺼질 수 있어요</p>
   </section>
@@ -45,49 +46,15 @@
       <h2>어떤 악기를 맡을까요?</h2>
     </div>
     <div class="grid" id="instGrid"></div>
-    <button type="button" class="ghost hidden" id="btnPickBack">돌아가기</button>
-  </section>
-
-  <!-- 대기실 -->
-  <section class="view" id="vLobby">
-    <div class="mycard">
-      <div class="halo"><i id="lobIcon"></i></div>
-      <div class="mycard-txt">
-        <div class="role" id="lobRole"></div>
-        <h2 id="lobName"></h2>
-        <p id="lobHow"></p>
-      </div>
-    </div>
     <div class="setbox" id="setBox"></div>
-    <div class="roster" id="roster"></div>
-    <div class="grow"></div>
-    <div class="links"><button type="button" class="linkbtn" id="btnPractice">연습하고 시작</button><span id="tutLink"></span></div>
-  </section>
-
-  <!-- 곡 고르기 -->
-  <section class="view" id="vSelect">
-    <div class="eyebrow">곡 고르기</div>
-    <div class="songcard">
-      <img id="selCover" alt="">
-      <div class="songcard-txt">
-        <h2 id="selTitle">큰 화면을 보세요</h2>
-        <p id="selSub"></p>
-        <p class="meta" id="selMeta"></p>
-      </div>
-    </div>
-    <div class="swipe" id="swipe">
-      <div class="swipe-arrows"><button type="button" class="sw-b" data-d="-1" aria-label="이전 곡">‹</button><b>밀어서 넘기기</b><button type="button" class="sw-b" data-d="1" aria-label="다음 곡">›</button></div>
-      <div class="swipe-driver" id="selDriver"></div>
-    </div>
-    <button type="button" class="secondary" id="btnPick">이 곡으로 할게요</button>
-    <div class="setbox" id="setBox2"></div>
+    <button type="button" class="ghost hidden" id="btnPickBack">돌아가기</button>
   </section>
 
   <!-- 연습·연주 -->
   <section class="view stage" id="vStage">
     <div class="stage-top">
       <canvas id="scoreCv"></canvas>
-      <div class="free-tag" id="freeTag"><b>자유 연습</b></div>
+      <div class="free-tag" id="freeTag"><b>자유 연습</b><span></span></div>
       <div class="judge" id="judge"></div>
       <div class="combo" id="combo"></div>
       <div class="songbar" id="songbar"><i></i></div>
@@ -108,20 +75,20 @@
   </section>
 </main>
 
-<!-- 아래 버튼 줄(대기실·곡 고르기·연습·결과) -->
+<!-- 아래 버튼 줄(대기실·연습·결과) -->
 <div class="dock hidden" id="dock">
   <p class="dock-status" id="dockStatus"></p>
   <button type="button" class="primary" id="btnReady">준비</button>
   <div class="dock-row">
     <button type="button" class="ghost small" id="btnChange">악기 바꾸기</button>
-    <button type="button" class="ghost small hidden" id="btnTutorial">연습 다시 하기</button>
+    <button type="button" class="ghost small hidden" id="btnTutorial">연주법</button>
+    <button type="button" class="ghost small hidden" id="btnResults">결과 보기</button>
   </div>
 </div>
 <div class="debug" id="debug"></div>
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common/ready.js"></script>
-<script type="module" src="/common/i18n-common.js"></script>
 <script type="module" src="/orchestra/i18n.js"></script>
 <script type="module" src="controller.js"></script>
 </body>

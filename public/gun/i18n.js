@@ -4,6 +4,9 @@
 import { register } from '/common/i18n.js';
 
 const ROWS = [
+  ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
   // ───────── 큰 화면: 대기실 ─────────
   ['1~10인 · 한 화면', '1–10 players · one screen', '1〜10人 · 1画面', '1~10人 · 同屏'],
   ['{n}명 난이도', '{n}-player difficulty', '{n}人用の難易度', '{n}人难度'],

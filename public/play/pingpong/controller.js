@@ -735,10 +735,10 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     if (done) {
       btn.textContent = tr('준비 완료 ✓');
       const sm = document.createElement('small');
-      sm.textContent = tr('다른 사람을 기다려요');
+      sm.textContent = tr('큰 화면에서 시작해요');
       btn.append(sm);
     }
-    else btn.textContent = over ? '다시 하기' : '준비';
+    else btn.textContent = over ? '다시 준비' : '준비';
     const row = $('readyRow');
     const st = readySt;
     const list = st && Array.isArray(st.players) ? st.players : [];
@@ -766,7 +766,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     const doneWaiting = phase === 'playing' && matchDone(info);
     if (phase === 'over' || doneWaiting) {
       const sc = info && Array.isArray(info.score) ? info.score : null;
-      const tail = doneWaiting ? '다른 경기가 끝나기를 기다립니다.' : '모두 다시 하기를 누르면 한 판 더 합니다.';
+      const tail = doneWaiting ? '다른 경기가 끝나기를 기다립니다.' : '폰에서 준비하고 큰 화면에서 시작해요';
       if (sc) {
         $('waitT').textContent = sc[0] > sc[1] ? '승리!' : sc[0] < sc[1] ? '패배' : '경기 끝';
         $('waitB').textContent = `${sc[0]} : ${sc[1]}${info.opp ? ` (vs ${info.opp})` : ''}\n${tr(tail)}`;
@@ -785,7 +785,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
       $('setBox').classList.add('hidden');
     } else {
       $('waitT').textContent = '대기실';
-      $('waitB').textContent = '모두 준비를 누르면 시작해요.';
+      $('waitB').textContent = '큰 화면에서 시작해요';
     }
     paintReady();
     setChips(chips, 'waitChips');

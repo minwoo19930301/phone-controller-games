@@ -6,6 +6,11 @@ import { register } from '/common/i18n.js';
 
 // [원문, English, 日本語, 简体中文]
 const ROWS = [
+  ['꾸미기 준비', 'Ready to decorate', 'デコの準備', '准备装饰'],
+  ['다시 촬영 준비', 'Ready for another shoot', '再撮影の準備', '准备重拍'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
   // ── 모드·프레임(frames.js) ──
   ['모두 한 장 네컷', 'One strip, everyone', 'みんなで1枚', '大家一张四格'],
   ['모두 한 장', 'Group strip', 'みんなで1枚', '合拍一张'],

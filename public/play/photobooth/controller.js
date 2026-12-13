@@ -739,7 +739,7 @@ function paintWait(sub) {
   const mine = readySt && readySt.ready && readySt.ready.includes(me.slot);
   go.classList.toggle('hidden', busy);
   go.classList.toggle('done', Boolean(mine));
-  go.textContent = mine ? '준비 완료 ✓ · 기다리는 중' : review ? '꾸미러 가기' : over ? '한 번 더 찍기' : '준비';
+  go.textContent = mine ? '준비 완료 ✓ · 기다리는 중' : review ? '꾸미기 준비' : over ? '다시 촬영 준비' : '준비';
 }
 function paintShots() {
   const box = $('myShots');

@@ -1,14 +1,4 @@
-// 모두 준비 표시: 큰 화면과 폰 모두에 붙는 작은 띠입니다.
-// 게임 스크립트보다 먼저 불러서 io() 가 만드는 소켓에 'ready_state' 듣기를 붙입니다.
-//
-// 큰 화면에서는 "들어온 사람이 모두 준비를 눌러야 시작" 을 지킵니다.
-// 서버는 폰의 start_game 을 모두 준비될 때까지 막아 두지만, 큰 화면의 Enter 는 게임 코드가 바로 시작해 버립니다.
-// 그래서 대기실·결과 화면에서 폰이 한 대라도 들어와 있고 아직 모두 준비가 아니면 Enter 를 여기서 먼저 가로챕니다.
-// 폰이 한 대도 없으면(봇·키보드 시험) Enter 는 그대로 통과합니다.
-//
-// 모두 준비가 되면 서버가 바로 시작하지 않고 몇 초(ready_state.startIn ms) 기다립니다. 그동안 이 띠가 남은 초를 셉니다.
-// 그 사이 큰 화면 Enter 는 기다리지 않고 바로 시작합니다(서버에 ready_go → 같은 시작 길).
-//
+// The display starts each game or photo decoration after all phones are ready.
 // 방 시간 제한(서버 ROOM_LIMITS)도 여기서 보여 줍니다.
 //  room_closing { minutes, afterRound:true } → "이번 판이 끝나면 방이 닫혀요" 안내
 //  room_closing { minutes, ms }               → "{n}초 뒤 이 방이 닫혀요" 경고
@@ -21,77 +11,69 @@
   // 번역: 이 파일은 일반 스크립트라 import 를 못 씁니다. 번역 모듈(window.PCG.t)이 없으면 {이름} 자리만 채운 한국어를 씁니다.
   const T = (tpl, vars) => (window.PCG && typeof window.PCG.t === 'function' ? window.PCG.t(tpl, vars)
     : String(tpl).replace(/\{(\w+)\}/g, (all, k) => (vars && k in vars ? String(vars[k]) : all)));
-  let bar = null;
-  let mySlot = null;
-  let last = null; // 마지막 ready_state
-  let phase = 'lobby'; // 큰 화면이 보낸 마지막 game_state.phase
-  let nagUntil = 0;
-  let cdEnd = 0; // 카운트다운이 끝나는 시각(이 기기 시계). 0 이면 세는 중 아님
-  let cdTimer = null;
-  let sock = null; // io() 가 만든 소켓(큰 화면 Enter → ready_go)
-  let expired = false;
-  const counting = () => Boolean(cdEnd) && cdEnd > Date.now() && last && last.need > 0;
-  function ensure() {
-    if (bar) return bar;
-    bar = document.createElement('div');
-    bar.id = 'readyBar';
-    bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;' +
-      'font:600 ' + (isPhone ? '15px' : '20px') + '/1.3 Pretendard,system-ui,sans-serif;color:#fff;' +
-      'background:rgba(10,14,22,.82);border-radius:999px;padding:' + (isPhone ? '8px 16px' : '10px 22px') + ';' +
-      (isPhone ? 'bottom:16px;' : 'top:18px;') + 'display:none;box-shadow:0 6px 24px rgba(0,0,0,.35);transition:box-shadow .2s;' +
-      // 폰은 좁아서(10명이면 자리 표시만 한 줄) 줄을 바꿔 다 보이게 합니다.
-      (isPhone ? 'white-space:normal;width:max-content;max-width:calc(100vw - 24px);text-align:center;border-radius:18px;line-height:1.6' : 'white-space:nowrap');
-    document.body.appendChild(bar);
-    return bar;
+  let bar, start, caption, last, sock;
+  let phase = 'lobby', waitingFlag = false, expired = false;
+  const gameId = location.pathname.split('/').filter(Boolean).filter(p => p !== 'play')[0] || 'baseball';
+  const messages = {
+    start: ['게임 시작','Start game','ゲーム開始','开始游戏'],
+    over: ['다시 시작','Play again','もう一度','再来一局'],
+    decorate: ['꾸미기 시작','Decorate','デコ開始','开始装饰'],
+    select: ['곡 선택으로','Choose a song','曲選択へ','选曲'],
+    perform: ['연주 시작','Start performance','演奏開始','开始演奏'],
+    ready: ['준비','Ready','準備','准备'],
+  };
+  function label(key) {
+    const i = ['ko','en','ja','zh'].indexOf(document.documentElement.lang.slice(0,2));
+    return messages[key][i < 0 ? 0 : i];
   }
-  const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa', 11: '#88a5ff', 12: '#ff965f' };
-  // 대기실·결과 화면만. 새 종목이 다른 단계 이름(곡 고르기 등)을 쓰면 game_state 에 waiting:true 를 같이 보내면 됩니다.
-  let waitingFlag = false;
   const waiting = () => phase === 'lobby' || phase === 'over' || waitingFlag;
-  const allReady = (st) => !st || !st.need || (st.ready && st.ready.length >= st.need);
+  const allReady = st => !!st?.need && st.ready.length === st.need && !st.players.some(s => st.away?.includes(s));
+  function go() {
+    if (!sock?.connected || isPhone || expired || !waiting() || !allReady(last)) return;
+    window.dispatchEvent(new CustomEvent('pcg-room-audio', { detail: { countdown: true } }));
+    sock.emit('ready_go');
+  }
+  function ensure() {
+    if (bar) return;
+    bar = document.createElement('div');
+    bar.id = 'pcgHostControls';
+    bar.translate = false;
+    bar.style.cssText = 'position:fixed;z-index:10001;left:50%;transform:translateX(-50%);top:max(6px,env(safe-area-inset-top));' +
+      'box-sizing:border-box;align-items:center;justify-content:center;gap:12px;padding:4px 4px 4px 14px;' +
+      'color:#fff;font:800 clamp(12px,1.15vw,16px)/1.2 "Pretendard Variable",system-ui,sans-serif;white-space:nowrap;' +
+      'border-radius:30px;border:1px solid #ffffff45;background:#091421f2;box-shadow:0 3px 16px #0004;display:none';
+    caption = document.createElement('span');
+    caption.setAttribute('aria-live','polite');
+    start = document.createElement('button');
+    start.type = 'button';
+    start.id = 'pcgHostStart';
+    start.style.cssText = 'display:block;appearance:none;position:static;transform:none;margin:0;min-height:34px;height:auto;width:auto;padding:8px 18px;' +
+      'border:0;border-radius:28px;letter-spacing:0;font:inherit;line-height:1.2;touch-action:manipulation;color:#101a23;transition:background .16s';
+    start.addEventListener('click', go);
+    bar.append(caption, start);
+    document.body.appendChild(bar);
+  }
   function show(st) {
-    if (st && typeof st === 'object' && Array.isArray(st.players)) {
-      last = st;
-      cdEnd = st.startIn > 0 ? Date.now() + st.startIn : 0;
-    }
-    st = last;
-    const b = ensure();
-    clearTimeout(cdTimer);
-    // 방이 닫히는 중(남은 초 안내)이거나 닫혔으면 준비 띠는 감춥니다.
-    if (st?.hostStart || expired || (closeEnd && closeEnd > Date.now())) { b.style.display = 'none'; return; }
-    // 카운트다운: 큰 화면과 폰 모두에 남은 초를 보여 줍니다.
-    if (st && counting()) {
-      const left = cdEnd - Date.now();
-      b.innerHTML = T('{n}초 뒤 시작 · 더 들어올 사람 기다리는 중', { n: Math.max(1, Math.ceil(left / 1000)) }) + '&nbsp;&nbsp;' + dotsOf(st);
-      b.style.boxShadow = '0 0 0 3px #5ee07a, 0 6px 24px rgba(0,0,0,.35)';
-      b.style.display = 'block';
-      cdTimer = setTimeout(show, Math.min(250, left + 20));
+    if (st && Array.isArray(st.players)) last = st;
+    if (isPhone || gameId === 'bowling' || gameId === 'seoul') return;
+    const visible = !expired && !closeEnd && waiting() && last?.need > 0;
+    if (!visible) {
+      if (bar) bar.style.display = 'none';
       return;
     }
-    const nag = !isPhone && Date.now() < nagUntil;
-    // 폰: 누군가 준비를 눌렀을 때만. 큰 화면: 대기 중이고 폰이 들어와 있으면 늘(아무도 안 눌렀어도) 보여 줍니다.
-    const visible = st && st.need && !allReady(st) && (isPhone ? st.ready.length > 0 : waiting());
-    if (!visible) { b.style.display = 'none'; return; }
-    const dots = dotsOf(st);
-    const mine = isPhone && mySlot != null && st.ready.includes(mySlot);
-    let head;
-    const cnt = { a: st.ready.length, b: st.need };
-    if (isPhone) head = mine ? T('준비 완료 · 다른 사람 기다리는 중') : T('다른 사람이 준비했어요 · 준비를 누르세요');
-    else if (nag) head = T('모두 준비해야 시작해요 · 준비 {a}/{b}', cnt);
-    else head = T('준비 {a}/{b} · 폰에서 모두 준비를 누르면 시작', cnt);
-    b.innerHTML = head + '&nbsp;&nbsp;' + dots;
-    b.style.boxShadow = nag ? '0 0 0 3px #ffc93c, 0 6px 24px rgba(0,0,0,.35)' : '0 6px 24px rgba(0,0,0,.35)';
-    b.style.display = 'block';
-  }
-  function dotsOf(st) {
-    const away = st.away || [];
-    return st.players.map((s) => {
-      const on = st.ready.includes(s);
-      const off = away.includes(s);
-      return '<span style="display:inline-block;margin:0 3px;padding:1px 8px;border-radius:999px;' + (off ? 'opacity:.45;' : '') +
-        (on ? 'background:' + COLORS[s] + ';color:#0b1420' : 'box-shadow:inset 0 0 0 1.5px ' + COLORS[s] + ';color:' + COLORS[s]) +
-        '">' + s + 'P' + (off ? ' ' + T('끊김') : '') + '</span>';
-    }).join('');
+    ensure();
+    const ready = allReady(last) && sock?.connected;
+    const action = phase === 'review' ? 'decorate' :
+      gameId === 'orchestra' ? 'perform' : (gameId === 'rhythm' && phase === 'over') ? 'select' :
+      phase === 'over' ? 'over' : 'start';
+    const n = last.ready.filter(s => !last.away?.includes(s)).length;
+    const title = label(action), status = label('ready') + ' ' + n + ' / ' + last.need;
+    if (caption.textContent !== status) caption.textContent = status;
+    if (start.textContent !== title) start.textContent = title;
+    start.disabled = !ready;
+    start.style.background = ready ? '#ffda58' : '#9ba9b9';
+    start.style.cursor = ready ? 'pointer' : 'default';
+    bar.style.display = 'flex';
   }
 
   // ---------- 방 시간 제한 안내 ----------
@@ -153,7 +135,6 @@
     if (expired) return;
     expired = true;
     const m = (p && p.minutes) || noteMin;
-    clearTimeout(cdTimer);
     if (bar) bar.style.display = 'none';
     paintNote();
     const o = document.createElement('div');
@@ -203,20 +184,11 @@
         }
         return;
       }
-      if (e.key !== 'Enter') return;
-      // 카운트다운 중 Enter: 게임이 직접 시작하면 서버 카운트다운과 두 번 시작되므로, 서버에 바로 시작을 부탁합니다.
-      if (counting()) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (sock) sock.emit('ready_go');
-        return;
-      }
-      if (!waiting() || allReady(last)) return;
+      if (e.key !== 'Enter' || !last?.need || !waiting() || gameId === 'bowling') return;
+      if (e.target?.closest?.('input,select,textarea,button,a,[contenteditable]')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      nagUntil = Date.now() + 2500;
-      show();
-      setTimeout(show, 2600);
+      if (!e.repeat) go();
     }, true);
   }
   // 언어를 바꾸면(새로 고침 없이) 띠를 다시 씁니다.
@@ -228,17 +200,9 @@
       s.on('ready_state', show);
       s.on('room_closing', onClosing);
       s.on('room_expired', onExpired);
-      s.on('assigned', (d) => { if (d && d.slot != null) mySlot = Number(d.slot); });
       if (!isPhone) {
-        // A remote ready can start playback only if this display already has permission.
-        let inCountdown = false;
-        const requestAudio = countdown => window.dispatchEvent(new CustomEvent('pcg-room-audio', {detail:{countdown}}));
-        s.on('ready_state', state => {
-          const next = state?.startIn > 0;
-          if (state?.need > 0) requestAudio(next && !inCountdown);
-          inCountdown = next;
-        });
-        s.on('start_game', () => { inCountdown = false; requestAudio(false); });
+        s.on('disconnect', () => show());
+        s.on('start_game', () => window.dispatchEvent(new CustomEvent('pcg-room-audio', { detail: { countdown: false } })));
         // 큰 화면이 폰들에게 보내는 game_state 를 엿봐서 지금이 대기실인지 경기 중인지 압니다.
         const emit = s.emit.bind(s);
         const q = new URLSearchParams(location.search);
@@ -253,7 +217,7 @@
           }
           return emit(ev, msg, ...rest);
         };
-        s.on('room', (r) => { if (r && r.fresh) { phase = 'lobby'; show(); } });
+        s.on('room', (r) => { if (r && r.fresh) { phase = 'lobby'; waitingFlag = false; last = null; show(); } });
       }
     } catch (e) {}
     return s;
@@ -261,9 +225,9 @@
   Object.assign(wrap, orig);
   wrap.__ready = true;
   window.io = wrap;
-  // startIn(): 모두 준비 카운트다운의 남은 ms(아니면 0). expired(): 시간 제한으로 방이 닫혔는지.
+  // Legacy controllers still read the remaining pre-start time.
   window.__readyGate = {
     state: () => last, phase: () => phase, allReady: () => allReady(last),
-    startIn: () => (counting() ? cdEnd - Date.now() : 0), expired: () => expired
+    startIn: () => 0, expired: () => expired
   };
 })();

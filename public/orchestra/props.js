@@ -692,10 +692,48 @@ function buildBassDrum() {
   g.userData.parts = { cym: g.children.indexOf(cym) };
   return g;
 }
+// Two octaves, G5–G7. The mallet targets use the same layout as the metal bars.
+export function glockBar(midi) {
+  const i = clamp(Math.round(midi) - 79, 0, 24);
+  const step = 7 * Math.floor(i / 12) + [0, .5, 1, 1.5, 2, 3, 3.5, 4, 4.5, 5, 6, 6.5][i % 12];
+  const raised = !Number.isInteger(step);
+  return { x: (7 - step) * .051, y: raised ? .966 : .926, z: raised ? .635 : .426, length: .207 - .0036 * i, raised };
+}
+function buildGlock() {
+  const M = propMaterials(), K = new Kit();
+  // Folding steel X stand, rubber feet, rosewood box, red felt rails.
+  for (const s of [-1, 1]) {
+    const z = .53 + s * .115;
+    for (const t of [-1, 1]) K.add(M.steel, rod([.31*t, .03, z + .014*t], [-.29*t, .852, z + .014*t], .013));
+    K.add(M.gold, rod([0, .455, z - .04], [0, .455, z + .04], .027));
+    K.add(M.ebony, rod([.31*s, .023, .29], [.31*s, .023, .77], .022));
+    K.add(M.varnish, box(.824,.066,.019), {p:[0,.865,.53+s*.225]});
+    K.add(M.gold, box(.828,.005,.022), {p:[0,.882,.53+s*.225]});
+    K.add(M.varnish, box(.021,.066,.441), {p:[.401*s,.865,.53]});
+    K.add(M.brass, box(.024,.069,.027), {p:[.401*s,.865,.754]});
+  }
+  K.add(M.dark, box(.8,.018,.45), {p:[0,.843,.53]});
+  for (const midi of [79,80]) {
+    const {z,y} = glockBar(midi);
+    for (const s of [-1,1]) {
+      K.add(M.ebony, box(.78,y-.874,.023), {p:[0,(y+.83)/2,z+s*.042]});
+      K.add(M.felt, box(.78,.009,.017), {p:[0,y-.018,z+s*.042]});
+    }
+  }
+  for (let midi = 79; midi <= 103; midi++) {
+    const { x, y, z, length, raised } = glockBar(midi);
+    K.add(raised ? M.brass : M.silver, box(.044,.014,length), {p:[x,y-.007,z]});
+    for (const s of [-1,1]) K.add(M.ebony, cyl(.003,.004,.005,6), {p:[x,y,z+s*length*.27]});
+  }
+  return K.build();
+}
 function buildStick(kind = 'stick') {
   const M = propMaterials(), K = new Kit();
   // 손 그룹 좌표: 손목이 원점, 손가락이 -y, 엄지가 +z. 채는 쥔 손에서 앞(+z)·아래(-y)로 뻗습니다
-  if (kind === 'mallet') {
+  if (kind === 'glock') {
+    K.add(M.maple, rod([0,.03,-.05], [0,-.168,.252],.005,.0035));
+    K.add(M.ebony, sph(.016,12,10), {p:[0,-.168,.252]});
+  } else if (kind === 'mallet') {
     K.add(M.maple, rod([0, 0.03, -0.05], [0, -0.16, 0.24], 0.005, 0.0042));
     K.add(M.feltW, sph(0.024, 12, 10), { p: [0, -0.168, 0.252], s: [1, 1, 1.15] });
   } else if (kind === 'beater') {
@@ -1067,6 +1105,7 @@ export const props = {
   trombone: () => proto('trombone', buildTrombone),
   horn: () => proto('horn', buildHorn),
   flute: () => proto('flute', buildFlute),
+  glock: () => proto('glock', buildGlock),
   timpani: () => proto('timpani', buildTimpani),
   kit: () => proto('kit', buildKit),
   bassDrum: () => proto('bassdrum', buildBassDrum),

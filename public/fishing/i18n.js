@@ -7,6 +7,7 @@ import '/common/i18n-common.js';
 import { register } from '/common/i18n.js';
 
 const ROWS = [
+  ['참가하기', 'Join', '参加', '加入'],
   // ---- 큰 화면: 조과판 · 참가 안내 ----
   ['오늘의 조과', 'Today\'s catch', '今日の釣果', '今日渔获'],
   ['합계', 'Total', '合計', '总重'],

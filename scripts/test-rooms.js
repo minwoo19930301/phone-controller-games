@@ -2,7 +2,6 @@
 const assert = require('assert');
 const { io: client } = require('socket.io-client');
 process.env.RESERVE_MS = '300';
-process.env.READY_COUNTDOWN_MS = '0'; // 카운트다운은 test-room-flow.js 에서 따로 봅니다
 const { httpServer } = require('../server');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -207,15 +206,23 @@ async function main() {
   assert.strictEqual(starts, 0, '한 명만 준비했는데 시작됨');
   t2.emit('c2d', { event: 'start_game', data: {} });
   await wait(150);
-  assert.strictEqual(starts, 1, '둘 다 준비하면 한 번 시작');
-  // 다시 한 명 준비 후 준비 안 한 사람이 나가면 바로 시작
+  assert.strictEqual(starts, 0, '준비는 시작이 아닙니다');
+  const firstMatch = once(dT, 'start_game');
+  dT.emit('ready_go');
+  await firstMatch;
+  assert.strictEqual(starts, 1);
+  // 준비하지 않은 사람이 나가도 큰 화면의 시작 신호를 기다립니다.
   t1.emit('c2d', { event: 'start_game', data: {} });
   await wait(80);
   t2.disconnect();
   await wait(120);
   assert.strictEqual(starts, 1, '잠깐 끊긴 사람(자리 잡아 둠)도 들어온 사람이라 기다려야 함');
   await wait(450);
-  assert.strictEqual(starts, 2, '준비 안 한 사람의 자리가 빠지면 남은 사람끼리 시작');
+  assert.strictEqual(starts, 1);
+  const nextMatch = once(dT, 'start_game');
+  dT.emit('ready_go');
+  await nextMatch;
+  assert.strictEqual(starts, 2);
 
   // A new phone may scan the same QR after a match starts. It receives the
   // active state, gets its own free slot and can relay inputs without causing
@@ -230,6 +237,8 @@ async function main() {
   dLive.on('start_game', () => { liveStarts += 1; });
   const firstStart = once(dLive, 'start_game');
   live1.emit('c2d', { event: 'start_game', data: {} });
+  await wait(90);
+  dLive.emit('ready_go');
   await firstStart;
   const stateSent = once(live1, 'game_state');
   dLive.emit('d2c', { event: 'game_state', data: { phase: 'playing', point: 3 } });
@@ -297,6 +306,9 @@ async function main() {
   await reviewAgain;
   const decorateStart = once(dPhoto, 'start_game');
   photo2.emit('c2d', { event: 'start_game', data: {} });
+  await wait(90);
+  assert.equal(photoStarts, 0);
+  dPhoto.emit('ready_go');
   await decorateStart;
   assert.strictEqual(photoStarts, 1, '사진 확인 후 모두 준비하면 꾸미기 단계로 넘어가야 함');
   // If a guest leaves during review, the others can proceed. The departed
@@ -308,6 +320,9 @@ async function main() {
   assert.deepStrictEqual((await firstAgain).ready, [1]);
   const decorateAfterLeave = once(dPhoto, 'start_game');
   photo2.disconnect();
+  await wait(90);
+  assert.equal(photoStarts, 1);
+  dPhoto.emit('ready_go');
   await decorateAfterLeave;
   assert.strictEqual(photoStarts, 2, '사진 확인 중 끊긴 폰 때문에 꾸미기를 기다리면 안 됨');
   await wait(400);

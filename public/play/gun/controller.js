@@ -658,18 +658,18 @@ function showWait(info) {
       $('waitT').textContent = state.victory ? tr('작전 성공') : tr('작전 종료');
       $('waitB').textContent = '';
     }
-    go.textContent = tr('다시 하기');
+    go.textContent = tr('다시 준비');
   } else if (phase === 'playing') {
     $('waitT').textContent = tr('관전 중');
     $('waitB').textContent = tr('지금 판이 끝나면 함께할 수 있어요.');
     go.style.display = 'none';
   } else {
     $('waitT').textContent = tr('대기실');
-    $('waitB').textContent = tr('모두 준비하면 시작해요.');
+    $('waitB').textContent = tr('큰 화면에서 시작해요');
     go.textContent = tr('준비');
   }
   if (mineReady && phase !== 'playing') {
-    go.innerHTML = `${tr('준비 완료 ✓')}<small>${tr('다른 사람을 기다려요')}</small>`;
+    go.innerHTML = `${tr('준비 완료 ✓')}<small>${tr('큰 화면에서 시작해요')}</small>`;
     go.disabled = true;
     go.classList.add('waiting', 'ready');
   }

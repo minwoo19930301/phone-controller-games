@@ -1574,7 +1574,7 @@ syncXh();
 requestAnimationFrame(tick);
 // "모두 [준비]" 처럼 굵은 낱말이 문장 가운데 끼는 안내는 한 문장 틀로 만들고 낱말만 굵게 합니다.
 function paintHints() {
-  for (const [id, word] of [['hintReady', '준비'], ['hintAgain', '다시 하기']]) {
+  for (const [id, word] of [['hintReady', '준비'], ['hintAgain', '다시 준비']]) {
     const [pre, post = ''] = tr('모두 {x}', { x: '\u0001' }).split('\u0001');
     const sp = $(id);
     if (!sp) continue;

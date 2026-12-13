@@ -5,6 +5,11 @@ import { register } from '/common/i18n.js';
 
 // [원문, en, ja, zh]
 const ROWS = [
+  ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
+  ['참가하기', 'Join', '参加', '加入'],
+  ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
+  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['폰을 먼저 연결해 주세요. QR을 찍고 참가하기를 누르면 자리가 생겨요.', 'Scan the QR code and tap Join on your phone.', 'スマホでQRコードを読み取り参加を押してください。', '请在手机上扫描二维码并点加入。'],
   // ----- 큰 화면: 대기실 -----
   ['PHONE CONTROLLER GAMES · 1~4인 · 화면 분할', 'PHONE CONTROLLER GAMES · 1-4 players · split screen', 'PHONE CONTROLLER GAMES · 1〜4人 · 画面分割', 'PHONE CONTROLLER GAMES · 1~4人 · 分屏'],
   ['폰을 탁구채처럼 휘두르세요.', 'Swing your phone like a paddle.', 'スマホをラケットのように振ろう。', '把手机当球拍挥起来。'],

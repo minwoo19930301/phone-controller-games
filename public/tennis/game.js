@@ -152,7 +152,7 @@ settings.mount($('setBox'));
 settings.mount($('setBoxOver'), { compact: true });
 mountSwitcher($('langBox'), { reload: true, compact: true });
 // 결과 화면 안내(어순이 언어마다 달라 한 문장으로 만듭니다)
-$('overHint').innerHTML = richT('폰에서 모두 {b}를 누르면 다음 판 · 폰이 없을 때는 {k}', { b: bold(T('다시 하기')), k: kbd('Enter') });
+$('overHint').textContent = T('폰에서 준비하고 큰 화면에서 시작해요');
 const board = createTutorialBoard({ mount: $('tutBoard') });
 board.attach(socket);
 // 연습 현황 판은 하나를 대기실·결과 화면 사이로 옮겨 씁니다(경기 중에는 숨김).
@@ -1263,7 +1263,7 @@ function renderLobby() {
   if (go) {
     const phones = serverPlayers.length;
     // 폰이 없을 때 Enter 는 봇 시험(?bots=N)에서만 뜻이 있습니다. 보통은 QR 로 들어오라고 안내합니다.
-    go.innerHTML = phones ? richT('폰에서 모두 {b}를 누르면 시작해요', { b: bold(T('준비')) })
+    go.innerHTML = phones ? T('폰에서 준비하고 큰 화면에서 시작해요')
       : BOTS ? richT('{k} 봇과 시작 · 폰 없이 시험할 때', { k: kbd('Enter') }) : richT('QR을 찍고 {b}', { b: bold(T('준비')) });
   }
 }

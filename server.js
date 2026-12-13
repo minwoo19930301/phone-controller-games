@@ -53,7 +53,6 @@ const GAMES = {
     title: '배스 낚시',
     play: '/play/fishing/',
     max: 10,
-    gate: false,
     fromController: ['pose', 'cast', 'hookset', 'reel', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'bite', 'tension', 'result', 'cue'],
     volatile: ['pose', 'reel']
@@ -114,7 +113,7 @@ const GAMES = {
     title: '오케스트라',
     play: '/play/orchestra/',
     max: 10,
-    fromController: ['instrument', 'play', 'release', 'beat', 'pose', 'level', 'nav', 'pick', 'calibrate', 'start_game'],
+    fromController: ['instrument', 'unready', 'play', 'release', 'beat', 'pose', 'level', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'judge', 'result', 'picker', 'tempo'],
     volatile: ['pose', 'level']
   },
@@ -131,7 +130,6 @@ const GAMES = {
     title: '볼링',
     play: '/play/bowling/',
     max: 6, // 한 레인 차례제라 6명이면 5프레임 약 12분. 10프레임은 4명까지(public/bowling/game.js FRAMES10_MAX)
-    hostStart: true,
     fromController: ['aim', 'approach', 'throw', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'turn', 'result', 'cue'],
     volatile: ['aim', 'approach']
@@ -210,7 +208,7 @@ const PLAYER_SLOTS = {
   12: { slot: 12, name: '12P', color: '#ff965f' }
 };
 
-// ---------- 모두 준비 카운트다운 · 방 시간 제한 ----------
+// ---------- 모두 준비 · 큰 화면 시작 · 방 시간 제한 ----------
 // 시험할 때는 서버 환경 변수로 줄일 수 있습니다. 큰 화면 주소의 ?roomlimit=초 는 운영이 아닐 때만 받습니다.
 const IS_PROD = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
 const envMs = (key, fallback) => {
@@ -218,8 +216,6 @@ const envMs = (key, fallback) => {
   const n = Number(raw);
   return raw != null && raw !== '' && Number.isFinite(n) ? n : fallback;
 };
-// 모두 준비가 되면 바로 시작하지 않고 이만큼 기다립니다(그 사이 더 들어오는 사람을 받음). 0 이면 바로 시작.
-const READY_COUNTDOWN_MS = envMs('READY_COUNTDOWN_MS', 5000);
 const ROOM_LIMITS = {
   playMs: envMs('ROOM_PLAY_LIMIT_MS', 15 * 60 * 1000), // 첫 판 시작부터 이만큼 지나면, 대기실·결과 화면에서 방을 닫습니다
   hardMs: envMs('ROOM_HARD_LIMIT_MS', 20 * 60 * 1000), // 이때도 판이 안 끝났으면 경고 뒤 닫습니다
@@ -368,7 +364,7 @@ function broadcastPlayers(room) {
   const payload = { players: playerList(room), max: maxOf(room) };
   io.to(`${room.code}:display`).emit('players', payload);
   io.to(`${room.code}:controllers`).emit('players', payload);
-  // 사람이 들어오거나 나가면 준비 인원을 다시 셉니다(준비 안 한 사람이 나가면 바로 시작될 수 있음).
+  // 명단이 바뀌면 준비 현황만 갱신합니다.
   if (room.ready) {
     // 자리가 완전히 빠진 사람만 준비 목록에서 지웁니다. 잠깐 끊긴 사람(자리 잡아 둠)은 준비 표시를 그대로 둡니다.
     for (const s of room.ready) if (!room.slots.get(s)) room.ready.delete(s);
@@ -390,12 +386,11 @@ function hasReservedActiveSession(room) {
 // review, but do not suppress the normal ready gate in that phase.
 function blocksReadyVotes(room) {
   const phase = room.lastState && room.lastState.phase;
-  return phase === 'playing' || (room.game === 'photobooth' && ['shoot', 'decorate'].includes(phase));
+  return phase === 'playing' || phase === 'open' || (room.game === 'photobooth' && ['shoot', 'decorate'].includes(phase));
 }
 
-// 모두 준비: 폰의 start_game 은 바로 넘기지 않고, 들어온 사람이 모두 누르면 그때 화면에 한 번 넘깁니다.
-// 들어온 사람 = 자리를 가진 사람. 화면이 꺼지거나 잠깐 끊겨 자리를 잡아 둔 사람도 셉니다(RESERVE_MS 뒤 자리가 빠지면 그때 빠짐).
-// gate:false 인 종목(늘 열린 낚시)은 예전처럼 바로 넘깁니다.
+// Phones can only vote. The current display is the only client allowed to
+// advance a waiting stage. Joining, disconnecting and time cannot trigger it.
 function readyState(room) {
   const held = [...room.slots.values()].sort((a, b) => a.slot - b.slot);
   // During photo review, keep the original slot for reconnection without
@@ -406,11 +401,7 @@ function readyState(room) {
   const players = voters.map((e) => e.slot);
   const away = held.filter((e) => !e.connected).map((e) => e.slot);
   const ready = players.filter((s) => room.ready.has(s));
-  // startIn: 시작까지 남은 ms(카운트다운 중일 때만, 아니면 0). 화면·폰은 받은 때부터 각자 셉니다.
-  const cd = room.countdown;
-  const startIn = cd ? Math.max(0, cd.endsAt - Date.now()) : 0;
-  return { ready, players, away, need: players.length, startIn, startTotal: cd ? cd.total : 0,
-    hostStart: Boolean(GAMES[room.game].hostStart) };
+  return { ready, players, away, need: players.length, startIn: 0, startTotal: 0, hostStart: true };
 }
 function emitReady(room) {
   const st = readyState(room);
@@ -418,60 +409,16 @@ function emitReady(room) {
   io.to(`${room.code}:controllers`).emit('ready_state', st);
   return st;
 }
-function cancelCountdown(room) {
-  if (!room.countdown) return false;
-  clearTimeout(room.countdown.timer);
-  room.countdown = null;
-  return true;
-}
-// 사진관의 '사진 확인 → 꾸미기' 는 같은 판 안에서 넘어가는 것이라 기다리지 않습니다.
-function countdownMs(room) {
-  if (READY_COUNTDOWN_MS <= 0) return 0;
-  if (room.game === 'photobooth' && room.lastState && room.lastState.phase === 'review') return 0;
-  return READY_COUNTDOWN_MS;
-}
-// 모두 준비 → (카운트다운) → 화면에 start_game 한 번. 폰 준비로 시작하는 길은 여기 하나뿐입니다.
-function checkReady(room, data) {
+function checkReady(room) {
   if (room.closed) return;
-  // A phone joining an existing match joins the roster, not a new match.
-  // Never let a leftover readiness vote restart a match on roster changes.
-  if (blocksReadyVotes(room)) {
-    cancelCountdown(room);
-    room.ready.clear();
-    emitReady(room);
-    return;
-  }
-  if (data) room.readyData = data;
-  const st = readyState(room);
-  if (st.hostStart || !st.need || st.ready.length < st.need) {
-    // 새로 들어온 사람이 있거나 모두가 빠지면 카운트다운을 멈춥니다. 모두 다시 준비하면 처음부터 셉니다.
-    cancelCountdown(room);
-    emitReady(room);
-    return;
-  }
-  const ms = countdownMs(room);
-  if (ms <= 0) {
-    emitReady(room);
-    fireStart(room);
-    return;
-  }
-  // 이미 세는 중이면 그대로 둡니다(같은 사람이 또 누르거나 잠깐 끊겼다 돌아와도 다시 세지 않음).
-  if (!room.countdown) {
-    room.countdown = { endsAt: Date.now() + ms, total: ms, timer: setTimeout(() => fireStart(room), ms) };
-  }
+  if (blocksReadyVotes(room)) room.ready.clear();
   emitReady(room);
 }
 function fireStart(room) {
-  cancelCountdown(room);
-  if (room.closed || rooms.get(room.code) !== room) return;
-  if (blocksReadyVotes(room)) {
-    room.ready.clear();
-    emitReady(room);
-    return;
-  }
+  if (room.closed || rooms.get(room.code) !== room || blocksReadyVotes(room)) return;
   const st = readyState(room);
-  // 화면이 잠깐 없으면 준비 표시는 남겨 두고, 화면이 돌아오면 다시 셉니다.
-  if (!st.need || st.ready.length < st.need || !room.displayId || (st.hostStart && st.away.length)) {
+  if (!st.need || st.ready.length !== st.need || !room.displayId ||
+      st.players.some(slot => !room.slots.get(slot)?.connected)) {
     emitReady(room);
     return;
   }
@@ -480,8 +427,7 @@ function fireStart(room) {
     closeRoom(room);
     return;
   }
-  const data = room.readyData || { slot: st.ready[0] };
-  room.readyData = null;
+  const data = { slot: st.ready[0] };
   room.ready.clear();
   room.startingUntil = Date.now() + 3000; // 화면이 'playing' 을 보내기 전 잠깐도 판이 도는 것으로 봅니다
   emitReady(room);
@@ -566,7 +512,6 @@ function closeRoom(room) {
   if (room.closed) return;
   room.closed = true;
   room.arena?.stop();
-  cancelCountdown(room);
   for (const t of [room.limitTimer, room.hardTimer, room.warnTimer, room.cleanup]) clearTimeout(t);
   for (const entry of room.slots.values()) clearTimeout(entry.timer);
   const code = room.code;
@@ -587,7 +532,6 @@ function scheduleRoomCleanup(room) {
   room.cleanup = setTimeout(() => {
     if (room.displayId) return;
     for (const entry of room.slots.values()) clearTimeout(entry.timer);
-    cancelCountdown(room);
     for (const t of [room.limitTimer, room.hardTimer, room.warnTimer]) clearTimeout(t);
     room.closed = true;
     room.arena?.stop();
@@ -641,8 +585,7 @@ function registerDisplay(socket, payload) {
   socket.emit('room', { code: room.code, game, fresh, players: playerList(room), max: maxOf(room), key: room.displayKey });
   room.arena?.join(socket);
   io.to(`${room.code}:controllers`).emit('display_status', { connected: true });
-  // 화면이 없는 사이 모두 준비가 끝나 있었으면 다시 셉니다.
-  if (room.ready.size) checkReady(room);
+  checkReady(room);
 }
 
 function registerController(socket, payload) {
@@ -737,13 +680,14 @@ io.on('connection', (socket) => {
     if (typeof msg.event !== 'string' || !GAMES[room.game].fromController.includes(msg.event)) return;
     const data = msg.data && typeof msg.data === 'object' ? { ...msg.data } : {};
     data.slot = slot;
-    if (msg.event === 'start_game' && GAMES[room.game].gate !== false) {
+    if (msg.event === 'start_game' || msg.event === 'unready') {
       if (blocksReadyVotes(room)) {
         socket.emit('game_state', room.lastState);
         return;
       }
-      room.ready.add(slot);
-      checkReady(room, data);
+      if (msg.event === 'unready') room.ready.delete(slot);
+      else room.ready.add(slot);
+      checkReady(room);
       return;
     }
     const target = io.to(`${code}:display`);
@@ -759,9 +703,8 @@ io.on('connection', (socket) => {
     if (msg.event === 'game_state' && msg.data && typeof msg.data.phase === 'string') {
       room.lastState = { ...msg.data };
       if (msg.data.phase !== 'lobby' && msg.data.phase !== 'over') room.startingUntil = 0;
-      // 경기가 시작되면 준비 표시와 카운트다운은 지웁니다(다음 판도 다시 모두 준비).
-      if (blocksReadyVotes(room) && (room.ready.size || room.countdown)) {
-        cancelCountdown(room);
+      // 경기가 시작되면 준비 표시를 지웁니다(다음 판도 다시 모두 준비).
+      if (blocksReadyVotes(room) && room.ready.size) {
         room.ready.clear();
         emitReady(room);
       }
@@ -777,13 +720,12 @@ io.on('connection', (socket) => {
     io.to(target).emit(msg.event, msg.data || {});
   }));
 
-  // 큰 화면에서 카운트다운을 건너뛰거나, 볼링에서 준비 완료 후 게임을 시작합니다.
+  // 큰 화면에서 시작을 누르는 순간에 방·명단·전원 준비를 다시 확인합니다.
   socket.on('ready_go', safe(() => {
     const { role, room: code } = socket.data || {};
     const room = rooms.get(code);
     if (role !== 'display' || !room || room.displayId !== socket.id) return;
-    if (!room.countdown && !GAMES[room.game].hostStart) return;
-    if (room.startingUntil > Date.now()) return;
+    if (room.game === 'seoul') return;
     fireStart(room);
   }));
 

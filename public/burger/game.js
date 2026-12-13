@@ -436,8 +436,8 @@ function showResults() {
     }
   });
   $('again').textContent = contOn()
-    ? (sim.shopComplete() ? t('가게를 다 꾸몄어요! 모두 준비하면 {d}일째, 이어서 영업을 끄면 새 가게예요', { d: game.day + 1 }) : t('모두 준비하면 {d}일째 가게를 열어요', { d: game.day + 1 }))
-    : t('모두 준비하면 다시 열어요');
+    ? (sim.shopComplete() ? t('가게를 다 꾸몄어요! 모두 준비하면 {d}일째, 이어서 영업을 끄면 새 가게예요', { d: game.day + 1 }) : t('큰 화면에서 {d}일째 영업을 시작해요', { d: game.day + 1 }))
+    : t('폰에서 준비하고 큰 화면에서 시작해요');
   $('oDrop').textContent = dropped > 0 ? t(DROP_NOTE, { n: dropped }) : '';
   settings.lock(false);
   for (const b of boards) b.hide(false);

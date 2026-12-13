@@ -843,13 +843,22 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   }
 
   // 큰 화면이 아직 호수를 열지 않았을 때(막 켜지는 중이거나 다시 연결 중)
+  let readySlots = [];
   function showHold() {
     mode = 'hold';
-    $('msgT').textContent = '큰 화면을 기다리는 중…';
-    $('msgB').textContent = '';
-    $('btnSensor').hidden = true;
-    show('vMsg');
+    const ready = readySlots.includes(me.slot);
+    $('btnGo').disabled = ready;
+    $('btnGo').textContent = ready ? '준비 완료 ✓' : '준비';
+    $('readyNote').textContent = ready ? '큰 화면에서 시작해 주세요' : '폰에서 준비한 뒤 큰 화면에서 시작해 주세요.';
+    show('vHold');
   }
+  socket.on('ready_state', st => {
+    readySlots = st?.ready || [];
+    if (mode === 'hold' && me) showHold();
+  });
+  $('btnGo').addEventListener('click', () => {
+    if (mode === 'hold' && me && !readySlots.includes(me.slot)) send('start_game', {});
+  });
 
   function render() {
     if (!me) return;

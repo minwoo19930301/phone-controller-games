@@ -634,10 +634,10 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     const btn = $('btnGo');
     btn.style.display = '';
     const ready = iAmReady();
-    // 준비 버튼: 누르면 '준비 완료 ✓'(다른 사람을 기다림). 서버가 모두 준비되면 큰 화면에 한 번만 시작을 넘깁니다.
-    const label = phase === 'over' ? '다시 하기' : '준비';
+    // 준비 버튼: 누르면 '준비 완료 ✓'(다른 사람을 기다림). 모두 준비한 뒤 큰 화면에서 시작합니다.
+    const label = phase === 'over' ? '다시 준비' : '준비';
     btn.classList.toggle('done', ready);
-    if (ready) btn.innerHTML = `<i>${CHECK_SVG}</i>${T(phase === 'over' ? '다시 하기 · 준비 완료' : '준비 완료')}`;
+    if (ready) btn.innerHTML = `<i>${CHECK_SVG}</i>${T('준비 완료')}`;
     else btn.textContent = label;
     if (phase === 'over') {
       const g = info && Array.isArray(info.games) ? info.games : null;
@@ -649,7 +649,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
       btn.style.display = 'none';
     } else {
       $('waitT').textContent = '대기실';
-      $('waitB').textContent = '모두 준비를 누르면 시작해요';
+      $('waitB').textContent = '큰 화면에서 시작해요';
     }
     paintWho(phase !== 'playing');
     setChips(chips, 'waitChips');
@@ -666,7 +666,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js';
     const st = readySt;
     if (!on || !st || !Array.isArray(st.players) || st.players.length < 1 || !me) { box.textContent = ''; return; }
     const waiting = st.players.filter((sl) => !st.ready.includes(sl));
-    if (!waiting.length) { box.textContent = '모두 준비! 곧 시작해요'; return; }
+    if (!waiting.length) { box.textContent = '큰 화면에서 시작해요'; return; }
     if (st.players.length < 2) { box.textContent = ''; return; }
     const away = st.away || [];
     box.innerHTML = `<span>${iAmReady() ? '기다리는 중' : '준비 현황'}</span>` + st.players.map((sl) =>

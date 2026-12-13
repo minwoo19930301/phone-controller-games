@@ -118,8 +118,8 @@ const settings = createSettings({
   }
 });
 mountSwitcher($('langBox'), { reload: true, compact: true });
-$('hintGo').innerHTML = T('폰에서 모두 {k}를 누르면 시작해요', { k: `<b>${T('준비')}</b>` });
-$('hintAgain').innerHTML = T('폰에서 모두 {k}를 누르면 새 경기', { k: `<b>${T('다시 하기')}</b>` });
+$('hintGo').textContent = T('폰에서 준비하고 큰 화면에서 시작해요');
+$('hintAgain').textContent = T('폰에서 준비하고 큰 화면에서 시작해요');
 settings.attach(socket);
 settings.mount($('setBox'));
 settings.mount($('setBoxOver'), { compact: true });

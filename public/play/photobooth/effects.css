@@ -4,6 +4,7 @@
 #fxMirror.fx-drag:active { cursor:grabbing; }
 #camLive, #sLive { pointer-events:none; }
 .fx-example :is(.cam-off,.s-nocam) { display:none; }
+.fx-example::after { content:attr(data-fx-sample); position:absolute; z-index:2; left:10px; bottom:9px; font:700 12px/1.5 system-ui; padding:2px 9px; border-radius:18px; color:white; background:#211629bd; pointer-events:none; }
 #camBoxWait:has(.camv) { width:min(58vw,230px,21dvh); max-height:none; }
 .fx-panel, .fx-panel * { box-sizing:border-box; }
 .fx-panel [hidden], .fx-panel[hidden] { display:none !important; }
@@ -31,10 +32,10 @@
 .fx-tabs .fx-used::after { content:''; display:block; width:4px; height:4px; position:absolute; bottom:3px; left:50%; background:currentColor; border-radius:50%; }
 .fx-shelf { display:flex; gap:5px; padding:7px 1px 3px; overflow:auto hidden; scrollbar-width:none; overscroll-behavior-x:contain; touch-action:pan-x; }
 .fx-shelf::-webkit-scrollbar { display:none; }
-.fx-shelf button { display:flex; align-items:center; flex:1 0 65px; gap:4px; flex-direction:column; border-radius:14px; padding:5px 4px; font-size:11.5px; white-space:nowrap; background:var(--glass); color:#e8d7e2; }
+.fx-shelf button { position:relative; display:flex; align-items:center; flex:1 0 65px; gap:4px; flex-direction:column; border-radius:14px; padding:5px 4px; font-size:11.5px; white-space:nowrap; background:var(--glass); color:#e8d7e2; }
 .fx-shelf canvas { width:100%; max-width:62px; height:auto; border-radius:9px; background:linear-gradient(135deg,#ffead2,#ffd5e5); }
 .fx-shelf [aria-pressed=true] { color:var(--fx); background:#ff86bc21; box-shadow:inset 0 0 0 2px var(--fx); }
-.fx-shelf [aria-pressed=true] span::before { content:'✓ '; }
+.fx-shelf [aria-pressed=true]::after { content:'✓'; position:absolute; right:1px; top:1px; width:17px; height:17px; color:#33162d; font:900 12px/17px system-ui; background:var(--fx); border-radius:50%; box-shadow:0 1px 4px #30132566; }
 .fx-panel .fx-tip, .fx-adjust { height:34px; font-size:12px; font-weight:650; line-height:1.35; color:var(--dim); }
 .fx-tip { text-align:center; display:grid; place-items:center; margin:0; }
 .fx-adjust { padding-inline:6px; gap:10px; }
@@ -49,6 +50,8 @@
 #vShoot.fx-editing .s-count { inset:8px 8px auto auto; width:42px; height:42px; background:#1e1021a6; border-radius:50%; }
 #vShoot.fx-editing .s-count b { font-size:26px; }
 @media (max-height:650px) {
+  #vWait:has(.fx-editing) :is(.people,.tut-link) { display:none; }
+  #vWait:has(.fx-editing) .primary { padding:10px; font-size:16px; }
   .fx-shelf canvas { max-width:49px; }
   .fx-shelf button { flex-basis:58px; padding:4px; }
   .fx-panel { margin-bottom:4px; }
@@ -60,8 +63,6 @@
   #wScroll.fx-editing { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1fr); grid-template-rows:1fr; gap:12px; }
   #wScroll.fx-editing #camCard { margin-bottom:3px; }
   #wScroll.fx-editing #camBoxWait { width:min(100cqw,75cqh); }
-  #vWait:has(.fx-editing) :is(.people, .tut-link) { display:none; }
-  #vWait:has(.fx-editing) .primary { padding:10px; font-size:16px; }
   #vShoot.on:has(.fx-panel:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto auto 1fr auto; gap:4px 12px; }
   #vShoot:has(.fx-panel:not([hidden])) .s-stage { grid-row:1 / 5; grid-column:1; }
   #vShoot:has(.fx-panel:not([hidden])) .s-prompt { font-size:16px; min-height:22px; }

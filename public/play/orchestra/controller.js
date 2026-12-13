@@ -1,14 +1,13 @@
 // 오케스트라 폰: 악기를 하나 골라 내 폰 스피커로 연주합니다.
-// 흐름(큰 화면이 정함): 대기실(악기 고르기·준비) → 연습(처음 고른 악기면 튜토리얼) → 곡 고르기(밀어서 넘기기) → 연주 → 결과(녹화 받기).
-// 연주·연습 화면에서만 악기가 움직이고, 판정은 큰 화면이 합니다. 박자는 큰 화면이 보내는 tempo 로 맞춥니다.
+// 악기를 고르면 폰에서 바로 연주합니다. 대기 중에는 준비 여부와 무관하게
+// 내 폰에서만 소리가 나며 큰 화면에서 합주를 시작해야 연주를 전송합니다.
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
 import { createSynth } from '/common/music/synth.js';
-import { getSong, songTitle, songComposer } from '/common/music/songs.js';
-import { mountSwitcher, lang } from '/common/i18n.js';
-import { drawCover } from '/common/disc-picker.js';
-import { INSTRUMENTS, INST_ORDER, ICONS, buildPart, GRADE_WORD, JUDGE_LABEL, DIFF_LABEL, isSustain, T } from '/orchestra/parts.js';
+import { getSong, songTitle } from '/common/music/songs.js';
+import { mountSwitcher } from '/common/i18n.js';
+import { INSTRUMENTS, INST_ORDER, ICONS, buildPart, GRADE_WORD, JUDGE_LABEL, isSustain, T } from '/orchestra/parts.js';
 import { createScore } from '/orchestra/score.js';
 import { sampleKit, PHONE_NAMES, orchVoice } from '/orchestra/sounds.js';
 import { createInstrument } from './instruments.js';
@@ -26,7 +25,7 @@ mountSwitcher($('langBox'), { reload: true, compact: true }); // 언어 고르�
 if (!window.isSecureContext) $('httpNote').classList.remove('hidden');
 $('heroIcons').innerHTML = INST_ORDER.map((k, i) => {
   const a = (i / INST_ORDER.length) * Math.PI * 2 - Math.PI / 2;
-  return `<i style="left:${80 + Math.cos(a) * 80}px;top:${80 + Math.sin(a) * 80}px;animation-delay:${(i * 0.2).toFixed(1)}s">${ICONS[k]}</i>`;
+  return `<i style="left:${89 + Math.cos(a) * 87}px;top:${89 + Math.sin(a) * 87}px;animation-delay:${(i * 0.2).toFixed(1)}s">${ICONS[k]}</i>`;
 }).join('');
 
 let token = null;
@@ -45,7 +44,6 @@ function send(event, data, volatile) {
 // ───────── 상태 ─────────
 let me = null;
 let state = { phase: 'lobby' };
-let roster = [];
 let started = false;
 let mode = 'start'; // start | connecting | msg | app
 let myInst = null;
@@ -55,13 +53,11 @@ let instChosen = false; // 이번 방문에서 골랐는지(처음엔 고르는 
 let picking = false;
 let myReady = false;
 let noSensor = false;
-let displayOn = true;
 let noRoomTries = 0;
-let picker = null; // 큰 화면 CD 고르기 상태
+let showResult = false;
 let result = null;
 let clip = null;
 let lastPhase = null;
-let tutRanFor = null; // 이번 연습 단계에서 튜토리얼을 띄운 악기
 
 // ───────── 소리 ─────────
 let synth = null;
@@ -71,7 +67,7 @@ let dyn = 1;
 function ensureSynth() {
   if (!synth) {
     if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
-    synth = createSynth({ volume: baseVol, reverb: 0.7 });
+    synth = createSynth({ volume: baseVol, reverb: 0.7, acoustic: true });
   }
   return synth;
 }
@@ -107,7 +103,7 @@ function clock() {
   return { song: true, beat: clk.b + ((performance.now() - clk.t) / 1000) * (clk.bpm / 60), bpm: clk.bpm, live: clk.live };
 }
 function syncTempo(d) {
-  if (!d || typeof d.b !== 'number') return;
+  if (state.phase !== 'playing' || !d || typeof d.b !== 'number') return;
   const t = performance.now();
   const lat = (Number(d.lat) || 30) + rtt() / 2;
   const est = d.b + (lat / 1000) * (d.bpm / 60);
@@ -148,8 +144,7 @@ setInterval(measureRtt, 1500);
 // ───────── 설정(각자 난이도) ─────────
 const ps = createPhoneSettings({ socket });
 ps.attach(socket);
-ps.mount($('setBox'));
-ps.mount($('setBox2'), { compact: true });
+ps.mount($('setBox'), { compact: true });
 ps.onChange(() => { partKey = ''; render(); });
 haptics.listen(socket, { slot: () => me && me.slot });
 
@@ -189,7 +184,9 @@ const env = {
   part: () => currentPart(),
   diff: () => myDiff(),
   clock,
-  send,
+  // 연습 소리와 몸짓은 준비한 뒤에도 다른 참가자에게 공유하지 않습니다.
+  active: () => mode === 'app' && $('vStage').classList.contains('on'),
+  send: (...args) => state.phase === 'playing' && send(...args),
   signal: (name, data) => (tut && tut.isRunning() ? tut.signal(name, data) : false),
   noSensor: () => noSensor,
   rtt,
@@ -227,24 +224,17 @@ function ensureInstrument() {
     onStep: (i) => { if (inst && inst.onTutStep) inst.onTutStep(i); },
     onDone: () => { sendInstrument(); render(); },
   });
-  $('tutLink').textContent = '';
-  tut.link($('tutLink'), { before: () => state.phase !== 'playing' });
   return inst;
 }
 function sendInstrument() {
   if (!myInst || !me) return;
-  send('instrument', { inst: myInst, fresh: tutFirst(myInst) });
-}
-// 연습 단계(자유 연습)는 저절로 끼지 않습니다. 주소에 ?tut=1 이 있거나 대기실에서 '연습하고 시작'을 켰을 때만.
-let wantPractice = false;
-function tutFirst() {
-  return params.get('tut') === '1' || wantPractice;
+  send('instrument', { inst: myInst, fresh: false });
 }
 
 // ───────── 화면 ─────────
 function show(id) {
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id);
-  const docked = ['vLobby', 'vSelect', 'vOver'].includes(id) || (id === 'vStage' && state.phase === 'practice');
+  const docked = id === 'vOver' || (id === 'vStage' && state.phase !== 'playing');
   $('dock').classList.toggle('hidden', !docked);
 }
 function message(t, b, btn) {
@@ -266,15 +256,18 @@ function renderPick() {
   const taken = takenBy();
   $('instGrid').innerHTML = INST_ORDER.map((k) => {
     const I = INSTRUMENTS[k];
-    const who = (taken[k] || []).filter((x) => !me || x.slot !== me.slot).map((x) => `<s style="background:${x.color}">${x.name}</s>`).join('');
+    const others = (taken[k] || []).filter((x) => !me || x.slot !== me.slot);
+    const who = others.length > 2 ? '<s style="background:var(--gold)">+' + others.length + '</s>' : others.map((x) => `<s style="background:${x.color}">${x.name}</s>`).join('');
     return `<button type="button" class="card${k === myInst && instChosen ? ' mine' : ''}" data-k="${k}"><i>${ICONS[k]}</i><em>${I.role}</em><span class="who">${who}</span><b>${I.label}</b><span>${I.how}</span></button>`;
   }).join('');
   $('btnPickBack').classList.toggle('hidden', !(instChosen && myInst));
 }
 $('instGrid').addEventListener('click', (e) => {
   const b = e.target.closest('[data-k]');
-  if (!b) return;
+  if (!b || (state.phase === 'playing' && myInfo()?.inst)) return;
+  showResult = false;
   const k = b.dataset.k;
+  if (micP && !INSTRUMENTS[k].mic) { micP.then(m => m?.close()); micP = null; micKind = null; }
   haptics.tick();
   ensureSynth().resume();
   // 마이크가 필요한 악기는 이 탭 안에서 바로 권한을 묻습니다(iPhone).
@@ -286,6 +279,7 @@ $('instGrid').addEventListener('click', (e) => {
   try { localStorage.setItem('pcg-orch-inst', k); } catch (e) {}
   ensureInstrument();
   sendInstrument();
+  preferLandscape();
   // 소리 맛보기
   previewSound(k);
   render();
@@ -298,44 +292,42 @@ function previewSound(k) {
     else if (k === 'castanets') { for (let i = 0; i < 3; i++) voice('castanets').play(85, { when: synth.now() + i * 0.12, vel: 0.8 }); }
     else if (k === 'conductor') voice('drums').play(76, { vel: 0.6 });
     else if (k === 'harp') { const v = voice('harp'); [60, 64, 67, 72, 76].forEach((m, i) => v.play(m, { when: synth.now() + i * 0.07, vel: 0.7 })); }
-    else { const v = voice(I.synth); [67, 71, 74].forEach((m, i) => v.play(m - (k === 'horn' ? 12 : 0), { when: synth.now() + i * 0.16, dur: 0.3, vel: 0.6 })); }
+    else { const v = voice(I.synth); [67, 71, 74].forEach((m, i) => v.play(m + ({ horn: -12, cello: -12, bass: -24, glock: 12, flute: 12 }[k] || 0), { when: synth.now() + i * 0.16, dur: 0.3, vel: 0.6 })); }
   } catch (e) {}
 }
 $('instChip').addEventListener('click', () => { if (state.phase !== 'playing') { picking = true; render(); } });
 $('btnChange').addEventListener('click', () => { if (state.phase !== 'playing') { picking = true; render(); } });
-$('btnPractice').addEventListener('click', () => {
-  wantPractice = !wantPractice;
-  $('btnPractice').classList.toggle('on', wantPractice);
-  sendInstrument();
+$('btnResults').addEventListener('click', () => {
+  showResult = !showResult;
+  render();
 });
 $('btnTutorial').addEventListener('click', () => { if (tut && !tut.isRunning() && state.phase !== 'playing') tut.run(); });
 
-function renderRoster() {
-  const list = Object.entries(state.players || {}).map(([s, p]) => ({ slot: Number(s), ...p })).sort((a, b) => a.slot - b.slot);
-  const rs = window.__readyGate && window.__readyGate.state ? window.__readyGate.state() : null;
-  $('roster').innerHTML = list.map((p) => {
-    const ok = rs && rs.ready && rs.ready.includes(p.slot);
-    return `<div><s style="background:${p.color || '#fff'}">${p.name || p.slot + 'P'}</s><i>${p.inst ? ICONS[p.inst] : ''}</i><span>${p.inst ? INSTRUMENTS[p.inst].label : '고르는 중'}</span><em class="${ok ? 'ok' : ''}">${ok ? '준비 ✓' : p.bot ? '봇' : ''}</em></div>`;
-  }).join('');
-}
-
-function setReadyButton(label, enabled, status) {
+function setReadyButton() {
   const b = $('btnReady');
-  b.textContent = myReady ? '준비 완료 ✓' : label;
+  b.textContent = T(myReady ? '준비 취소' : '준비');
   b.classList.toggle('done', myReady);
-  b.classList.toggle('off', !enabled && !myReady);
-  b.dataset.enabled = enabled ? '1' : '0';
-  $('dockStatus').textContent = myReady ? '다른 사람을 기다려요' : status || '';
+  b.setAttribute('aria-pressed', String(myReady));
+  $('dockStatus').textContent = T(myReady ? '준비 완료 · 자유 연습 중' : '내 폰에서만 자유 연습');
+  $('btnResults').classList.toggle('hidden', state.phase !== 'over');
+  $('btnResults').textContent = T(showResult ? '자유 연습' : '결과 보기');
+  $('btnTutorial').classList.toggle('hidden', showResult);
+}
+// 지원하는 폰에서는 악기를 고르면 가로 화면으로 전환합니다.
+// 잠금이 막힌 브라우저도 세로로 계속 연주할 수 있습니다.
+async function preferLandscape() {
+  if (!navigator.maxTouchPoints || !screen.orientation?.lock) return;
+  try {
+    if (!document.fullscreenElement && document.fullscreenEnabled)
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await screen.orientation.lock('landscape');
+  } catch { /* 세로 화면의 회전 안내를 유지합니다. */ }
 }
 $('btnReady').addEventListener('click', () => {
-  if (myReady) { haptics.play('warn', 0.4); return; }
-  if ($('btnReady').dataset.enabled !== '1') { haptics.play('warn', 0.5); render(); return; }
-  if (tut && tut.isRunning()) tut.cancel(); // 튜토리얼이 떠 있어도 준비는 늘 먹습니다
   ensureSynth().resume();
   keepAwake();
-  if (send('start_game', {})) {
-    myReady = true;
-    haptics.success();
+  if (state.phase !== 'playing' && send(myReady ? 'unready' : 'start_game', {})) {
+    myReady = !myReady;
     render();
   }
 });
@@ -345,16 +337,15 @@ function render() {
   if (mode !== 'app') return;
   const ph = state.phase;
   if (ph !== lastPhase) {
+    if (ph === 'playing' || lastPhase === 'playing') myReady = false;
     lastPhase = ph;
-    myReady = false;
-    if (ph !== 'practice') tutRanFor = null;
+    showResult = false;
   }
   $('instChip').classList.toggle('hidden', !myInst || !instChosen);
   if (myInst) {
     $('instChipIcon').innerHTML = ICONS[myInst];
     $('instChipName').textContent = INSTRUMENTS[myInst].label;
   }
-  if (tut) tut.setLinkVisible(ph !== 'playing');
   const info = myInfo();
   if (ph === 'playing') {
     if (!info || !info.inst) { renderPick(); show('vPick'); return; }
@@ -370,38 +361,14 @@ function render() {
     return;
   }
   ensureInstrument();
-  if (ph === 'practice') {
-    showStage(false);
-    // 처음 고른 악기면 튜토리얼부터(연습 단계마다 한 번)
-    if (tutRanFor !== myInst && tut && !tut.isRunning()) {
-      tutRanFor = myInst;
-      if (tut.firstTime()) setTimeout(() => { if (state.phase === 'practice' && tut && !tut.isRunning()) tut.run(); }, 250);
-    }
-    setReadyButton('연습 끝 · 준비', true, '');
-    $('btnTutorial').classList.toggle('hidden', false);
-    return;
-  }
-  $('btnTutorial').classList.add('hidden');
-  if (ph === 'select') {
-    renderSelect();
-    show('vSelect');
-    return;
-  }
-  if (ph === 'over') {
+  if (ph === 'over' && showResult) {
     renderOver();
     show('vOver');
-    return;
+  } else {
+    showStage(false);
+    $('freeTag').querySelector('span').textContent = T(INSTRUMENTS[myInst].how);
   }
-  // 대기실
-  const I = INSTRUMENTS[myInst];
-  $('lobIcon').innerHTML = ICONS[myInst];
-  $('lobName').textContent = I.label;
-  $('lobRole').textContent = T('맡은 파트 · {role}', { role: I.role });
-  $('lobHow').textContent = I.how;
-  renderRoster();
-  $('btnPractice').classList.toggle('on', wantPractice);
-  setReadyButton('준비', true, '');
-  show('vLobby');
+  setReadyButton();
 }
 
 function showStage(play) {
@@ -412,25 +379,6 @@ function showStage(play) {
   $('scoreCv').classList.toggle('hidden', !play);
   $('combo').textContent = '';
   if (play) currentPart();
-}
-
-function renderSelect() {
-  const p = picker || state.picker;
-  const song = p && p.id ? getSong(p.id) : null;
-  if (song) {
-    if ($('selCover').dataset.id !== song.id) {
-      $('selCover').src = drawCover(song, 240);
-      $('selCover').dataset.id = song.id;
-    }
-    $('selTitle').textContent = songTitle(song);
-    $('selSub').textContent = lang() === 'ko' ? `${song.en} · ${song.composer}` : songComposer(song);
-    $('selMeta').textContent = `${song.bpm} BPM · ${Math.floor(song.lengthSec / 60)}:${String(Math.round(song.lengthSec % 60)).padStart(2, '0')}${song.mood ? ' · ' + T(song.mood) : ''}`;
-  }
-  const drv = p && p.driver ? T('{n}P가 고르는 중', { n: p.driver }) : '밀어서 넘겨요';
-  $('selDriver').textContent = p && p.selected ? '넘기면 다시 골라요' : drv;
-  $('btnPick').textContent = p && p.selected ? '고른 곡 ✓' : '이 곡으로 할게요';
-  $('btnPick').classList.toggle('picked', Boolean(p && p.selected));
-  setReadyButton('준비', Boolean(p && p.selected), p && p.selected ? (song ? songTitle(song) : '') : '곡을 골라요');
 }
 
 function renderOver() {
@@ -457,41 +405,8 @@ function renderOver() {
     const left = Math.max(0, Math.round((clip.expiresAt - Date.now()) / 60000));
     $('ovDlSub').textContent = `${clip.size ? (clip.size / 1048576).toFixed(1) + 'MB · ' : ''}${T('{left}분 뒤 사라져요 · 오래 보관하지 않아요', { left })}`;
   }
-  setReadyButton('다시 하기 · 준비', true, '');
 }
 setInterval(() => { if (state.phase === 'over' && mode === 'app') renderOver(); }, 20000);
-
-// ───────── 곡 고르기: 밀어서 넘기기 ─────────
-{
-  const sw = $('swipe');
-  let st = null;
-  sw.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    // 화살표 버튼은 밀지 않고 눌러도 한 곡씩 넘어갑니다
-    const sb = e.target.closest ? e.target.closest('[data-d]') : null;
-    if (sb) { send('nav', { d: Number(sb.dataset.d) }); haptics.tick({ noFlash: true }); sw.classList.remove('flick'); void sw.offsetWidth; sw.classList.add('flick'); return; }
-    try { sw.setPointerCapture(e.pointerId); } catch (err) {} st = { x: e.clientX, t: performance.now(), lx: e.clientX, lt: performance.now(), v: 0, sent: 0 }; });
-  sw.addEventListener('pointermove', (e) => {
-    if (!st) return;
-    const t = performance.now();
-    st.v = st.v * 0.5 + ((e.clientX - st.lx) / Math.max(4, t - st.lt)) * 1000 * 0.5;
-    st.lx = e.clientX; st.lt = t;
-    // 천천히 끌면 끄는 만큼 한 칸씩
-    const steps = Math.trunc((e.clientX - st.x) / 50);
-    if (steps !== st.sent) { send('nav', { d: steps > st.sent ? -1 : 1 }); st.sent = steps; haptics.tick({ noFlash: true }); }
-  });
-  const end = () => {
-    if (!st) return;
-    const v = st.v;
-    if (Math.abs(v) > 700 && Math.abs(st.lx - st.x) > 30) send('nav', { v: Math.max(-14, Math.min(14, -v / 260)) });
-    else if (st.sent === 0 && Math.abs(st.lx - st.x) > 20) send('nav', { d: st.lx < st.x ? 1 : -1 });
-    sw.classList.remove('flick'); void sw.offsetWidth; sw.classList.add('flick');
-    st = null;
-  };
-  sw.addEventListener('pointerup', end);
-  sw.addEventListener('pointercancel', end);
-}
-$('btnPick').addEventListener('click', () => { ensureSynth().resume(); send('pick', {}); haptics.success(); });
 
 // ───────── 판정·연주 표시 ─────────
 let combo = 0;
@@ -545,14 +460,11 @@ socket.on('assigned', (p) => {
   if (part) score.setPart(part, state.song ? getSong(state.song.id) : null, myInst, p.color, myDiff());
   render();
 });
-socket.on('players', (payload) => { roster = payload && Array.isArray(payload.players) ? payload.players : []; if (state.phase === 'lobby') render(); });
 socket.on('ready_state', (st) => {
-  const was = myReady;
   myReady = Boolean(me && st && st.ready && st.ready.includes(me.slot));
-  if (was !== myReady || state.phase === 'lobby') render();
+  if (state.phase !== 'playing') render();
 });
 socket.on('display_status', ({ connected } = {}) => {
-  displayOn = Boolean(connected);
   banner(connected ? '' : '큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.');
   if (connected && myInst && instChosen) setTimeout(sendInstrument, 300);
 });
@@ -571,10 +483,15 @@ socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새
 socket.on('game_state', (s) => {
   const prev = state;
   state = s && typeof s === 'object' ? s : { phase: 'lobby' };
-  if (state.picker) picker = { ...picker, ...state.picker };
   if (state.phase !== 'playing') { clk.song = false; clk.live = false; }
-  if (state.phase === 'playing' && prev.phase !== 'playing') { combo = 0; result = null; partKey = ''; score.clearMarks(); picking = false; if (tut && tut.isRunning()) tut.cancel(); }
-  if (state.phase === 'select' && prev.phase !== 'select') { clip = null; }
+  if (state.phase === 'playing' && prev.phase !== 'playing') {
+    combo = 0;
+    result = clip = null;
+    partKey = '';
+    score.clearMarks();
+    picking = false;
+    if (tut && tut.isRunning()) tut.cancel();
+  }
   // 큰 화면이 정한 내 악기(봇 시험 등)와 다르면 맞춤
   const info = myInfo();
   if (info && info.inst && info.inst !== myInst && state.phase === 'playing') myInst = info.inst;
@@ -582,7 +499,6 @@ socket.on('game_state', (s) => {
   if (mode === 'app') render();
   if (state.phase === 'playing' && state.stage === 'intro' && prev.stage !== 'intro') showCount('지휘자가 인사해요', true);
 });
-socket.on('picker', (p) => { picker = { ...(picker || {}), ...p }; if (state.phase === 'select' && mode === 'app') renderSelect(); });
 socket.on('tempo', (d) => syncTempo(d));
 socket.on('cue', (d) => {
   if (!d) return;
@@ -649,11 +565,6 @@ $('btnStart').addEventListener('click', async () => {
   haptics.unlock();
   keepAwake();
   ensureSynth().resume();
-  // iPhone 은 탭 안에서, await 전에 권한을 물어야 합니다. 동작 센서는 센서 악기(드럼·지휘)를 이미 골라 둔 경우만 여기서 묻고,
-  // 나머지는 그 악기를 고르는 탭에서 묻습니다(권한 창을 줄이려고).
-  const perm = myInst && INSTRUMENTS[myInst].motion ? askMotion() : null;
-  if (myInst && INSTRUMENTS[myInst].mic) ensureMic(myInst === 'voice');
-  if (perm) await perm;
   if (!ROOM) { message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.'); return; }
   join();
 });
@@ -663,6 +574,7 @@ document.addEventListener('visibilitychange', () => {
   if (synth && synth.ctx.state !== 'running') synth.ctx.resume().catch(() => {});
   render();
 });
+document.addEventListener('pointerdown', () => { if (synth && synth.ctx.state !== 'running') synth.resume().catch(() => {}); }, { capture: true, passive: true });
 document.addEventListener('touchend', () => { if (synth && synth.ctx.state !== 'running') synth.ctx.resume(); }, { passive: true });
 
 // ───────── 디버그·시험 ─────────
@@ -674,8 +586,8 @@ if (DEBUG) {
   }, 400);
 }
 window.__orchPhone = {
-  get state() { return state; }, get me() { return me; }, get inst() { return inst; }, get myInst() { return myInst; }, get part() { return part; },
-  get clock() { return clock(); }, get tut() { return tut; }, get picker() { return picker; }, get clip() { return clip; },
+  get synth() { return synth; }, get state() { return state; }, get me() { return me; }, get inst() { return inst; }, get myInst() { return myInst; }, get part() { return part; },
+  get clock() { return clock(); }, get tut() { return tut; }, get clip() { return clip; },
   choose(k) { const b = document.querySelector(`[data-k="${k}"]`); if (b) b.click(); else { myInst = k; instChosen = true; picking = false; ensureInstrument(); sendInstrument(); render(); } },
   ready: () => $('btnReady').click(),
   sensors,
