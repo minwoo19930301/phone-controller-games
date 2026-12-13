@@ -2,6 +2,22 @@ export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t
 export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const {sin,cos,hypot,abs}=Math
 export const dist=(a,b)=>hypot(a.x-b.x,a.z-b.z)
+// Half dimensions are in metres. The room, HUD and camera use one roster.
+const fleet=['sedan','bike','van','buggy','sedan','bike','buggy']
+const vehicles={
+ sedan:{label:'승용차',width:1.04,length:2.34,height:1.52,radius:1.045,axle:1.42,wheel:.352,power:9.8,limit:38,reverse:9,braking:24,turn:1,response:10,rough:1.27,drag:.009},
+ bike:{label:'오토바이',width:.42,length:1.12,height:1.34,radius:.43,axle:.72,wheel:.332,power:13.7,limit:42,reverse:4,braking:28,turn:1.37,response:15,rough:1.41,drag:.008},
+ van:{label:'구조 밴',width:1.1,length:2.61,height:2.42,radius:1.12,axle:1.55,wheel:.39,power:7.5,limit:26,reverse:7,braking:19,turn:.76,response:7,rough:1.13,drag:.011},
+ buggy:{label:'오프로드 버기',width:1.03,length:1.79,height:1.89,radius:1.03,axle:1.04,wheel:.422,power:11.4,limit:31,reverse:8,braking:25,turn:1.14,response:12,rough:.32,drag:.012}
+}
+export const vehicleKind=i=>fleet[i%fleet.length]??'sedan'
+export const vehicleSpec=c=>vehicles[typeof c==='string'?c:c?.kind]??vehicles.sedan
+export function vehicleBody(x,z,c,r=0){
+ const dx=x-c.x,dz=z-c.z
+ if(abs(dx)>3+r||abs(dz)>3+r)return false
+ const s=vehicleSpec(c),sn=sin(c.a),cs=cos(c.a)
+ return abs(dx*cs+dz*sn)<s.width+r&&abs(dz*cs-dx*sn)<s.length+r
+}
 function segmentDistance(px,pz,x,z,u,v){
  const a=u-x,b=v-z,t=clamp(((px-x)*a+(pz-z)*b)/Math.max(.000001,a*a+b*b),0,1)
  return hypot(px-x-t*a,pz-z-t*b)
@@ -70,15 +86,17 @@ export const stages=[
 // A swept footprint sampled along the car centreline against nearby road users.
 // A vehicle can back out of an overlap after joining, respawning or turning.
 function closingIn(driver,old){
- const {x,z,a}=driver
+ const {x,z,a}=driver,own=vehicleSpec(driver.vehicle)
  for(const q of driver.city.actors||[]){
   if(driver.vehicle===q||Math.abs(x-q.x)>11||Math.abs(z-q.z)>11)continue
-  const r=q.radius??1.13,half=q.half??1.34
+  if(abs((q.y??0)-(driver.vehicle.y??0))>2.15)continue
+  const other=vehicleSpec(q)
+  const r=q.radius??other.radius,half=q.half??other.axle
   const sx=half*sin(q.a),sz=half*cos(q.a)
   const gap=(px,pz,ang,d)=>segmentDistance(px+d*sin(ang),pz-d*cos(ang),q.x-sx,q.z+sz,q.x+sx,q.z-sz)
-  for(const d of [-1.42,0,1.42]){
+  for(const d of [-own.axle,0,own.axle]){
    const ahead=gap(x,z,a,d)
-   if(ahead<r+1.11&&ahead<gap(driver.vehicle.x,driver.vehicle.z,old,d)-1e-7)return q
+   if(ahead<r+own.radius+.04&&ahead<gap(driver.vehicle.x,driver.vehicle.z,old,d)-1e-7)return q
   }
  }
 }
@@ -124,18 +142,18 @@ export class Driver{
   const x=clamp(+input.x||0,-1,1),y=clamp(+input.y||0,-1,1)
   const prevX=this.x,prevZ=this.z
   if(this.car){
-   const road=this.city.area(this.x,this.z).road,v=this.speed
+   const road=this.city.area(this.x,this.z).road,v=this.speed,spec=vehicleSpec(this.vehicle)
    this.look+=clamp(+input.look||0,-1,1)*dt*2.5
-   const drag=.54+.009*v*v+(road?0:abs(v)*1.27)
-   const force=input.brake?24:y*v<0?16:drag
+   const drag=.54+spec.drag*v*v+(road?0:abs(v)*spec.rough)
+   const force=input.brake?spec.braking:y*v<0?spec.braking*2/3:drag
    const coast=Math.sign(v)*Math.max(0,abs(v)-dt*force)
-   this.speed=input.brake||y*v<0?coast:clamp(coast+y*dt*(y>0?9.8:5.9),-9,38)
-   this.steer=mix(this.steer,x,1-Math.exp(-dt*10))
+   this.speed=input.brake||y*v<0?coast:clamp(coast+y*dt*(y>0?spec.power:5.9),-spec.reverse,spec.limit)
+   this.steer=mix(this.steer,x,1-Math.exp(-dt*spec.response))
    const old=this.a
-   this.a+=this.steer*dt*clamp(this.speed/(4.5+.55*abs(v)+.027*v*v),-1.35,1.35)
+   this.a=wrap(this.a+this.steer*dt*spec.turn*clamp(this.speed/(4.5+.55*abs(v)+.027*v*v),-1.35,1.35))
    const sinA=sin(this.a),cosA=cos(this.a),ds=this.speed*dt
    this.x+=ds*sinA;this.z-=ds*cosA
-   if([-1.42,0,1.42].some(d=>this.city.hit(this.x+d*sinA,this.z-d*cosA,1.045))){
+   if([-spec.axle,0,spec.axle].some(d=>this.city.hit(this.x+d*sinA,this.z-d*cosA,spec.radius,this.vehicle))){
     this.contact='wall'
     this.x=prevX;this.z=prevZ;this.a=old;this.speed=0
     if(abs(v)>2)this.say('후진해서 빠져나오세요',1.5)
@@ -147,7 +165,7 @@ export class Driver{
      const along=(q.speed||0)*cos(old-q.a)
      this.speed=v*along>0?Math.sign(v)*Math.min(abs(v),abs(along)):0
      if(abs(v-this.speed)>4)this.say(q.half===0?'보행자에게 양보하세요':'차량 간격을 두세요',1.35)
-    }else this.rotation+=ds/.352
+    }else this.rotation+=ds/spec.wheel
    }
    Object.assign(this.vehicle,{x:this.x,z:this.z,a:this.a})
    if(!input.look && abs(this.speed)>1.5)this.look*=Math.exp(-dt*1.65)

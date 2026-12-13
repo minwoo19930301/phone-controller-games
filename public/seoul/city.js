@@ -2,6 +2,7 @@
 import * as T from 'three'
 import {surfaceMaps,cladding,shopAtlas,publicArt} from './facades/finish.js'
 import {weatherMask,weatherFloor} from './weathering.js'
+import {buildingAt,TUNNEL} from './levels.mjs'
 import {addGrove} from '../golf/nature.js'
 const PI=Math.PI, C=v=>new T.Color(v)
 export const imageMap=(path,tile=1,linear=false)=>{
@@ -85,12 +86,21 @@ export function buildCity(scene,plan) {
  const rough=imageMap('/burger/finish/clean_asphalt-Rough.webp',.17,true)
  const pavement=new T.MeshStandardMaterial({map:asp,normalMap:norm,roughnessMap:rough,normalScale:new T.Vector2(.27,.27),roughness:.95,color:0xe2e2e2})
  // Pool the light from the two rows of street lamps at pavement level.
- const night={value:0},wearMap=weatherMask()
+ const night={value:0},wearMap=weatherMask(),cutDeck={value:0}
  flat.defines.ROAD_PAINT=1
  for(const mat of [pavement,paving.material,flat]){
   mat.onBeforeCompile=shader=>{
    shader.uniforms.night=night
    weatherFloor(shader)
+   // Cut the actual paving, asphalt and paint together. The centre remains a
+   // second, traversable street above the tunnel for ground-level cameras.
+   const t=TUNNEL
+   shader.uniforms.cutDeck=cutDeck
+   shader.fragmentShader='uniform float cutDeck;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+    #include <clipping_planes_fragment>
+    if(abs(surface.x-${t.x})<${t.w/2} && surface.z>${t.z0}. && surface.z<${t.z3}.
+        && (surface.z<${t.z1}. || surface.z>${t.z2}. || cutDeck>.5)) discard;
+   `)
    shader.fragmentShader='uniform float night;\n'+shader.fragmentShader
     .replace('#include <emissivemap_fragment>',`
     #include <emissivemap_fragment>
@@ -290,6 +300,7 @@ export function buildCity(scene,plan) {
  const greens=new Batch(),plants={oak:[],canopy:[],redpine:[],pine:[],gorse:[]}
  function tree(x,z,h,k='oak'){
   const scale={oak:8.8,canopy:8.1,redpine:10.3,pine:12.6,gorse:2.06}
+  if(buildingAt(x,z,2.4))return
   plants[k].push({x,y:.04,z,s:h/scale[k],r:rand()*PI,tint:rand()})
  }
  function bed(x,z,w,d){
@@ -367,5 +378,5 @@ export function buildCity(scene,plan) {
   })
   mesh.receiveShadow=m!==glow;mesh.castShadow=m===steel||m===stone;base.add(mesh)
  }
- return {base,foliage,glass,night}
+ return {base,foliage,glass,night,cutDeck}
 }

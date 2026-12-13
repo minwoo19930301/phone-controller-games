@@ -4,6 +4,7 @@
 // Shelter reference: https://www.koreatimes.co.kr/southkorea/society/20260113/seoul-commute-disrupted-by-bus-strike-despite-extra-subway-shuttle-service
 // Posted route samples: https://allnosun.com/citybus/seoul/stop/01118
 import * as T from 'three';
+import { buildingAt } from './levels.mjs';
 import { addGrove } from '../golf/nature.js';
 
 const font = '"Pretendard Variable","Apple SD Gothic Neo",Arial,sans-serif';
@@ -148,6 +149,7 @@ export function streetFurniture(scene) {
   const sign=(m,x,y,z,w,h,a=faceWest)=>add(quad,m,x,y,z,w,h,1,0xffffff,a);
   const shrub=[], understory=[];
   function seat(x,z,w) {
+    if(buildingAt(x,z,2.6))return;
     for(const a of [-1,1]) {
       box(x,.246,z+a*(w/2-.22),.42,.486,.08);
       box(x,.058,z+a*(w/2-.22),.59,.081,.17,zinc);
@@ -256,6 +258,7 @@ export function streetFurniture(scene) {
   // Vary the planting within low granite curbs. Keep the projected OSM side
   // roads at z 172, 185, 313, 358 and 481 passable.
   function bed(x,z,w,d,low=false) {
+    if(buildingAt(x,z,Math.max(w,d)/2+1))return;
     const h=low?.205:.404;
     box(x,h*.5,z,w,h,d,stone,granite);
     box(x,h-.04,z,w+.074,.105,d+.074,0xd1cbbd,granite);

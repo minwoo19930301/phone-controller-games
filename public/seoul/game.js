@@ -2,8 +2,9 @@ import {viewport,syncViewport} from './viewport.js'
 import {hoodNames} from './hoods.js'
 import {mount,$,colors} from './shell.js'
 import {createView} from './view.js'
-import {createPlayerOverlay,layout,say,radar,update,scoreboard,name,toast} from './hud.js'
+import {teamLobby,tint,createPlayerOverlay,layout,say,radar,update,scoreboard,name,toast} from './hud.js'
 import {controls} from '/play/seoul/controller.js'
+import {viewYaw} from '/play/seoul/motion.mjs'
 import {loadingScreen} from '/play/seoul/entry.js'
 import {paint} from './loading.mjs'
 import {createBroadcastAudio,createPlayerAudio} from './broadcast-audio.js'
@@ -124,8 +125,9 @@ if(phone){
 }else{
  socket.on('arena:lineup',players=>{
   lineup=players
-  if(ready&&roster.phase==='lobby')world.lineup(players)
+  if(ready&&roster.phase==='lobby'){world.lineup(players);teamLobby(roster,0)}
  })
+ $('teams').onclick=()=>dispatch({type:'teams',enabled:!roster.teams})
  $('bots').onclick=()=>dispatch({type:'bots',enabled:!roster.bots})
  $('start').onclick=()=>dispatch({type:'start'})
  $('leave').onclick=$('exit').onclick=()=>dispatch({type:'lobby'})
@@ -149,6 +151,7 @@ function refreshLobby(){
   say($('hoodIndex'),locked?'✓  준비 완료':'내 캐릭터  '+String(selected+1).padStart(2,'0')+' / '+hoodNames.length)
   say($('joinInfo'),locked?'메인 화면에서 경기를 시작하면 입장해요.':'준비하면 메인 화면에 내 캐릭터가 나타나요.')
  }else{
+  $('teams').setAttribute('aria-pressed',String(!!roster.teams))
   $('start').disabled=!finished||!joined
   $('bots').setAttribute('aria-pressed',String(bots));say($('bots'),bots?'AI 채우기 켜짐':'AI 채우기 꺼짐')
   $('start').innerHTML=(!bots&&seats.length<2?'연습 시작':'경기 시작')+' <span>↗</span>'
@@ -161,6 +164,7 @@ function refreshLobby(){
   return '<b style="--p:'+colors[i]+'" class="'+state+'">'+n+'</b>'
  }).join('')
  say($('after'),phone?'메인 화면에서 대기실로 돌아갈 때까지 기다려 주세요.':'')
+ teamLobby(roster,phone?seat:0)
 }
 socket.on('arena:roster',r=>{
  roster=r
@@ -221,16 +225,16 @@ function startFrame(s){
  $('ribbon').hidden=phone||solo
  $('hud').classList.toggle('multi',!phone&&!solo)
  document.body.classList.toggle('touch',hasTouch&&(phone||solo))
- $('ribbon').innerHTML=s.players.map(p=>'<button id="p'+p.slot+'" style="--p:'+colors[p.slot-1]+'"><span>'+name(p)+'</span><small></small><i></i></button>').join('')
+ $('ribbon').innerHTML=s.players.map(p=>'<button id="p'+p.slot+'" style="--p:'+tint(p)+'"><span>'+name(p)+'</span><small></small><i></i></button>').join('')
  for(const p of s.players)$('p'+p.slot).onclick=()=>choose(p.slot)
  inputs.reset()
 }
 socket.on('arena:state',s=>{
  if(!arena||arena.round!==s.round)return
  const first=!latest||s.round!==latest.round
- const oldCar=me()?.car,oldWait=latest?.wait
+ const previous=me(),oldWait=latest?.wait
  latest=s
- if(!first&&oldCar!==me()?.car)inputs.reset()
+ if(!first&&previous?.car!==me()?.car&&interactive())inputs.reset(previous)
  if(!ready)return
  if(first)startFrame(s)
  if(!phone)sound.frame(s)
@@ -257,7 +261,7 @@ function setLayout(){
   for(const {slot,x,y,width,height} of cells){
    const p=latest.players.find(p=>p.slot===slot)
    const el=document.createElement('div');el.className='cell';el.id='g'+slot
-   el.style.cssText='left:'+x+'px;top:'+y+'px;width:'+width+'px;height:'+height+'px;--p:'+colors[slot-1]
+   el.style.cssText='left:'+x+'px;top:'+y+'px;width:'+width+'px;height:'+height+'px;--p:'+tint(p)
    el.innerHTML='<span><b>'+name(p)+'</b><small></small></span>';el.onclick=()=>choose(slot)
    $('cells').append(el)
   }
@@ -275,11 +279,12 @@ function loop(now){
   if(mode==='follow'&&!actor()?.alive)cycle()
   setLayout()
   const own=mode==='solo'&&interactive()&&latest.phase==='playing'&&!latest.wait&&me()?.alive?me():null
-  const yaw=own?.car?own.a+inputs.offset:inputs.heading??own?.a
+  const yaw=viewYaw(own,inputs.heading,inputs.offset)
   playerOverlay(latest,own,yaw,inputs.aiming,now)
   if(pending){
-   const current=actor(),heading=inputs.heading
-   update(latest,mode==='solo'&&!current.car&&Number.isFinite(heading)?{...current,a:heading}:current,arena,mode,{phone,playing:!!(interactive()&&me()?.alive),watching,hasTouch,drawMap,tagTone})
+   const current=actor()
+   const shown=current?{...current,a:own?yaw:viewYaw(current)}:current
+   update(latest,shown,arena,mode,{phone,playing:!!(interactive()&&me()?.alive),watching,hasTouch,drawMap,tagTone})
    pending=false
   }
  }else setLayout()
@@ -300,7 +305,7 @@ function boot(){
   drawMap=radar(world.plan)
   if(arena)world.setMap(arena)
   ready=true;refreshLobby()
-  if(!phone&&roster.phase==='lobby')world.lineup(lineup)
+  if(!phone&&roster.phase==='lobby'){world.lineup(lineup);teamLobby(roster,0)}
   if(latest){
    startFrame(latest)
    if(latest.phase==='over'){

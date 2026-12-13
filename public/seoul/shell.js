@@ -10,12 +10,15 @@ export const gear={
  star:['별빛 왕관','#ff86ca','M3 8L8 13L12 4L16 13L21 8L19 18H5ZM6 21H18M3 4V5M21 4V5'],
  aurora:['극광 저격기','#60ebff','M12 2V7M12 17V22M2 12H7M17 12H22M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M11 12L12 10L13 12L12 14Z'],
  bloom:['생명 연꽃','#67f3a1','M12 20Q1 20 2 10Q12 11 12 20Q23 20 22 10Q12 11 12 20ZM8 12Q7 7 12 3Q17 7 16 12M12 20V15'],
+ ammo:['충전팩','#ffdf78','M3 7H21V20H3ZM6 7V4H18V7M13 9L9 14H13L11 18L16 12H12Z'],
  heal:['힐팩','#60faac','M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z'],
  shield:['보호막','#5bbaff','M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6Z M8 12L11 15L16 9'],
  none:['맨손','#ffffff','M5 15V6a1.5 1.5 0 0 1 3 0V12V4a1.5 1.5 0 0 1 3 0V12V3a1.5 1.5 0 0 1 3 0V12V5a1.5 1.5 0 0 1 3 0V14L19 11Q22 10 21 13L18 19Q12 26 5 16Z']
 }
 const paths={
  full:'M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15',
+ reload:'M4 10A8 8 0 1 1 5 16M4 4V10H10M12 8V12L15 14',
+ lift:'M3 21V3H21V21ZM7 10L12 6L17 10M7 14L12 18L17 14',
  grab:'M3 10L12 5L21 10V19L12 23L3 19ZM3 10L12 15L21 10M12 15V23M9 2L12 5L15 2',
  car:'M3 11L6 5H18L21 11V19H18V17H6V19H3ZM3 11H21M6 14H8M16 14H18',
  aim:'M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0M11.5 12h1',
@@ -39,12 +42,13 @@ export function mount(phone){
    <h1>광화문<br><em>배틀로얄</em></h1>
    <p id="intro">${phone?'왼쪽 아래 스틱으로 이동하고<br>빈 곳을 쓸어 시점을 돌리세요.':'광장 곳곳에서 장비를 모으고<br>무너진 벽 뒤에 숨어 끝까지 살아남으세요.'}</p>
    <div id="load"><span id="loadLabel">광장을 불러오고 있어요</span> <progress max="1" value=".01"></progress></div>
-   <div id="joinLine" hidden><span id="count"></span><span id="wait"></span></div>
+   <div id="joinLine" hidden><span id="count"></span><span id="wait"></span><span id="teamBadge" aria-live="polite" hidden></span></div>
    <div id="runners"></div>
    <div id="choice" hidden>
     ${phone?'<button class="primary" id="ready" aria-pressed="false" disabled>준비하기</button>':`
     <button class="primary" id="start" disabled>경기 시작 ${icon('next')}</button>
-    <button id="bots" aria-pressed="false">빈자리 AI</button>`}
+    <button id="teams" type="button" aria-pressed="false" title="개인전과 팀전 전환"><span>개인전</span><span>A/B 팀전</span></button>
+    <button id="bots"  aria-pressed="false">빈자리 AI</button>`}
    </div>
    <p id="joinInfo"></p>
    <button id="tutorial">조작법과 경기 규칙 ↗</button>
@@ -77,23 +81,23 @@ export function mount(phone){
    <button id="extras" aria-pressed="false" hidden>AI 시점</button>
   </div>
   <div id="cameraHelp" hidden>마우스 드래그로 회전　WASD 이동　Q · E 높이　휠 앞뒤 이동　Shift 가속</div>
-  <header id="score"><span id="live"><i></i> LIVE</span><b id="standing">10</b><span id="total">/ 10 생존</span><time id="timer">00:00</time><span id="field"></span></header>
+  <header id="score"><span id="live"><i></i> LIVE</span><b id="standing">10</b><span id="total">/ 10 생존</span><time id="timer">00:00</time><span id="field"></span><span id="teamScore" hidden><b class="sideA"></b><b class="sideB"></b></span></header>
   <nav id="switch" hidden>
    <button id="broadcast">${icon('broadcast')}현장 중계</button><button id="solo" hidden>${icon('camera')}직접 플레이</button><button id="director">${icon('live')}자동 추적</button><button id="grid">${icon('grid')}분할</button><button id="drone" title="전경 (−)">${icon('drone')}전경</button><button id="free" title="자유 중계 (=)">${icon('camera')}자유 중계</button>
   </nav>
   <canvas id="map" width="360" height="360"></canvas>
   <div id="zone"></div><div id="feed"></div>
   <div id="readout">
-    <div id="identity"><b id="user"></b><span id="kills"></span><span id="armor"></span></div>
+    <div id="identity"><b id="user"></b><span id="floor"></span><span id="kills"></span><span id="armor"></span></div>
     <div id="vitals" class="health-row" aria-label="선수 체력">
      <span class="health-label"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22 2 12C-4 4 6-2 12 5 18-2 28 4 22 12Z"/></svg>HP</span><b id="amount">100</b>
      <div class="tracks"><i id="hp"></i><i id="shield"></i></div>
     </div>
     <div id="carVitals" class="health-row" aria-label="차량 내구도" hidden>
-     <span class="health-label">${icon('car')}HP</span><b id="carAmount">100</b>
+     <span class="health-label">${icon('car')}<span id="vehicleLabel">차량</span> HP</span><b id="carAmount">100</b>
      <div class="tracks"><i id="carHP"></i></div>
     </div>
-    <div id="kit"><span id="equip"></span><span id="med"></span></div>
+    <div id="kit"><span id="equip"></span><span id="ammo" hidden></span><span id="med"></span></div>
   </div>
   <div id="cross"><i></i></div><div id="hint"></div><div id="toast"></div>
   <div id="clock"></div><div id="warning"></div>
@@ -105,11 +109,13 @@ export function mount(phone){
    <button id="take">${icon('grab')}<span>줍기</span></button>
    <button id="car">${icon('car')}<span>탑승</span></button>
    <button id="heal">${icon('heal')}<span>힐팩</span></button>
+   <button id="reload" hidden aria-label="장비 재충전">${icon('reload')}<span>충전</span></button>
+   <button id="lift" class="near" hidden aria-label="엘리베이터 이용">${icon('lift')}<span>이동</span></button>
    <button id="cam" aria-label="시점 전환">${icon('camera')}</button>
   </div>
   <div id="watch" hidden><span></span><button id="cycle">다음 선수 ${icon('next')}</button></div>
   <footer id="ribbon" hidden></footer>
-  <div id="keys">WASD 이동　 Z 걷기　 Shift 질주　 Q 조준　 Space 발사　 E 줍기　 H 힐팩　 F 승하차　 C 시점</div>
+  <div id="keys">WASD 이동　 Z 걷기　 Shift 질주　 Q 조준　 Space 발사　 E 줍기　 R 충전　 V 엘리베이터　 H 힐팩　 F 승하차　 C 시점</div>
  </section>
  <nav id="tools">
   <button id="day" title="조명 전환 (L)">${icon('sun')}<span>오후</span></button>
@@ -126,8 +132,10 @@ export function mount(phone){
   <article><button id="close" aria-label="닫기">${icon('close')}</button>
    <h2>광장에서 살아남기</h2>
    <p>휴대폰에서 캐릭터를 고르고 준비를 누르세요. 전원이 준비되면 메인 화면에서만 경기를 시작할 수 있어요.</p>
+   <p>메인 화면에서 개인전과 A/B 팀전을 전환해요. 팀전에서는 참가자를 두 팀에 고르게 배정해요. 준비한 뒤에도 내 팀이 달라질 수 있으니 화면에서 팀 색과 글자를 확인하세요.</p>
    <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 오른쪽에서 조준을 누르면 시야가 확대돼요. 발사 버튼을 눌러 쏘고, 누른 채로 밀어 방향을 조절하세요. 조준을 다시 누르면 원래 시점으로 돌아가요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
    <div class="gear-guide">${['spark','prism','pulse','frost','arc','gravity','star','bloom','aurora'].map((id,i)=>`<span style="color:${gear[id][1]}">${icon(id)} ${gear[id][0]} <small>${['연속 불꽃','긴 사거리','에너지 파동','주변 감속','연쇄 번개','주변을 한곳으로','부채꼴 별빛','체력 흡수','4배 확대'][i]}</small></span>`).join('')}</div>
+   <p>미니맵의 삼각형은 위층이나 아래층에 있는 대상을 가리켜요. 장비 옆 숫자는 지금 쓸 수 있는 횟수와 예비 횟수예요. 다 쓰면 예비분으로 자동 충전해요. 충전을 눌러 미리 채우거나, 광장의 노란 충전팩으로 예비분을 보충하세요. 엘리베이터 근처에서 이동 버튼을 누르면 층을 옮길 수 있어요.</p>
    <p>극광 저격기를 주워 조준하면 4배로 확대돼요. 피격 시 붉은 테두리와 화살표가 공격이 온 방향을 가리켜요. 위는 앞, 아래는 뒤예요.</p>
    <p>HP가 0이 되면 탈락하고 다른 선수를 관전해요. 파란 경계 안으로 이동하세요. 차가 멈춰 있을 때 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
    <p>차에 타면 내 HP 아래에 차량 HP가 표시돼요. 빠르게 달리는 차와 부딪히면 선수와 차량 모두 피해를 입어요. 차량 HP가 0이 되면 자동으로 내리고 차는 폭발해 잔해로 남아요.</p>
@@ -136,6 +144,7 @@ export function mount(phone){
    <dt>W A S D · Z · Shift</dt><dd>이동 · 걷기 · 전력 질주 / 차에서는 조향과 전후진</dd>
    <dt>드래그 · ← →</dt><dd>시점 회전</dd>
    <dt>Q · Space · E · G</dt><dd>조준 전환 · 발사 또는 제동 · 줍기 · 장비 내려놓기</dd>
+   <dt>R · V</dt><dd>장비 충전 · 엘리베이터 이용</dd>
    <dt>F · H · C</dt><dd>승하차 · 힐팩 · 시점 전환</dd>
    <dt>중계 화면</dt><dd>말풍선에 각 선수의 1인칭 시점과 행동이 나와요. 한 번 누르면 위에서 따라가고, 다시 누르면 전체로 돌아와요. AI 시점도 켤 수 있어요.</dd></dl>
    <p>AI를 끄고 혼자 시작하면 시간 제한과 구역 피해 없이 연습할 수 있어요.</p>

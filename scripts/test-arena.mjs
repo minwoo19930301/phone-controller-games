@@ -3,13 +3,21 @@ import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createArena, GEAR } from '../public/seoul/arena.mjs'
+import { levelHit } from '../public/seoul/levels.mjs'
 import { makeCover } from '../public/seoul/ruin-layout.mjs'
 import { district, dist, wrap } from '../public/seoul/drive.mjs'
 
 const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json',import.meta.url)))
 const city=district(plan)
-// These deterministic pickup sequences start on prism, arc, gravity, star, aurora and bloom.
-const make=(slots=[1,2],seed=2501)=>createArena(plan,slots,{bots:false,seed})
+// Small authored encounters keep each ability test independent of the live
+// randomized supply distribution, still using normal walk, take and drop.
+function make(slots=[1,2],seed=2501){
+  const type=({2501:'prism',701:'arc',1101:'gravity',1260:'star',1501:'aurora',1701:'bloom'})[seed] || 'prism'
+  return createArena(plan,slots,{bots:false,seed,pickups:[
+    {x:36,z:126,type},{x:17.56,z:94.42,type:seed===1701?'spark':'pulse'},
+    {x:20,z:145,type:'shield'},{x:61,z:104,type:'heal'}
+  ]})
+}
 const all=Array.from({length:10},(_,i)=>i+1)
 const get=(a,slot=1)=>a.snapshot().players.find(p=>p.slot===slot)
 function advance(a,slot,m,ticks){
@@ -38,12 +46,12 @@ function face(a,slot,other) {
   assert.fail('turn failed')
 }
 
-test('모든 참가자는 빈손으로 시작하고, 앞으로 이동하면 각자 첫 장비를 줍는다',()=>{
-  const a=make([...all,2,0,11,NaN])
+test('모든 참가자는 빈손으로 시작하고, 출발점 앞에 고정 장비가 없다',()=>{
+  const a=createArena(plan,[...all,2,0,11,NaN],{bots:false})
   const s=a.snapshot()
   assert.equal(s.players.length,10)
   assert.ok(s.players.every(p=>!p.bot&&p.hp===100&&p.shield===0&&p.gear===null&&!p.car))
-  assert.ok(s.loot.every(i=>!city.hit(i.x,i.z,.35)))
+  assert.ok(s.loot.every(i=>!(levelHit(i.x,i.z,.35,i.y)??city.hit(i.x,i.z,.35))))
   assert.ok(s.loot.every(i=>!s.cover.some(b=>Math.abs(i.x-b.x)<b.w/2&&Math.abs(i.z-b.z)<b.d/2)))
   assert.ok(s.cars.every(c=>c.id>0&&!city.hit(c.x,c.z,1.04)))
   a.action(1,'take')
@@ -53,24 +61,20 @@ test('모든 참가자는 빈손으로 시작하고, 앞으로 이동하면 각�
     a.step(.05)
   }
   const ready=a.snapshot()
-  assert.ok(ready.players.every(p=>GEAR[p.gear]))
-  assert.equal(ready.loot.length,s.loot.length-10)
-  assert.deepEqual(new Set(ready.players.map(p=>p.gear)),new Set(Object.keys(GEAR)))
-  assert.equal(s.players[0].gear,null)
-  a.action(1,'drop')
-  a.step(.25)
-  assert.equal(get(a).gear,null)
-  a.action(1,'take')
-  assert.equal(get(a).gear,ready.players[0].gear)
+  assert.ok(ready.players.every(p=>!p.gear))
+  const kits=s.loot.filter(i=>GEAR[i.type])
+  assert.equal(kits.length,6)
+  assert.ok(kits.every(i=>s.players.every(p=>dist(p,i)>=16.99)))
+  assert.ok(kits.every(i=>ready.loot.some(q=>q.id===i.id)))
   assert.ok(ready.players.every(p=>p.kills===0))
 })
 
 test('폐허 배치는 대기실과 경기에서 같고 모든 시작점에 통로와 엄폐물이 있다',()=>{
-  const {cover,loot,players,cars}=make(all).snapshot()
+  const {cover,loot,players,cars}=createArena(plan,all).snapshot()
   assert.deepEqual(cover,makeCover(plan))
   assert.deepEqual(cover,make([1],8913).snapshot().cover)
   assert.deepEqual(new Set(cover.map(b=>b.kind)),new Set(['wall','slab','barrier','wreck']))
-  assert.equal(loot.length,45)
+  assert.ok(['heal','shield','ammo'].every(type=>loot.some(i=>i.type===type)))
   const gap=(x,z,b)=>Math.max(Math.abs(b.x-x)-b.w/2,Math.abs(b.z-z)-b.d/2)
   for(const b of cover){
     assert.ok(b.h>=1.6&&b.h<=3&&Math.max(b.w,b.d)<=6)

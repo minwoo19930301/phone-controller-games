@@ -10,9 +10,9 @@ export function statusTag(label,color){
  map.colorSpace=T.SRGBColorSpace
  const sprite=new T.Sprite(new T.SpriteMaterial({map,fog:false,depthWrite:false,toneMapped:false}))
  let last
- sprite.setHP=hp=>{
-  if(hp===last)return
-  last=hp
+ sprite.setHP=(hp,nextLabel=label,nextColor=color)=>{
+  if(hp===last&&label===nextLabel&&color===nextColor)return
+  label=nextLabel;color=nextColor;last=hp
   ctx.clearRect(0,0,288,104)
   ctx.fillStyle='#071013ed'
   ctx.beginPath();ctx.roundRect(0,0,288,104,16);ctx.fill()

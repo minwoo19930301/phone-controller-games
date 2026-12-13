@@ -24,7 +24,7 @@ const arena = (client, type, fields) => client.emit('arena', {type, ...fields});
 const flush = client => client.timeout(3000).emitWithAck('ping_rtt', 0);
 const seat = (frame, slot) => frame.players.find(p => p.slot === slot);
 
-test('광화문 10인 서버 경기에서 준비, 독립 조작, 장비 획득, 관전 화면 재접속과 대기실 복귀', {timeout: 30000}, async t => {
+test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획득, 관전 화면 재접속과 대기실 복귀', {timeout: 30000}, async t => {
   await new Promise(resolve => httpServer.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + httpServer.address().port;
   const clients = [];
@@ -286,11 +286,11 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 장비 획득, 
     assert.equal(seat(frame,1).a,seat(first,1).a);
   }
   const changes = until(screen,'arena:map',m=>m.loot.length<=map.loot.length-2);
-  const collecting = until(phones[4],'arena:state',f=>seat(f,1).gear && seat(f,10).gear);
+  const collecting = until(phones[4],'arena:state',f=>seat(f,1).shield && seat(f,10).heals);
   // Controllers drive their own slots only. An extra slot field is ignored.
   const run = () => {
-    arena(phones[0],'move',{slot:2,run:true,y:1});
-    arena(phones[9],'move',{y:1});
+    arena(phones[0],'move',{slot:2,run:true,y:1,yaw:Math.atan2(-16,-13)});
+    arena(phones[9],'move',{run:true,y:1,yaw:Math.atan2(-10,-22)});
   };
   const moving = setInterval(run,60);
   let frame;
@@ -309,7 +309,7 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 장비 획득, 
     const delta = Math.hypot(now.x-before.x,now.z-before.z);
     if (i===1 || i===10) {
       assert.ok(delta>3.8);
-      assert.ok(map.loot.some(item=>item.type===now.gear && !after.loot.some(left=>left.id===item.id)));
+      assert.ok(map.loot.some(item=>item.type===(i===1?'shield':'heal') && !after.loot.some(left=>left.id===item.id)));
     } else {
       assert.equal(delta,0);
       assert.equal(now.gear,null);

@@ -4,6 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {addPlaza} from './plaza.js'
 import {streetFurniture} from './street.js'
 import {buildCity} from './city.js'
+import {buildLevels} from './level-view.js'
 import {paint} from './loading.mjs'
 import {lighting} from './light.js'
 const color=id=>[0x126bbd,0xdf4025,0xf8b723,0x1ba491,0xc9cdd1,0x61457d,0x172834][id-1]
@@ -20,7 +21,7 @@ export async function init(canvas,progress){
   fetchData('./plan.json','json'),fetchData('./relief.bin','arrayBuffer'),...['gate','sejong','yi','coupe'].map(n=>loader.loadAsync('/seoul/'+n+'.glb').then(g=>g.scene))
  ].map(task=>task.then(value=>{progress?.(++completed/10);return value})))
  await paint()
- const city=buildCity(scene,plan)
+ const city=buildCity(scene,plan),levels=buildLevels(scene,city)
  progress?.(.75)
  await paint()
  const plaza=addPlaza(scene)
@@ -108,5 +109,5 @@ export async function init(canvas,progress){
   const axis=new T.Vector3(1,0,0),spin=new T.Quaternion()
   return {car,tag,update}
  }
- return {scene,camera,renderer,makeCar,sky,reflect,plan,plaza,globalTime,landmarks,contact}
+ return {scene,camera,renderer,levels,makeCar,sky,reflect,plan,plaza,globalTime,landmarks,contact}
 }

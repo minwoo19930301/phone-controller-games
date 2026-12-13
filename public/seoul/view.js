@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {GEAR} from './arena.mjs'
+import {tint} from './hud.js'
 import {statusTag} from './status-tag.js'
 import {sceneProgress,paint} from './loading.mjs'
 import {makeHoodGirl,loadHoods,hoodNames} from './hoods.js'
@@ -8,7 +9,10 @@ import {init} from './world.js'
 import {createFreeCamera} from './free-camera.js'
 import {makeCover} from './ruin-layout.mjs'
 import {ruins} from './ruins.js'
-import {district,dist,clamp} from './drive.mjs'
+import {district,dist,clamp,vehicleSpec} from './drive.mjs'
+import {makeVehicle,riderPose} from './vehicles.js'
+import {hitWall,ceilingY,floorY} from './levels.mjs'
+import {footHeading,viewYaw} from '/play/seoul/motion.mjs'
 import {props} from './props.js'
 import {smooth} from './render-motion.mjs'
 import {viewport} from './viewport.js'
@@ -29,16 +33,28 @@ function runner(w,n,cast){
  const guard=new T.Mesh(new T.TorusGeometry(.53,.014,5,48),new T.MeshBasicMaterial({color:0x53ceff}))
  guard.rotation.x=-Math.PI/2;guard.position.y=.16;root.add(guard)
  shade.position.y=.017;shade.material.opacity=.52
- function update(p,dt,t,data,cut){
+ let mounted=null
+ function update(p,dt,t,data,cut,vehicle){
   const plaza=p.z>114&&p.z<604&&p.x> -29&&p.x<Math.min(11+.027*p.z,59.7-.068*p.z)
-  root.position.set(p.x,plaza?.034:.018,p.z)
+  const ride=vehicle&&(vehicle.kind==='bike'||vehicle.kind==='buggy')?vehicle:null
+  root.position.set(p.x,(p.y??0)+(plaza?.034:.018),p.z)
+  if(ride)root.rotation.copy(ride.car.rotation)
+  else root.rotation.set(0,0,0)
   const facing=p.aim?p.a:(p.face??p.a)
-  human.root.rotation.y=Math.PI-facing
-  const tip=hold(p,dt,t,data,cut)
-  stride(p,dt,{cut,facing});human.animateHood(dt,p)
-  flag.setHP(p.hp??100)
+  human.root.rotation.y=ride?Math.PI:Math.PI-facing
+  const tip=hold(p.car?{...p,gear:null}:p,dt,t,data,cut)
+  if(ride){
+   if(ride!==mounted||cut)human.pose('idle',human.time,{instant:true,samplePose:riderPose(ride.kind)})
+   human.update(Math.min(dt,.1))
+  }else stride(p,dt,{cut:cut||!!mounted,facing})
+  mounted=ride
+  human.animateHood(dt,p)
+  const hue=tint(p)
+  flag.setHP(p.hp??100,p.team?p.team+' '+n+'P':n+'P',hue)
+  locator.material.color.set(hue)
   guard.visible=p.shield>0&&!p.car
-  human.root.visible=shade.visible=!p.car
+  shade.visible=!p.car
+  human.root.visible=!p.car||!!ride
   return tip
  }
  return {root,human,flag,locator,update}
@@ -94,25 +110,32 @@ export async function createView(progress){
    c.lookAt(v.x,0,z);c.fov=70
   }else{
    const close=view===1,wide=view===2
-   const yaw=p.a+(car?offset:0),sn=Math.sin(yaw),cs=Math.cos(yaw)
+   const yaw=viewYaw(p,undefined,offset),sn=Math.sin(yaw),cs=Math.cos(yaw)
+   const base=p.y??0,spec=vehicleSpec(vehicles[car])
+   const height=car?spec.height:0
    const angle=pitch-(car?.114:aiming?0:close?.024:wide?.255:.14)
    const orbit=wide?6.65:mobile?3.54:4.02
-   const pivot=mobile&&!wide?1.01:1.34
-   const range=car?(close?2.48:wide?11:7.4):(close?.12:orbit*Math.cos(angle))
-   const y=car?(close?1.45:wide?5.8:2.85):(close?aiming?1.38:1.6:Math.max(.28,pivot-orbit*Math.sin(angle)))
+   const pivot=car?height*.77:mobile&&!wide?1.01:1.34
+   const range=car?(close?.19:wide?11:5.15+spec.length):(close?.12:orbit*Math.cos(angle))
+   const y=car?(close?clamp(height*.79,1.4,1.85):wide?5.8:height+1.47):(close?aiming?1.38:1.6:Math.max(.28,pivot-orbit*Math.sin(angle)))
    const shift=car||close?0:mobile?.94:.71
    const back=car&&close?-range:range
    const dx=-back*sn+shift*cs,dz=back*cs+shift*sn
    let slide=1
    if(!close){
-    for(let f=.11;f<=1;f+=.09){
+    const steps=Math.max(5,Math.ceil(Math.hypot(dx,dz)/.29))
+    for(let i=1;i<=steps;i++){
+     const f=i/steps
      const u=p.x+dx*f,v=p.z+dz*f
-     if(world.hit(u,v,.1)||cover.some(b=>Math.abs(u-b.x)<b.w*.5+.18&&Math.abs(v-b.z)<b.d*.5+.18&&pivot+(y-pivot)*f<b.h+.34)){
-      slide=Math.max(.07,f-.11);break
+     const h=Math.min(base+pivot+(y-pivot)*f,ceilingY(u,v,base)-.26)
+     if((hitWall(u,v,h,.15)??world.hit(u,v,.15))||cover.some(b=>Math.abs(u-b.x)<b.w*.5+.18&&Math.abs(v-b.z)<b.d*.5+.18&&h>(b.y??0)-.15&&h<(b.y??0)+b.h+.34)){
+      slide=Math.max(.035,(i-1)/steps);break
      }
     }
    }
-   c.position.set(p.x+dx*slide,y,p.z+dz*slide)
+   const cx=p.x+dx*slide,cz=p.z+dz*slide
+   const cy=base+pivot+(y-pivot)*slide
+   c.position.set(cx,Math.min(cy,ceilingY(cx,cz,base)-.26),cz)
    const lean=Math.tan(angle)
    c.lookAt(c.position.x+12*sn,c.position.y+12*lean,c.position.z-12*cs)
    const zoom=aiming&&GEAR[p.gear]?.zoom
@@ -145,20 +168,29 @@ export async function createView(progress){
   for(const obj of vehicles)if(obj)obj.car.visible=false
   const focus=live?data.players.filter(p=>p.alive):data.players.filter(p=>cells.some(cell=>cell.slot===p.slot))
   const near=(p,d)=>!active||live||roaming||mode==='drone'||focus.some(q=>dist(q,p)<d)
+  for(const raw of data.cars){
+   const i=raw.id,v=vehicles[i]??=makeVehicle(w,i,raw.kind)
+   const p=smooth(cars.get(i),raw,dt,cut,data.time)
+   p.y=floorY(p.x,p.z,raw.y??0)
+   cars.set(i,p);v.update(p,dt)
+  }
   for(const raw of data.players){
    const id=raw.slot
    const a=drivers[id]??=runner(w,id,cast)
    const p=smooth(people.get(id),raw,dt,cut,data.time)
-   if((mode==='solo'||live&&data.keyboard)&&id===cells[0]?.slot&&!p.car&&Number.isFinite(heading))p.a=heading
+   if(p.car&&cars.has(p.car)){
+    // A seat has one transform. The avatar, wheels and camera must not each
+    // interpolate their own previous walking/parking coordinates.
+    const car=cars.get(p.car)
+    p.x=car.x;p.y=car.y;p.z=car.z;p.a=p.face=car.a
+   }else if((mode==='solo'||live&&data.keyboard)&&id===cells[0]?.slot&&Number.isFinite(heading)){
+    p.face=footHeading(raw,heading);p.a=heading
+   }
    people.set(id,p)
    if(p.alive&&near(p,142)){
-    const tip=a.update(p,dt,elapsed,data,cut)
+    const tip=a.update(p,dt,elapsed,data,cut,vehicles[p.car])
     if(tip)origins.set(id,tip)
    }
-  }
-  for(const raw of data.cars){
-   const i=raw.id,v=vehicles[i]??=w.makeCar(i),p=smooth(cars.get(i),raw,dt,cut,data.time)
-   cars.set(i,p);v.update(p,dt)
   }
   w.plaza(elapsed);abandoned.update(elapsed,w.sky.sun.intensity)
   const first=packet?people.get(cells[0]?.slot)||data.players[0]:lobby.players[0]||opening
@@ -178,9 +210,11 @@ export async function createView(progress){
    const pov=entry||aiming?1:multiple||high||roaming?0:view
    if(!high&&!roaming){
     c.aspect=width/height
-    position(overhead?data:eye,mode,pov,entry?(eye.pan||0):pan,entry||aiming&&mode!=='solo'?(eye.pitch||0):tilt,aiming)
+    const local=mode==='solo'||entry&&data.keyboard&&slot===1
+    position(overhead?data:eye,mode,pov,local?pan:eye.pan||0,local?tilt:eye.pitch||0,aiming)
     if(!packet)stage.label(c,people)
    }
+   w.levels?.update(c,eye)
    // Remember the main lens before the small first-person feeds reuse it.
    if(!entry&&(!multiple||slot===cells[0].slot))mainPose.copy(c,false)
    const scoped=aiming&&!!GEAR[eye.gear]?.zoom
@@ -201,7 +235,7 @@ export async function createView(progress){
     const featured=high&&studio.visible.has(a.slot)
     obj.root.scale.setScalar(featured?studio.scales.get(a.slot):1)
     obj.locator.visible=featured&&!p.car
-    obj.root.visible=p.alive&&(high||overhead||roaming||d<(!scoped&&(multiple||entry)?65:140))&&!(own&&pov===1&&!p.car)
+    obj.root.visible=p.alive&&(high||overhead||roaming||d<(!scoped&&(multiple||entry)?65:140))&&!(own&&pov===1)
     const range=c.position.distanceTo(obj.root.position)
     obj.flag.visible=active&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
     const size=clamp(range*(mobile?.176:.113),1.07,overhead?42:54)
@@ -216,13 +250,13 @@ export async function createView(progress){
     tag.visible=!entry&&!high&&!overhead&&!a.driver&&a.hp>0&&range<(a.hp<100?38:22)
     const size=clamp(range*(mobile?.158:.1),1,3.6)
     tag.scale.set(size,size*.361,1)
-    tag.position.y=1.53+size*.26
+    tag.position.y=vehicleSpec(a).height+size*.26
    }
    objects.follow(eye.x,eye.z,elapsed,scoped||overhead||high&&studio.distance>90)
    sunLamp.visible=!roaming&&!high&&!overhead
    if(sunLamp.intensity&&sunLamp.visible){
-    sunLamp.position.set(eye.x+2.4*Math.sin(eye.a),eye.car?.81:1.65,eye.z-2.4*Math.cos(eye.a))
-    sunLamp.target.position.set(eye.x+14*Math.sin(eye.a),0,eye.z-14*Math.cos(eye.a))
+    sunLamp.position.set(eye.x+2.4*Math.sin(eye.a),(eye.y??0)+(eye.car?.81:1.65),eye.z-2.4*Math.cos(eye.a))
+    sunLamp.target.position.set(eye.x+14*Math.sin(eye.a),eye.y??0,eye.z-14*Math.cos(eye.a))
    }
    const haze=scene.fog.density
    if(overhead||high||roaming&&c.position.y>105)scene.fog.density=.00031

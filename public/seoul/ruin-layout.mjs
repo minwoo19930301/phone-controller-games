@@ -2,6 +2,7 @@
 // Each row holds [x, z, span, optional return]. Positive spans run east to
 // west and negative ones run north to south. A signed return folds along Z.
 // Broken returns are separate, shorter sections so the inside corner stays open.
+import {buildingAt,inTunnel} from './levels.mjs'
 import {district} from './drive.mjs'
 
 const groups = [
@@ -35,6 +36,27 @@ const groups = [
     [-37,200,4.6],[21,208,-4.5],[38,222,4]
   ]],
   ['wreck', [[17,143,-5.3],[38,166,-5.3],[-29,181,5.3],[39,209,5.3]]],
+
+  // Broken storefronts and plaza islands. Leave both ramps clear, including
+  // road shoulders for the approach, and the two openings of every passage.
+  ['slab', [
+    [-62,332,-4.5],[-62,533,-4.5],[-63,432,-4],[-55,620,-4],[-53,512,-4],[70,624,-4],
+    [-62,215,4],[-10,436,-4],[-30,268,5],[-13,404,-3.5],[-50,442,3.5],[-61,183,5],
+    [-46,213,5],[-61,274,5],[9,364,-4],[-4,535,5],[10,490,4],[16,565,4.5],[-5,407,4.5]
+  ]],
+  ['barrier', [
+    [-57,585,4],[71,522,-4.5],[-43,333,4],[-57,414,4.5],[8,623,-4],[71,212,-3.5],
+    [72,393,4.5],[56,214,3.5],[-5,435,4.5],[-2,213,4.5],[22,191,-4]
+  ]],
+  ['wall', [
+    [-56,487,4],[-33,285,-4],[-13,533,4],[70,311,-5],[-13,378,3.5],[69,570,4.5],
+    [50,538,-3.5],[-31,569,4.5],[-13,513,4.5],[-29,302,4.5],[67,587,-4.5],[-12,574,-5],
+    [69,485,5],[26,621,-4],[-38,488,5],[-13,266,-4.5],[-3,378,-4],[1,347,3.5],[5,427,4]
+  ]],
+  ['wreck', [
+    [-61,291,5.3],[59,431,5.3],[-41,472,-5.3],[-45,604,-5.3],[-12,283,5.3],
+    [54,311,5.3],[2,541,5.3],[-6,236,-5.3],[-5,511,-5.3]
+  ]],
 
   // Long stone walk. Keep the central lane in each stretch of the avenue open.
   ['wall', [
@@ -96,7 +118,8 @@ export function makeCover(plan, city=district(plan)){
     const variation=Math.abs(Math.round(x*5+z*3))%5
     const tipped=kind==='wreck'&&[55,43,17,-29,39,40.5,27,48].includes(x)
     const h=kind==='wreck'?(tipped?1.94:height):height+(variation-1)*.1
-    if(city.hit(x,z,.45))continue
+    const margin=Math.max(w,d)/2+1
+    if(city.hit(x,z,.45)||buildingAt(x,z,margin)||inTunnel(x,z,margin))continue
     cover.push({x,z,w,d,h:+h.toFixed(2),kind,...(tipped?{tipped}:null)})
     if(turn)cover.push({kind,x:x+(w-thick)*.5,z:z+(turn+Math.sign(turn)*thick)*.5,
       w:thick,d:Math.abs(turn),h:+(h-.5).toFixed(2)})

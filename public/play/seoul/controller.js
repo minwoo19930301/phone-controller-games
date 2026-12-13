@@ -1,17 +1,17 @@
 import {$} from '/seoul/shell.js'
 import {viewport,localDelta} from '/seoul/viewport.js'
 import {GEAR} from '/seoul/arena.mjs'
-import {thumb} from './motion.mjs'
+import {thumb,easePan,viewYaw} from './motion.mjs'
 import {clamp,wrap} from '/seoul/drive.mjs'
 
 // Each gesture captures its own pointer. Steering, panning and activating a skill
 // are independent, even when a browser cancels one of the touches.
 export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
  const held=new Set()
- let stick=thumb(0,0)
+ let stick=thumb(0,0),pending=0
  let fire=false,aim=false,yaw,last=0,tilt=0,offset=0,focus=0
  const focusSpeed=()=>aim?.45/(GEAR[actor()?.gear]?.zoom??1):1
- const panAt=now=>offset*clamp(2.2-(now-focus)/700,0,1)
+ const panAt=now=>easePan(offset,now-focus,anchors.size>0)
  function setAim(enabled){
   aim=enabled
   if(stick.pace)showPace()
@@ -26,7 +26,15 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   setAim(!aim)
   push(true)
  }
+ // Flush the final sample too, even when it followed the heartbeat by a
+ // few milliseconds. Stick and camera always travel in the same packet.
+ function changed(){
+  const delay=16-(performance.now()-last)
+  if(delay<=0)push()
+  else if(!pending)pending=setTimeout(()=>push(),delay)
+ }
  function push(urgent=false){
+  if(pending){clearTimeout(pending);pending=0}
   if(!canPlay())return
   const p=actor()
   if(!p)return
@@ -36,7 +44,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   const now=performance.now(),dt=clamp((now-last)*.001,0,.08)
   const turn=key('ArrowRight')-key('ArrowLeft')
   if(turn&&!p.car)yaw=wrap((yaw??p.a)+turn*2.7*focusSpeed()*dt)
-  dispatch({type:'move',x:clamp(stick.x+key('KeyD')-key('KeyA'),-1,1),
+  dispatch({type:'move',x:clamp(stick.x+key('KeyD')-key('KeyA')+(p.car?turn:0),-1,1),
    y:clamp(stick.y+key('KeyW')-key('KeyS')+key('ArrowUp')-key('ArrowDown'),-1,1),
    walk:stick.pace===1||held.has('KeyZ'),
    run:stick.pace===3||held.has('ShiftLeft')||held.has('ShiftRight'),
@@ -56,6 +64,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   el.onpointermove=e=>{if(pointers.get(el)===e.pointerId)update(e,false)}
   el.onpointerup=el.onlostpointercapture=el.onpointercancel=e=>{
    if(pointers.get(el)!==e.pointerId)return
+   if(anchors.has(e.pointerId))focus=performance.now()
    pointers.delete(el);anchors.delete(e.pointerId);up()
   }
  }
@@ -68,13 +77,16 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   $('joystick').dataset.pace=pace
   $('gait').textContent=actor()?.car?'운전':['이동','걷기','조깅','전력 질주'][pace]
  }
- function reset(){
+ function reset(previousVehicle=null){
+  // Clear the old heading before sending the first on-foot packet. The
+  // caller passes a previous vehicle only on an actual dismount.
+  const p=actor()
+  yaw=previousVehicle?.car&&!p?.car?wrap(viewYaw(previousVehicle,undefined,panAt(performance.now()))):undefined
   pointers.clear();anchors.clear();held.clear();fire=false;setAim(false)
   stick=thumb(0,0);showStick()
   $('fire').classList.remove('pressed')
   tilt=offset=0
   push(true)
-  yaw=undefined
  }
  bind('joystick',(e,begin)=>{
   const r=$('joystick').getBoundingClientRect(),radius=r.width*.42
@@ -83,8 +95,11 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   stick=thumb(x/radius,-y/radius,prev,!!actor()?.car)
   showStick(radius)
   if(begin||prev!==stick.pace)push(true)
+  else changed()
  },()=>{stick=thumb(0,0);showStick();push(true)})
  const swipe=(e,begin)=>{
+  // Restart from the eased pan, never from an old, already centred swipe.
+  if(begin&&actor()?.car){offset=panAt(performance.now());focus=performance.now()}
   if(!begin&&anchors.has(e.pointerId)){
    const [px,py]=anchors.get(e.pointerId)
    const [dx,dy]=localDelta(e.clientX-px,e.clientY-py)
@@ -94,6 +109,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
    if(p?.car){offset=wrap(offset+delta);focus=performance.now()}
    else if(p)yaw=wrap((yaw??p.a)+delta)
    tilt=clamp(tilt-dy*1.45*sensitivity/viewport.height,-.68,.56)
+   changed()
   }
   anchors.set(e.pointerId,[e.clientX,e.clientY])
  }
@@ -120,9 +136,9 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   }
   swipe(e,begin)
  },()=>{fire=false;$('fire').classList.remove('pressed');push(true)})
- for(const id of ['take','heal','car'])$(id).onclick=()=>{if(canPlay())dispatch({type:id})}
+ for(const id of ['take','heal','car','reload','lift'])$(id).onclick=()=>{if(canPlay())dispatch({type:id})}
  $('cam').onclick=()=>{if(canPlay()){setAim(false);view();push(true)}}
- const keys={KeyF:'car',KeyE:'take',KeyH:'heal',KeyG:'drop'}
+ const keys={KeyF:'car',KeyE:'take',KeyH:'heal',KeyG:'drop',KeyR:'reload',KeyV:'lift'}
  addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||e.target.tagName==='INPUT'||$('confirm').open)return
   if(e.code==='Escape'){if(!$('manual').hidden)$('manual').hidden=true;else if(!$('home').hidden)$('home').click();return}
@@ -152,6 +168,6 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
  addEventListener('pagehide',reset)
  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()})
  $('controls').oncontextmenu=e=>e.preventDefault()
- setInterval(()=>{if(!document.hidden)push()},40)
+ setInterval(()=>{if(!document.hidden&&performance.now()-last>=32)push()},40)
  return {reset,get aiming(){return aim},get heading(){return yaw},get tilt(){return tilt},get offset(){return panAt(performance.now())}}
 }

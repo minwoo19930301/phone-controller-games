@@ -1,12 +1,44 @@
 import {incoming,screenHit} from './incoming.mjs'
 import {GEAR} from './arena.mjs'
+import {buildingAt} from './levels.mjs'
 import {viewport} from './viewport.js'
 import {makeCover} from './ruin-layout.mjs'
 import {colors,$,icon,gear} from './shell.js'
-import {dist,clamp,wrap} from './drive.mjs'
+import {dist,clamp,wrap,vehicleSpec} from './drive.mjs'
 
 export const say=(el,value)=>{const str=String(value);if(el.textContent!==str)el.textContent=str}
-export const name=p=>p.bot?'AI '+p.slot:p.slot+'P'
+const sides={A:'#67dbff',B:'#ff986f'}
+export const tint=p=>sides[p.team]||colors[p.slot-1]
+export const name=p=>(p.team?p.team+' · ':'')+(p.bot?'AI '+p.slot:p.slot+'P')
+const floors={street:'지상',inside:'실내',roof:'옥상',tunnel:'지하',fall:'낙하'}
+const floorOf=p=>p.level||(p.y<-.15?'tunnel':p.y>1?'roof':buildingAt(p.x,p.z)?'inside':'street')
+export const floorLabel=p=>p.riding>0?'층 이동':floors[floorOf(p)]
+const sameLevel=(p,q)=>Math.abs((p.y||0)-(q.y||0))<1.25
+const range=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z,(p.y||0)-(q.y||0))
+const guidanceDistance=28
+export function teamLobby(roster,slot){
+ const {teams,teamBySlot={}}=roster
+ const own=teamBySlot[slot],badge=$('teamBadge')
+ badge.hidden=!teams&&!slot
+ badge.style.setProperty('--team',sides[own]||'var(--lime)')
+ say(badge,own?own+'팀':teams?'팀 자동 배정':'개인전')
+ const toggle=$('teams')
+ if(toggle)toggle.setAttribute('aria-pressed',String(!!teams))
+ // Lineup nodes are created when a ready player first appears on the display.
+ if(!slot)for(const badge of document.querySelectorAll('#lineup [data-slot]')){
+  const n=Number(badge.dataset.slot),side=teamBySlot[n]
+  badge.style.setProperty('--p',sides[side]||colors[n-1])
+  say(badge.querySelector('b'),side?side+n:n+'P')
+ }
+ const seats=$('runners').children
+ for(let i=0;i<seats.length;i++){
+  const b=seats[i],side=teamBySlot[i+1]
+  if(!side)continue
+  b.style.setProperty('--p',sides[side])
+  say(b,side+(i+1))
+  b.title=side+'팀 · '+(i+1)+'P'+(b.classList.contains('ready')?' · 준비 완료':'')
+ }
+}
 export const carFor=(p,s)=>p.car?s.cars.find(c=>c.id===p.car):null
 export function healthColor(hp,vehicle=false){
  return hp<=25?'#ff645a':hp<=50?'#ffbb49':vehicle?'#63deff':'#cdfe4e'
@@ -66,13 +98,27 @@ export function radar(plan){
   }
   ctx.beginPath();ctx.arc(zone.x,zone.z,zone.r,0,Math.PI*2)
   ctx.lineWidth=3/d;ctx.strokeStyle='#58cbff';ctx.stroke()
-  for(const item of items.loot)circle(item,5.8,gear[item.type][1])
+  function marker(o,color,r){
+   if(sameLevel(p,o))return circle(o,r,color)
+   // The triangular marker points to a higher or lower floor.
+   const a=9/d,h=o.y>p.y?a:-a
+   ctx.beginPath();ctx.moveTo(o.x,o.z-h);ctx.lineTo(o.x+a,o.z+h*.65);ctx.lineTo(o.x-a,o.z+h*.65)
+   ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.lineWidth=2/d;ctx.strokeStyle='#000b';ctx.stroke()
+  }
+  for(const item of items.loot){
+   if(!watch&&range(p,item)>guidanceDistance)continue
+   marker(item,gear[item.type]?.[1]||'#fff',item.type==='ammo'?7:5.8)
+  }
   for(const car of s.cars)if(!car.driver&&car.hp!==0){
+   if(!sameLevel(p,car)){marker(car,'#eef5ff',7);continue}
    ctx.fillStyle='#f0f3ff';ctx.fillRect(car.x-2,car.z-3,4,6)
   }
-  for(const other of s.players)if(other.alive&&other.slot!==p.slot&&(watch||dist(p,other)<25))circle(other,9,colors[other.slot-1])
+  for(const other of s.players)if(other.alive&&other.slot!==p.slot){
+   const ally=p.team&&p.team===other.team
+   if(watch||ally||dist(p,other)<25)marker(other,tint(other),ally?12:9)
+  }
   ctx.translate(p.x,p.z);ctx.rotate(p.a);ctx.scale(1/d,1/d)
-  ctx.fillStyle='#f6ffad';ctx.beginPath();ctx.moveTo(0,-21);ctx.lineTo(14,15);ctx.lineTo(0,9);ctx.lineTo(-14,15);ctx.closePath();ctx.fill();ctx.stroke()
+  ctx.fillStyle=sides[p.team]||'#f6ffad';ctx.beginPath();ctx.moveTo(0,-21);ctx.lineTo(14,15);ctx.lineTo(0,9);ctx.lineTo(-14,15);ctx.closePath();ctx.fill();ctx.stroke()
   ctx.restore()
   ctx.font='800 22px sans-serif';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.fillText('N',180,29)
  }
@@ -84,8 +130,10 @@ export function toast(s,ms=1750){
 export function scoreboard(s){
  const sorted=s.players.slice().sort((a,b)=>a.rank-b.rank)
  const winner=sorted.find(p=>p.slot===s.winner)
- say($('champ'),winner?name(winner)+'  최후의 생존자':'경기 종료')
- $('ranking').innerHTML=sorted.map(p=>'<div><b>#'+p.rank+'</b><strong style="color:'+colors[p.slot-1]+'">'+name(p)+'</strong><span>'+p.kills+' KO</span><span>'+p.hp+' HP</span></div>').join('')
+ const heading=$('champ')
+ heading.style.color=sides[s.winnerTeam]||''
+ say(heading,s.teams?(s.winnerTeam?s.winnerTeam+'팀 승리':'무승부'):winner?name(winner)+'  최후의 생존자':'경기 종료')
+ $('ranking').innerHTML=sorted.map(p=>'<div><b>'+(p.team?p.team+'팀':'#'+p.rank)+'</b><strong style="color:'+tint(p)+'">'+(p.bot?'AI '+p.slot:p.slot+'P')+'</strong><span>'+p.kills+' KO</span><span>'+p.hp+' HP</span></div>').join('')
 }
 export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,tagTone}){
  const now=performance.now(),outside=dist(s.zone,p)-s.zone.r
@@ -98,11 +146,18 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   seen.clear();$('feed').replaceChildren();oldRound=s.round;handle=-1;expires=0;previousHP=null;oldGear=null
  }
  if(handle!==p.slot){
-  previousHP=null;damagedUntil=hitUntil=0;handle=p.slot;document.body.style.setProperty('--player',colors[p.slot-1])
+  previousHP=null;damagedUntil=hitUntil=0;handle=p.slot;document.body.style.setProperty('--player',tint(p))
  }
  say($('clock'),s.wait||'')
  say($('standing'),s.players.filter(n=>n.alive).length)
  say($('total'),'/ '+s.players.length+' 생존')
+ $('teamScore').hidden=!s.teams
+ if(s.teams){
+  for(const side of ['A','B']){
+   const n=s.players.filter(o=>o.alive&&o.team===side).length
+   say($('teamScore').querySelector('.side'+side),side+' '+n)
+  }
+ }
  say($('timer'),time(s.time))
  say($('field'),s.players.length===1?'연습':mode==='grid'?'모든 시점':mode==='drone'?'전경':mode==='free'?'자유 시점':playing?'광화문':'중계')
  if(s.wait!==lastBadge&&s.wait>0)tagTone('wait')
@@ -115,6 +170,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  if(watching)say($('watch').querySelector('span'),'관전 중  ·  '+name(p))
  if(!hide){
   say($('user'),name(p)+(p.car?'   '+Math.round(Math.abs(p.speed)*3.6)+' km/h':''))
+  say($('floor'),floorLabel(p))
   say($('kills'),p.kills+' KO')
   say($('armor'),p.shield?'보호막 '+p.shield:'')
   healthRow($('vitals'),$('amount'),$('hp'),p.hp)
@@ -123,23 +179,50 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   const car=carFor(p,s)
   $('carVitals').hidden=!car
   $('kit').hidden=!!car
-  if(car)healthRow($('carVitals'),$('carAmount'),$('carHP'),car.hp??100,true)
+  if(car){
+   healthRow($('carVitals'),$('carAmount'),$('carHP'),car.hp??100,true)
+   say($('vehicleLabel'),vehicleSpec(car).label)
+  }
   const item=p.gear||'none'
   if(oldGear!==item){
    oldGear=item;$('equip').style.color=gear[item][1]
    $('equip').innerHTML=icon(item)+' '+gear[item][0]
   }
   say($('med'),'✚  '+p.heals)
+  const ammo=$('ammo'),canRefill=p.reserve>0&&p.ammo<p.capacity
+  const charging=p.reload>0
+  ammo.hidden=$('reload').hidden=!p.gear||!!car||!p.capacity
+  if(!ammo.hidden){
+   const amount=p.ammo+' / '+p.reserve
+   say(ammo,amount)
+   ammo.setAttribute('aria-label','남은 횟수 '+p.ammo+', 예비 '+p.reserve+', 최대 '+p.capacity)
+   ammo.classList.toggle('empty',!p.ammo)
+   $('reload').disabled=charging||!canRefill
+   $('reload').classList.toggle('near',!charging&&canRefill&&p.ammo<=Math.ceil(p.capacity*.25))
+   say($('reload').querySelector('span'),charging?p.reload.toFixed(1)+'초':'충전')
+  }
+  $('lift').hidden=!!car||(!p.lift&&!(p.riding>0))
+  $('lift').disabled=p.riding>0
+  say($('lift').querySelector('span'),p.riding>0?p.riding.toFixed(1)+'초':'이동')
   drawMap(p,s,data,!playing)
   say($('zone'),s.players.length===1?'자유 연습':'안전 구역  '+Math.ceil(s.zone.r)+' m')
  }
  let instruction='',warning=''
  if(playing&&!s.wait){
-  const [item,d]=nearest(p,data.loot),[car,dc]=nearest(p,s.cars.filter(c=>c.hp!==0))
-  const ready=dc<4.5&&Math.abs(car.speed)<=3
+  const nearby=data.loot.filter(o=>sameLevel(p,o)&&
+   !(o.type==='ammo'&&(!p.gear||p.reserve>=p.capacity*3))&&
+   !(o.type==='heal'&&p.heals>=3)&&!(o.type==='shield'&&p.shield>=50)&&
+   !(o.type===p.gear&&p.ammo+p.reserve>=o.ammo+o.reserve))
+  const [item,d]=nearest(p,nearby)
+  const [car,dc]=nearest(p,s.cars.filter(c=>c.hp>0&&sameLevel(p,c)&&Math.abs(c.speed)<=3&&
+   !(p.team&&c.driver&&s.players.some(o=>o.slot===c.driver&&o.team===p.team))))
+  const ready=dc<4.5&&!(p.riding>0)&&p.level!=='fall'
   $('take').classList.toggle('near',d<3.5&&!p.car)
+  $('take').disabled=d>=3.5||p.riding>0||p.level==='fall'
   $('heal').classList.toggle('near',!!p.heals&&p.hp<100&&!p.car)
   $('car').classList.toggle('near',ready&&!p.car)
+  $('car').hidden=!p.car&&!ready
+  $('car').setAttribute('aria-label',p.car?'하차':ready?vehicleSpec(car).label+' 탑승':'탑승')
   say($('car').querySelector('span'),p.car?'하차':ready&&car.driver?'뺏기':'탑승')
   const button=$('fire'),kind=p.car?'car':p.gear||'none'
   if(button.dataset.kind!==kind){
@@ -150,13 +233,24 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   }
   $('aim').hidden=$('take').hidden=$('heal').hidden=!!p.car
   if(p.car)instruction=Math.abs(p.speed)<3?'정차 중  ·  '+(hasTouch?'하차':'F  내리기'):''
+  else if(p.riding>0)instruction='엘리베이터  ·  '+p.riding.toFixed(1)+'초'
+  else if(p.reload>0)instruction='충전 중  ·  '+p.reload.toFixed(1)+'초'
+  else if(p.lift)instruction=(hasTouch?'이동':'V')+'  ·  엘리베이터'
   else if(d<3.5)instruction=(hasTouch?'줍기':'E')+'  ·  '+gear[item.type][0]
-  else if(ready)instruction=(hasTouch?'탑승':'F')+'  ·  '+(car.driver?'차량 빼앗기':'차량 탑승')
-  else if(!p.gear&&item){
-   const [g,m]=nearest(p,data.loot.filter(i=>!['heal','shield'].includes(i.type)))
-   if(g){
-    const angle=wrap(Math.atan2(g.x-p.x,p.z-g.z)-p.a)
-    instruction=(Math.abs(angle)<.44?'↑':Math.abs(angle)>2.6?'↶':angle>0?'→':'←')+'  '+gear[g.type][0]+'   '+Math.ceil(m)+' m'
+  else if(ready)instruction=(hasTouch?'':'F  ·  ')+vehicleSpec(car).label+(car.driver?' 빼앗기':' 탑승')
+  else if(p.gear&&p.capacity&&!p.ammo&&!p.reserve)instruction='충전팩을 찾아보세요'
+  else if(!p.gear){
+   let closest=null,distance=guidanceDistance
+   for(const item of data.loot){
+    if(!GEAR[item.type])continue
+    const m=range(p,item)
+    if(m<=distance){closest=item;distance=m}
+   }
+   if(closest){
+    const g=closest,angle=wrap(Math.atan2(g.x-p.x,p.z-g.z)-p.a)
+    const floor=floorOf(g)===floorOf(p)?'':floorLabel(g)+' · '
+    const bearing=dist(p,g)<1&&floor?(g.y>p.y?'▲':'▼'):Math.abs(angle)<.44?'↑':Math.abs(angle)>2.6?'↶':angle>0?'→':'←'
+    instruction=bearing+'  '+floor+gear[g.type][0]+'   '+Math.ceil(distance)+' m'
    }
   }
   if(p.hp+p.shield<previousHP){
@@ -172,18 +266,21 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  for(const e of s.effects){
   if(seen.has(e.id))continue
   seen.add(e.id)
-  if(e.type==='down'){
+  if(e.type==='down'||e.headshot){
    const line=document.createElement('div')
-   line.textContent=e.slot===e.target?e.target+'P  구역 이탈':e.slot+'P   KO   '+e.target+'P'
+   const who=slot=>name(s.players.find(o=>o.slot===slot)||{slot})
+   line.textContent=e.slot===e.target?who(e.target)+(e.reason==='fall'?'  추락':'  구역 이탈'):who(e.slot)+(e.headshot?'  헤드샷  ':'   KO   ')+who(e.target)
+   if(e.headshot)line.className='critical'
    $('feed').prepend(line);setTimeout(()=>line.remove(),4700)
    while($('feed').childElementCount>4)$('feed').lastChild.remove()
   }
   if(e.slot===p.slot){
-   const msg={heal:'HP 회복',shield:'보호막 획득',car:p.car?'차량 탑승':'차량 하차',take:'아이템 획득'}
+   const msg={heal:'HP 회복',shield:'보호막 획득',car:p.car?'탈것 탑승':'하차',take:'아이템 획득',lift:floorLabel(p)+' 도착',fall:'낙하 피해  −'+e.damage+' HP'}
    if(!hide&&msg[e.type])toast(msg[e.type],950)
    if(e.target&&e.target!==p.slot||e.car&&GEAR[e.type])hitUntil=now+170
    // A burst or arc can tag multiple players with a single cast.
-   if(e.healed)toast('체력 +'+e.healed,660)
+   if(!hide&&e.headshot)toast('헤드샷!',850)
+   else if(e.healed)toast('체력 +'+e.healed,660)
    if(GEAR[e.type]){
     if(lastTrigger===e.time)continue
     lastTrigger=e.time
@@ -202,7 +299,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  $('cross').classList.toggle('hit',now<hitUntil)
  say($('warning'),warning);say($('hint'),instruction)
  for(const n of s.players){
-  const car=carFor(n,s),motor=car?'차량 '+Math.ceil(car.hp??100)+' HP':''
+  const car=carFor(n,s),motor=car?vehicleSpec(car).label+' '+Math.ceil(car.hp??100)+' HP':''
   const b=$('p'+n.slot)
   if(b){
    b.classList.toggle('out',!n.alive);b.classList.toggle('current',!hide&&p.slot===n.slot)

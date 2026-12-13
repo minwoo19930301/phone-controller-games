@@ -1,10 +1,11 @@
 import * as T from 'three'
 import {hoodNames} from './hoods.js'
 import {colors,$,gear,icon} from './shell.js'
-import {carFor,healthColor} from './hud.js'
+import {carFor,healthColor,name,tint,floorLabel} from './hud.js'
 import {placeBalloons} from './balloons.mjs'
 import {viewport} from './viewport.js'
-import {clamp,wrap} from './drive.mjs'
+import {clamp,wrap,vehicleSpec} from './drive.mjs'
+import {ceilingY} from './levels.mjs'
 
 const {sin,cos,tan,PI}=Math
 const v=new T.Vector3()
@@ -12,7 +13,7 @@ const v=new T.Vector3()
 // Fit the surviving human players into the open centre of the broadcast.
 // With one subject, follow from above and behind instead of framing empty map.
 function crane(){
- let x,z,distance,yaw,elevation,previous
+ let x,y,z,distance,yaw,elevation,previous
  return function frame(camera,group,dt,cut){
   const {width,height}=viewport,aspect=width/height
   const single=group.length===1,hero=group[0]
@@ -27,6 +28,10 @@ function crane(){
   const tx=(loX+hiX)*.5+sin(yaw)*lead,tz=(loZ+hiZ)*.5-cos(yaw)*lead
   x=transition?tx:x+(tx-x)*alpha
   z=transition?tz:z+(tz-z)*alpha
+  const heights=group.map(p=>p.y||0)
+  const ty=(Math.min(...heights)+Math.max(...heights))*.5
+  y=transition?ty:y+(ty-y)*alpha
+  const ceiling=single&&!hero.riding?ceilingY(hero.x,hero.z,hero.y):Infinity
   const lift=single?.62:Math.min(1.12,.73+Math.hypot(hiX-loX,hiZ-loZ)*.0028)
   elevation=transition?lift:elevation+(lift-elevation)*alpha
   previous=single
@@ -35,21 +40,23 @@ function crane(){
   for(const p of group){
    const lateral=(p.x-x)*cos(yaw)+(p.z-z)*sin(yaw)
    const depth=(p.x-x)*sin(yaw)-(p.z-z)*cos(yaw)
+   const dy=(p.y||0)-y
    const spanX=aspect>=1?.51:.43,spanY=aspect<1?.56:height<510?.22:.35
    desired=Math.max(desired,Math.max(
     (Math.abs(lateral)+1.7)/(half*aspect*spanX),
-    (Math.abs(depth)*sin(elevation)+1.1)/(half*spanY))-depth*cos(elevation))
+    (Math.abs(depth)*sin(elevation)+Math.abs(dy)*cos(elevation)+1.1)/(half*spanY))-depth*cos(elevation)+dy*sin(elevation))
   }
   distance=transition?desired:Math.max(.95*desired,distance+(desired-distance)*alpha)
+  if(Number.isFinite(ceiling))distance=Math.min(distance,hero.car?7:3.5)
   camera.aspect=aspect;camera.fov=fov
-  camera.position.set(x-sin(yaw)*distance*cos(elevation),.8+distance*sin(elevation),z+cos(yaw)*distance*cos(elevation))
-  camera.lookAt(x,.8,z)
+  camera.position.set(x-sin(yaw)*distance*cos(elevation),Math.min(ceiling-.26,y+.8+distance*sin(elevation)),z+cos(yaw)*distance*cos(elevation))
+  camera.lookAt(x,y+.8,z)
   camera.updateProjectionMatrix()
   // Offset the optical centre into the clear space below the broadcast tools.
   camera.projectionMatrix.elements[9]=single?0:height<510?.22:width<=1130?.135:.075
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
   camera.updateMatrixWorld()
-  return {x,z,a:yaw,distance,scale:clamp(distance*half*(aspect<1?.054:.084),1,39)}
+  return {x,y,z,a:yaw,distance,scale:clamp(distance*half*(aspect<1?.054:.084),1,39)}
  }
 }
 
@@ -59,11 +66,14 @@ function activity(p,data,entry){
  for(const e of data.effects)if(e.slot===p.slot)recent=e
  if(recent&&entry.id!==recent.id){
   entry.id=recent.id
-  entry.label=({shield:'보호막 획득',heal:'HP 회복',car:p.car?'승차':'하차',take:'아이템 획득',down:'KO'})[recent.type]||(gear[recent.type]&&gear[recent.type][0]+' 발동')
+  entry.label=recent.headshot?'헤드샷!':({lift:'도착',fall:'착지',shield:'보호막 획득',heal:'HP 회복',car:p.car?'승차':'하차',take:'아이템 획득',down:'KO'})[recent.type]||(gear[recent.type]&&gear[recent.type][0]+' 발동')
   entry.expires=recent.time+.8
  }
  if(entry.expires>data.time&&entry.label)return entry.label
- if(p.car)return Math.abs(p.speed)<.6?'정차':Math.round(Math.abs(p.speed)*3.6)+' km/h'
+ if(p.riding>0)return '층 이동'
+ if(p.reload>0)return '충전 중'
+ if(p.level==='fall')return '낙하'
+ if(p.car)return Math.abs(p.speed)<.6?vehicleSpec(carFor(p,data)).label:Math.round(Math.abs(p.speed)*3.6)+' km/h'
  if(p.aim)return '조준 중'
  if(p.speed>.2)return p.speed>6?'전력 질주':p.speed>3.4?'조깅':'걷기'
  return p.gear?gear[p.gear][0]:'대기'
@@ -97,8 +107,15 @@ function decorate(entry,b,p,anchor,selected,data){
  button.setAttribute('aria-pressed',String(selected))
  button.title=selected?'전체 중계로 돌아가기':p.slot+'P 따라가기'
  const car=carFor(p,data)
- const who=p.bot?'AI '+p.slot:p.slot+'P'
- label(entry.name,car&&w<158?who:who+'  '+hoodNames[p.avatar??(p.slot-1)])
+ const who=name(p),color=tint(p)
+ if(entry.color!==color){
+  entry.color=color
+  for(const el of [pin,button])el.style.setProperty('--tint',color)
+  line.setAttribute('stroke',color)
+ }
+ label(pin,(p.team||'')+p.slot+(p.team?'':'P'))
+ const detail=p.level&&p.level!=='street'?floorLabel(p):hoodNames[p.avatar??(p.slot-1)]
+ label(entry.name,car&&w<174||w<116?who:who+'  '+detail)
  label(entry.hp,p.hp+' HP')
  button.style.setProperty('--health',healthColor(p.hp))
  entry.motor.hidden=!car
@@ -219,8 +236,8 @@ export function createBroadcast(renderer){
   for(const p of subjects){
    if(!entries.has(p.slot))entries.set(p.slot,newBubble(p.slot,select))
    const scale=scales.get(p.slot)
-   const base=(1-v.set(p.x,0,p.z).project(camera).y)*height/2
-   v.set(p.x,(p.car?1.75:2.12)*scale,p.z).project(camera)
+   const base=(1-v.set(p.x,p.y||0,p.z).project(camera).y)*height/2
+   v.set(p.x,(p.y||0)+(p.car?1.75:2.12)*scale,p.z).project(camera)
    anchors.push({slot:p.slot,base,x:(v.x+1)*width/2,y:(1-v.y)*height/2-11,
     inside:!selected||selected===p.slot||Math.abs(v.x)<.49&&Math.abs(v.y)<.43&&Math.abs(v.z)<1})
   }

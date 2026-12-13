@@ -184,3 +184,29 @@ dl{display:grid;grid-template-columns:1fr 2.2fr;gap:12px}dt{color:var(--lime);fo
  #lineup b{font-size:12px}
 }
 @media(max-width:480px){.gear-guide{grid-template-columns:1fr}}
+
+/* The mode is set on the display. Letters stay legible without team colors. */
+:root{--team-a:#67dbff;--team-b:#ff986f}
+#teams{display:flex;gap:.12em;padding:.25em;align-self:stretch}
+#teams span{display:grid;place-items:center;align-self:stretch;padding:0 .72em;border-radius:4px;color:#c2c9c9}
+#teams[aria-pressed=false] span:first-child{background:#e8efed;color:#071010}
+#teams[aria-pressed=true] span:last-child{background:linear-gradient(111deg,var(--team-a) 48%,var(--team-b) 49%);color:#061215}
+#teamBadge{background:#071318e8;color:var(--team);padding:.25em .64em;border-radius:.32em;font-weight:850;font-size:.88em;white-space:nowrap}
+#teamScore{display:flex;align-items:center;gap:.3em;font-variant-numeric:tabular-nums}
+#teamScore b{padding:.19em .48em;border-radius:.25em;background:var(--team-a);color:#061315;white-space:nowrap}
+#teamScore .sideB{background:var(--team-b)}
+#score:has(#teamScore:not([hidden])) #field{display:none}
+#feed .critical{color:#ffd57d;border-left:3px solid currentColor}
+#ranking strong,#ranking span{white-space:nowrap}
+#runners b{white-space:nowrap}
+#runners b[title]{width:2.18em}
+@media(max-width:1080px),(max-height:650px){
+ #choice{gap:5px}
+ #choice #start,#choice #bots{padding:.94em .85em}
+ #teams span{padding:0 .5em}
+}
+@media(max-width:670px){
+ #lobby #choice{font-size:12px;flex-wrap:wrap}
+ #lobby #choice #bots{font-size:11px}
+ #joinLine{gap:.58em}
+}

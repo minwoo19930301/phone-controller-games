@@ -31,7 +31,7 @@ function cases(scene){
   mesh.castShadow=m===wall;mesh.receiveShadow=m!==lit
   batches.set(m,mesh);scene.add(mesh)
  }
- batch(wall,100);batch(dark,300);batch(lit,300)
+ batch(wall,180);batch(dark,540);batch(lit,540)
  function boxAt(m,col,...args){
   const mesh=batches.get(m)
   if(mesh.count>=mesh.instanceMatrix.count)return
@@ -39,14 +39,14 @@ function cases(scene){
  }
  return loot=>{
   for(const mesh of batches.values())mesh.count=0
-  for(const {x,z,type} of loot){
+  for(const {x,y=0,z,type} of loot){
    const color=gear[type][1]
-   boxAt(wall,type==='heal'?0xbbe1ce:0x27343e,x,.233,z,.78,.38,.56)
-   boxAt(dark,0x17272d,x,.39,z,.81,.11,.59)
-   boxAt(lit,color,x,.33,z,.83,.059,.60)
-   for(const side of [-1,1])boxAt(dark,0x141a20,x+side*.26,.24,z,.07,.44,.59)
-   boxAt(lit,color,x,.454,z,.32,.029,.09)
-   if(type==='heal')boxAt(lit,color,x,.454,z,.09,.029,.32)
+   boxAt(wall,type==='heal'?0xbbe1ce:type==='ammo'?0x9f672b:0x27343e,x,y+.233,z,.78,.38,.56)
+   boxAt(dark,0x17272d,x,y+.39,z,.81,.11,.59)
+   boxAt(lit,color,x,y+.33,z,.83,.059,.60)
+   for(const side of [-1,1])boxAt(dark,0x141a20,x+side*.26,y+.24,z,.07,.44,.59)
+   boxAt(lit,color,x,y+.454,z,.32,.029,.09)
+   if(type==='heal')boxAt(lit,color,x,y+.454,z,.09,.029,.32)
   }
   for(const mesh of batches.values()){
    mesh.instanceMatrix.needsUpdate=true
@@ -175,7 +175,9 @@ function animate(scene){
  const forward=vec(0,0,0)
  function arc(e,t,col,owner){
   const {ox:x,oy:y,oz:z,tx,tz,id}=e
-  const vx=tx-x,vy=(e.ty??1.08)-y,vz=tz-z
+  const startY=e.y??0,endY=e.ty??(startY+1.18)
+  const base=endY-(e.headshot?1.62:1.18)
+  const vx=tx-x,vy=endY-y,vz=tz-z
   forward.set(vx,vy,vz)
   const len=forward.length()
   if(len<.01)return
@@ -258,7 +260,7 @@ function animate(scene){
     hoop(x+k*vx,y+k*vy,z+k*vz,radius,i%2?col:snow,fade*(1-i*.09),forward)
     glow(x+k*vx,y+k*vy,z+k*vz,.98,col,fade*.46)
    }
-   hoop(tx,.15,tz,.25+t*2.4,col,fade)
+   hoop(tx,base+.15,tz,.25+t*2.4,col,fade)
   }else if(e.type==='arc'){
    // Each jump starts at the last hit, with a brief travelling delay.
    const onset=Math.min(1,t*9),flash=fade*(.79+.21*cos(43*t))
@@ -278,7 +280,7 @@ function animate(scene){
     if(k>=onset)break
    }
   }else if(e.type==='gravity'){
-   const cx=e.cx??tx,cz=e.cz??tz,cy=e.ty??1.08
+   const cx=e.cx??tx,cz=e.cz??tz,cy=endY
    const s=Math.min(1,6*t),u=x+(cx-x)*s,v=z+(cz-z)*s,h=y+(cy-y)*s
    if(e.first){
     const size=.23+.74*sin(Math.PI*t)
@@ -291,9 +293,9 @@ function animate(scene){
      beam(px,py,pz,u+r*cos(a+.32),py+.06,v+r*sin(a+.32),.035,i%3?col:white,fade)
      shard(px,py,pz,.059,.144,a,i%2?col:lilac,fade)
     }
-    for(let i=0;i<3;i++)hoop(cx,.18+.23*i,cz,.11+6.4*fade**(2+i),i?col:lilac,fade)
+    for(let i=0;i<3;i++)hoop(cx,base+.18+.23*i,cz,.11+6.4*fade**(2+i),i?col:lilac,fade)
    }
-   if(e.target)beam(tx,1.1,tz,cx,cy,cz,.083,col,fade*.76)
+   if(e.target)beam(tx,endY,tz,cx,cy,cz,.083,col,fade*.76)
   }else if(e.type==='star'){
    if(e.first){
     for(let i=-2;i<=2;i++){
@@ -329,7 +331,7 @@ function animate(scene){
     const k=(t-.19)/.81
     for(let i=0;i<4;i++){
      const f=Math.max(0,Math.min(1,1.5*k-i*.15)),a=2*PI*f+i*PI*.5
-     const u=tx+(owner.x-tx)*f+.26*cos(a),v=tz+(owner.z-tz)*f+.26*sin(a),h=.98+.69*sin(PI*f)+.19*sin(a)
+     const u=tx+(owner.x-tx)*f+.26*cos(a),v=tz+(owner.z-tz)*f+.26*sin(a),h=base+((owner.y??0)-base)*f+.98+.69*sin(PI*f)+.19*sin(a)
      glow(u,h,v,1.09,col,.82)
      fx.cross(matrix(u,h,v,.12,.12,1),i%2?white:col,Math.min(1,fade*6))
     }
@@ -337,101 +339,103 @@ function animate(scene){
   }else{
    // Frozen constellations spread out on the ground at the avatar's feet.
    if(e.first){
-    for(let i=0;i<2;i++)hoop(e.x,.16+.21*i,e.z,.6+Math.sqrt(t)*(4+i*2),i?col:snow,fade)
+    for(let i=0;i<2;i++)hoop(e.x,startY+.16+.21*i,e.z,.6+Math.sqrt(t)*(4+i*2),i?col:snow,fade)
     for(let i=0;i<18;i++){
      const a=i*TAU/18+id,r=(1+2.7*Math.sqrt(t))*(i%2 ? .86 : 1)
      const h=(i%2 ? .34 : .81)*sin(t*PI)
      const u=e.x+cos(a)*r,v=e.z+sin(a)*r
-     shard(u,.18+h*.5,v,.137*fade,h,a,i%2?snow:col,fade)
-     glow(u,.35,v,1.13,col,.82*fade)
+     shard(u,startY+.18+h*.5,v,.137*fade,h,a,i%2?snow:col,fade)
+     glow(u,startY+.35,v,1.13,col,.82*fade)
     }
    }
    for(let i=0;i<14;i++){
     const k=(i+.5)/14,a=i*2.39+t*3
     const h=.163*fade,u=x+vx*k+cos(a)*nx*.23,v=z+vz*k+cos(a)*nz*.23
-    shard(u,.25+.82*(1-k)+sin(a)*.18,v,h*.47,h,a,snow,fade)
-    if(i%2===0)glow(u,.7,v,.78,col,fade*.45)
+    shard(u,startY+(base-startY)*k+.25+.82*(1-k)+sin(a)*.18,v,h*.47,h,a,snow,fade)
+    if(i%2===0)glow(u,startY+(base-startY)*k+.7,v,.78,col,fade*.45)
    }
   }
   if(e.target){
    // Bright spokes mark a confirmed tag. Misses only get the travelling trail.
    const hit=1-Math.pow(fade,3)
-   glow(tx,1.2,tz,1.6+hit,col,fade)
-   hoop(tx,1.14,tz,.14+hit*.69,white,fade,forward)
+   glow(tx,endY+.02,tz,1.6+hit,col,fade)
+   hoop(tx,endY-.04,tz,.14+hit*.69,white,fade,forward)
    for(let j=0;j<11;j++){
     const a=j*2.4+id,r=.2+hit*(.54+frac(j*.571)*.44)
     const u=cos(a),v=sin(a),w=sin(a*1.73)
-    beam(tx+u*r*.52,1.13+w*r*.52,tz+v*r*.52,tx+u*r,1.13+w*r,tz+v*r,.032,j%3?col:white,fade)
+    beam(tx+u*r*.52,endY-.05+w*r*.52,tz+v*r*.52,tx+u*r,endY-.05+w*r,tz+v*r,.032,j%3?col:white,fade)
    }
   }
  }
  function special(e,t,p){
   const {type,id}=e
+  const source=e.y??0,target=e.ty==null?source:e.ty-1.18
+  const base=type==='wreck'?source:type==='bump'?target:p?.y??source
   const x=p?.x??e.x,z=p?.z??e.z,fade=1-t,col=colors[type]||gold
   if(type==='wreck'){
    const {x,z}=e
    const shock=1-fade**4
-   glow(x,1.08,z,9.8,ember,fade**3)
-   glow(x,1.35,z,6.7,white,fade**6)
-   hoop(x,.14,z,.4+shock*4.7,gold,fade**4)
+   glow(x,base+1.08,z,9.8,ember,fade**3)
+   glow(x,base+1.35,z,6.7,white,fade**6)
+   hoop(x,base+.14,z,.4+shock*4.7,gold,fade**4)
    for(let i=0;i<27;i++){
     const a=id+i*2.4,l=frac(i*.617)
-    const r=shock*(.33+l*2),y=.63+.6*l+t*(2.32+l*2.62)
+    const r=shock*(.33+l*2),y=base+.63+.6*l+t*(2.32+l*2.62)
     const u=x+r*sin(a)+t*t,v=z+r*cos(a)
     glow(u,y,v,(1.56+l*2.11)*(1-.55*t),i%3?ember:gold,fade**2)
    }
    for(let i=0;i<42;i++){
     const a=id+i*2.39,l=frac(i*.723),s=1+frac(i*.418)*5.4
     const u=x+sin(a)*s*t,v=z+cos(a)*s*t
-    const y=.96+t*(4.6+9*l)-t*t*15
-    if(y<.07)continue
+    const y=base+.96+t*(4.6+9*l)-t*t*15
+    if(y<base+.07)continue
     shard(u,y,v,.053*fade,.119*fade,a,i%2?gold:ember,fade)
     beam(u,y,v,u-.3*fade*sin(a),y-(.8-t)*.67,v-.3*fade*cos(a),.019,gold,fade)
    }
   }else if(type==='bump'){
    for(let i=0;i<13;i++){
     const a=i*2.399,r=.21+1.6*t
-    shard(e.tx+cos(a)*r,.65+sin(i)*t+t,e.tz+sin(a)*r,.052*fade,.119*fade,a,gold,fade)
+    shard(e.tx+cos(a)*r,base+.65+sin(i)*t+t,e.tz+sin(a)*r,.052*fade,.119*fade,a,gold,fade)
    }
-   glow(e.tx,1,e.tz,2.5,white,fade**2)
+   glow(e.tx,base+1,e.tz,2.5,white,fade**2)
   }else if(type==='heal'){
-   glow(x,1,z,2.6,col,.77*fade)
+   glow(x,base+1,z,2.6,col,.77*fade)
    for(let i=0;i<9;i++){
     const q=frac(t+i/9),a=q*TAU+i*2.1
     const size=(.08+.056*sin(i*2.3))*sin(q*PI)
-    fx.cross(matrix(x+cos(a)*.59,.22+1.84*q,z+sin(a)*.59,size,size,1),col,Math.sqrt(fade))
+    fx.cross(matrix(x+cos(a)*.59,base+.22+1.84*q,z+sin(a)*.59,size,size,1),col,Math.sqrt(fade))
    }
-   hoop(x,.23+t*1.68,z,.62,col,fade)
+   hoop(x,base+.23+t*1.68,z,.62,col,fade)
   }else if(type==='guard'){
    // Only pulse the shield when the simulation confirms absorption.
    const r=.83+.23*t
-   fx.shell(matrix(x,1,z,r,1.11*r,r),aqua,fade)
-   hoop(x,1+.52*t,z,r,snow,fade)
+   fx.shell(matrix(x,base+1,z,r,1.11*r,r),aqua,fade)
+   hoop(x,base+1+.52*t,z,r,snow,fade)
    if(e.broken){
     for(let i=0;i<13;i++){
      const a=i*2.39,radius=r+t*.57
-     shard(x+cos(a)*radius,1+.79*sin(a*1.41)-t*t*.43,z+sin(a)*radius,.053*fade,.145*fade,a,aqua,fade)
+     shard(x+cos(a)*radius,base+1+.79*sin(a*1.41)-t*t*.43,z+sin(a)*radius,.053*fade,.145*fade,a,aqua,fade)
     }
    }
   }else if(type==='shield'){
    const r=.91+.27*sin(PI*t)
-   fx.shell(matrix(x,1,z,r,1.08*r,r),col,fade)
-   hoop(x,.14+1.85*t,z,Math.sin(t*PI)*r,snow,Math.sqrt(fade))
+   fx.shell(matrix(x,base+1,z,r,1.08*r,r),col,fade)
+   hoop(x,base+.14+1.85*t,z,Math.sin(t*PI)*r,snow,Math.sqrt(fade))
   }else if(type==='down'){
    for(let i=0;i<29;i++){
-    const a=i*2.39+id,r=t*(.5+.75*frac(i*.471)),h=frac(i*.381)*1.84+t*1.13
+    const a=i*2.39+id,r=t*(.5+.75*frac(i*.471)),h=base+frac(i*.381)*1.84+t*1.13
     shard(x+cos(a)*r,h,z+sin(a)*r,.074*fade,.113*fade,a,i%3?aqua:white,fade)
    }
-   hoop(x,.16,z,.34+t*1.11,aqua,fade)
-   glow(x,1,z,1.6,aqua,fade)
+   hoop(x,base+.16,z,.34+t*1.11,aqua,fade)
+   glow(x,base+1,z,1.6,aqua,fade)
   }else if(type==='take'){
    for(let i=0;i<9;i++){
     const a=i*TAU/9+t*4,r=.48*fade
-    const u=e.tx*fade+x*t+cos(a)*r,v=e.tz*fade+z*t+sin(a)*r,h=.45+1.03*t+.12*sin(a*2)
+    const u=e.tx*fade+x*t+cos(a)*r,v=e.tz*fade+z*t+sin(a)*r,h=target*fade+base*t+.45+1.03*t+.12*sin(a*2)
     shard(u,h,v,.045,.087,a,gold,fade)
     glow(u,h,v,.44,white,fade*.5)
    }
-  }else if(type==='car')hoop(x,.142,z,1+1.7*t,white,fade)
+  }else if(type==='car')hoop(x,base+.142,z,1+1.7*t,white,fade)
  }
  function reset(){
   events.clear();protection.clear()
@@ -442,7 +446,7 @@ function animate(scene){
   const age=elapsed??packet.time
   for(const p of packet.players){
    if(protection.get(p.slot)>p.shield){
-    events.set(-p.slot,{slot:p.slot,type:'guard',time:packet.time,start:age,broken:p.shield===0,x:p.x,z:p.z})
+    events.set(-p.slot,{slot:p.slot,type:'guard',time:packet.time,start:age,broken:p.shield===0,x:p.x,y:p.y,z:p.z})
    }
    protection.set(p.slot,p.shield)
   }
@@ -450,10 +454,10 @@ function animate(scene){
   for(const e of packet.effects){
    if(!Object.hasOwn(duration,e.type)||events.has(e.id))continue
    const origin=origins?.get(e.slot)
-   const valid=!e.hop&&origin&&Math.hypot(origin.x-e.x,origin.z-e.z)<3
+   const valid=!e.hop&&origin&&Math.hypot(origin.x-e.x,origin.z-e.z,origin.y-(e.y??0)-1.2)<3
    const token=e.slot+'-'+e.time
    events.set(e.id,{...e,start:age-Math.min(.19,Math.max(0,packet.time-e.time)),first:!first.has(token),
-    ox:valid?origin.x:e.x,oy:valid?origin.y:1.2,oz:valid?origin.z:e.z})
+    ox:valid?origin.x:e.x,oy:valid?origin.y:(e.y??0)+1.2,oz:valid?origin.z:e.z})
    first.add(token)
   }
   fx.begin()
@@ -474,18 +478,19 @@ function animate(scene){
   for(const c of packet.cars){
    if(c.hp>32||c.hp===undefined)continue
    const strength=c.hp===0?1:.42
-   const x=c.x+sin(c.a)*1.46,z=c.z-cos(c.a)*1.46
+   const front=c.kind==='bike'?.36:1.46
+   const x=c.x+sin(c.a)*front,z=c.z-cos(c.a)*front
    for(let j=0;j<4;j++){
     const t=frac(age*1.32+j*.25)
-    glow(x+sin(j*3.7)*.4,.93+t*strength,z+.28*cos(j),strength*(1.35-t),j%2?gold:ember,.8*(1-t))
+    glow(x+sin(j*3.7)*.4,(c.y??0)+.93+t*strength,z+.28*cos(j),strength*(1.35-t),j%2?gold:ember,.8*(1-t))
    }
   }
-  for(const {x,z,type,id} of drops.values()){
+  for(const {x,y,z,type,id} of drops.values()){
    const col=colors[type],q=frac(age*.84+id*.43)
-   fx.field(matrix(x,.97,z,1,.98,1),col,.45)
-   hoop(x,.48,z,.238,col,.91)
-   hoop(x,.105,z,.513+q*.31,col,.86*(1-q))
-   glow(x,.65,z,1.23,col,.39)
+   fx.field(matrix(x,y+.97,z,1,.98,1),col,.45)
+   hoop(x,y+.48,z,.238,col,.91)
+   hoop(x,y+.105,z,.513+q*.31,col,.86*(1-q))
+   glow(x,y+.65,z,1.23,col,.39)
   }
   fx.finish()
  }
@@ -493,7 +498,17 @@ function animate(scene){
 }
 function miniature(type){
  const preview=new T.Group()
- if(type==='heal'||type==='shield'){
+ if(type==='ammo'){
+  // Floating energy stack with three illuminated cells.
+  const metal=new T.MeshStandardMaterial({color:0x263638,metalness:.48,roughness:.36})
+  const core=new T.MeshStandardMaterial({color:colors.ammo,emissive:colors.ammo,emissiveIntensity:.68})
+  preview.add(new T.Mesh(new T.BoxGeometry(.495,.51,.13),metal))
+  const slot=new T.BoxGeometry(.36,.091,.167)
+  for(const y of [-.14,0,.14]){
+   const cell=new T.Mesh(slot,core)
+   cell.position.y=y;preview.add(cell)
+  }
+ }else if(type==='heal'||type==='shield'){
   const shape=type==='heal'?aidShape():new T.Shape()
   if(type==='shield'){
    shape.moveTo(0,1);shape.lineTo(.84,.68);shape.lineTo(.78,-.09)
@@ -540,7 +555,7 @@ export function props(scene){
    if(left.get(id)===item.type)continue
    scene.remove(item.marker,item.preview);drops.delete(id)
   }
-  for(const {id,x,z,type} of data.loot){
+  for(const {id,x,y=0,z,type} of data.loot){
    let item=drops.get(id)
    if(!item){
     if(!models.has(type))models.set(type,miniature(type))
@@ -549,7 +564,7 @@ export function props(scene){
     item={id,x,z,type,marker,preview}
     scene.add(marker,preview);drops.set(id,item)
    }
-   item.x=x;item.z=z
+   item.x=x;item.y=y;item.z=z
   }
  }
  function follow(x,z,t,overview=false){
@@ -560,11 +575,11 @@ export function props(scene){
    marker.visible=d<72&&!overview
    if(!marker.visible)continue
    const bob=sin(t*2.35+id)*.068
-   marker.position.set(item.x,1.72+bob,item.z)
+   marker.position.set(item.x,item.y+1.72+bob,item.z)
    marker.scale.setScalar(Math.max(.47,.029*d))
    if(preview.visible){
-    preview.position.set(item.x,1.02+bob,item.z)
-    const support=item.type==='shield'||item.type==='heal'
+    preview.position.set(item.x,item.y+1.02+bob,item.z)
+    const support=!GEAR[item.type]
     const yaw=support?Math.atan2(x-item.x,z-item.z)+.52*sin(t*1.32+id):t*1.32+id
     preview.rotation.set(.13*sin(t+id),yaw,.09*cos(t*1.2))
    }

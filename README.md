@@ -21,7 +21,8 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
 
 1. **Open on a Big Screen** — Visit the [game menu](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
 2. **Scan the QR Code** — Point your phone camera at the screen QR code to join the room instantly in your mobile browser.
-3. **Play with Motion & Touch** — Your phone sends motion and touch input to the display. Each game card shows its player limit. Up to nine drivers can race together and up to ten musicians can join an orchestra.
+3. **Ready up on each phone** — Once everyone is ready, start the round on the main display. The same rule applies to a rematch.
+4. **Play with Motion & Touch** — Your phone sends motion and touch input to the display. Each game card shows its player limit. Up to nine drivers can race together and up to ten musicians can join an orchestra.
 
 > **Note:** Game servers run on free Render instances and sleep when idle; first load may take ~30–60 seconds to wake up.
 
@@ -111,7 +112,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
     <td width="50%" valign="top">
       <img src="public/previews/orchestra.jpg" alt="Orchestra" width="100%"><br>
       <strong>Orchestra</strong> (<code>/orchestra/</code>) • 1–10P<br>
-      Perform different instruments together in a 3D concert hall following the conductor's tempo.
+      Choose from 14 roles. Play your instrument in landscape and practice privately on your phone before or after tapping Ready. The main display selects the music and starts the ensemble.
     </td>
   </tr>
   <tr>
@@ -200,16 +201,18 @@ The course uses a reference layout and estimated elevations. It is an unofficial
 
 ### Gwanghwamun Royale
 
-Open [the broadcast screen](https://phone-controller-games.pages.dev/seoul/?srv=0) on a TV or computer, then scan its QR code on each phone. Only the main display can start a round, change AI settings or return to the lobby. Every connected phone must confirm readiness for each new round. Phones joining mid-round can spectate until the next round. The default broadcast frames the surviving human players from above. Speech bubbles show live first-person cameras, HP and current actions. Click a bubble to follow that player from above, and click it again to return to the group. The AI toggle includes bot feeds. The other modes offer automatic tracking, split screen and an aerial overview. The fullscreen button works in browsers with the Fullscreen API.
+Open [the broadcast screen](https://phone-controller-games.pages.dev/seoul/?srv=0) on a TV or computer, then scan its QR code on each phone. Only the main display can start a round, change AI settings, switch between solo and A/B team play or return to the lobby. In team mode the server balances human players first, then fills empty seats with AI if enabled. Teammates cannot damage each other. The last team with a survivor wins. Every connected phone must confirm readiness for each new round. Phones joining mid-round can spectate until the next round. The default broadcast frames the surviving human players from above. Speech bubbles show live first-person cameras, HP and current actions. Click a bubble to follow that player from above, and click it again to return to the group. The AI toggle includes bot feeds. The other modes offer automatic tracking, split screen and an aerial overview. The fullscreen button works in browsers with the Fullscreen API.
 
 Choose one of 14 Animal Hood Girl characters with the arrows on your phone before starting. The preview stays on your phone until you tap Ready. Your chosen character then appears on the main screen. Cancel readiness to change your character. AI fill starts off, and the streets have no pedestrian or traffic simulation. Each participant starts empty-handed with 100 HP. Move near a glowing case to pick it up. Swap abilities, use a health pack, collect a shield or take a stationary car. Stay within the closing circle. Players at zero HP spectate until the last survivor wins. Phone play is landscape, including on portrait-locked screens. Drag any empty area to look around. Push the bottom-left stick a little to walk, halfway to jog, or all the way to sprint. Tap Aim to switch to a magnified first-person view, then tap or hold Fire. You can drag on either control to adjust the camera. Tap Aim again to return to your previous view. The large button brakes in a car. Your own HP stays on screen, with vehicle HP beneath it while driving.
 
-Eight pickups offer distinct abilities. The lightning fan can chain to two additional players, the gravity orb pulls nearby players together, the star crown spreads five stars, and the lotus restores a share of HP lost by another player. These join the flame, light, pulse and frost abilities.
+Each round starts with six ability pickups across the district. Four more appear as the circle closes. All nine abilities have limited charges. An empty magazine refills automatically while you have reserves. Use the recharge button to refill early or find a yellow pack. Dropping a pickup preserves its remaining charges. A headshot earns a damage bonus on a precise single-target hit.
 
-The fictional ruins add 180 pieces of cover, including 14 abandoned vehicles. Seven parked cars can be driven. Each starts with 100 HP. Fast impacts can damage both the car and another player. At zero vehicle HP, the driver exits automatically and the car explodes, leaving a solid wreck.
+The fictional district adds a two-way underpass, 223 outdoor obstacles and five accessible buildings. Each has a ground floor and a rooftop connected by an elevator. Take the elevator back down to avoid fall damage. The higher roofs can cause a fatal fall even at full HP.
+
+Seven parked vehicles include sedans, motorcycles, buggies and a van. Each starts with 100 HP. A fast impact can damage both the vehicle and the opponent. When vehicle HP reaches zero, the driver exits and the wreck stays in place. Drag to look around while driving and release to return to the vehicle’s heading.
 
 During a round, press 1–9 or 0 on the display to follow seats 1–10, − for the aerial view, or = for free camera. Drag to look around, use WASD to move, Q/E to descend or climb, the wheel to move along the viewing direction, and Shift for faster movement.
 
-With no phones connected, a keyboard player can switch between broadcast and direct play. Use WASD, Z to walk, Shift to sprint, mouse drag or left/right arrows to turn, Q or right-click to toggle aim, Space to fire or brake, E to collect, G to drop, H to heal and F to get in or out of a car. C switches cameras and L changes the lighting.
+With no phones connected, a keyboard player can switch between broadcast and direct play. Use WASD, Z to walk, Shift to sprint, mouse drag or left/right arrows to turn, Q or right-click to toggle aim, Space to fire or brake, E to collect, G to drop, H to heal F to get in or out of a vehicle, R to recharge and V to use a nearby elevator. C switches cameras and L changes the lighting.
 
 The room runs a 30 Hz simulation on the server. Each display or phone renders the shared positions locally. The gate, statues and sports coupe were built in Blender. The players use the 14 VRM avatars and matching animal accessories from [Animal Hood Girl VTuber](https://github.com/flam-ing/animal-hood-girl-vtuber), animated from in-game movement and hand targets. The map uses © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), elevation tiles and published measurements. Street grades, façades and many building heights are approximations. See the [map notes](public/seoul/SOURCES.md) and [building materials](public/seoul/facades/CREDITS.md).

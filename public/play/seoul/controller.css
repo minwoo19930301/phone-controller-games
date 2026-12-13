@@ -75,3 +75,12 @@ button#cam{right:calc(var(--edge) + var(--unit)*.32);bottom:var(--base);width:ca
 #hud.aiming #cross i{background:var(--gear-color);box-shadow:0 0 0 1px #071317c2}
 #hud.aiming #cross.hit{transform:translate(-50%,-50%) rotate(45deg) scale(.8);border-color:var(--lime)}
 #hud.aiming #hint{display:none}
+
+/* Keep the centre clear for touch look; both context actions can coexist. */
+#controls #reload{right:calc(var(--edge) + var(--unit)*2.95);bottom:calc(var(--base) + var(--unit)*2.52);color:#ffe69a}
+#controls #lift{right:var(--edge);bottom:calc(var(--base) + var(--unit)*2.47)}
+#controls :is(#lift,#reload):disabled{opacity:.78}
+#controls #reload:disabled:not(.near){background:#09171aa6;border-color:#ffffff60}
+#controls #reload:enabled:active{color:#071414}
+.landscape #joinLine{flex-wrap:wrap;gap:.55em}
+.landscape #teamBadge{padding:.25em .55em}

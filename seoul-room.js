@@ -1,12 +1,12 @@
 // Only the server advances a match. A phone may submit controls for its own
 // reserved slot, never positions, hits, health, gear, or someone else's input.
 const plan = require('./public/seoul/plan.json');
-const actions = new Set(['car','heal','take','drop']);
+const actions = new Set(['car','heal','take','drop','reload','lift']);
 const axis = v => typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
 const warmup = 3;
 const avatarCount = 14;
 function arenaRoom(room, io, onPhase) {
-  let sim, interval, keyboard = false, bots = false, round = 0, staticMap, frame, lootKey, startTime, stepped;
+  let sim, interval, keyboard = false, bots = false, teams = false, round = 0, staticMap, frame, lootKey, startTime, stepped;
   const loaded = new Set(), ready = new Set(), inputs = new Map();
   // Keep one choice per seat across reconnects and rematches, including AI seats.
   const avatars = Array.from({length:10}, (_, i) => i);
@@ -15,7 +15,18 @@ function arenaRoom(room, io, onPhase) {
   function status() {
     const present = seats(), confirmed = present.filter(slot => ready.has(slot));
     const phase = room.lastState.phase;
-    all().emit('arena:roster', { seats:present, loaded:[...loaded], ready:confirmed, bots, keyboard, round, phase });
+    // A gap in the seat list must not skew the sides. During a match a
+    // disconnect never changes the teams of the other players.
+    const teamBySlot = {};
+    if (teams) {
+      const {teamFor} = require('./public/seoul/arena.mjs');
+      if (phase === 'lobby' || !frame) {
+        for (const slot of present) teamBySlot[slot] = teamFor(slot, present, true);
+      } else {
+        for (const player of frame?.players || []) teamBySlot[player.slot] = player.team;
+      }
+    }
+    all().emit('arena:roster', { seats:present, loaded:[...loaded], ready:confirmed, bots, keyboard, teams, teamBySlot, round, phase });
     // Phones only see their own preview. The display sees confirmed picks.
     if (phase === 'lobby' && room.displayId) {
       io.to(room.displayId).emit('arena:lineup', confirmed.map(slot => ({slot, avatar:avatars[slot-1]})));
@@ -78,7 +89,7 @@ function arenaRoom(room, io, onPhase) {
     }
     const {createArena} = require('./public/seoul/arena.mjs');
     keyboard = !present.length;
-    sim = createArena(plan, keyboard ? [1] : present, { bots, seed:Math.floor(Math.random()*2147483647) });
+    sim = createArena(plan, keyboard ? [1] : present, { bots, teams, seed:Math.floor(Math.random()*2147483647) });
     round++;
     ready.clear();
     onPhase('playing');
@@ -160,7 +171,10 @@ function arenaRoom(room, io, onPhase) {
     if (display) {
       if (data.type === 'start') return start(socket);
       if (data.type === 'lobby' && room.lastState.phase !== 'lobby') return lobby();
-      if (data.type === 'bots' && room.lastState.phase === 'lobby') { bots = !!data.enabled; status(); return; }
+      if (room.lastState.phase === 'lobby' && typeof data.enabled === 'boolean') {
+        if (data.type === 'bots') { bots = data.enabled; status(); return; }
+        if (data.type === 'teams') { teams = data.enabled; status(); return; }
+      }
     }
     if (!sim || display !== keyboard || room.lastState.phase !== 'playing' || performance.now() < startTime) return;
     const slot = keyboard ? 1 : seat;

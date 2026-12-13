@@ -1,6 +1,7 @@
 // Gwanghwamun Square. Metres in the same local frame as plan.json.
 // Photographic references, dimensions and approximations in scripts/seoul/statues.md.
 import * as T from 'three'
+import {buildingAt} from './levels.mjs'
 import {weatherFloor} from './weathering.js'
 
 function print(w,h,draw){
@@ -224,6 +225,7 @@ export function addPlaza(scene){
  }
  const frond=plants(leaf),bouquet=plants(flower)
  function flowerBed(x,z,w,d){
+  if(buildingAt(x,z,Math.max(w,d)/2))return
   box(x,.157,z,w,.263,d,0x9d9991)
   border(x,.29,z,w-.2,.016,d-.2,0x544633)
   for(let j=0;j<Math.floor(w*d*6.5);j++){
