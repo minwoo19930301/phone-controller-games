@@ -125,12 +125,15 @@ export function raceEffects(scene,road,loc,rot){
    const n=index<0?0:index,gate=gates[n],distance=(gate-p.d+LEN)%LEN
    if(distance<175&&(index>=0||!p.finalLap)){
     const point=road.at(gate)
+    // Lower the signs onto their lane markers before the onboard camera reaches them.
+    const approach=Math.min(1,Math.max(0,(distance-.8)/(p.view?7:3)))
+    const size=approach*approach*(3-2*approach)
     for(let i=0;i<5;i++){
      const x=column(i-2,point.w),key=prize(n,i-2,p.slot)
      const o=signs[i],floor=floors[i]
-     o.material=materials[key];o.visible=true
-     o.position.copy(loc(point,x,1.24+.12*Math.sin(t*4+i*.57)))
-     o.quaternion.copy(rot(point.yaw,point.pitch));o.scale.setScalar(2.07)
+     o.material=materials[key];o.visible=size>.01
+     o.position.copy(loc(point,x,.06+size*(1.18+.12*Math.sin(t*4+i*.57))))
+     o.quaternion.copy(rot(point.yaw,point.pitch));o.scale.setScalar(2.07*size)
      flat(floor,point,x,.05,2.8,4)
      floor.material.color.set(ITEMS[key].color)
     }
@@ -146,7 +149,9 @@ export function raceEffects(scene,road,loc,rot){
   let i=0
   for(const q of cars){
    const distance=(q.d-p.d+LEN*1.5)%LEN-LEN*.5
-   if(q.done||distance>145||distance< -10)continue
+   // A rear kart can be between the chase camera and the player. Keep the
+   // vehicle visible, but never draw its shield, strike or badge across our view.
+   if(q.done||distance>145||distance< -1.8)continue
    if(!q.shield&&!q.boost&&!q.slow&&!q.pulse&&!q.blocked)continue
    const fx=pool[i++],f=road.at(q.d)
    if(q.shield||q.blocked){
@@ -198,7 +203,7 @@ export function raceEffects(scene,road,loc,rot){
        flash.scale.set(3.8+.4*Math.sin(t*48),7.6,1)
       }
      }
-     if(q!==p){
+     if(q!==p&&distance>2){
       const badge=fx.badge
       badge.visible=true;badge.material=materials[q.effect]
       badge.position.copy(loc(f,q.offset,2+.12*Math.sin(t*8)))
