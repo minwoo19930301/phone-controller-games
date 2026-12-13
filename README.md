@@ -27,7 +27,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
 
 ---
 
-## Games (21 Titles)
+## Games (22 Titles)
 
 <table>
   <tr>
@@ -156,6 +156,11 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
       <strong>Neighborhood Soccer</strong> (<code>/soccer/</code>) • 1–10P<br>
       5-v-5 football in a 3D stadium: pick a team and a position, steer with a virtual stick, tap to pass and hold to shoot harder; CPU teammates fill the empty places and slow-motion goal replays play on the big screen.
     </td>
+    <td width="50%" valign="top">
+      <img src="public/previews/seoul.jpg" alt="Gwanghwamun Drive" width="100%"><br>
+      <strong><a href="https://phone-controller-games.onrender.com/seoul/">Gwanghwamun Drive</a></strong> (<code>/seoul/</code>) • 1–4P<br>
+      Explore central Seoul by car and on foot. Visit Gwanghwamun and the two statues, then drive back to Sejong-daero in a timed tour.
+    </td>
   </tr>
 </table>
 
@@ -193,3 +198,10 @@ npm test         # Runs room, relay, and game physics tests
 The original APEX 27, circuit meshes and trackside architecture were built in Blender. The game uses Three.js and the existing `kart` room type. Use the phone in landscape, or start on the keyboard with the arrow keys or WASD. C cycles the camera and Escape returns to the lobby. Easy mode accelerates automatically. Use `/kart/?laps=3` for three laps. The default is one lap.
 
 The course uses a reference layout and estimated elevations. It is an unofficial recreation of the location. The drawings and tabletop cards can be rendered with `blender -b -P scripts/render-tabletops.py`. The outdoor scenes share landscape scans and tree renders. See the asset notes for [the circuit](public/kart/Credits.txt), [golf](public/golf/nature/CREDITS.md), [the concert hall](public/orchestra/CREDITS.md), [the restaurant](public/burger/finish/CREDITS.md) and [the photo studio](public/photobooth/CREDITS.md).
+
+
+### Gwanghwamun Drive
+
+Use WASD or the arrow keys to drive or walk. Stop and press E to exit or board the car. Hold Shift to run, Space to brake, and drag to look around. C changes cameras, M toggles the tour, R returns you to the start and L cycles the time of day. Scan the QR code with up to four phones for independent split-screen play.
+
+The gate, statues and sports coupe are original Blender models. The map uses © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), elevation tiles and published measurements. Street grades, traffic and many building heights are approximations. Lighting uses a solar position calculation with an optional current-time mode. See the [data and model notes](public/seoul/SOURCES.md).

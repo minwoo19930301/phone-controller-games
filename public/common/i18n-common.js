@@ -16,6 +16,8 @@ const ROWS = [
   ['배스 낚시', 'Bass fishing', 'バス釣り', '鲈鱼垂钓'],
   ['테니스', 'Tennis', 'テニス', '网球'],
   ['에어하키', 'Air hockey', 'エアホッケー', '桌上冰球'],
+  ['광화문 드라이브', 'Gwanghwamun Drive', '光化門ドライブ', '光化门驾驶'],
+  ['세종대로 주행과 광장 산책', 'Drive Sejong-daero and explore the square on foot', '世宗大路を走り、広場を散策', '驾车穿行世宗大路，漫步光化门广场'],
   ['카트 게임', 'Kart Game', 'カートゲーム', '卡丁车游戏'],
   ['좀비 건 아케이드', 'Zombie gun arcade', 'ゾンビガンアーケード', '僵尸枪战街机'],
   ['리듬 스텝', 'Rhythm step', 'リズムステップ', '节奏舞步'],

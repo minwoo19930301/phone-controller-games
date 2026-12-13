@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#10151c">
+<title>광화문 드라이브 · 서울</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js","three/addons/":"/vendor/three-addons/"}}</script>
+</head>
+<body>
+<canvas id="city"></canvas>
+<div id="views"></div>
+<section id="intro">
+ <article>
+  <div class="top"><i></i> SEOUL &nbsp; / &nbsp; JONGNO-GU</div>
+  <h1>광화문<br><span>드라이브</span></h1>
+  <p>세종대로를 달리고, 차에서 내려<br>광화문광장을 거닐어 보세요.</p>
+  <div id="loading">서울을 불러오는 중 <progress max="1" value=".01"></progress></div>
+  <div id="buttons" hidden>
+   <button id="go">자유 주행 <b>↗</b></button><button id="tour">광화문 일주</button>
+  </div>
+  <div class="keys">WASD 이동 &nbsp; · &nbsp; E 승하차 &nbsp; · &nbsp; C 시점 &nbsp; · &nbsp; 마우스 드래그로 둘러보기</div>
+ </article>
+ <aside id="connect">
+   <div class="ticket"><img id="qr" alt="휴대폰으로 참가"><b id="code">----</b></div>
+   <div><strong>휴대폰으로 함께하기</strong><br>QR을 찍으면 바로 참가해요<br>1~4인 화면 분할</div>
+ </aside>
+ <div id="error" role="alert" hidden></div>
+</section>
+<nav id="tools">
+ <button id="day" title="시간 변경 (L)">서울</button>
+ <button id="mission" hidden>일주 시작</button>
+ <button id="friends" hidden>QR 참가</button>
+ <button id="help" hidden>조작법</button>
+</nav>
+<section id="how" hidden>
+ <div><button id="close">닫기</button>
+ <h2>도심 탐색</h2>
+ <p>도보로 광장을 둘러보거나 차에 타고 세종대로를 따라 달려 보세요. 폰을 연결하면 접속 순서대로 화면이 나뉩니다.</p>
+ <dl>
+ <dt>W A S D / 방향키</dt><dd>가속·제동·후진·조향 / 걷기</dd>
+ <dt>E</dt><dd>정차 후 내리기 / 내 차 근처에서 타기</dd>
+ <dt>Shift / Space</dt><dd>달리기 / 제동</dd>
+ <dt>C / 드래그</dt><dd>시점 전환 / 둘러보기</dd>
+ <dt>L</dt><dd>오후·노을·밤·서울 현재 시각·아침</dd>
+ <dt>M</dt><dd>광화문 일주 시작 또는 중단</dd>
+ <dt>R</dt><dd>차와 함께 출발 지점으로 복귀</dd>
+ </dl><p>광화문 일주는 광화문, 세종대왕 동상, 이순신 장군 동상을 걸어서 방문하고 세종대로로 차를 몰고 돌아오는 임무입니다. 화면의 금색 표식을 따라가세요.</p>
+ <button id="return">처음으로</button></div>
+</section>
+<div id="touch" hidden>
+ <section><button data-key="KeyA">◀</button><button data-key="KeyD">▶</button></section>
+ <section><button data-act="camera">시점</button><button data-act="enter">승하차</button></section>
+ <section><button data-key="KeyS">▼</button><button data-key="KeyW">▲</button></section>
+</div>
+<div id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · <a href="./SOURCES.md" target="_blank" rel="noopener">지도·모델 출처</a></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="./game.js"></script>
+</body></html>

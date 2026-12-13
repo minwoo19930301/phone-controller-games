@@ -74,6 +74,10 @@ const GAMES = {
     fromDisplay: ['game_state', 'goal', 'hit'],
     volatile: ['move']
   },
+  seoul: {
+    title: '광화문 드라이브', play: '/play/seoul/', max: 4, gate: false,
+    fromController: ['move', 'action'], fromDisplay: ['game_state'], volatile: ['move']
+  },
   kart: {
     title: '카트 게임',
     play: '/play/kart/',
