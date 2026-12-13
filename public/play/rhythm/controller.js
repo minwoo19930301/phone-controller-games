@@ -71,7 +71,6 @@ function savePref(k, v) { pref[k] = v; saveJSON(PREF_KEY, pref); }
 
 // 폰에서 나는 틱 소리는 큰 화면 음악과 엇박이 나서 끕니다(iPhone 은 번쩍임으로 대신).
 haptics.config({ sound: false });
-haptics.mountToggle($('more'));
 
 const socket = io({ autoConnect: false, transports: ['websocket', 'polling'], tryAllTransports: true });
 let me = null; // { slot, name, color }
@@ -276,7 +275,7 @@ function hint(text, ms = 1100) {
   clearTimeout(hintT);
   hintT = setTimeout(() => el.classList.remove('on'), ms);
 }
-/** 너무 약한 휙: 짧은 진동 + '더 크게!' */
+/** 너무 약한 휙: '더 크게!' */
 function onWeakMotion() {
   if (view !== 'vPlay' || inputMode() !== 'motion') return;
   haptics.tick({ noFlash: true, silent: true });
@@ -624,7 +623,6 @@ function scoreTick() {
   $('hScore').textContent = Math.round(hud.shown).toLocaleString('en-US');
   if (hud.shown !== hud.score) hud.raf = requestAnimationFrame(scoreTick);
 }
-let flashThrottle = 0;
 function onJudge(d) {
   if (!d) return;
   const j = d.j;
@@ -643,20 +641,8 @@ function onJudge(d) {
   el.dataset.sub = '';
   if (pad && Number.isFinite(Number(d.lane))) pad.judge(Number(d.lane), j);
   if (inputMode() === 'motion' && j !== 'miss') flashDir(DIRS[Number(d.lane)] || 'up');
-  // GOOD은 패드만 가볍게 울립니다. 모션은 감지할 때 이미 울렸습니다.
-  if (j === 'good' && inputMode() === 'pad') haptics.play('good', 1, { noFlash: true, silent: true });
-  if (j === 'perfect' || j === 'great' || j === 'ok') {
-    haptics.play(j === 'ok' ? 'good' : j, 1, { noFlash: true, silent: true });
-    if (haptics.mode !== 'vibrate') {
-      const now = performance.now();
-      if (now - flashThrottle > 110) {
-        flashThrottle = now;
-        haptics.flash(j === 'perfect' ? '#ffd23a' : me ? me.color : '#5ef0a0', { opacity: j === 'perfect' ? 0.32 : 0.22, ms: 170 });
-      }
-    }
-  }
 }
-// 큰 화면이 '맞는 노트가 없다'고 알려 줄 때(박자에서 멀리 누름): 진동 + 짧은 안내
+// 큰 화면이 '맞는 노트가 없다'고 알려 줄 때(박자에서 멀리 누름): 짧은 안내
 let strayAt = 0;
 function onStray() {
   const now = performance.now();

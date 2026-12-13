@@ -1,3 +1,6 @@
+import { createPractice } from './practice.mjs';
+import { practiceView, thumbnail } from './practice-view.js';
+import { SKETCHES } from './sketches.mjs';
 import { speaker, whenSoundReady } from '/common/sound-output.js';
 // 그려서 맞혀요 큰 화면. 한 명이 폰으로 제시어를 그리고, 나머지가 채팅(글·말)으로 맞힙니다. 2~10명.
 //
@@ -130,13 +133,24 @@ socket.on('calibrate', (d) => {
   calibrated.add(s); renderLobby();
   // 다시 붙은 폰(새로고침 포함)에게 지금 그 사람이 알아야 할 비밀(제시어 후보·고른 낱말)을 다시 줍니다
   if (turn && turn.drawer === s) sendWord();
+  if (practice && s===practice.slot && practice.drawing && practice.snapshot(now()).step==='draw') {
+    send('word',{practiceRestore:practice.drawing,session},s);
+  }
   pushState(true);
 });
-socket.on('pick', (d) => onPick(d));
+socket.on('pick', (d) => {
+  if (practice) practiceAction(d.slot,'pick',d);
+  else if (!d?.session) onPick(d);
+});
 socket.on('chat', (d) => onChat(d));
-socket.on('stroke', (d) => onStroke(d));
-socket.on('undo', (d) => { if (okDrawer(d) && applyUndo(turn.drawing, d)) dirty = true; });
-socket.on('clear', (d) => { if (okDrawer(d) && applyClear(turn.drawing, d)) dirty = true; });
+for (const event of ['stroke','undo','clear']) {
+  socket.on(event, d => {
+    if (practice) return practiceAction(d.slot,event,d);
+    if (d?.session) return;
+    if (event==='stroke') onStroke(d);
+    else if (okDrawer(d) && (event==='undo'?applyUndo:applyClear)(turn.drawing,d)) dirty=true;
+  });
+}
 
 // ---------- 설정 ----------
 const settings = createSettings({
@@ -215,6 +229,7 @@ function feedAdd(slot, text, via, cls) {
 }
 
 function renderLobby() {
+  $('soloStart').hidden = activeList().length > 1;
   const box = $('slots');
   const list = [];
   for (let s = 1; s <= MAX_PLAYERS; s++) {
@@ -257,10 +272,52 @@ function onStroke(d) { if (okDrawer(d) && applyStroke(turn.drawing, d)) { dirty 
 // ================================================================
 // 판 흐름
 // ================================================================
+// The first phone can play both practice modes using the same room as a
+// normal match. With no phone connected, the display is the whole game.
+let practice = null, session = 0, disconnectedAt = null, mirrorDirty = false;
+const now = () => performance.now() * FAST;
+const soloView = practiceView($('practice'), {display:true,submit:(event,d)=>{
+  if (event==='pick' && d.cmd==='exit') return backToLobby();
+  practiceAction(0,event,d);
+}});
+function practiceSnapshot() {
+  return {...practice.snapshot(now()),session};
+}
+function practiceAction(slot,event,d) {
+  if(!practice || d.session!==session) return;
+  const changed=practice.action(slot,event,d,now());
+  if(changed==='exit') return backToLobby();
+  if(changed==='paint') { mirrorDirty=true; return; }
+  if(changed) showPractice();
+}
+function showPractice() {
+  const current=practiceSnapshot();
+  soloView.show(current,0);
+  if(current.step==='review') {
+    const good=current.mode==='draw' || current.item.correct;
+    if(good) sfx.correct(); else sfx.end();
+    if(practice.slot) sendHaptic(socket,practice.slot,good?'success':'warn',.7);
+  } else if(current.step==='album') sfx.fanfare();
+  else if(current.duration) sfx.start();
+  pushState(true);
+}
+function startPractice(slot) {
+  audio();
+  game.phase='playing'; game.stage='practice'; turn=null;
+  settings.lock(true);
+  disconnectedAt=null; mirrorDirty=false;
+  session++;
+  practice=createPractice({slot,cat:settings.get('cat'),seconds:drawSecNow(),lang:LANG,sketches:SKETCHES,image:thumbnail});
+  $('lobby').classList.add('hidden'); $('over').classList.add('hidden'); $('hud').classList.add('hidden');
+  showPractice();
+}
+$('soloStart').addEventListener('click',()=>{
+  if (game.phase!=='playing' && activeList().length<=1) startGame();
+});
 function startGame() {
   if (game.phase === 'playing') return;
   const act = activeList();
-  if (act.length < 2) { toast(t('2명 이상 있어야 시작해요. 폰을 더 연결해 주세요.')); return; }
+  if(act.length<2) return startPractice(act[0]?.slot||0);
   audio();
   settings.lock(true);
   game.phase = 'playing'; game.stage = null; game.turnNo = 0; game.scores = {}; game.drawn = {}; game.last = 0; game.history = []; game.used = new Set();
@@ -277,6 +334,15 @@ function startGame() {
   startTurn();
 }
 function backToLobby(why) {
+  if(practice) {
+    practice=null;
+    soloView.close();
+    if(params.has('practice')) {
+      const url=new URL(location.href);
+      url.searchParams.delete('practice');
+      history.replaceState(history.state,'',url);
+    }
+  }
   game.phase = 'lobby'; game.stage = null; turn = null; dirty = true;
   settings.lock(false);
   $('hud').classList.add('hidden'); $('over').classList.add('hidden'); $('lobby').classList.remove('hidden');
@@ -331,6 +397,7 @@ const guesserSlots = () => activeList().map((p) => p.slot).filter((s) => turn &&
 const wordText = () => (turn && turn.word ? turn.word[LANG] || turn.word.ko : '');
 
 function onChat(d) {
+  if (practice) return;
   const s = Number(d && d.slot);
   const text = cleanChat(d && d.text);
   if (!s || !text) return;
@@ -539,6 +606,7 @@ function renderOver(ranks) {
 function buildState() {
   const base = { phase: game.phase, code: roomCode, lang: LANG, settings: settings.forState({ lite: game.phase === 'playing' }) };
   if (game.phase === 'lobby') return base;
+  if (practice) return {...base,stage:'practice',practice:practiceSnapshot()};
   const players = lobbyList().map((p) => ({ slot: p.slot, name: p.name, color: p.color, bot: p.bot, connected: p.connected }));
   if (game.phase === 'over') return Object.assign(base, { players, scores: game.scores, results: game.results, settings: settings.forState() });
   const st = Object.assign(base, { players, scores: game.scores, stage: game.stage, turn: turn ? turn.n : 0, turns: Math.max(game.turnNo, activeList().length * game.rounds) });
@@ -569,6 +637,16 @@ function tick(nowMs) {
   const real = Math.min(0.05, Math.max(0, (nowMs - lastReal) / 1000));
   lastReal = nowMs;
   const dt = real * FAST;
+  if(practice) {
+    if(practice.slot && !roster.get(practice.slot)?.connected) disconnectedAt ??= nowMs;
+    else disconnectedAt=null;
+    if(disconnectedAt && nowMs-disconnectedAt>30000) backToLobby();
+    else if(practice.tick(now())) showPractice();
+    else if(mirrorDirty) {
+      soloView.paint(practice.drawing);
+      mirrorDirty=false;
+    }
+  }
   if (game.phase === 'playing' && turn) {
     game.clock += dt;
     const el = game.clock - turn.t0;
@@ -613,7 +691,8 @@ addEventListener('keydown', (e) => {
 // ================================================================
 syncRoster(); renderLobby(); layoutPaper();
 requestAnimationFrame(tick);
-if (AUTOSTART && BOTS >= 2) setTimeout(() => { if (!serverPlayers.length) startGame(); }, 1500);
+if (params.get('practice')==='1') startPractice(0);
+else if (AUTOSTART && BOTS >= 2) setTimeout(() => { if (!serverPlayers.length) startGame(); }, 1500);
 window.__draw = {
   game, roster, settings, socket, feed, feedLog, startGame, backToLobby, finish, endTurn,
   get turn() { return turn; }, get LANG() { return LANG; }, get dirty() { return dirty; }, state: buildState

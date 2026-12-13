@@ -182,3 +182,84 @@ test('편집 거리', () => {
   assert.equal(editDistance([...'abc'], [...'abc']), 0);
   assert.equal(editDistance([...'a'], [...'abcd'], 1), 2);
 });
+
+import { createPractice } from '../public/draw/practice.mjs';
+import { SKETCHES } from '../public/draw/sketches.mjs';
+
+function solo(options) {
+  const p = createPractice({ slot: 1, cat: 'all', lang: 'ko', seconds: 60, sketches: SKETCHES,
+    rng: mulberry32(45), image: strokes => String(strokes.length), ...options });
+  let now = 0;
+  const state = () => p.snapshot(now);
+  const send = (cmd, i) => p.action(p.slot, 'pick', { rev: state().rev, cmd, i }, now);
+  return { p, state, send, advance(ms) { now += ms; return p.tick(now); } };
+}
+
+test('혼자 그리기: 세 장과 갤러리, 시간 만료, 재전송, 다른 폰과 이전 화면의 입력 차단', () => {
+  const { p, state, send, advance } = solo();
+  assert.equal(p.action(2, 'pick', { rev: 0, cmd: 'draw' }, 0), false);
+  assert.equal(send('draw'), true);
+  const first = state();
+  assert.equal(first.step, 'pick');
+  assert.equal(advance(65000), false);
+  assert.equal(send('shuffle'), true);
+  assert.equal(new Set(first.choices.concat(state().choices)).size, 6);
+  assert.equal(send('choose', 4), false);
+  for (let i = 0; i < 3; i++) {
+    const word = state().choices[i];
+    assert.equal(send('choose', i), true);
+    const { rev } = state();
+    assert.equal(state().word, word);
+    const stroke = { rev, r: rev, i: 0, o: 0, p: [5, 10, 10, 10], d: 1 };
+    assert.equal(p.action(2, 'stroke', stroke, 65000), false);
+    assert.equal(p.action(1, 'stroke', stroke, 65000), 'paint');
+    assert.equal(p.action(1, 'undo', { rev, r: rev, n: 0 }, 65000), 'paint');
+    assert.equal(p.drawing.strokes.length, 0);
+    assert.equal(p.action(1, 'stroke', stroke, 65000), 'paint');
+    if (i === 2) {
+      assert.equal(advance(59999), false);
+      assert.equal(advance(1), true);
+    } else assert.equal(send('done'), true);
+    assert.equal(state().item.word, word);
+    assert.equal(state().item.picture, '1');
+    assert.equal(p.action(1, 'pick', { rev, cmd: 'next' }, 65000), false);
+    assert.equal(send('next'), true);
+  }
+  assert.equal(state().step, 'album');
+  assert.equal(state().items.length, 3);
+  assert.equal(send('exit'), 'exit');
+});
+
+test('혼자 맞히기: 모든 범주에서 서로 다른 삽화 다섯 개와 보기 네 개, 정답만 득점', () => {
+  assert.equal(Object.keys(SKETCHES).length, CATEGORIES.length * 5);
+  for (const c of CATEGORIES) {
+    const entries = wordsOf(c.id).filter(w => Object.hasOwn(SKETCHES, w.ko));
+    assert.equal(entries.length, 5);
+    const { state, send, advance } = solo({ slot: 0, cat: c.id, lang: 'en' });
+    assert.equal(send('guess'), true);
+    const seen = new Set();
+    for (let i = 0; i < 5; i++) {
+      const { sketch, choices } = state();
+      const correct = choices.indexOf(entries.find(w => w.ko === sketch).en);
+      assert.ok(correct >= 0);
+      assert.equal(new Set(choices).size, 4);
+      seen.add(sketch);
+      assert.ok(SKETCHES[sketch].length);
+      for (const stroke of SKETCHES[sketch]) {
+        assert.equal(stroke.p.length % 2, 0);
+        assert.ok(stroke.p.every(x => Number.isInteger(x) && x >= 0 && x <= 1000));
+      }
+      if (i === 0) assert.equal(advance(20000), true);
+      else assert.equal(send('choose', i === 1 ? (correct + 1) % 4 : correct), true);
+      assert.equal(send('choose', correct), false);
+      assert.equal(state().item.correct, i >= 2);
+      assert.equal(send('next'), true);
+    }
+    assert.equal(seen.size, 5);
+    assert.equal(state().step, 'album');
+    assert.equal(state().correct, 3);
+    assert.equal(state().score, 3 * guessScore({ left: 20000, total: 20000 }));
+    assert.equal(send('guess'), true);
+    assert.equal(state().score, 0);
+  }
+});

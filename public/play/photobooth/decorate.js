@@ -1,7 +1,13 @@
-// 네컷 꾸미기(폰): 완성 판 위에 손가락으로 그리기(색·굵기·네온), 이모지·글자 스티커(끌기, 두 손가락으로 크기·회전),
+// 네컷 꾸미기(폰): 완성 판 위에 손가락으로 그리기(브러시·색·굵기), 이모지·글자 스티커(끌기, 두 손가락으로 크기·회전),
 // 되돌리기, 내 것 지우기, 완성. 그린 것은 판 비율 좌표로 큰 화면에 바로바로 보내고, 다른 사람 것도 받아서 같이 보여 줍니다.
-import { t as T } from '/common/i18n.js';
-import { drawItems, STICKERS, PEN_COLORS, PEN_SIZES, BRUSHES, Q, hitSticker } from '/photobooth/deco.js';
+import { t as T, register } from '/common/i18n.js';
+import { drawItems, drawStroke, STICKERS, PEN_COLORS, PEN_SIZES, BRUSHES, Q, hitSticker } from '/photobooth/deco.js';
+
+register({
+  en: { 브러시: 'Brush', 무지개: 'Rainbow', 형광펜: 'Marker', 별가루: 'Stars', 점선: 'Dots', 테두리: 'Outline' },
+  ja: { 브러시: 'ブラシ', 무지개: '虹', 형광펜: 'マーカー', 별가루: '星くず', 점선: '点線', 테두리: 'ふち' },
+  zh: { 브러시: '笔刷', 무지개: '彩虹', 형광펜: '荧光笔', 별가루: '星星', 점선: '点线', 테두리: '描边' }
+});
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -32,14 +38,17 @@ export function createDecorator(opts) {
       <div class="d-cover hidden"><div class="d-cover-in"><b>완성!</b><span class="d-wait"></span><button type="button" class="d-more">더 꾸밀래요</button></div></div>
     </div>
     <div class="d-tools">
-      <div class="d-seg"><button type="button" data-tool="pen" class="on">✏️ 펜</button><button type="button" data-tool="stk">😀 스티커</button></div>
-      <div class="d-pen">
-        <div class="d-colors">${PEN_COLORS.map((c, i) => `<button type="button" class="d-color" data-i="${i}" style="--pc:${c}" aria-label="색 ${i + 1}"></button>`).join('')}</div>
+      <div class="d-tool-row">
+        <div class="d-seg"><button type="button" data-tool="pen" class="on">✏️ 펜</button><button type="button" data-tool="stk">😀 스티커</button></div>
         <div class="d-opts">
           ${PEN_SIZES.map((s, i) => `<button type="button" class="d-size" data-i="${i}" aria-label="${s.label}"><i style="--d:${6 + i * 6}px"></i></button>`).join('')}
-          <span class="d-sep"></span>
-          ${BRUSHES.map((b) => `<button type="button" class="d-brush" data-b="${b.id}">${b.label}</button>`).join('')}
         </div>
+      </div>
+      <div class="d-pen">
+        <div class="d-brushes" role="group" aria-label="${T('브러시')}">
+          ${BRUSHES.map((b) => `<button type="button" class="d-brush" data-b="${b.id}"><canvas width="96" height="42" aria-hidden="true"></canvas><span>${esc(T(b.label))}</span></button>`).join('')}
+        </div>
+        <div class="d-colors">${PEN_COLORS.map((c, i) => `<button type="button" class="d-color" data-i="${i}" style="--pc:${c}" aria-label="색 ${i + 1}"></button>`).join('')}</div>
       </div>
       <div class="d-stk hidden">${STICKERS.map((s) => `<button type="button" class="d-st" data-k="${s.k}">${s.e ? s.e : `<span class="w" style="--bg:${s.bg};--fg:${s.fg}">${esc(s.word)}</span>`}</button>`).join('')}</div>
       <div class="d-acts">
@@ -58,6 +67,12 @@ export function createDecorator(opts) {
   let curId = null;
   let zoom = 'all';
   const items = new Map();
+  // 내 낙서는 즉시 그리고, 첫 응답이 오면 큰 화면이 정한 겹침 순서에 맞춘다.
+  const pendingAdds = new Set();
+  function addLocal(it) {
+    items.set(it.id, it);
+    pendingAdds.add(it.id);
+  }
   const undo = [];
   let idN = 0;
   let tool = 'pen';
@@ -80,8 +95,18 @@ export function createDecorator(opts) {
   const myColor = () => (typeof opts.color === 'function' ? opts.color() : opts.color) || '#ff4f7b';
   const send = (ev, data, v) => opts.send(ev, data, v);
   const sheet = () => sheets.find((s) => s.id === curId) || sheets[0] || null;
-  const newId = () => `${slot()}-${session}-${++idN}`;
-  const wire = (it) => ({ id: it.id, sh: it.sh, k: it.k, x: Math.round(it.x), y: Math.round(it.y), s: Math.round(it.s * 10000) / 10000, r: Math.round(it.r * 1000) / 1000 });
+  // 같은 사람이 다시 접속하면 슬롯과 세션이 같아도 이전 낙서 ID를 재사용하지 않는다.
+  const clientId = Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(36)).join('');
+  function newId() {
+    let id;
+    do { id = `${slot()}-${clientId}-${++idN}`; } while (items.has(id));
+    return id;
+  }
+  const wire = (it) => ({
+    id: it.id, sh: it.sh, k: it.k,
+    x: clamp(Math.round(it.x), -2000, Q + 2000), y: clamp(Math.round(it.y), -2000, Q + 2000),
+    s: clamp(Math.round(it.s * 10000) / 10000, 0.04, 1.2), r: clamp(Math.round(it.r * 1000) / 1000, -20, 20)
+  });
 
   // ---------- 판 고르기·확대 ----------
   function paintTabs() {
@@ -103,6 +128,7 @@ export function createDecorator(opts) {
   q('.d-tabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-sh]');
     if (!b) return;
+    finishGesture();
     curId = Number(b.dataset.sh);
     select(null);
     paintTabs();
@@ -112,6 +138,7 @@ export function createDecorator(opts) {
   q('.d-zoom').addEventListener('click', (e) => {
     const b = e.target.closest('[data-z]');
     if (!b) return;
+    finishGesture();
     zoom = b.dataset.z === 'all' ? 'all' : Number(b.dataset.z);
     paintZoom();
     retarget(true);
@@ -181,6 +208,9 @@ export function createDecorator(opts) {
     g.fillRect(0, 0, sh.w, sh.h);
     g.shadowBlur = 0;
     if (sh.ok) g.drawImage(sh.img, 0, 0, sh.w, sh.h);
+    g.beginPath();
+    g.rect(0, 0, sh.w, sh.h);
+    g.clip();
     drawItems(g, itemsOf(sh.id), sh.w, sh.h, { selected: sel, color: myColor() });
     g.restore();
     // 확대한 컷 밖은 살짝 어둡게
@@ -224,7 +254,7 @@ export function createDecorator(opts) {
     const sh = sheet();
     if (!sh) return;
     const it = { t: 'draw', id: newId(), sh: sh.id, slot: slot(), c: pen.c || myColor(), w: PEN_SIZES[pen.w].w, b: pen.b, p: [] };
-    items.set(it.id, it);
+    addLocal(it);
     stroke = { it, sent: 0 };
     addPoint(p, true);
     hint('');
@@ -233,8 +263,8 @@ export function createDecorator(opts) {
     const sh = sheet();
     const it = stroke.it;
     const [x, y] = toSheet(p);
-    const qx = Math.round((x / sh.w) * Q);
-    const qy = Math.round((y / sh.h) * Q);
+    const qx = clamp(Math.round((x / sh.w) * Q), -1000, Q + 1000);
+    const qy = clamp(Math.round((y / sh.h) * Q), -1000, Q + 1000);
     const n = it.p.length;
     if (!force && n >= 2) {
       // 화면에서 1.5px 보다 덜 움직였으면 거름
@@ -249,10 +279,12 @@ export function createDecorator(opts) {
   function flushStroke(final) {
     if (!stroke) return;
     const it = stroke.it;
-    const from = stroke.sent;
+    // 끝날 때는 전체 경로를 다시 보내 중간 전송 누락을 복구한다.
+    const from = final ? 0 : stroke.sent;
     if (from >= it.p.length && !final) return;
-    send('draw', { id: it.id, sh: it.sh, c: it.c, w: it.w, b: it.b, i: from / 2, p: it.p.slice(from), e: final ? 1 : 0 });
-    stroke.sent = it.p.length;
+    const to = final ? it.p.length : Math.min(from + 3000, it.p.length);
+    send('draw', { id: it.id, sh: it.sh, c: it.c, w: it.w, b: it.b, i: from / 2, p: it.p.slice(from, to), e: final ? 1 : 0 });
+    stroke.sent = to;
   }
   setInterval(() => flushStroke(false), 50);
   function endStroke() {
@@ -278,7 +310,8 @@ export function createDecorator(opts) {
     const s = (Math.min(ref.w, ref.h) * 0.42) / sh.w;
     const jitter = () => (Math.random() - 0.5) * 0.06;
     const it = { t: 'stk', id: newId(), sh: sh.id, slot: slot(), k, x: Math.round(((cx / sh.w) + jitter() * (sh.h / sh.w) * 0.3) * Q), y: Math.round(((cy / sh.h) + jitter() * 0.3) * Q), s, r: (Math.random() - 0.5) * 0.3 };
-    items.set(it.id, it);
+    Object.assign(it, wire(it));
+    addLocal(it);
     undo.push({ type: 'add', id: it.id });
     send('sticker', wire(it));
     setTool('stk');
@@ -312,6 +345,7 @@ export function createDecorator(opts) {
     send('msg_v', { type: 'stk', ...wire(it) }, true);
   }
   function commitMove(it, prev) {
+    Object.assign(it, wire(it));
     undo.push({ type: 'move', id: it.id, prev });
     send('sticker', wire(it));
   }
@@ -341,7 +375,7 @@ export function createDecorator(opts) {
   const ptrs = new Map();
   let gest = null; // { type: 'drag'|'pinch', id, prev, ... }
   cv.addEventListener('pointerdown', (e) => {
-    if (!sheet() || done) return;
+    if (!sheet() || done || (tool === 'pen' && ptrs.size)) return;
     e.preventDefault();
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
     const p = local(e);
@@ -403,7 +437,11 @@ export function createDecorator(opts) {
   const up = (e) => {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
-    if (tool === 'pen') { if (!ptrs.size) endStroke(); return; }
+    if (tool === 'pen') {
+      if (stroke && e.type === 'pointerup') addPoint(local(e));
+      endStroke();
+      return;
+    }
     if (!gest) return;
     const it = items.get(gest.id);
     if (gest.type === 'pinch' && ptrs.size === 1 && it) {
@@ -414,16 +452,22 @@ export function createDecorator(opts) {
       gest = { type: 'drag', id: it.id, prev: gest.prev, dx: (it.x / Q) * sh.w - x, dy: (it.y / Q) * sh.h - y };
       return;
     }
-    if (!ptrs.size) {
-      if (it) {
-        const pr = gest.prev;
-        if (pr.x !== it.x || pr.y !== it.y || pr.s !== it.s || pr.r !== it.r) commitMove(it, pr);
-      }
-      gest = null;
-    }
+    if (!ptrs.size) finishGesture();
   };
+  function finishGesture() {
+    ptrs.clear();
+    endStroke();
+    if (!gest) return;
+    const it = items.get(gest.id);
+    const pr = gest.prev;
+    if (it && (pr.x !== it.x || pr.y !== it.y || pr.s !== it.s || pr.r !== it.r)) commitMove(it, pr);
+    gest = null;
+    tick();
+  }
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', up);
+  cv.addEventListener('lostpointercapture', up);
+  window.addEventListener('blur', finishGesture);
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
   // PC 시험: 고른 스티커 위에서 휠 = 크기, Shift+휠 = 회전
   cv.addEventListener('wheel', (e) => {
@@ -439,7 +483,9 @@ export function createDecorator(opts) {
 
   // ---------- 도구 ----------
   function setTool(t) {
+    finishGesture();
     tool = t;
+    q('.d-opts').classList.toggle('hidden', t !== 'pen');
     for (const b of root.querySelectorAll('.d-seg [data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
     q('.d-pen').classList.toggle('hidden', t !== 'pen');
     q('.d-stk').classList.toggle('hidden', t !== 'stk');
@@ -447,17 +493,33 @@ export function createDecorator(opts) {
     placeSel();
     hint(t === 'pen' ? '' : '스티커를 눌러요');
   }
+  let previewColor = null;
   function paintPen() {
     for (const b of root.querySelectorAll('.d-color')) b.classList.toggle('on', PEN_COLORS[Number(b.dataset.i)] === (pen.c || myColor()));
     for (const b of root.querySelectorAll('.d-size')) b.classList.toggle('on', Number(b.dataset.i) === pen.w);
-    for (const b of root.querySelectorAll('.d-brush')) b.classList.toggle('on', b.dataset.b === pen.b);
-    root.style.setProperty('--pen', pen.c || myColor());
+    const color = pen.c || myColor();
+    for (const b of root.querySelectorAll('.d-brush')) {
+      b.classList.toggle('on', b.dataset.b === pen.b);
+      b.setAttribute('aria-pressed', String(b.dataset.b === pen.b));
+      if (previewColor === color) continue;
+      const sample = b.querySelector('canvas');
+      const brush = sample.getContext('2d');
+      brush.clearRect(0, 0, sample.width, sample.height);
+      drawStroke(brush, {
+        b: b.dataset.b, c: color, w: 0.075,
+        p: [1300, 6500, 2900, 2200, 5200, 5000, 7100, 7400, 8700, 3100]
+      }, sample.width, sample.height);
+    }
+    previewColor = color;
+    root.style.setProperty('--pen', color);
+    q('.d-brushes').classList.toggle('dark-ink', color === '#16161a');
   }
   q('.d-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
-  q('.d-pen').addEventListener('click', (e) => {
+  q('.d-tools').addEventListener('click', (e) => {
     const c = e.target.closest('.d-color');
     const s = e.target.closest('.d-size');
     const br = e.target.closest('.d-brush');
+    if (!c && !s && !br) return;
     if (c) pen.c = PEN_COLORS[Number(c.dataset.i)];
     if (s) pen.w = Number(s.dataset.i);
     if (br) pen.b = br.dataset.b;
@@ -470,6 +532,8 @@ export function createDecorator(opts) {
     else send('sticker', wire(it));
   }
   function doUndo() {
+    if (done) return;
+    finishGesture();
     const op = undo.pop();
     if (!op) { opts.toast && opts.toast('되돌릴 게 없어요'); return; }
     if (op.type === 'add') {
@@ -480,16 +544,18 @@ export function createDecorator(opts) {
       const it = items.get(op.id);
       if (it) { Object.assign(it, op.prev); send('sticker', wire(it)); }
     } else if (op.type === 'del') {
-      items.set(op.item.id, op.item);
+      addLocal(op.item);
       resend(op.item);
     } else if (op.type === 'clear') {
-      for (const it of op.items) { items.set(it.id, it); resend(it); }
+      for (const it of op.items) { addLocal(it); resend(it); }
     }
     try { opts.haptics && opts.haptics.tick(); } catch (e) {}
     tick();
   }
-  let clearArm = 0;
+  let clearArm = -Infinity;
   function doClear() {
+    if (done) return;
+    finishGesture();
     const sh = sheet();
     if (!sh) return;
     const mine = itemsOf(sh.id).filter((it) => it.slot === slot());
@@ -502,7 +568,7 @@ export function createDecorator(opts) {
       setTimeout(() => { btn.textContent = '내 것 지우기'; btn.classList.remove('arm'); }, 2200);
       return;
     }
-    clearArm = 0;
+    clearArm = -Infinity;
     btn.textContent = '내 것 지우기';
     btn.classList.remove('arm');
     for (const it of mine) items.delete(it.id);
@@ -517,13 +583,14 @@ export function createDecorator(opts) {
   q('.d-more').addEventListener('click', () => setDone(false, true));
 
   function setDone(on, user) {
+    if (on) { finishGesture(); select(null); }
     done = Boolean(on);
     if (user) {
       send('msg', { type: 'done', on: done });
       try { opts.haptics && (done ? opts.haptics.success() : opts.haptics.tick()); } catch (e) {}
       opts.onDone && opts.onDone(done);
     }
-    if (done) { flushStroke(true); stroke = null; select(null); }
+    q('.d-tools').inert = done;
     q('.d-cover').classList.toggle('hidden', !done);
     q('.d-fin').classList.toggle('on', done);
     paintWait();
@@ -552,6 +619,7 @@ export function createDecorator(opts) {
 
   // ---------- 밖에서 부르는 것 ----------
   function loadSheets(list, sess) {
+    const sameSession = session === Number(sess) && sheets.length > 0;
     session = Number(sess) || session;
     const prevCur = curId;
     sheets = (list || []).map((s) => {
@@ -564,7 +632,7 @@ export function createDecorator(opts) {
     const mine = sheets.find((s) => s.owner === slot());
     curId = sheets.some((s) => s.id === prevCur) ? prevCur : mine ? mine.id : sheets[0] ? sheets[0].id : null;
     const sh = sheet();
-    zoom = sh && sh.kind === 'strip' ? 0 : 'all';
+    if (!sameSession || curId !== prevCur) zoom = sh && sh.kind === 'strip' ? 0 : 'all';
     paintTabs();
     paintZoom();
     retarget(false);
@@ -572,7 +640,14 @@ export function createDecorator(opts) {
   function applyOps(ops) {
     const me = slot();
     for (const op of ops || []) {
-      if (!op || Number(op.slot) === me) continue;
+      if (!op) continue;
+      if (Number(op.slot) === me) {
+        if ((op.t === 'draw' || op.t === 'stk') && pendingAdds.delete(op.id)) {
+          const local = items.get(op.id);
+          if (local) { items.delete(op.id); items.set(op.id, local); }
+        }
+        continue;
+      }
       if (op.t === 'draw') {
         let it = items.get(op.id);
         if (!it) { it = { t: 'draw', id: op.id, sh: Number(op.sh), slot: Number(op.slot), c: op.c, w: op.w, b: op.b, p: [] }; items.set(it.id, it); }
@@ -591,27 +666,32 @@ export function createDecorator(opts) {
     tick();
   }
   function sync(all) {
+    // 재연결 시 도착한 스냅샷이 방금 그린 선 또는 이동 중인 스티커를 덮어쓰지 않게 한다.
+    const active = stroke?.it || (gest && items.get(gest.id));
     items.clear();
+    pendingAdds.clear();
     undo.length = 0;
     const me = slot();
     for (const it of all || []) {
-      const c = { ...it, p: it.p ? it.p.slice() : undefined };
+      const c = it.id === active?.id ? active : { ...it, p: it.p ? it.p.slice() : undefined };
       items.set(c.id, c);
-      if (c.slot === me) {
-        undo.push({ type: 'add', id: c.id });
-        const n = Number(String(c.id).split('-').pop());
-        if (Number.isFinite(n) && n > idN) idN = n;
-      }
+      if (c.slot === me && c !== stroke?.it) undo.push({ type: 'add', id: c.id });
     }
+    if (active && !items.has(active.id)) addLocal(active);
+    if (sel && !items.has(sel)) select(null);
     tick();
   }
   function reset() {
     items.clear();
+    pendingAdds.clear();
+    clearArm = -Infinity;
     undo.length = 0;
     sheets = [];
     curId = null;
     sel = null;
     stroke = null;
+    ptrs.clear();
+    gest = null;
     drew = false;
     setDone(false, false);
     setTool('pen');
@@ -624,7 +704,7 @@ export function createDecorator(opts) {
     paintPen();
     requestAnimationFrame(() => { resize(); loop(); });
   }
-  function hide() { visible = false; }
+  function hide() { finishGesture(); visible = false; }
 
   setTool('pen');
   paintPen();

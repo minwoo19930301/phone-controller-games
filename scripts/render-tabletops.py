@@ -139,20 +139,3 @@ for i,m in enumerate([rose,lemon,blue,mint]):pencil(5.94+i*.37,1.14+rand.uniform
 pencil(.12,-.56,1.56,rose)
 pencil(2.45,-2.84,-.28,lemon)
 render('draw')
-for o in list(set(s.objects)-before):b.data.objects.remove(o,do_unlink=True)
-box((-.68,0,.011),(13.8,14,.04),indigo,.01,-.11)
-for i,(x,y,a,m) in enumerate([(1.25,2.38,.26,mint),(2.43,1.34,-.16,lemon),(2.06,-2.33,.22,rose),(5.97,3.55,-.28,white),(6.88,-3.55,-.23,lemon)]):
-    pa=group(x,y,.05+i*.073,a)
-    for j in range(4):box((0,0,j*.015),(1.88,2.02,.014),m,.006,j*.005,pa)
-    label(pa,0,.04,.055,'?',1.94,ink)
-    label(pa,-.73,.8,.055,'0'+str(i+1),.15,ink)
-    label(pa,.73,-.8,.055,'0'+str(i+1),.15,ink)
-for x,y,a in [(3.72,3.69,.39),(.44,1.04,-.33),(3.55,-1.1,-.27)]:
-    g=group(x,y,.366,a)
-    box((0,0,0),(.65,)*3,white,.098,parent=g)
-    for j in [-1,0,1]:
-        cyl((j*.17,j*.17,.324),.052,.009,ink,g)
-    for j in [-1,1]:
-        cyl((.324,j*.147,-j*.147),.052,.009,ink,g,48,pi/2)
-pencil(2.57,-3.95,.22,lemon)
-render('forehead')

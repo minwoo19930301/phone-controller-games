@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { C, PIN_SPOTS } from './physics.mjs';
-import { holeGeometry, holeMaterial, holeMatrix, HOLES, capGeometry, capMaterial, makeFoulSensor, makeCurtain, canvasTexture } from './props.js';
+import { holeGeometry, capGeometry, capMaterial, makeFoulSensor, makeCurtain, canvasTexture } from './props.js';
+import { gripRotation, gripHoles } from './hands.js';
 
 export const PIN_H = 0.381;
 export const LANE_LEN = C.PIT_Y; // 파울 라인에서 데크 끝까지
@@ -115,23 +116,72 @@ export function makePin() {
 }
 
 // ---------- 공 ----------
-export function ballTexture(color) {
-  const base = new THREE.Color(color);
-  const hsl = {}; base.getHSL(hsl);
-  const dark = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s + 0.1), hsl.l * 0.45);
-  const light = new THREE.Color().setHSL((hsl.h + 0.05) % 1, hsl.s, Math.min(0.85, hsl.l * 1.35 + 0.1));
-  return canvasTex(512, 256, (g, w, h) => {
-    g.fillStyle = `#${dark.getHexString()}`; g.fillRect(0, 0, w, h);
-    const r = (() => { let a = base.getHex(); return () => { a = (a * 1103515245 + 12345) >>> 0; return a / 4294967296; }; })();
-    for (let k = 0; k < 26; k++) {
-      const y0 = r() * h, amp = 12 + r() * 40, ph = r() * TAU, wd = 6 + r() * 26;
-      g.strokeStyle = k % 3 === 0 ? `#${light.getHexString()}` : `#${base.getHexString()}`;
-      g.globalAlpha = 0.28 + r() * 0.4; g.lineWidth = wd;
-      g.beginPath();
-      for (let x = 0; x <= w; x += 8) { const y = y0 + Math.sin(x / w * TAU * (1 + (k % 3)) + ph) * amp; if (x === 0) g.moveTo(x, y); else g.lineTo(x, y); }
-      g.stroke();
+// 구 표면의 3차원 좌표로 수지의 소용돌이를 만든다. 색이 바뀌어도 결은 한 번만 계산한다.
+const TEX_W = 1024, TEX_H = 512;
+let resin = null;
+function makeResin() {
+  const values = new Float32Array(TEX_W * TEX_H * 2);
+  const random = venueRand(935);
+  const grid = Float32Array.from({ length: 32 ** 3 }, () => random());
+  const blend = (a, b, t) => a + (b - a) * t;
+  function noise(x, y, z) {
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+    x -= i; y -= j; z -= k;
+    x *= x * (3 - 2 * x); y *= y * (3 - 2 * y); z *= z * (3 - 2 * z);
+    const a = i & 31, b = (i + 1) & 31, c = (j & 31) * 32, d = ((j + 1) & 31) * 32;
+    const u = (k & 31) * 1024, v = ((k + 1) & 31) * 1024;
+    return blend(
+      blend(blend(grid[u+c+a], grid[u+c+b], x), blend(grid[u+d+a], grid[u+d+b], x), y),
+      blend(blend(grid[v+c+a], grid[v+c+b], x), blend(grid[v+d+a], grid[v+d+b], x), y), z);
+  }
+  for (let row = 0; row < TEX_H; row++) {
+    const theta = Math.PI * row / TEX_H;
+    const r = Math.sin(theta), y = Math.cos(theta);
+    for (let col = 0; col < TEX_W; col++) {
+      const phi = TAU * col / TEX_W, x = -Math.cos(phi) * r, z = Math.sin(phi) * r;
+      const s = 4 * noise(2*x, 2*y, 2*z) + 0.7 * noise(6*x, 6*y, 6*z);
+      const w = 2.8 * noise(1.7*x + s, 2*y - 0.35*s, z - 1);
+      const f = 4 * y + 2 * x + s + w + 0.15 * noise(12*x, 12*y, 12*z);
+      const shimmer = Math.sin(37 * f + 4 * w);
+      const vein = Math.sin(5 * f + 0.32 * shimmer);
+      const dust = random();
+      const idx = (row * TEX_W + col) * 2;
+      values[idx] = 0.52 + 0.35 * Math.sin(2.7 * f) + 0.12 * vein + 0.04 * shimmer + 0.055 * dust;
+      values[idx + 1] = 0.32 * (0.5 + 0.5 * vein) ** 13 + (dust > 0.991 ? 0.65 : 0);
     }
-    g.globalAlpha = 1;
+  }
+  return values;
+}
+
+export function ballTexture(color) {
+  if (!resin) resin = makeResin();
+  const tint = new THREE.Color(color).convertLinearToSRGB().toArray();
+  return canvasTex(TEX_W, TEX_H, (g, w, h) => {
+    const img = g.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      const tone = resin[i * 2], pearl = resin[i * 2 + 1];
+      for (let c = 0; c < 3; c++) {
+        img.data[4*i + c] = (8 + 5*c) + tint[c] * (37 + 195 * tone) + 140 * pearl;
+      }
+      img.data[4*i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    // 금박으로 누른 궤도와 별 로고
+    g.save();
+    g.translate(w * 0.172, h * 0.47); g.rotate(-0.3);
+    g.strokeStyle = '#ffdf9f'; g.fillStyle = '#fff0c6';
+    g.lineWidth = 2.6;
+    g.beginPath(); g.ellipse(0, 0, 41, 11, 0, 0, TAU); g.stroke();
+    g.beginPath(); g.arc(0, 0, 25, 0.32, 2.82); g.stroke();
+    g.beginPath(); g.arc(0, 0, 25, 3.5, 5.96); g.stroke();
+    g.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, radius = k % 2 === 0 ? 20 : 6;
+      g.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
+    }
+    g.closePath(); g.fill();
+    g.beginPath(); g.arc(24, -19, 3, 0, TAU); g.fill();
+    g.restore();
   });
 }
 export function makeBall(color = '#ff5a5f') {
@@ -139,14 +189,19 @@ export function makeBall(color = '#ff5a5f') {
   const roll = new THREE.Group(); // 굴러가는 회전(구멍도 같이 돎)
   g.add(roll);
   const mat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: ballTexture(color), roughness: 0.16, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.3 });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(C.BALL_R, 56, 36), mat);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(C.BALL_R, 96, 64), mat);
   mesh.castShadow = true; mesh.receiveShadow = true;
   roll.add(mesh);
   // 구멍 셋(엄지 하나·손가락 둘): 깊이 있는 지공 구멍(안쪽 어둠 + 둥근 턱)
   const holes = new THREE.Group();
-  for (const [r, th, ph] of HOLES) {
-    const d = new THREE.Mesh(holeGeometry(), holeMaterial());
-    holeMatrix(C.BALL_R, r, th, ph).decompose(d.position, d.quaternion, d.scale);
+  const inset = new THREE.MeshStandardMaterial({ vertexColors: true, color: '#514451', roughness: 0.75 });
+  holes.rotation.copy(gripRotation);
+  for (const { radius, axis } of gripHoles) {
+    const d = new THREE.Mesh(holeGeometry(), inset);
+    const dir = axis.clone().normalize();
+    d.position.copy(dir).multiplyScalar(C.BALL_R + 0.0001);
+    d.scale.setScalar(radius);
+    d.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     holes.add(d);
   }
   roll.add(holes);
@@ -156,6 +211,7 @@ export function makeBall(color = '#ff5a5f') {
 export function setBallColor(ball, color) {
   if (ball.userData.color === color) return;
   ball.userData.color = color;
+  ball.userData.mat.map.dispose();
   ball.userData.mat.map = ballTexture(color);
   ball.userData.mat.needsUpdate = true;
 }

@@ -1,0 +1,52 @@
+/* 편집기에서는 굵기와 도구를 같은 줄에 놓아 사진을 가리지 않는다. */
+#vDeco .d-tool-row { display: flex; align-items: center; gap: 8px; }
+#vDeco .d-seg { flex: 1; min-width: 0; }
+#vDeco .d-seg button { padding-inline: 2px; }
+#vDeco .d-opts { gap: 4px; }
+#vDeco .d-size { width: clamp(36px, 11vw, 46px); height: 40px; }
+#vDeco .d-size i { box-shadow: 0 0 0 1px #fff4; }
+#vDeco .d-brushes {
+  display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 4px;
+}
+#vDeco .d-brush {
+  min-width: 0; min-height: 48px; padding: 3px 0; display: flex; flex-direction: column;
+  justify-content: center; align-items: center; gap: 2px; font-size: clamp(10px, 2.8vw, 13px);
+  line-height: 1.15; letter-spacing: -.025em; overflow-wrap: anywhere; text-shadow: none;
+}
+#vDeco .d-brush canvas { display: block; width: 100%; max-width: 55px; height: 19px; }
+#vDeco .dark-ink canvas { background: #fff9; border-radius: 5px; }
+#vDeco .d-brush.on {
+  border-color: var(--c); color: var(--fg); background: color-mix(in srgb, var(--c) 18%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--c);
+}
+#vDeco .d-brush:active { transform: scale(.95); }
+#vDeco .d-colors { padding: 3px 5px; }
+#vDeco .d-color { width: min(10%, 36px); height: auto; aspect-ratio: 1; padding: 0; }
+#vDeco .d-stk { grid-template-rows: repeat(2, 48px); }
+#vDeco .d-st { height: 48px; }
+#vDeco :is(.d-tabs,.d-stk) { touch-action: pan-x; }
+#vDeco .d-tabs[hidden] { display: none; }
+body:has(#vDeco.on) header { padding-right: 44px; }
+body:has(#vDeco.on) #pcg-sound { top: calc(env(safe-area-inset-top) + 7px) !important; bottom: auto !important; }
+@media (max-height: 630px), (max-width: 360px) {
+  #vDeco, #vDeco .d-tools, #vDeco .d-pen { gap: 5px; }
+  #vDeco .d-brushes { gap: 2px; }
+  #vDeco .d-seg button, #vDeco .d-acts button { font-size: 13px; padding-block: 10px; }
+  #vDeco .d-brush { font-size: 10px; min-height: 43px; }
+  #vDeco .d-size { width: 34px; height: 37px; }
+  #vDeco .d-cover-in { padding: 8px; gap: 4px; }
+  #vDeco .d-cover-in > b { font-size: 21px; }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  #vDeco.on {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .9fr);
+    grid-template-rows: auto minmax(0,1fr); gap: 6px 12px;
+  }
+  #vDeco .d-box { grid-area: 1 / 1 / -1 / 2; }
+  #vDeco .d-top { grid-column: 2; min-width: 0; gap: 3px; }
+  #vDeco .d-tools { grid-column: 2; justify-content: safe center; overflow-y: auto; touch-action: pan-y; }
+  #vDeco .d-tools > * { flex: none; }
+  #vDeco .d-zoom button { padding: 7px 0; }
+  #vDeco .d-timer { padding: 4px 9px; }
+  #vDeco .d-sel button { min-width: 38px; padding: 0 7px; }
+}

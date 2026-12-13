@@ -1,10 +1,10 @@
-// 동네 축구 큰 화면: 새벽별 대 노을, 5 대 5. 폰은 최대 10대, 모자란 자리는 CPU 가 채웁니다.
+// 동네 축구 큰 화면: 새벽별 대 노을, 6 대 6. 폰은 최대 12대, 모자란 자리는 CPU 가 채웁니다.
 // 경기 계산(공 물리·선수·CPU·골·아웃·시계)은 sim.mjs, 팀 나누기는 teams.mjs, 3D 는 scene.js, 소리는 sfx.js 가 맡고
 // 이 파일은 소켓·대기실·경기 진행·HUD·골 연출(슬로모션 + 리플레이)·결과 화면을 잇습니다.
 //
 // 흐름: lobby(팀·포지션 고르기, 뒤에서 CPU 끼리 연습 경기) → 모두 준비(폰 start_game) → playing(intro 3초 → 전반 → 하프타임 → 후반 → 종료 휘슬) → over(결과) → 모두 다시 하기
-// 폰 → 화면 이벤트: move {x,y,s}(스틱, 볼라타일), stop, pass, charge(슛 단추 누름), shoot {power}(뗌), sprint {on}, pick {team,pos}
-// 시험용 주소 값: ?bots=N&autostart(폰 대신 CPU 가 조종하는 가짜 폰 N명), &fast=4(경기 빠르게), &minutes=0.5(경기 길이 분), &kb(키보드로 1P: WASD·J 패스·K 슛·Shift 대시), &seed=
+// 폰 → 화면 이벤트: move {x,y,s}(스틱, 볼라타일), stop, pass, tackle, slide, charge(슛 단추 누름), shoot {power}(뗌), sprint {on}, pick {team,pos}
+// 시험용 주소 값: ?bots=N&autostart(폰 대신 CPU 가 조종하는 가짜 폰 N명), &fast=4(경기 빠르게), &minutes=0.5(경기 길이 분), &kb(키보드로 1P: WASD·J 패스·K 슛·L 태클·I 슬라이딩·Shift 대시), &seed=
 import { createScene, TEAMS } from './scene.js';
 import { Match, DIFF, GOAL_SEC, PITCH } from './sim.mjs';
 import { planMatch, MAX_PLAYERS, ROLES } from './teams.mjs';
@@ -35,7 +35,7 @@ const REPLAY_RATE = 0.85;
 const CHARGE_FULL = 0.85; // 슛 단추를 이만큼(초) 누르면 최대 힘(폰도 같은 값)
 const INPUT_STALE_MS = 450;
 const ROLE_TEXT = { GK: 'GK', DF: 'DF', MF: 'MF', FW: 'FW' };
-const SLOT_COLOR = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
+const SLOT_COLOR = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa', 11: '#88a5ff', 12: '#ff965f' };
 const DIFF_LABEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const headcount = (n, cpu) => (cpu ? T('{n}명 + CPU {c}', { n, c: cpu }) : T('{n}명', { n }));
 
@@ -94,7 +94,7 @@ socket.on('start_game', () => startGame());
 socket.on('pick', (d) => onPick(d));
 socket.on('move', (d) => onMove(d));
 socket.on('stop', (d) => onStop(d));
-socket.on('pass', (d) => onPass(d));
+for (const kind of ['pass', 'tackle', 'slide']) socket.on(kind, (d) => onAction(kind, d));
 socket.on('charge', (d) => onCharge(d));
 socket.on('shoot', (d) => onShoot(d));
 socket.on('sprint', (d) => onSprint(d));
@@ -175,7 +175,7 @@ function syncRoster() {
     P.kb = false;
     P.connected = true;
     P.calibrated = true;
-    if (P.pos === 'auto' && !P.botPicked) { P.botPicked = true; P.pos = ['auto', 'FW', 'DF', 'MF', 'GK'][s % 5]; }
+    if (P.pos === 'auto' && !P.botPicked) { P.botPicked = true; P.pos = ['auto', 'FW', 'DF', 'MF'][s % 4]; }
     seen.add(s);
   }
   for (const P of roster.values()) if (!seen.has(P.slot)) { P.present = false; P.connected = false; P.bot = false; }
@@ -356,10 +356,15 @@ function onSprint(d) {
   o.s = Boolean(d && d.on);
   inputs.set(slot, o);
 }
-function onPass(d) {
+function onAction(kind, d) {
   const st = seatFor(d);
   if (!st || !match || game.stage !== 'play' || celeb) return;
-  match.act(st.id, 'pass');
+  // A tap can arrive before the volatile stick update. Use the direction
+  // sampled at the tap without letting a lost movement packet cause drift.
+  if (Number.isFinite(d.x) && Number.isFinite(d.y)) {
+    match.setInput(st.id, { mx: clamp(d.x, -1, 1), mz: clamp(d.y, -1, 1), sprint: !!inputs.get(Number(d.slot))?.s });
+  }
+  match.act(st.id, kind);
 }
 function onCharge(d) {
   const slot = Number(d && d.slot);
@@ -378,7 +383,9 @@ if (KB) {
   addEventListener('keydown', (e) => {
     if (e.repeat) { return; }
     keys.add(e.code);
-    if (e.code === 'KeyJ') onPass({ slot: 1 });
+    if (e.code === 'KeyJ') onAction('pass', { slot: 1 });
+    if (e.code === 'KeyL') onAction('tackle', { slot: 1 });
+    if (e.code === 'KeyI') onAction('slide', { slot: 1 });
     if (e.code === 'KeyK') onCharge({ slot: 1 });
   });
   addEventListener('keyup', (e) => {
@@ -408,7 +415,7 @@ function snapOf(m) {
     players: m.players.map((p) => {
       let charge = 0;
       if (p.slot != null && charging.has(p.slot)) charge = clamp((now - charging.get(p.slot)) / 1000 / CHARGE_FULL, 0, 1);
-      return { x: p.x, z: p.z, vx: p.vx, vz: p.vz, face: p.face, kickT: p.kickT, cele: p.cele, dive: p.dive, diveDir: p.diveDir, charge, hasBall: b.holder === p.id };
+      return { x: p.x, z: p.z, vx: p.vx, vz: p.vz, face: p.face, kickT: p.kickT, slide: p.slide, tackle: p.tackle, receiving: b.passTo === p.id, cele: p.cele, dive: p.dive, diveDir: p.diveDir, charge, hasBall: b.holder === p.id };
     })
   };
 }
@@ -431,7 +438,7 @@ function applyInputs(m) {
     if (p.away) continue;
     const raw = inputs.get(slot);
     const fresh = raw && now - raw.at < INPUT_STALE_MS;
-    m.setInput(st.id, fresh ? { mx: raw.x, mz: raw.y, sprint: raw.s } : { mx: 0, mz: 0, sprint: Boolean(raw && raw.s && false) });
+    m.setInput(st.id, fresh ? { mx: raw.x, mz: raw.y, sprint: raw.s } : { mx: 0, mz: 0, sprint: false });
   }
 }
 function runSteps(m, dt, rate, live) {
@@ -475,11 +482,17 @@ function handleEvents(m, evs) {
       }
       case 'bounce': sfx.bounce(e.v); break;
       case 'post': sfx.post(); sfx.ooh(); view.shake(0.4); break;
+      case 'receive':
+      case 'challenge': {
+        const player = m.players[e.id];
+        if (player?.slot != null && !player.away) sendHaptic(socket, player.slot, e.type === 'receive' ? 'good' : 'tick', .55);
+        break;
+      }
       case 'tackle': {
         sfx.tackle();
         const a = m.players[e.id], b2 = m.players[e.from];
         if (a.slot != null && !a.away) sendHaptic(socket, a.slot, 'hit', 0.8);
-        if (b2.slot != null && !b2.away) sendHaptic(socket, b2.slot, 'clash', 0.8);
+        if (b2?.slot != null && !b2.away) sendHaptic(socket, b2.slot, 'clash', 0.8);
         break;
       }
       case 'save': sfx.save(); sfx.ooh(); break;
@@ -580,12 +593,12 @@ function showResults() {
   const goalsBy = (p) => p.hits.goals;
   const best = (key) => { let bp = null; for (const p of humans) if (p.hits[key] > 0 && (!bp || p.hits[key] > bp.hits[key])) bp = p; return bp; };
   const cards = [];
-  const gk = best('goals'), pk = best('passes'), tk = best('tackles');
+  const gk = best('goals'), pk = best('completed'), tk = best('tackles');
   const card = (label, p, val, unit) => p ? `<div class="ov-card" style="--pc:${roster.get(p.slot).color}"><small>${T(label)}</small><b>${p.slot}P</b><span>${T(unit, { n: val })}</span></div>` : '';
-  cards.push(card('득점왕', gk, gk && gk.hits.goals, '{n}골'), card('패스왕', pk, pk && pk.hits.passes, '패스 {n}번'), card('태클왕', tk, tk && tk.hits.tackles, '태클 {n}번'));
+  cards.push(card('득점왕', gk, gk && gk.hits.goals, '{n}골'), card('패스왕', pk, pk && pk.hits.completed, '패스 {n}번'), card('태클왕', tk, tk && tk.hits.tackles, '태클 {n}번'));
   $('ovCards').innerHTML = cards.join('');
   const head = ['', '포지션', '골', '슛', '패스', '태클'].map((h) => `<th>${h ? T(h) : ''}</th>`).join('');
-  const rows = humans.map((p) => `<tr${p === gk ? ' class="mvp"' : ''}><td><span class="tn" style="--pc:${roster.get(p.slot).color}">${p.slot}P</span><i class="tt" style="background:${TEAMS[p.team].color}"></i></td><td>${ROLE_TEXT[p.role]}</td><td>${goalsBy(p)}</td><td>${p.hits.shots}</td><td>${p.hits.passes}</td><td>${p.hits.tackles}</td></tr>`).join('');
+  const rows = humans.map((p) => `<tr${p === gk ? ' class="mvp"' : ''}><td><span class="tn" style="--pc:${roster.get(p.slot).color}">${p.slot}P</span><i class="tt" style="background:${TEAMS[p.team].color}"></i></td><td>${ROLE_TEXT[p.role]}</td><td>${goalsBy(p)}</td><td>${p.hits.shots}</td><td>${p.hits.completed}</td><td>${p.hits.tackles}</td></tr>`).join('');
   $('ovTable').innerHTML = humans.length ? `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>` : '';
   $('ovTable').style.display = humans.length ? '' : 'none';
   // 끝 장면: 이긴 팀은 앞줄에서 환호, 진 팀은 뒷줄에 서 있음
@@ -603,7 +616,7 @@ function showResults() {
     const P = roster.get(p.slot);
     if (!P || P.bot) continue;
     const mine = p.team === win ? 'win' : win < 0 ? 'draw' : 'lose';
-    send('result', { text: mine === 'win' ? '우리 팀 승리!' : mine === 'draw' ? '무승부' : '아쉬워요', win: mine === 'win', draw: mine === 'draw', score: [a, b], goals: p.hits.goals, shots: p.hits.shots, passes: p.hits.passes, tackles: p.hits.tackles }, p.slot);
+    send('result', { text: mine === 'win' ? '우리 팀 승리!' : mine === 'draw' ? '무승부' : '아쉬워요', win: mine === 'win', draw: mine === 'draw', score: [a, b], goals: p.hits.goals, shots: p.hits.shots, passes: p.hits.completed, tackles: p.hits.tackles }, p.slot);
     sendHaptic(socket, p.slot, mine === 'win' ? 'perfect' : 'good', 1);
   }
   settings.lock(false);
@@ -657,17 +670,22 @@ function buildState() {
   st.sim = m.phase;
   st.attack = [m.dir[0], m.dir[1]];
   st.seats = {};
-  for (const [slot, s] of seatOf) st.seats[slot] = s;
+  st.ballTeam = m.holder?.team ?? null;
+  for (const [slot, s] of seatOf) {
+    const p = m.players[s.id];
+    st.seats[slot] = { ...s, hasBall: m.ball.holder === s.id, completed: p.hits.completed,
+      tackleCd: +p.tackleCd.toFixed(2), slideCd: +p.slideCd.toFixed(2) };
+  }
   return st;
 }
 function pushState(force) {
   const now = performance.now();
   clearTimeout(pushTimer);
-  if (!force && now - lastPush < 250) { pushTimer = setTimeout(() => pushState(true), 260); return; }
+  if (!force && now - lastPush < 150) { pushTimer = setTimeout(() => pushState(true), 150 - (now - lastPush)); return; }
   lastPush = now;
   send('game_state', buildState());
 }
-setInterval(() => { if (game.phase === 'playing') pushState(false); }, 1000);
+setInterval(() => { if (game.phase === 'playing') pushState(false); }, 200);
 // 경기장 웅성거림 고리: 소리가 아직 안 풀렸거나 녹음이 덜 받아졌으면 다시 켜 봄
 setInterval(() => { sfx.crowdEnsure(game.phase === 'playing' ? 0.4 : 0.15); }, 1000);
 
@@ -761,7 +779,7 @@ window.__soccer = {
   get celeb() { return celeb; },
   startGame,
   backToLobby, showResults,
-  press(slot, k, power) { if (k === 'pass') onPass({ slot }); else if (k === 'shoot') onShoot({ slot, power }); },
+  press(slot, k, power) { if (['pass', 'tackle', 'slide'].includes(k)) onAction(k, { slot }); else if (k === 'shoot') onShoot({ slot, power }); },
   move(slot, x, y, s) { onMove({ slot, x, y, s }); },
   hudScore: () => [$('scA').textContent, $('scB').textContent]
 };

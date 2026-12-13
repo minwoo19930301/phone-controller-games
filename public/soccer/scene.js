@@ -1,5 +1,5 @@
 import { Structure, surface } from '/common/sport-venues.js';
-// 동네 축구 3D 장면: 잔디 경기장(줄무늬·선), 골대와 그물, 광고판, 관중석과 관중(공통 키트), 선수 10명(공통 사람 키트 mid 단계), 공, 중계 카메라.
+// 동네 축구 3D 장면: 잔디 경기장(줄무늬·선), 골대와 그물, 광고판, 관중석과 관중(공통 키트), 선수 12명(공통 사람 키트 mid 단계), 공, 중계 카메라.
 // 그림만 맡습니다. 경기 계산은 sim.mjs 가 하고, 이 파일은 frame(스냅샷) 을 받아 자리·자세를 그립니다.
 import * as THREE from 'three';
 import { makeHuman, makeCrowd } from '/common/human.js';
@@ -412,7 +412,7 @@ export function createScene(canvas, opts = {}) {
       bar.renderOrder = 21;
       bar.visible = false;
       scene.add(ring, tag, bar);
-      actors.push({ def: d, h, ring, tag, bar, mode: '', kickIk: false, last: { x: 0, z: 0 }, spd: 0, yaw: 0, tagKey: '' });
+      actors.push({ def: d, h, ring, tag, bar, stride: K(), kickIk: false, spd: 0, yaw: 0, tagKey: '' });
     }
     applyMarks();
   }
@@ -483,7 +483,33 @@ export function createScene(canvas, opts = {}) {
   const tmp = new THREE.Vector3();
   let netPulse = [0, 0];
   let crowdBump = 0;
-  const kickOffset = new THREE.Vector3();
+  // Use the character's current stride as a starting point. The slide
+  // extends the leading foot, folds the back leg and braces on the far arm.
+  const challengePose = (x, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
+  const slidePose = {
+    thighR: challengePose(-1.52, .04, -.12), shinR: challengePose(.12), footR: challengePose(-.18),
+    thighL: challengePose(-2.01, -.19, .38), shinL: challengePose(1.31), footL: challengePose(.35),
+    spine: challengePose(-.58, -.2, -.17), chest: challengePose(-.11, .18), head: challengePose(.38),
+    armL: challengePose(.6, 0, .89), armR: challengePose(-.78, .02, -.65)
+  };
+  const tacklePose = {
+    thighR: challengePose(-1.09, -.15, -.09), shinR: challengePose(.34),
+    thighL: challengePose(-.18), shinL: challengePose(.75), spine: challengePose(.36, .25, -.14),
+    armL: challengePose(-.8, 0, .68), armR: challengePose(.8, 0, -.66)
+  };
+  function challenge(actor, player) {
+    const slide = player.slide > 0;
+    const t = clamp(1 - (slide ? player.slide / .58 : player.tackle / .30), 0, 1);
+    const weight = THREE.MathUtils.smoothstep(t, 0, .22) * (1 - THREE.MathUtils.smoothstep(t, .63, 1));
+    const pose = slide ? slidePose : tacklePose;
+    const { bones, root } = actor.h;
+    for (const bone in pose) bones[bone].quaternion.slerp(pose[bone], weight);
+    root.position.y -= (slide ? .66 : .12) * weight;
+  }
+  const receiver = new THREE.Mesh(new THREE.RingGeometry(.95, 1.06, 48),
+    new THREE.MeshBasicMaterial({ color: 0xffffaa, side: THREE.DoubleSide, transparent: true, opacity: .92, depthWrite: false }));
+  receiver.rotation.x = -Math.PI / 2;
+  scene.add(receiver);
   function render(frame, dt, ctx = {}) {
     const b = frame.ball;
     ballMesh.position.set(b.x, Math.max(BALL_VIS, b.y + (BALL_VIS - R)), b.z);
@@ -493,6 +519,7 @@ export function createScene(canvas, opts = {}) {
     const hgt = Math.max(0, b.y - R);
     blob.scale.setScalar(clamp(1 - hgt * 0.12, 0.3, 1));
     blob.material.opacity = clamp(0.3 - hgt * 0.06, 0.06, 0.3);
+    receiver.visible = false;
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
       const p = frame.players[i];
@@ -511,7 +538,14 @@ export function createScene(canvas, opts = {}) {
       let mode = 'idle';
       let opts = {};
       if (ctx.celebrate && p.cele > 0) { mode = 'cheer'; }
-      else if (a.spd > 0.4) { mode = 'run'; opts = { speed: a.spd * 0.95 }; }
+      else if (a.spd > .4 && !p.slide) {
+        // Keep phase continuous. Multiplying the match clock by a changing
+        // speed makes the legs jump ahead every time dash is pressed.
+        mode = a.spd < 2.1 ? 'walk' : 'run';
+        const cadence = mode === 'walk' ? .7 + .21 * a.spd : 1.03 + .084 * a.spd;
+        a.stride = (a.stride + dt * Math.min(1.65, cadence)) % 1;
+        opts = { speed: a.spd, gaitPhase: a.stride };
+      }
       a.h.pose(mode, undefined, opts);
       // 킥: 오른 다리를 뒤로 당겼다가 앞으로 휘두름(뼈 두 개를 잠깐 덮어씀. IK 는 달리는 몸과 어긋나 쓰지 않음)
       const kicking = p.kickT > 0.02 && !ctx.celebrate;
@@ -532,6 +566,11 @@ export function createScene(canvas, opts = {}) {
         root.position.z += p.diveDir * f * 0.5;
       } else root.rotation.z = 0;
       a.h.update(dt);
+      if (!ctx.celebrate && (p.slide > 0 || p.tackle > 0)) challenge(a, p);
+      if (p.receiving) {
+        receiver.visible = true;
+        receiver.position.set(p.x, .055, p.z);
+      }
       const m = marks.get(a.def.id);
       if (m) {
         a.ring.position.set(p.x, 0.04, p.z);

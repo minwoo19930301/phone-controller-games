@@ -1,9 +1,5 @@
-// 볼링 컨트롤러. 폰이 볼링공입니다.
-// 손가락으로 레인 그림을 밀어 서는 자리(aim{x}, -1..1)를 고른 뒤, 폰을 휙 휘두르면
-// 속도가 정점을 지나는 순간 throw{speed(km/h), dir(도), spin(-1..1), quality(0..1)} 를 보냅니다.
-// - 휘두름 신호: 세 축 각속도의 크기 hypot(alpha,beta,gamma). 축 이름·잡는 방향에 상관없이 반응하고 뒤로 빼는 동작도 필요 없습니다.
-// - 쉬움·보통: 방향·훅은 큰 화면이 알아서 잡습니다(폰 방향은 쓰지 않음).
-// - 어려움: dir 은 놓는 순간의 방향(deviceorientation.alpha)과 정면 값의 차이, spin 은 앞스윙 동안 긴 축(beta)으로 비튼 각도의 합.
+// 볼링 컨트롤러. 터치로는 위치만 바꾸고 회전 센서로만 굴립니다.
+import { BowlingSwing } from '/bowling/swing.mjs';
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
@@ -17,24 +13,8 @@ const ROOM = (params.get('room') || '').toUpperCase();
 const DEBUG = params.has('debug');
 $('room').textContent = ROOM ? t('방 {code}', { code: ROOM }) : '';
 
-// ---------- 조정 값 (실폰 검증 전이라 바뀔 수 있습니다) ----------
-// 난이도별 휘두름 기준(도/초). start: 휘두름 시작, peak: 이 이상 올라가야 굴림, maxMs: 휘두름 최대 길이
-const SWING = {
-  easy: { start: 60, peak: 90, maxMs: 1500 },
-  normal: { start: 80, peak: 120, maxMs: 1200 },
-  hard: { start: 100, peak: 170, maxMs: 900 } // 예전 값 그대로(뒤로 빼기만 빠짐)
-};
-const MISS_HINT_MS = 1200; // '더 크게!' 안내 최소 간격
-const AIM_SNAP = 0.12; // 가운데 근처는 0 으로 붙여 줍니다
-const RELEASE_FRAC = 0.65; // 최고 각속도의 이 비율 아래로 내려오면 놓은 것(정점 직후)
-// 스윙을 잡는 기준부터 720도/초까지 연속으로 세기를 구분합니다.
-const FULL_DPS = 720;
-function swingSpeed(peak, threshold) {
-  const x = clamp((peak - threshold) / (FULL_DPS - threshold), 0, 1);
-  return 16 + 24 * x;
-}
-const TWIST_FULL_DEG = 70; // 이만큼 비틀면 훅 최대(1)
-const SPIN_SIGN = 1; // 비튼 방향 → 훅 방향이 반대로 느껴지면 -1
+const MISS_HINT_MS = 1200;
+const AIM_SNAP = 0.12;
 const DIR_SIGN = -1; // deviceorientation.alpha 는 왼쪽으로 돌릴수록 커집니다
 const STILL_DPS = 25, STILL_MS = 450; // 이 정도로 가만히 있으면 지금 방향을 정면으로 삼음
 const COOLDOWN_MS = 700;
@@ -131,61 +111,59 @@ function onOrientation(e) {
   gotOri = true;
   if (yawRef === null) yawRef = yawNow;
 }
-let sw = { st: 'idle', peak: 0, twist: 0, yawE: 0, n: 0, tFwd: 0 };
-let stillSince = 0, lastMotionT = 0;
-let rateDbg = 0;
-function resetSwing() { sw = { st: 'idle', peak: 0, twist: 0, yawE: 0, n: 0, tFwd: 0 }; }
-const swingActive = () => {
-  if (mode === 'tut') return true;
-  if (thrown) return false;
-  return state.phase === 'playing' && state.stage === 'aim' && myTurn && me && state.turn && state.turn.slot === me.slot;
-};
-// 휘두름이 모자랐을 때 알려 줍니다(조용히 버리지 않음)
-function missHint() {
+const sw = new BowlingSwing();
+let stillSince = 0, rateDbg = 0;
+let approachSent = 0, approachAt = 0;
+function reportApproach(progress) {
   const now = performance.now();
-  if (now - lastHintAt < MISS_HINT_MS) return;
-  lastHintAt = now;
-  $('readout').textContent = '더 크게!';
-  haptics.tick();
-}
-function onMotion(e) {
-  const rr = e.rotationRate;
-  if (!hasRotation(e) || document.hidden) return;
-  const t = e.timeStamp > 0 && Math.abs(performance.now() - e.timeStamp) < 1000 ? e.timeStamp : performance.now();
-  const dt = lastMotionT ? clamp((t - lastMotionT) / 1000, 0, 0.05) : 1 / 60;
-  lastMotionT = t;
-  const p = rr.alpha || 0;
-  const tw = rr.beta || 0; // 긴 축(손목 비틀기, 어려움에서만 훅에 씀)
-  const yr = rr.gamma || 0;
-  const m = Math.hypot(p, tw, yr); // 축 이름과 상관없는 휘두름 세기
-  rateDbg = m;
-  // 가만히 있으면 정면 갱신(어려움에서만 방향에 씀)
-  if (m < STILL_DPS * 1.5) {
-    if (!stillSince) stillSince = t;
-    if (t - stillSince > STILL_MS && sw.st === 'idle' && gotOri) yawRef = yawNow;
-  } else stillSince = 0;
-  if (!swingActive() || t - lastThrowAt < COOLDOWN_MS) { if (sw.st !== 'idle') resetSwing(); return; }
-  const C = SWING[level()] || SWING.easy;
-  if (sw.st === 'idle') {
-    if (m > C.start) sw = { st: 'fwd', peak: m, twist: 0, yawE: 0, n: 0, tFwd: t };
+  if (progress === approachSent) return;
+  if (progress && progress < 1 && now - approachAt < 40) return;
+  if (send('approach', { progress: +progress.toFixed(3) }, progress > 0 && progress < 1)) {
+    approachSent = progress;
+    approachAt = now;
   }
-  if (sw.st === 'fwd') {
-    sw.twist += tw * dt * SPIN_SIGN;
-    sw.yawE += Math.abs(yr); sw.n += 1;
-    if (m > sw.peak) sw.peak = m;
-    const enough = sw.peak >= C.peak;
-    const past = enough && m < sw.peak * RELEASE_FRAC; // 정점 직후
-    const timeout = t - sw.tFwd > C.maxMs;
-    const calm = !enough && m < C.start * 0.5; // 모자란 채로 잦아듦
-    if (past || (timeout && enough)) {
-      const hard = isHard();
-      const out = { speed: swingSpeed(sw.peak, C.peak), spin: hard ? clamp(sw.twist / TWIST_FULL_DEG, -1, 1) : 0, peak: sw.peak };
-      const yawRate = sw.n ? sw.yawE / sw.n : 0;
-      out.quality = hard ? clamp(1 - yawRate / Math.max(150, sw.peak * 0.6), 0, 1) : 0.9;
-      out.dir = hard && gotOri && yawRef !== null ? DIR_SIGN * wrap180(yawNow - yawRef) : 0;
-      resetSwing();
-      deliver(out);
-    } else if (calm || timeout) { resetSwing(); missHint(); }
+}
+function resetSwing() {
+  sw.reset();
+  reportApproach(0);
+}
+function showMotionCue() {
+  if (thrown) showSwingCue('굴렸어요!', '', 'idle');
+  else if (sw.st === 'fwd') showSwingCue('앞으로 쭉!', '빠르게 휘두를수록 공이 빨라져요', 'live');
+  else if (sw.arm) showSwingCue('이제 앞으로!', '빠르게 휘두를수록 공이 빨라져요', 'live');
+  else showSwingCue('팔을 뒤로 빼세요', '손목을 곧게 유지하면 직진해요. 마지막에 살짝 돌리면 훅이 걸려요.', 'back');
+}
+const swingActive = () => {
+  if (!socket.connected) return false;
+  if (mode === 'tut') return true;
+  return mode === 'play' && !thrown && state.phase === 'playing' && state.stage === 'aim' &&
+    myTurn && me && state.turn?.slot === me.slot;
+};
+function onMotion(e) {
+  if (!hasRotation(e) || document.hidden) return;
+  const rr = e.rotationRate;
+  const now = performance.now();
+  const stamp = e.timeStamp > 0 && Math.abs(now - e.timeStamp) < 1000 ? e.timeStamp : now;
+  rateDbg = Math.hypot(rr.alpha || 0, rr.beta || 0, rr.gamma || 0);
+  if (rateDbg < STILL_DPS) {
+    if (!stillSince) stillSince = stamp;
+    if (stamp - stillSince > STILL_MS && sw.st === 'idle' && gotOri) yawRef = yawNow;
+  } else stillSince = 0;
+  if (!swingActive() || now - lastThrowAt < COOLDOWN_MS) return;
+  const wasArmed = sw.arm, phase = sw.st;
+  const out = sw.update(rr, stamp, level());
+  if (mode === 'play') {
+    reportApproach(out?.release ? 1 : sw.progress);
+    if (sw.st !== phase || sw.arm !== wasArmed) showMotionCue();
+    if (sw.arm && !wasArmed) { $('readout').textContent = ''; haptics.tick(); }
+    if (out?.missed && now - lastHintAt > MISS_HINT_MS) {
+      lastHintAt = now;
+      $('readout').textContent = t('뒤로 뺐다가 앞으로 휘두르세요.');
+    }
+  }
+  if (out?.release) {
+    const yaw = isHard() && gotOri && yawRef !== null ? DIR_SIGN * wrap180(yawNow - yawRef) : 0;
+    deliver({ ...out.release, dir: Math.sign(yaw) * Math.max(0, Math.abs(yaw) - 2) });
   }
 }
 function r2(v) { return Math.round(v * 100) / 100; }
@@ -208,9 +186,9 @@ const tut = createTutorial({
   socket,
   title: '처음이라 연습해 봐요',
   steps: [
-    { id: 'swing', title: '휘둘러 굴리기', body: '앞으로 휙!', svg: 'swing', waitFor: 'swing', hint: '폰을 휙', okText: '좋아요!' }
+    { id: 'swing', title: '휘둘러 굴리기', body: '뒤로 뺐다가 앞으로 휘두르세요.', svg: 'swing', waitFor: 'swing', hint: '뒤로 뺐다가 앞으로!', okText: '좋아요!' }
   ],
-  onDone: () => { if (mode === 'tut') mode = 'idle'; render(); }
+  onDone: () => { resetSwing(); if (mode === 'tut') mode = 'idle'; render(); }
 });
 tut.link($('tutLink'), { before: () => { if (state.phase === 'playing' || !me) return false; mode = 'tut'; return true; } });
 
@@ -239,7 +217,7 @@ function showPlay() {
   } else if (tn && me && tn.slot === me.slot) {
     $('tTitle').textContent = mine ? '내 차례!' : '굴리는 중…';
     $('tSub').textContent = t('프레임 {f} / {n} · {b}번째 공', { f: tn.frame, n: state.frames, b: tn.ball });
-    if (mine) showSwingCue('휙 휘둘러요', '빠르게 휘두를수록 공이 빨라져요', 'live');
+    if (mine) showMotionCue();
     else showSwingCue('결과를 기다려요', '', 'idle');
   } else if (tn) {
     $('tTitle').textContent = t('{p} 차례', { p: `${tn.slot}P` });
@@ -288,13 +266,13 @@ function showWait() {
   if (phase === 'over') {
     if (lastResult) { $('waitT').textContent = lastResult.rank === 1 ? t('1위!') : t('{n}위', { n: lastResult.rank }); $('waitB').textContent = t('{score}점 · 스트라이크 {x} · 스페어 {s}', { score: lastResult.score, x: lastResult.strikes, s: lastResult.spares }); }
     else { $('waitT').textContent = '경기 끝'; $('waitB').textContent = ''; }
-    go.innerHTML = '다시 하기';
+    go.textContent = t('준비');
   } else {
     $('waitT').textContent = '대기실';
     $('waitB').textContent = '';
-    go.innerHTML = '준비';
+    go.textContent = t('준비');
   }
-  if (mineReady) { go.innerHTML = '준비 완료 ✓<small>다른 사람을 기다려요</small>'; go.disabled = true; go.classList.add('waiting', 'ready'); }
+  if (mineReady) { go.innerHTML = t('준비 완료 ✓') + '<small>' + t('큰 화면에서 시작해 주세요') + '</small>'; go.disabled = true; go.classList.add('waiting', 'ready'); }
   const box = $('waitChips'); box.textContent = '';
   for (const [k, v] of chips) { const c = el('span', 'chip'); c.append(k); const b = document.createElement('b'); b.textContent = v; c.append(b); box.append(c); }
   paintReadyRow();
@@ -321,7 +299,7 @@ function join() {
 }
 let noRoomTries = 0;
 socket.on('connect', () => { banner(''); socket.emit('join', { role: 'controller', room: ROOM, token }); });
-socket.on('disconnect', () => { if (me) banner('서버 연결이 끊겼어요. 다시 잇는 중…'); });
+socket.on('disconnect', () => { resetSwing(); if (me) banner('서버 연결이 끊겼어요. 다시 잇는 중…'); });
 socket.on('assigned', (p) => {
   if (!p || p.game !== 'bowling') { location.replace(`${PLAY_URL(p && p.game ? p.game : 'baseball')}?room=${encodeURIComponent((p && p.code) || ROOM)}`); return; }
   me = p; noRoomTries = 0;
@@ -350,7 +328,10 @@ socket.on('game_state', (s) => {
     lastResult = null; readyList = []; readyInfo = null;
     if (tut.isRunning()) { tut.cancel(); mode = 'idle'; }
   }
-  if (state.stage !== 'aim') thrown = false;
+  if (state.stage !== 'aim' || state.turn?.slot !== me?.slot || state.phase !== 'playing') {
+    thrown = false;
+    if (mode !== 'tut') resetSwing();
+  }
   if (!(state.turn && me && state.turn.slot === me.slot && state.stage === 'aim')) myTurn = null;
   else if (!myTurn) myTurn = state.turn;
   render();
@@ -402,8 +383,7 @@ async function connectMotion() {
 $('btnStart').addEventListener('click', connectMotion);
 $('btnGo').addEventListener('click', () => {
   keepAwake();
-  if (me && readyList.includes(me.slot) && state.phase !== 'playing') return;
-  if (!gotMotion) return;
+  if (mode !== 'wait' || !me || !gotMotion || state.phase === 'playing' || readyList.includes(me.slot)) return;
   if (gotOri) yawRef = yawNow; // 준비를 누를 때 정면을 자동으로 잡음
   if (send('start_game', {})) {
     haptics.tick();

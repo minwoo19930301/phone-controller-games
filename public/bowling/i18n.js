@@ -1,20 +1,27 @@
 // 볼링(큰 화면 + 폰) 번역 사전. 한국어 원문이 열쇠입니다. 공통 문구(난이도·설정·준비 현황·튜토리얼 엔진)는 /common/i18n-common.js 에 있습니다.
 // 공통 사전을 같은 모듈 묶음에서 먼저 불러와, 번역 모듈의 첫 번역(부팅)이 사전이 다 등록된 뒤에 돌게 합니다.
 import '/common/i18n-common.js';
-import { register } from '/common/i18n.js';
+import { register, lang } from '/common/i18n.js';
 
 // [원문, en, ja, zh]
 const ROWS = [
   // ----- 큰 화면: 대기실 -----
   ['볼링', 'Bowling', 'ボウリング', '保龄球'],
   ['1~6인 · 차례로 한 프레임씩', '1-6 players · one frame each, in turn', '1〜6人 · 順番に1フレームずつ', '1~6人 · 轮流打一局'],
-  ['폰을 휙 휘둘러 굴려요', 'Swing your phone to roll', 'スマホを振って投げよう', '挥动手机把球扔出去'],
+  ['폰을 잡고 팔을 뒤로 뺐다가 앞으로 휘두르세요.', 'Hold your phone firmly. Swing your arm back, then forward.', 'スマホをしっかり握り、腕を後ろに引いてから前に振ります。', '握紧手机，先向后摆臂，再向前挥。'],
+  ['손목을 곧게 유지하면 직진해요. 마지막에 살짝 돌리면 훅이 걸려요.', 'Keep your wrist straight for a straight roll. Twist gently at the end for a hook.', '手首をまっすぐにすると直球に。最後に少しひねるとフックがかかります。', '手腕保持平直可打出直球，最后轻转手腕可打出曲线球。'],
+  ['게임 시작', 'Start game', 'ゲーム開始', '开始游戏'],
+  ['다시 시작', 'Play again', 'もう一度', '再来一局'],
+  ['QR을 찍고 폰에서 준비해 주세요', 'Scan the QR code and tap Ready on your phone', 'QRコードを読み取り、スマホで準備を押してください', '请扫码并在手机上点准备'],
+  ['폰에서 다시 준비해 주세요', 'Tap Ready again on your phone', 'スマホでもう一度準備を押してください', '请在手机上再次点准备'],
+  ['준비 {a}/{b} · 모두 준비하면 시작할 수 있어요', 'Ready {a}/{b} · You can start when everyone is ready', '準備 {a}/{b} · 全員の準備ができたら開始できます', '准备 {a}/{b} · 全员准备好后即可开始'],
+  ['모두 준비됐어요', 'Everyone is ready', '全員準備OK', '全员已准备'],
   ['5 / 10프레임', '5 / 10 frames', '5 / 10フレーム', '5 / 10局'],
   ['화면을 한 번 눌러 소리 켜기', 'Click once to turn on sound', '画面を一度タップして音を出す', '点一下屏幕开启声音'],
   ['참가 QR', 'Join QR code', '参加用QR', '加入二维码'],
   ['방 코드', 'Room code', 'ルームコード', '房间码'],
   ['참가', 'Join', '参加', '加入'],
-  ['이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.', 'This http address turns off the phone motion sensor. Open the https address instead.', 'httpのアドレスではスマホのモーションセンサーが使えません。httpsのアドレスで開いてください。', '该网址是http，手机动作传感器无法使用。请改用https网址打开。'],
+  ['이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.', 'Open this room over HTTPS to enable phone motion.', 'スマホのモーションセンサーを使うにはHTTPSで開いてください。', '该网址是http，手机动作传感器无法使用。请改用https网址打开。'],
   ['비어 있음', 'Empty', '空き', '空位'],
   ['자리 잡음', 'In position', '位置OK', '已就位'],
   ['연결됨', 'Connected', '接続済み', '已连接'],
@@ -61,6 +68,13 @@ const ROWS = [
   ['{name} 우승!', '{name} wins!', '{name}の優勝！', '{name} 获胜！'],
   ['경기 결과', 'Final results', '試合結果', '比赛结果'],
   // ----- 폰 -----
+  ['뒤로 뺐다가 앞으로!', 'Swing back, then forward!', '後ろに引いて、前へ！', '先后摆，再前挥！'],
+  ['팔을 뒤로 빼세요', 'Swing your arm back', '腕を後ろに引いて', '手臂向后摆'],
+  ['이제 앞으로!', 'Now swing forward!', '今度は前へ！', '现在向前挥！'],
+  ['앞으로 쭉!', 'Follow through!', '前に振り抜いて！', '向前挥到底！'],
+  ['참가하기', 'Join', '参加する', '加入'],
+  ['큰 화면에서 시작해 주세요', 'Start the game on the big screen', '大画面で開始してください', '请在大屏幕上开始游戏'],
+  ['뒤로 뺐다가 앞으로 휘두르세요.', 'Swing back, then forward.', '後ろに引いてから前に振ってください。', '先向后摆，再向前挥。'],
   ['볼링 컨트롤러', 'Bowling controller', 'ボウリングコントローラー', '保龄球手柄'],
   ['방 {code}', 'Room {code}', 'ルーム {code}', '房间 {code}'],
   ['폰을 쥐고 휙 휘둘러 굴려요', 'Hold your phone and swing to roll', 'スマホを持って振って投げよう', '握住手机挥动出球'],
@@ -99,6 +113,7 @@ const ROWS = [
   ['경기 끝', 'Game over', '試合終了', '比赛结束'],
   ['다시 하기', 'Play again', 'もう一度', '再来一局'],
   ['준비', 'Ready', '準備', '准备'],
+  ['준비 완료', 'Ready', '準備OK', '已准备'],
   ['준비 완료 ✓', 'Ready ✓', '準備OK ✓', '已准备 ✓'],
   ['다른 사람을 기다려요', 'Waiting for the others', '他の人を待っています', '等待其他人'],
   ['준비 {a}/{b}', 'Ready {a}/{b}', '準備 {a}/{b}', '准备 {a}/{b}'],
@@ -140,3 +155,8 @@ const ROWS = [
 const dict = { en: {}, ja: {}, zh: {} };
 for (const [ko, en, ja, zh] of ROWS) { dict.en[ko] = en; dict.ja[ko] = ja; dict.zh[ko] = zh; }
 register(dict);
+
+// 준비 인원이 바뀔 때마다 사전에서 번역한 문구가 들어간다. 위젯이 두 번 번역하지 않도록 한다.
+if (dict[lang()] && typeof document !== 'undefined') {
+  document.querySelectorAll('.host-action').forEach((el) => el.classList.add('notranslate'));
+}

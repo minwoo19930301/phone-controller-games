@@ -14,7 +14,7 @@
 <script type="importmap">
 { "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
 </script>
-<script type="module" src="/common/i18n-common.js"></script>
+<script type="module" src="/bowling/i18n.js"></script>
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -47,9 +47,17 @@
   <div class="lobby">
     <div class="lobby-copy">
       <div class="eyebrow">1~6인 · 차례로 한 프레임씩</div>
-      <h1 class="wordmark">BOWL<br>NIGHT</h1>
-      <p class="lede">폰을 휙 휘둘러 굴려요</p>
+      <h1 class="wordmark">BOWL <span>NIGHT</span></h1>
+      <p class="lede"><strong>폰을 잡고 팔을 뒤로 뺐다가 앞으로 휘두르세요.</strong>
+        <span>손목을 곧게 유지하면 직진해요. 마지막에 살짝 돌리면 훅이 걸려요.</span></p>
       <div class="slots" id="slots"></div>
+      <div class="host-action">
+        <button type="button" class="host-button" id="hostStart" aria-describedby="hostHint" disabled>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4a1.5 1.5 0 0 1 2.3-1.27l12 8a1.5 1.5 0 0 1 0 2.54l-12 8A1.5 1.5 0 0 1 6 20z"/></svg>
+          <span>게임 시작</span>
+        </button>
+        <span id="hostHint" role="status">QR을 찍고 폰에서 준비해 주세요</span>
+      </div>
       <div class="setbox" id="setBox"></div>
       <div class="tutbox" id="tutBox"></div>
       <div class="hint"><kbd>D</kbd><span>난이도</span><span class="dot"></span><kbd>F</kbd><span>5 / 10프레임</span></div>
@@ -71,6 +79,13 @@
     <div class="eyebrow"><span id="overEyebrow">FINAL SCORE</span><i class="diff" id="diffOver" data-d="normal">보통</i></div>
     <h1 class="wordmark sm" id="overTitle">경기 결과</h1>
     <div class="podium" id="podium"></div>
+    <div class="host-action">
+      <button type="button" class="host-button" id="hostReplay" aria-describedby="hostReplayHint" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v6h6M3.5 9A9 9 0 1 1 4 16"/></svg>
+        <span>다시 시작</span>
+      </button>
+      <span id="hostReplayHint" role="status">폰에서 다시 준비해 주세요</span>
+    </div>
     <div class="over-foot">
       <div class="setbox" id="setBoxOver"></div>
       <div class="hint"><kbd>D</kbd><span>난이도</span></div>
@@ -85,7 +100,6 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common/ready.js"></script>
-<script type="module" src="/bowling/i18n.js"></script>
 <script type="module" src="game.js"></script>
 </body>
 </html>

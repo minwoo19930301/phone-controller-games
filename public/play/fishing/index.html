@@ -158,13 +158,6 @@
   .card.hold .n { color: var(--accent); }
   .card.hold .w { display: none; }
 
-  #flash { position: fixed; inset: 0; pointer-events: none; background: var(--c); opacity: 0; }
-  #flash.go { animation: flash .45s ease-out; }
-  #flash.bite { background: #ff3b3b; animation: biteFlash .18s 6 alternate; }
-  #flash.nib { background: #ffffff; animation: nibFlash .22s ease-out; }
-  @keyframes nibFlash { from { opacity: .22; } to { opacity: 0; } }
-  @keyframes flash { from { opacity: .7; } to { opacity: 0; } }
-  @keyframes biteFlash { from { opacity: 0; } to { opacity: .55; } }
   .debug { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 2px); font: 11px ui-monospace, monospace; color: rgba(255,255,255,.45);
     white-space: pre-wrap; pointer-events: none; }
 </style>
@@ -269,7 +262,6 @@
     <div class="sheet-links" id="sheetLinks"></div>
   </div>
 </div>
-<div id="flash"></div>
 <div class="debug" id="debug"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common/ready.js"></script>

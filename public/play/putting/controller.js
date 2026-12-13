@@ -9,7 +9,6 @@ import { levelOf, strokeDetect, STILL_DEG, STILL_MS, FALLBACK_MS, HINT_AFTER_MS 
 (() => {
   const $ = (id) => document.getElementById(id);
   const buzz = (pattern) => haptics.buzz(pattern, { noFlash: true, noTone: true });
-  haptics.mountToggle($('vWait'));
   const RD = Math.PI / 180;
   const params = new URLSearchParams(location.search);
   const ROOM = (params.get('room') || '').toUpperCase();

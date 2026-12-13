@@ -120,12 +120,14 @@
   .swing-cue { flex: 1; min-height: 105px; display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 8px; text-align: center; font-size: 28px; font-weight: 900; color: var(--dim); pointer-events: none; }
   .swing-cue small { font-size: 15px; font-weight: 600; color: var(--fg); }
+  .swing-cue.back { color: var(--c); }
+  .swing-cue.back::before { content: '↓'; font-size: 38px; line-height: 1; }
   .swing-cue.live { color: var(--c); background: radial-gradient(ellipse, color-mix(in srgb, var(--c) 15%, transparent), transparent 72%); }
   .swing-cue.live::before { content: '↑'; font-size: 38px; line-height: 1; animation: up 1s ease-in-out infinite alternate; }
   @keyframes up { to { transform: translateY(-8px); } }
   #vPlay, #vMsg, #vStart { overflow-y: auto; touch-action: pan-y; justify-content: safe center; }
   .readout2 { text-align: center; font-size: 15px; font-weight: 800; color: var(--fg); min-height: 22px; }
-  .mini { padding-right: 46px; display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+  .mini { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 8px; }
   .mini div { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.06); font-weight: 800; font-size: 15px; }
   .mini div.me { box-shadow: inset 0 0 0 1.5px var(--c); }
   .mini b { color: var(--fg); font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 20px; }
@@ -133,8 +135,28 @@
   #flash.go { animation: flash .4s ease-out; }
   @keyframes flash { from { opacity: .85; } to { opacity: 0; } }
   .pcgt .pcgt-card.gt-compact .pcgt-art { width: min(56vw, 210px, 24vh); }
+  header { padding-right: 45px; }
+  #pcg-sound { top: calc(env(safe-area-inset-top) + 10px); bottom: auto !important; }
+  #readyBar { position: static !important; transform: none !important; align-self: center; font-size: 12px !important; }
+  .wait { touch-action: pan-y; }
+  .note, .swing-cue small { max-width: 27em; text-wrap: balance; word-break: keep-all; }
+  .swing-cue { min-height: 155px; }
+  .lanebox { min-height: 92px; }
+  @media (max-height: 650px) {
+    .lanebox { height: 102px; }
+    .swing-cue { gap: 5px; font-size: 22px; min-height: 135px; }
+    .swing-cue small { font-size: 14px; }
+    .mini div { padding: 4px 8px; }
+    .mini b { font-size: 17px; }
+  }
   @media (orientation: landscape) and (max-height: 580px) {
-    .art { height: 22vh; }
+    .art { display: none; }
+    #vStart .primary { max-width: 340px; padding: 12px; }
+    #langBox { margin-top: 0 !important; }
+    .turnrow .t b { font-size: 18px; }
+    .pinmap { flex-shrink: 0; }
+    .big { font-size: 22px; }
+    .wait .go { min-height: 42px; position: sticky; bottom: 0; padding: 10px; }
     .center { gap: 8px; }
     #vPlay.on { display: grid; grid-template-columns: 44% 1fr; grid-template-rows: auto 1fr auto; gap: 4px 16px; }
     .turnrow { grid-column: 1; padding: 0; }
@@ -145,7 +167,6 @@
     .mini div { padding: 5px 8px; }
   }
 </style>
-<script type="module" src="/common/i18n-common.js"></script>
 </head>
 <body>
 <header>
@@ -160,9 +181,10 @@
       <rect x="40" y="70" width="40" height="76" rx="9" style="fill:#0b0f17;stroke:#fff"/>
       <path d="M60 60C60 30 78 14 100 12"/><path d="M92 6l10 6-8 9"/>
     </svg>
-    <h1>폰을 쥐고 휙 휘둘러 굴려요</h1>
+    <h1>뒤로 뺐다가 앞으로!</h1>
     <p>폰을 꽉 잡고 동작 센서를 허용해 주세요.</p>
-    <button class="primary" id="btnStart" style="margin-top:4px">시작하기</button>
+    <p class="note">손목을 곧게 유지하면 직진해요. 마지막에 살짝 돌리면 훅이 걸려요.</p>
+    <button class="primary" id="btnStart" style="margin-top:4px">참가하기</button>
     <div id="langBox" style="margin-top:14px"></div>
   </section>
   <section class="view center" id="vMsg"><h1 id="msgT"></h1><p id="msgB"></p><button class="ghost hidden" id="btnMsg" style="max-width:280px"></button></section>

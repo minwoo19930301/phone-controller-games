@@ -53,7 +53,7 @@ export function monitorElement(player) {
   player.muted = !enabled;
   player.addEventListener('volumechange', () => { if (!enabled && !player.muted) player.muted = true; });
 }
-// Use the game's existing output. Some phone controllers only have haptics.
+// Use the game's existing output.
 function acknowledge() {
   if (!enabled) return;
   const contexts = [...monitors.keys()];

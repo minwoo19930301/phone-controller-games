@@ -1,13 +1,14 @@
 // 네컷 사진관 폰: 시작(카메라 허용) → 처음이면 연습 → 대기실(모드·프레임·난이도, 준비) → 촬영(3-2-1 찰칵, 다시 찍기)
 // → 다 찍음(준비) → 꾸미기(낙서·스티커) → 완성(저장). 사진은 이 방 큰 화면에만 보내고, 폰에도 메모리에만 둡니다.
 //
-// 시험: &debug(아래 상태 줄, 튜토리얼 성공 처리 버튼), ?fakecam=1(3D 사람 가짜 카메라), ?tut=1|0, ?haptics=ios|visual
+// 시험: &debug(아래 상태 줄, 튜토리얼 성공 처리 버튼), ?fakecam=1(3D 사람 가짜 카메라), ?tut=1|0
 // PC 처럼 터치가 없는 기기에서 카메라가 안 열리면 저절로 시험 카메라(그림 얼굴)로 바뀝니다.
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
 import { MODES, MODE, THEMES, THEME, drawSwatch } from '/photobooth/frames.js';
 import { createCamera, encode } from './camera.js';
+import { createEffects } from './effects.js';
 import { createDecorator } from './decorate.js';
 import { t as T, mountSwitcher } from '/common/i18n.js';
 mountSwitcher(document.getElementById('langBox'), { reload: true, compact: true }); // 시작 화면에서만 보입니다
@@ -72,7 +73,8 @@ function toast(msg) {
 // ================================================================
 // 카메라
 // ================================================================
-const cam = createCamera({ onChange: () => { paintCam(); sendCam(); } });
+const effects = createEffects();
+const cam = createCamera({ effects, onChange: () => { paintCam(); sendCam(); attachCam(); } });
 function sendCam() {
   if (!me) return;
   const st = cam.state === 'unsupported' ? 'off' : cam.state;
@@ -145,8 +147,9 @@ $('camChip').addEventListener('click', async () => {
 // 지금 화면에 맞는 상자로 미리보기를 옮깁니다.
 function attachCam() {
   if (tut.isRunning()) return;
-  if (mode === 'shoot') cam.attach($('camFrame'));
-  else cam.attach($('camBoxWait'));
+  const target = mode === 'shoot' ? $('camFrame') : $('camBoxWait');
+  cam.attach(target);
+  effects.mount(target, cam.ready() ? cam.el : null, cam.state === 'file');
 }
 
 // 큰 화면으로 보내는 실시간 미리보기(작은 JPEG, 초당 몇 장)
@@ -466,6 +469,9 @@ function capture() {
 }
 function sendPhoto(c, src) {
   const sh = shoot;
+  effects.setPage(null);
+  $('sCount').classList.remove('on');
+  $('sLive').classList.add('hidden');
   showFreeze(c);
   myPhotos.set(sh.idx, c);
   const url = encode(c);
@@ -478,11 +484,11 @@ function sendPhoto(c, src) {
   paintShootBottom();
 }
 $('btnSnapFile').addEventListener('click', async () => {
-  if (!shoot) return;
+  if (!shoot || shoot.sent || shoot.review) return;
   const sh = shoot;
   const c = await cam.pickFile(sh.aspect);
   if (!c) { toast('사진을 못 찍었어요 · 다시 눌러요'); try { haptics.play('warn', 0.6); } catch (e) {} return; }
-  if (shoot !== sh) return;
+  if (shoot !== sh || sh.review || sh.sent || mode !== 'shoot') return;
   sendPhoto(c, 'file');
 });
 $('btnRetake').addEventListener('click', () => {
@@ -509,7 +515,7 @@ function sizeFrame(aspect) {
   f.style.width = `${Math.round(w)}px`;
   f.style.height = `${Math.round(h)}px`;
 }
-window.addEventListener('resize', () => { if (mode === 'shoot') sizeFrame(myAspect()); });
+new ResizeObserver(() => { if (mode === 'shoot') sizeFrame(myAspect()); }).observe($('sStage'));
 function paintShoot() {
   const sh = state.shot || {};
   const active = Array.isArray(sh.active) && sh.active.includes(me.slot);
@@ -538,6 +544,7 @@ function paintShoot() {
   $('sLive').classList.toggle('hidden', fileMode || !active || !(sh.step === 'intro' || sh.step === 'count'));
   // 새 컷이 시작되면 멈춘 사진을 치웁니다.
   if (sh.step === 'intro' && (!shoot || shoot.idx !== sh.idx || shoot.seq !== sh.seq)) $('freeze').classList.add('hidden');
+  effects.setPage($('freeze').classList.contains('hidden') ? 'shoot' : null);
   sizeFrame(myAspect());
   paintShootBottom();
 }
@@ -690,6 +697,7 @@ function render() {
     paintShoot();
     return;
   }
+  effects.setPage(sub === 'lobby' ? 'lobby' : null);
   if (sub === 'decorate') {
     mode = 'deco';
     if (shown !== 'vDeco') { show('vDeco'); deco.show(); }

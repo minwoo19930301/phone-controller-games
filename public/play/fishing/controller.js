@@ -5,7 +5,6 @@ import { speaker } from '/common/sound-output.js';
 // 좌표는 기준축으로 보냅니다: r = 내 오른쪽, u = 위, f = 폰 윗부분이 TV 를 보던 방향.
 // 속도에 따라 거리가 달라지고, 쉬움·보통에서는 큰 화면이 가까운 물고기 쪽으로 방향을 보정합니다.
 import { requestMotionPermission } from '/common/motion.js';
-import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
 import { createSamples } from '/common/samples.js';
@@ -253,9 +252,8 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
 
   // ---------- 캐스팅: 뒤로 젖혔다가 앞으로 휙 ----------
   const cast = { state: 'idle', eMax: 0, topAt: 0, peak: 0, armedAt: 0, blockUntil: 0, msg: '', prevEl: 0, rejectAt: -1e9 };
-  // 막힌 동작에도 반응이 보이게: 짧은 안내 + 진동 한 번
+  // 막힌 동작에도 반응이 보이게: 짧은 안내
   function hint(text, ms) {
-    vib(16);
     note(text, null, ms || 1500);
   }
   function canCast(t) {
@@ -290,7 +288,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
         cast.topAt = t;
         cast.peak = 0;
         cast.armedAt = t;
-        vib(12);
         tick(900);
       }
       return;
@@ -314,7 +311,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
           return;
         }
         cast.msg = '더 크게 휙!';
-        vib(14);
         drawCastHint();
         return;
       }
@@ -333,7 +329,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     cast.msg = `${Math.round(power * 100)}% · ≈ ${dist.toFixed(1)}m`;
     cast.blockUntil = performance.now() + 600;
     whoosh(power);
-    vib(Math.round(16 + 28 * power));
     debug(`cast power ${power.toFixed(2)} ≈${dist.toFixed(1)}m aim ${aim.toFixed(1)} peak ${Math.round(peak || 0)} strong ${Math.round(throwCal.strong)}`);
     // 어려움: 이 사람의 '힘껏'보다 훨씬 세게 던지면 기준을 조금씩 올립니다(늘 끝까지 날아가지 않게).
     if (diff === 'hard' && mode === 'play' && peak > throwCal.strong * 1.12) {
@@ -552,7 +547,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   }
   setInterval(measureRtt, 1500);
 
-  // ---------- 소리·진동 ----------
+  // ---------- 소리 ----------
   let actx = null;
   let noiseBuf = null;
   let smp = null;
@@ -621,11 +616,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     src.stop(t + dur + 0.05);
   }
   const tick = (f) => tone(f || 1500, 0.05, 0.25);
-  // 진동은 공통 모듈(haptics)로: Android 는 진동, iPhone 은 iOS 18 스위치 햅틱을 시도합니다.
-  // 화면 번쩍임은 이 페이지가 직접 하므로(입질 빨강·톡톡 하양) 모듈의 번쩍임·틱 소리는 끕니다.
-  function vib(pattern) {
-    try { haptics.buzz(Array.isArray(pattern) ? pattern : [pattern], { noFlash: true, silent: true }); } catch (e) {}
-  }
   const click = () => { if (P('swing/reel-click', { gain: 0.8, rate: 1 })) return; noise(0.018, 3600, 3, 0.22); };
   const whoosh = (p) => {
     if (P('swing/cast', { gain: 0.55 + 0.45 * p, rate: 0.94 + 0.14 * p })) return;
@@ -673,17 +663,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (dragNode && actx && performance.now() > dragUntil) dragNode.g.gain.setTargetAtTime(0, actx.currentTime, 0.05);
   }, 100);
   audio(); // 컨텍스트를 미리 만들어 두어야 녹음 3개를 대기 중에 받아 둘 수 있음(재생은 첫 탭에서 깨움)
-  function buzz(pattern, flashKind) {
-    vib(pattern);
-    // iPhone 은 진동이 없어 화면을 번쩍입니다.
-    if (flashKind) {
-      const f = $('flash');
-      f.className = '';
-      void f.offsetWidth;
-      f.className = flashKind === 'bite' ? 'bite' : flashKind === 'nib' ? 'nib' : 'go';
-    }
-  }
-
   // ---------- 기준 자세: 따로 맞추는 화면 없이, 폰이 잠깐 가만히 있을 때 저절로 잡습니다 ----------
   // 시작하고 처음 가만한 순간(최대 2.5초 기다린 뒤에는 그 자세 그대로)에 잡고, '다시 맞추기'는 0.5초 뒤 가만할 때 다시 잡습니다.
   const basisAsk = { on: true, at: 0, manual: false };
@@ -721,7 +700,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (!send('calibrate', { e0: round(basis.e0, 1) })) pendingCal = true;
     if (basisAsk.manual) {
       basisAsk.manual = false;
-      buzz([30, 40, 30]);
       tone(1320, 0.12, 0.3);
       note('맞췄어요');
     }
@@ -747,7 +725,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   let waitSince = 0;
   let waitHinted = false;
   let fight = { value: 0, dist: 0, drag: false, run: false, side: 0, at: 0 };
-  let lastTensionBuzz = -Infinity;
   let nibbleAt = -1e9;
   function setStatus(t, b, cls) {
     $('stT').textContent = t;
@@ -944,7 +921,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   const ps = createPhoneSettings({ socket });
   ps.attach(socket);
   ps.mount($('sheetSet'));
-  haptics.listen(socket, { slot: () => (me ? me.slot : null) });
   let knownDiff = null;
   ps.onChange((vals, info) => {
     const d = vals.difficulty;
@@ -1196,7 +1172,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (kind === 'calibrated') return;
     if (kind === 'landed') {
       plop();
-      vib(25);
       cast.msg = c.dist ? T('약 {d}m', { d: c.dist }) : '';
       drawCastHint();
     } else if (kind === 'nibble') {
@@ -1207,28 +1182,22 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
         b.classList.add('nib');
       }
       nibbleSnd();
-      // 톡톡: 짧게 두 번(Android 진동, iPhone 은 스위치 햅틱 + 하얀 깜빡임).
-      // 마지막 톡톡(쉬움·보통)은 조금 길게 세 번 + "곧 쑥 들어가요" 로 다음이 입질임을 미리 알려 줍니다.
+      // 마지막 톡톡(쉬움·보통)은 "곧 쑥 들어가요" 로 다음이 입질임을 미리 알려 줍니다.
       if (c.last) {
-        buzz([26, 45, 26, 45, 40], 'nib');
         setStatus('곧 물어요!', '', '');
         tutCue('곧 물어요!');
       } else {
-        buzz([18, 50, 18], 'nib');
         setStatus('톡톡… 참아요', '', '');
         tutCue('톡톡… 참아요');
       }
     } else if (kind === 'hooked') {
       hookedSnd();
-      buzz([140, 50, 90], 'go');
       setStatus('걸렸다! 돌려요', '', 'good');
       if (mode === 'tut') tut.signal('hooked', c);
     } else if (kind === 'jump') {
       splashSnd();
-      buzz([40, 30, 40, 30, 60]);
       setStatus('점프!', '', 'hot');
     } else if (kind === 'slack') {
-      buzz([50, 50, 50]);
       setStatus('느슨해요! 감아요', '', 'hot');
     } else if (kind === 'back') {
       cast.msg = '다시 던져요';
@@ -1236,11 +1205,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     }
   });
 
-  socket.on('bite', (d) => {
-    const k = clamp(Number(d && d.strength) || 0.6, 0.3, 1);
-    const on = Math.round(70 + 60 * k);
-    // 부르르르: 짧고 센 진동을 연달아
-    buzz([on, 35, on, 35, on, 35, on, 35, on + 60], 'bite');
+  socket.on('bite', () => {
     biteSnd();
     setStatus('지금! 위로 확!', '', 'hot');
     $('bob').classList.add('under');
@@ -1257,11 +1222,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     }
     fight = { value: Number(d.value) || 0, dist: Number(d.dist) || 0, drag: Boolean(d.drag), run: Boolean(d.run), side: Number(d.side) || 0, at: performance.now() };
     if ((mode === 'play' || mode === 'tut') && myStage() === 'fight') drawTension();
-    // 장력은 초당 8번 오므로 줄이 팽팽한 동안에도 경고 사이에 여유를 둡니다.
-    if (fight.value > 0.8 && fight.at - lastTensionBuzz >= 800) {
-      lastTensionBuzz = fight.at;
-      vib(Math.round(Math.min(120, 50 + (fight.value - 0.8) * 400)));
-    }
     dragSound(fight.drag, fight.value);
   });
 
@@ -1272,7 +1232,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (r.kind === 'early' && r.soft) {
       // 쉬운 난이도: 일찍 챘지만 물고기는 그대로(놀라지 않음)
       tone(700, 0.08, 0.15, 'triangle', 520);
-      buzz([40]);
       setStatus('아직이에요!', '', '');
       showCard('hold', 'NOT YET', r.text || '아직이에요!', '', r.sub || '', 2200);
       return;
@@ -1280,7 +1239,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (r.kind === 'junk') {
       // 꽝: 장화·깡통·거북이(점수 없음)
       tone(520, 0.12, 0.18, 'triangle', 380);
-      buzz([40, 60, 40]);
       setStatus(T('꽝! {item}', { item: T(r.item || '') }), '', '');
       showCard('hold', '꽝!', r.item || '', '', r.text || '', 2600);
       return;
@@ -1288,14 +1246,12 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (r.fish) {
       const big = (r.weight || 0) >= 2.5;
       fanfare(big);
-      buzz(big ? [60, 40, 60, 40, 260] : [60, 40, 160], 'go');
       setStatus(T('잡았다! {w}kg {fish}', { w: Number(r.weight).toFixed(1), fish: r.fish }), r.record ? '오늘의 최대어예요!' : '', 'good');
       showCard('good', r.record ? '오늘의 최대어!' : r.best && r.count > 1 ? '개인 최고!' : '잡았다!', r.fish,
         `${Number(r.weight).toFixed(1)}<small>kg</small>`, `${r.length ? `${Math.round(r.length * 100)}cm · ` : ''}${T('지금까지 {n}마리, 총 {kg}kg', { n: r.count || 1, kg: (r.total || 0).toFixed(1) })}`, 3400);
     } else {
       if (r.kind === 'break') snapSnd();
       else tone(420, 0.2, 0.2, 'triangle', 300);
-      buzz(r.kind === 'break' ? [200] : [80]);
       showCard('bad', r.kind === 'break' ? 'LINE BREAK' : 'MISS', r.text || '', '', r.sub || '', 2600);
     }
   });
@@ -1308,7 +1264,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     // 화면 꺼짐 방지와 권한 요청은 탭 안에서 await 전에 바로 불러야 iPhone 에서 통합니다.
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
     audio();
-    haptics.unlock();
     if (!ROOM) {
       message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.');
       return;

@@ -56,12 +56,21 @@
   overlay.hidden = true;
 
   const panel = root.document.createElement('div');
-  panel.style.cssText = 'padding:18px 26px;border:1px solid rgba(255,255,255,.15);border-radius:16px;background:#16243a;color:#fff;box-shadow:0 16px 48px #0008';
+  panel.style.cssText = 'width:min(100%,354px);text-align:center;padding:25px 26px 21px;border:1px solid rgba(255,255,255,.15);border-radius:16px;background:#16243a;color:#fff;box-shadow:0 16px 48px #0008';
   const title = root.document.createElement('p');
   title.id = 'server-wait-title';
   title.textContent = '게임 서버에 연결하고 있어요';
   title.style.cssText = 'margin:0;font-size:18px;font-weight:700;line-height:1.4';
-  panel.append(title);
+  // Sleeping instances do not expose a completion percentage.
+  const track = root.document.createElement('div');
+  track.id = 'server-wait-bar';
+  track.setAttribute('role', 'progressbar');
+  track.setAttribute('aria-labelledby', title.id);
+  track.style.cssText = 'height:9px;width:100%;margin-top:18px;border-radius:99px;overflow:hidden;background:#40516b';
+  const runner = root.document.createElement('div');
+  runner.style.cssText = 'height:100%;width:44%;background:linear-gradient(100deg,#ffb42e,#ffe477);border-radius:inherit';
+  track.append(runner);
+  panel.append(title, track);
   overlay.append(panel);
   root.document.body.append(overlay);
 

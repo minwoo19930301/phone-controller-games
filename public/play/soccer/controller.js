@@ -1,6 +1,6 @@
-// 동네 축구 컨트롤러. 왼쪽 빈 곳을 눌러 끌면 스틱(뜨는 스틱), 오른쪽에 슛(꾹 누르면 세게)·패스·대시.
+// 동네 축구 컨트롤러. 왼쪽 빈 곳을 눌러 끌면 스틱(뜨는 스틱), 오른쪽에 슛(꾹 누르면 세게)·패스·대시·태클·슬라이딩.
 // 센서는 쓰지 않습니다. 스틱은 화면 기준(오른쪽으로 끌면 큰 화면에서도 오른쪽)이라 팀이 바뀌어도 같습니다.
-// 폰 → 큰 화면: move {x,y,s}(약 25Hz, 볼라타일), stop(뗌, 반드시 전달), pass, charge(슛 누름), shoot {power}(뗌), sprint {on}, pick {team,pos}
+// 폰 → 큰 화면: move {x,y,s}(약 25Hz, 볼라타일), stop(뗌, 반드시 전달), pass/tackle/slide {x,y}, charge(슛 누름), shoot {power}(뗌), sprint {on}, pick {team,pos}
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { t as T, mountSwitcher } from '/common/i18n.js';
@@ -18,7 +18,7 @@ const DEAD = 0.14; // 이보다 작게 끌면 멈춘 것으로 봄
 const MOVE_MS = 40; // 스틱 값을 보내는 간격(약 25Hz)
 const CHARGE_FULL_MS = 850; // 슛을 이만큼 누르면 최대 힘(큰 화면과 같은 값)
 const SHOOT_MIN = 0.3; // 톡 건드린 슛의 힘
-const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
+const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa', 11: '#88a5ff', 12: '#ff965f' };
 const TEAM_NAME = ['새벽별', '노을'];
 const TEAM_COLOR = ['#2f6fe8', '#ff7a2e'];
 const ROLE_NAME = { GK: '골키퍼', DF: '수비', MF: '중원', FW: '공격' };
@@ -130,14 +130,43 @@ function endStick(e) {
 pad.addEventListener('pointerup', endStick);
 pad.addEventListener('pointercancel', endStick);
 
-// 패스
-$('btPass').addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  $('btPass').classList.add('on');
-  haptics.tick();
-  send('pass', {});
-});
-for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('btPass').addEventListener(ev, () => $('btPass').classList.remove('on'));
+// 방향은 마지막 move 패킷과 상관없이 누른 순간의 스틱에서 구합니다.
+const actions = [
+  { event: 'pass', button: $('btPass') },
+  { event: 'tackle', button: $('btTackle'), duration: .9 },
+  { event: 'slide', button: $('btSlide'), duration: 1.8 }
+];
+function paintDefense() {
+  if (mode !== 'play') return;
+  const seat = mySeat();
+  if (!seat) return;
+  const elapsed = state.sim === 'live' ? (performance.now() - stateAt) / 1000 : 0;
+  for (const { event, button, duration } of actions) {
+    if (!duration) continue;
+    const remaining = Math.max(0, (seat[event + 'Cd'] || 0) - elapsed);
+    const blocked = remaining > 0 || seat.hasBall || state.ballTeam === seat.team;
+    button.setAttribute('aria-disabled', String(blocked));
+    button.classList.toggle('cooling', remaining > 0);
+    if (remaining > 0) {
+      button.querySelector('.timer').textContent = (Math.ceil(remaining * 10) / 10).toFixed(1) + 's';
+      button.style.setProperty('--remain', Math.min(1, remaining / duration));
+    }
+  }
+}
+// 서버가 알려 준 남은 시간 사이를 보간합니다.
+setInterval(paintDefense, 75);
+for (const { event, button } of actions) {
+  button.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    const v = stickVec();
+    button.setPointerCapture(e.pointerId);
+    button.classList.add('on');
+    haptics.tick();
+    send(event, { x: +v.x.toFixed(3), y: +v.y.toFixed(3) });
+  });
+  button.addEventListener('lostpointercapture', () => button.classList.remove('on'));
+}
 // 슛(꾹 누르면 세게)
 let shootT0 = 0, shootRaf = 0, shootId = null;
 function paintShoot() {
@@ -244,6 +273,7 @@ function paintTeamTag() {
   document.documentElement.style.setProperty('--team', TEAM_COLOR[team]);
 }
 function showWait() {
+  if (mode === 'play') { endStick(null); endRun(null); releaseShoot(null); }
   mode = 'wait';
   const phase = state.phase;
   const mineReady = me && readyList.includes(me.slot);
@@ -257,14 +287,14 @@ function showWait() {
       $('waitT').textContent = T(lastResult.text);
       $('waitB').textContent = `${lastResult.score ? `${lastResult.score[0]} : ${lastResult.score[1]}` : ''}${lastResult.goals ? `\n${T('내 골 {n}', { n: lastResult.goals })}` : ''}`;
     } else { $('waitT').textContent = T('경기 끝'); $('waitB').textContent = ''; }
-    go.innerHTML = T('다시 하기');
+    go.innerHTML = T('준비');
   } else if (inMatch) {
     $('waitT').textContent = T('구경 중');
     $('waitB').textContent = T('경기가 끝나면 같이 해요');
     go.style.display = 'none';
   } else {
     $('waitT').textContent = T('대기실');
-    $('waitB').textContent = T('팀과 포지션을 고르고 준비!');
+    $('waitB').textContent = T('팀과 포지션은 자동으로 배정돼요. 직접 골라도 돼요.');
     go.innerHTML = T('준비');
   }
   if (mineReady && !inMatch) {
@@ -273,6 +303,7 @@ function showWait() {
     go.classList.add('waiting', 'ready');
   }
   const chips = [];
+  if (phase === 'over' && lastResult?.passes != null) chips.push([T('패스 성공'), lastResult.passes]);
   if (roster.length) chips.push([T('참가자'), T('{n}명', { n: roster.length })]);
   setChips(chips);
   $('pickBox').style.display = inMatch ? 'none' : '';
@@ -293,6 +324,8 @@ function paintPlay() {
   $('halfT').textContent = T(state.half === 2 ? '후반' : '전반');
   $('roleB').textContent = seat.role;
   $('numT').textContent = seat.num;
+  $('completed').textContent = T('패스 성공 {n}', { n: seat.completed || 0 });
+  paintDefense();
   const dir = state.attack ? state.attack[seat.team] : 1;
   $('arrow').textContent = dir > 0 ? '▶' : '◀';
   let st = '';
@@ -300,6 +333,8 @@ function paintPlay() {
   else if (state.stage === 'end') st = T('경기 끝!');
   else if (state.sim === 'halftime') st = T('하프타임');
   else if (state.sim === 'goal') st = T('골!');
+  else if (seat.hasBall) st = T('내 공');
+  else if (state.ballTeam != null) st = T(state.ballTeam === seat.team ? '공격' : '수비');
   if (st !== lastStatus) { lastStatus = st; $('status').textContent = st; }
   show('vPlay');
 }
@@ -366,7 +401,7 @@ socket.on('no_room', () => {
   }
   message(T('방을 찾을 수 없어요'), T('큰 화면의 QR을 다시 찍어 주세요.'));
 });
-socket.on('room_full', () => message(T('10명이 꽉 찼어요'), T('빈자리가 생기면 다시 찍어 주세요.')));
+socket.on('room_full', () => message(T('12명이 꽉 찼어요'), T('빈자리가 생기면 다시 찍어 주세요.')));
 socket.on('replaced', () => message(T('다른 탭에서 열었어요'), T('마지막으로 연 화면에서 조작해요.')));
 socket.on('room_closed', () => message(T('방이 닫혔어요'), T('큰 화면의 새 QR을 찍어 주세요.')));
 socket.on('game_state', (s) => {

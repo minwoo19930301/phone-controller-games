@@ -143,7 +143,9 @@ export function createCamera(opts = {}) {
   function grab(aspect, maxEdge = MAX_EDGE) {
     if (!ready()) return null;
     const [w, h] = size();
-    return cropTo(el, w, h, aspect, maxEdge, el === video);
+    const c = cropTo(el, w, h, aspect, maxEdge, el === video);
+    opts.effects?.render(c, w, h);
+    return c;
   }
   // 큰 화면용 작은 미리보기(하나를 계속 다시 씀)
   const small = document.createElement('canvas');
@@ -161,6 +163,7 @@ export function createCamera(opts = {}) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (el === video) { g.translate(ow, 0); g.scale(-1, 1); }
     try { g.drawImage(el, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, ow, oh); } catch (e) { return null; }
+    opts.effects?.render(small, w, h);
     return small.toDataURL('image/jpeg', q);
   }
 
@@ -182,15 +185,18 @@ export function createCamera(opts = {}) {
       fileInput.onchange = async () => {
         const f = fileInput.files && fileInput.files[0];
         if (!f) { finish(null); return; }
+        const url = URL.createObjectURL(f);
         try {
-          const url = URL.createObjectURL(f);
           const img = new Image();
           img.src = url;
           await img.decode();
           const c = cropTo(img, img.naturalWidth, img.naturalHeight, aspect, MAX_EDGE, false);
-          URL.revokeObjectURL(url);
+          // The native picker returns a still without a live crop. Match the
+          // centre-aligned portrait used for positioning in file mode.
+          opts.effects?.render(c, 480, 640);
           finish(c);
         } catch (e) { finish(null); }
+        finally { URL.revokeObjectURL(url); }
       };
       fileInput.oncancel = () => finish(null);
       fileInput.click();

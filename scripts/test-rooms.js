@@ -366,6 +366,34 @@ async function main() {
   assert.ok(!wrong, '다른 자리 폰에 전달됨');
   assert.ok(!swingInGolf, '골프 방에 야구 이벤트가 전달됨');
 
+  // 6대6에서 마지막 두 자리도 조작과 결과를 주고받을 수 있어야 합니다.
+  const matchScreen = mk();
+  matchScreen.emit('join', { role: 'display', game: 'soccer' });
+  const soccer = await once(matchScreen, 'room');
+  const teamPhones = [];
+  for (let n = 1; n <= 13; n++) {
+    const phone = mk();
+    phone.emit('join', { role: 'controller', room: soccer.code, token: 'team-phone-soccer-' + n });
+    if (n > 12) assert.equal((await once(phone, 'room_full')).max, 12);
+    else {
+      const assigned = await once(phone, 'assigned');
+      assert.equal(assigned.slot, n);
+      assert.ok(assigned.color);
+      teamPhones[n] = phone;
+    }
+  }
+  for (const [n, event] of [[11, 'tackle'], [12, 'slide'], [12, 'pass']]) {
+    const incoming = once(matchScreen, event);
+    teamPhones[n].emit('c2d', { event, data: { x: 0.6, y: -0.8 } });
+    assert.deepEqual(await incoming, { slot: n, x: 0.6, y: -0.8 });
+    const result = once(teamPhones[n], 'result');
+    matchScreen.emit('d2c', { event: 'result', slot: n, data: { score: n } });
+    assert.equal((await result).score, n);
+  }
+  for (const path of ['/forehead/', '/play/forehead/', '/tugofwar/', '/play/tugofwar/']) {
+    assert.equal((await fetch(url + path)).status, 404);
+  }
+
   sockets.forEach((s) => s.close());
   httpServer.close();
   io_close();

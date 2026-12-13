@@ -2,40 +2,40 @@
 // 팀 나누기·자리 정하기(teams.mjs), 공 물리·골·아웃·재개·시계·CPU·사람 조작(sim.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assignTeams, buildTeam, planMatch, TEAM_SIZE } from '../public/soccer/teams.mjs';
+import { assignTeams, buildTeam, planMatch, TEAM_SIZE, MAX_PLAYERS } from '../public/soccer/teams.mjs';
 import { Match, PITCH, DIFF } from '../public/soccer/sim.mjs';
 
 const { HL, HW, GW, GH, R } = PITCH;
-const seatsOf = (human) => [
-  { role: 'GK', slot: null, num: 1 }, { role: 'DF', slot: null, num: 4 }, { role: 'DF', slot: null, num: 5 },
-  { role: 'MF', slot: null, num: 8 }, { role: 'FW', slot: human ? 1 : null, num: 9 }
-];
+const seatsOf = (human) => buildTeam(human ? [{ slot: 1, pos: 'FW' }] : []);
 const slots = (n) => Array.from({ length: n }, (_, i) => i + 1);
 
 // ---------- 팀 · 자리 ----------
-test('폰 10대는 5 대 5 로 자동 나눔', () => {
-  const t = assignTeams(slots(10).map((slot) => ({ slot, team: 'auto' })));
-  assert.equal(t.A.length, 5);
-  assert.equal(t.B.length, 5);
-  assert.deepEqual([...t.A, ...t.B].sort((a, b) => a - b), slots(10));
+test('폰 12대는 6 대 6으로 자동 나눔', () => {
+  assert.equal(MAX_PLAYERS, 12);
+  const t = assignTeams(slots(12).map((slot) => ({ slot, team: 'auto' })));
+  assert.equal(t.A.length, 6);
+  assert.equal(t.B.length, 6);
+  assert.deepEqual([...t.A, ...t.B].sort((a, b) => a - b), slots(12));
 });
-test('폰 1~9대는 사람 수 차이가 1명 이하', () => {
-  for (let n = 1; n <= 9; n++) {
+test('폰 1~11대는 사람 수 차이가 1명 이하', () => {
+  for (let n = 1; n < MAX_PLAYERS; n++) {
     const t = assignTeams(slots(n).map((slot) => ({ slot, team: 'auto' })));
     assert.equal(t.A.length + t.B.length, n);
     assert.ok(Math.abs(t.A.length - t.B.length) <= 1, `n=${n}`);
   }
 });
-test('직접 고른 팀은 지키되 한 팀 5명을 넘으면 반대 팀으로', () => {
-  const t = assignTeams(slots(6).map((slot) => ({ slot, team: 'A' })));
-  assert.equal(t.A.length, 5);
-  assert.deepEqual(t.B, [6]);
+test('직접 고른 팀은 지키되 한 팀 6명을 넘으면 반대 팀으로', () => {
+  const t = assignTeams(slots(7).map((slot) => ({ slot, team: 'A' })));
+  assert.equal(t.A.length, 6);
+  assert.deepEqual(t.B, [7]);
   const u = assignTeams([{ slot: 1, team: 'B' }, { slot: 2, team: 'auto' }, { slot: 3, team: 'auto' }]);
   assert.ok(u.B.includes(1));
   assert.equal(u.A.length + u.B.length, 3);
 });
-test('한 팀은 언제나 5자리, GK 는 정확히 1명, 등번호는 겹치지 않음', () => {
+test('한 팀은 언제나 6자리, GK 는 정확히 1명, 등번호는 겹치지 않음', () => {
   const cases = [
+    slots(6).map((slot) => ({ slot, pos: 'FW' })),
+    slots(6).map((slot) => ({ slot, pos: 'GK' })),
     [], [{ slot: 1, pos: 'GK' }], [{ slot: 1, pos: 'GK' }, { slot: 2, pos: 'GK' }],
     [{ slot: 1, pos: 'FW' }, { slot: 2, pos: 'FW' }, { slot: 3, pos: 'FW' }, { slot: 4, pos: 'FW' }, { slot: 5, pos: 'FW' }],
     [{ slot: 1, pos: 'auto' }, { slot: 2, pos: 'auto' }, { slot: 3, pos: 'auto' }, { slot: 4, pos: 'auto' }, { slot: 5, pos: 'auto' }],
@@ -55,15 +55,48 @@ test('고른 포지션은 그대로 받고 CPU 는 모자란 포지션을 채움
   assert.equal(seats.find((s) => s.slot === 3).role, 'FW');
   assert.equal(seats.find((s) => s.slot === 7).role, 'GK');
   const cpu = seats.filter((s) => s.slot == null).map((s) => s.role).sort();
-  assert.deepEqual(cpu, ['DF', 'DF', 'MF']);
+  assert.deepEqual(cpu, ['DF', 'DF', 'MF', 'MF']);
 });
-test('2명만 접속해도 양 팀 5 대 5, 사람은 자기 포지션', () => {
+test('2명만 접속해도 양 팀 6 대 6, 사람은 자기 포지션', () => {
   const p = planMatch([{ slot: 1, team: 'auto', pos: 'FW' }, { slot: 2, team: 'auto', pos: 'GK' }]);
-  assert.equal(p.A.length, 5);
-  assert.equal(p.B.length, 5);
+  assert.equal(p.A.length, 6);
+  assert.equal(p.B.length, 6);
   const human = [...p.A, ...p.B].filter((s) => s.slot != null);
   assert.equal(human.length, 2);
   assert.equal(human.find((s) => s.slot === 2).role, 'GK');
+});
+
+test('자동 배치에서 5명까지 필드 우선, 기본 포메이션은 골키퍼 1명과 2-2-1', () => {
+  for (let n = 0; n <= TEAM_SIZE; n++) {
+    const team = buildTeam(slots(n).map((slot) => ({ slot, pos: 'auto' })));
+    assert.deepEqual(team.map((p) => p.role), ['GK', 'DF', 'DF', 'MF', 'MF', 'FW']);
+    assert.equal(team[0].slot, n === TEAM_SIZE ? 6 : null);
+    assert.equal(team.filter((p) => p.slot !== null).length, n);
+  }
+});
+test('6명 팀에서 지원자가 없으면 필드 포지션을 골랐어도 그 팀의 마지막 슬롯이 골키퍼', () => {
+  const picks = slots(12).reverse().map((slot) => ({
+    slot, team: slot % 2 ? 'A' : 'B', pos: slot >= 11 ? 'FW' : 'auto'
+  }));
+  const plan = planMatch(picks);
+  assert.equal(plan.A[0].slot, 11);
+  assert.equal(plan.B[0].slot, 12);
+  assert.deepEqual([...plan.A, ...plan.B].map((s) => s.slot).sort((a, b) => a - b), slots(12));
+});
+test('골키퍼 지원자가 마지막 선수보다 우선하며 두 번째 지원자는 수비', () => {
+  const team = buildTeam(slots(6).map((slot) => ({ slot, pos: [2, 4].includes(slot) ? 'GK' : 'auto' })));
+  assert.equal(team[0].slot, 2);
+  assert.equal(team.find((s) => s.slot === 4).role, 'DF');
+  assert.notEqual(team.find((s) => s.slot === 6).role, 'GK');
+});
+test('기본 CPU 경기와 사람 12명 경기에서 모든 선수 ID가 배열 순서와 일치', () => {
+  const { A, B } = planMatch(slots(12).map((slot) => ({ slot, team: 'auto', pos: 'auto' })));
+  for (const teams of [undefined, [A, B]]) {
+    const m = new Match({ seed: 1, teams });
+    assert.equal(m.players.length, 12);
+    m.players.forEach((p, i) => assert.equal(p.id, i));
+    assert.equal(m.players.filter((p) => p.slot != null).length, teams ? 12 : 0);
+  }
 });
 
 // ---------- 시계 도우미 ----------
@@ -247,11 +280,7 @@ test('골키퍼는 골대 앞에, 수비는 뒤에, 공격은 앞에 머무름(�
 
 // ---------- 사람 조작 ----------
 function playHuman(seed, difficulty) {
-  const seats = (human) => [
-    { role: 'GK', slot: null, num: 1 }, { role: 'DF', slot: null, num: 4 }, { role: 'DF', slot: null, num: 5 },
-    { role: 'MF', slot: null, num: 8 }, { role: 'FW', slot: human ? 1 : null, num: 9 }
-  ];
-  const m = new Match({ seed, difficulty, halfSec: 90, teams: [seats(true), seats(false)], kickoffTeam: 0 });
+  const m = new Match({ seed, difficulty, halfSec: 90, teams: [seatsOf(true), seatsOf(false)], kickoffTeam: 0 });
   const me = m.players.find((p) => p.slot === 1);
   let shots = 0;
   let steps = 0;
@@ -297,7 +326,17 @@ test('재개를 사람이 안 하면 3.5초 뒤 자동 패스(경기가 멈추�
   const m = liveMatch({ teams: [seatsOf(true), seatsOf(false)], kickoffTeam: 0 });
   const me = m.players.find((p) => p.slot === 1);
   assert.equal(m.ball.holder, me.id, '킥오프를 사람이 가짐');
-  for (let i = 0; i < 60 * 5; i++) { m.setInput(me.id, { mx: 0, mz: 0 }); m.step(1 / 60); }
+  // 동료가 다시 공을 돌려줄 수 있으므로 자동 패스가 나온 순간을 확인합니다.
+  let kick;
+  let frames = 0;
+  while (!kick && frames < 60 * 4) {
+    m.setInput(me.id, { mx: 0, mz: 0 });
+    m.step(1 / 60);
+    frames++;
+    kick = m.drain().find((e) => e.type === 'kick' && e.id === me.id);
+  }
+  assert.equal(kick?.kind, 'pass');
+  assert.ok(Math.abs(frames - 60 * 3.5) <= 1, '3.5초 뒤 한 프레임 이내에 패스');
   assert.notEqual(m.ball.holder, me.id);
   assert.equal(m.restart, null);
 });

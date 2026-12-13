@@ -1106,13 +1106,16 @@ function applyDraw(slot, d) {
   if (!it) {
     if (items.size >= 2500) return;
     it = cleanItem({ ...d, t: 'draw' }, slot);
-    if (!it || !sheetById(it.sh)) return;
+    if (!it || it.t !== 'draw' || !sheetById(it.sh)) return;
     items.set(it.id, it);
   }
-  const pts = cleanPoints(d.p, 3000);
+  // A complete pen-up snapshot repairs missed live samples and long strokes
+  // restored by undo. Validate the incoming range before touching the old line.
   const i = Math.max(0, Math.floor(Number(d.i) || 0));
-  if (i * 2 < it.p.length) it.p.length = i * 2; // 같은 조각을 다시 받으면 덮어씀
-  if (it.p.length + pts.length > 12000) return;
+  const pts = cleanPoints(d.p, d.e && i === 0 ? 12000 : 3000);
+  if (it.sh !== Number(d.sh) || i * 2 > it.p.length || i * 2 + pts.length > 12000) return;
+  if (i === 0 && d.e && !pts.length && it.p.length) return;
+  it.p.length = i * 2;
   for (const v of pts) it.p.push(v);
   if (d.e) it.end = true;
   if (pts.length >= 2) S.deco.tips.set(slot, { sh: it.sh, x: pts[pts.length - 2], y: pts[pts.length - 1], at: now() });
@@ -1122,7 +1125,7 @@ function applySticker(slot, d, live) {
   const items = S.deco.items;
   const id = String(d.id || '').slice(0, 40);
   const had = items.get(id);
-  if (had && had.slot !== slot) return;
+  if (had && (had.slot !== slot || had.t !== 'stk')) return;
   if (d.del) { if (had) applyDelete(slot, id); return; }
   const c = cleanItem({ ...d, t: 'stk' }, slot);
   if (!c || !sheetById(c.sh)) return;

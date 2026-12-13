@@ -2530,7 +2530,7 @@ function gait(P, t, o, rig) {
   const freq = (run ? 1.25 + 0.06 * speed : 0.78 + 0.26 * speed) / Math.sqrt(Math.max(0.5, k));
   const duty = run ? 0.36 : 0.6;
   const a = Math.min((speed / freq) * duty * 0.5, (run ? 0.55 : 0.4) * k);
-  const ph = (t * freq) % 1;
+  const ph = (o.phase ?? t * freq) % 1;
   const lift = (run ? 0.2 : 0.075) * k * Math.min(1, speed / (run ? 3 : 1.2));
   const drag = o.drag || 0; // 끄는 다리(오른발) 0..1
   P.feet = {};
@@ -2837,7 +2837,7 @@ function motionParams(name, t, o, rig) {
     }
     P.breath = 1.0 * sin(t * 2.0);
   } else if (moveSpeed > 0.05) {
-    gait(P, t, { speed: moveSpeed, run: name === 'run' || (o.speed || 0) > 2.6, drag: name === 'lurch' ? 1 : 0, lean: name === 'lurch' ? 14 : name === 'carry' ? -2 : 0 }, rig);
+    gait(P, t, { speed: moveSpeed, phase: o.gaitPhase, run: name === 'run' || (o.speed || 0) > 2.6, drag: name === 'lurch' ? 1 : 0, lean: name === 'lurch' ? 14 : name === 'carry' ? -2 : 0 }, rig);
     P.moving = true;
     P.running = name === 'run' || (o.speed || 0) > 2.6;
   } else {

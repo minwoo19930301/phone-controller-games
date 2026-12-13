@@ -44,7 +44,7 @@
     document.body.appendChild(bar);
     return bar;
   }
-  const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
+  const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa', 11: '#88a5ff', 12: '#ff965f' };
   // 대기실·결과 화면만. 새 종목이 다른 단계 이름(곡 고르기 등)을 쓰면 game_state 에 waiting:true 를 같이 보내면 됩니다.
   let waitingFlag = false;
   const waiting = () => phase === 'lobby' || phase === 'over' || waitingFlag;
@@ -58,7 +58,7 @@
     const b = ensure();
     clearTimeout(cdTimer);
     // 방이 닫히는 중(남은 초 안내)이거나 닫혔으면 준비 띠는 감춥니다.
-    if (expired || (closeEnd && closeEnd > Date.now())) { b.style.display = 'none'; return; }
+    if (st?.hostStart || expired || (closeEnd && closeEnd > Date.now())) { b.style.display = 'none'; return; }
     // 카운트다운: 큰 화면과 폰 모두에 남은 초를 보여 줍니다.
     if (st && counting()) {
       const left = cdEnd - Date.now();

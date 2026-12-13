@@ -826,13 +826,11 @@ if (!window.isSecureContext) $('httpNote').classList.remove('hidden');
 paintDiff();
 
 // ---------- 디버그 (&debug) ----------
-let lastHaptic = '';
 function debug(t) { if (DEBUG) $('debug').textContent = t; }
 if (DEBUG) {
-  haptics.onEvent((h) => { lastHaptic = `${h.kind}${h.remote ? '(화면)' : ''}→${h.skipped || h.did}`; });
   let lastO = 0;
   setInterval(() => {
-    debug(`ori ${(oriCount - lastO) * 2}Hz aim ${cur.x.toFixed(2)},${cur.y.toFixed(2)} basis ${basis ? (basis.fake ? 'fake' : basis.back ? 'back' : 'top') : 'N'} mode ${mode} fb ${fallback ? 'Y' : 'N'} haptic ${lastHaptic || '-'}`);
+    debug(`ori ${(oriCount - lastO) * 2}Hz aim ${cur.x.toFixed(2)},${cur.y.toFixed(2)} basis ${basis ? (basis.fake ? 'fake' : basis.back ? 'back' : 'top') : 'N'} mode ${mode} fb ${fallback ? 'Y' : 'N'}`);
     lastO = oriCount;
   }, 500);
 }

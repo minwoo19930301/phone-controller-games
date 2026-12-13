@@ -120,6 +120,9 @@ test('a slow lookup shows one short line after about 400 ms and moves on the mom
   const lines = page.elements.filter((element) => element.textContent);
   assert.equal(lines.length, 1);
   assert.match(lines[0].textContent, /연결하고 있어요/);
+  const bar = page.elements.find(e => e.id === 'server-wait-bar');
+  assert.ok(bar && bar.children.length === 1);
+  assert.ok(dialog.children[0].children.includes(bar));
   assert.equal(page.elements.some((element) => element.tag === 'button'), false); // 확인 버튼 없음
   assert.equal(page.navigated, undefined);
   release();

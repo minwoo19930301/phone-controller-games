@@ -58,7 +58,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
     <td width="50%" valign="top">
       <img src="public/previews/bowling.jpg" alt="Bowl Night" width="100%"><br>
       <strong>Bowl Night</strong> (<code>/bowling/</code>) • 1–6P<br>
-      Ten-pin bowling with custom pin physics, wrist-twist hook curves, and 5/10-frame modes.
+      Ready up on each phone, then start on the main screen. Bowl in first person with a backswing and forward roll. Twist your wrist to add a hook.
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/archery.jpg" alt="Archery" width="100%"><br>
@@ -82,7 +82,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
     <td width="50%" valign="top">
       <img src="public/previews/fishing.jpg" alt="Bass Fishing" width="100%"><br>
       <strong>Bass Fishing</strong> (<code>/fishing/</code>) • 1–10P<br>
-      Drop-in lake fishing with no lobby timer — cast, wait for the bite haptic, hookset, and reel in.
+      Cast into the lake, watch for a bite, set the hook and reel in.
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/kart.jpg" alt="Kart Game" width="100%"><br>
@@ -97,9 +97,9 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
       Drag your phone screen as a low-latency touch mallet in 1v1 or 2v2 arcade matches.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/tugofwar.jpg" alt="Tug of War" width="100%"><br>
-      <strong>Tug of War</strong> (<code>/tugofwar/</code>) • 1–10P<br>
-      Team rhythm-pulling battle — yank in sync with the chant for team combo bonuses.
+      <img src="public/previews/draw.jpg" alt="Draw & Guess" width="100%"><br>
+      <strong>Draw &amp; Guess</strong> (<code>/draw/</code>) • 1–10P<br>
+      Practice drawing or identify five sketches on your own. With two or more players, one draws a secret word while the rest guess by typing or speaking.
     </td>
   </tr>
   <tr>
@@ -123,7 +123,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
     <td width="50%" valign="top">
       <img src="public/previews/photobooth.jpg" alt="Photo Booth" width="100%"><br>
       <strong>Photo Booth</strong> (<code>/photobooth/</code>) • 1–10P<br>
-      4-cut party photo booth controlled from phones with live drawing, stickers, and instant download.
+      Try on hats, glasses and a moustache before each shot. Combine color filters and decorations, then use seven brushes and stickers to finish your photo strip together.
     </td>
   </tr>
   <tr>
@@ -140,21 +140,9 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/draw.jpg" alt="Draw & Guess" width="100%"><br>
-      <strong>Draw &amp; Guess</strong> (<code>/draw/</code>) • 2–10P<br>
-      One player draws a secret word on their phone while everyone else types or speaks guesses; faster guesses score more and correct answers stay hidden in the chat.
-    </td>
-    <td width="50%" valign="top">
-      <img src="public/previews/forehead.jpg" alt="Marco Polo Game" width="100%"><br>
-      <strong>Marco Polo Game</strong> (<code>/forehead/</code>) • 2–10P<br>
-      Sticky-note-on-the-forehead guessing: hold your phone up so only the others see your word, ask yes/no questions by typing or voice, then guess it; a quick team relay mode flips the phone down for correct and up for pass.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
       <img src="public/previews/soccer.jpg" alt="Neighborhood Soccer" width="100%"><br>
-      <strong>Neighborhood Soccer</strong> (<code>/soccer/</code>) • 1–10P<br>
-      5-v-5 football in a 3D stadium: pick a team and a position, steer with a virtual stick, tap to pass and hold to shoot harder; CPU teammates fill the empty places and slow-motion goal replays play on the big screen.
+      <strong>Neighborhood Soccer</strong> (<code>/soccer/</code>) • 1–12P<br>
+      Play 6v6 with assisted passing, standing tackles and slides. CPU players fill open spots, including the keeper until a team fills up or someone volunteers.
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/seoul.jpg" alt="Gwanghwamun Royale" width="100%"><br>

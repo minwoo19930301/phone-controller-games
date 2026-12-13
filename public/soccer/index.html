@@ -14,7 +14,7 @@
 <script type="importmap">
 { "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
 </script>
-<script type="module" src="/common/i18n-common.js"></script>
+<script type="module" src="/soccer/i18n.js"></script>
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -42,9 +42,9 @@
   <div class="lobby">
     <header class="lb-head">
       <div class="lb-title">
-        <div class="eyebrow">1~10인 · 5 대 5 · 자리 고르기</div>
+        <div class="eyebrow">1~12인 · 6 대 6 · 자리 고르기</div>
         <h1 class="wordmark">동네 축구</h1>
-        <p class="lede">포지션만 고르면 나머지는 동료 CPU가 같이 뛰어요</p>
+        <p class="lede">골키퍼를 고른 사람이 없으면 CPU가 맡아요. 6명 팀은 마지막 참가자가 맡아요.</p>
         <div class="lang-box" id="langBox"></div>
         <div class="setbox" id="setBox"></div>
       </div>
@@ -87,7 +87,6 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common/ready.js"></script>
-<script type="module" src="/soccer/i18n.js"></script>
 <script type="module" src="game.js"></script>
 </body>
 </html>

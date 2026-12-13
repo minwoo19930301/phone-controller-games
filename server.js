@@ -131,9 +131,10 @@ const GAMES = {
     title: '볼링',
     play: '/play/bowling/',
     max: 6, // 한 레인 차례제라 6명이면 5프레임 약 12분. 10프레임은 4명까지(public/bowling/game.js FRAMES10_MAX)
-    fromController: ['aim', 'throw', 'calibrate', 'start_game'],
+    hostStart: true,
+    fromController: ['aim', 'approach', 'throw', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'turn', 'result', 'cue'],
-    volatile: ['aim']
+    volatile: ['aim', 'approach']
   },
   // 양궁: 폰을 활처럼 세워 겨누고, 화면을 당겼다 놓아 쏩니다. 바람과 흔들림을 읽는 차례제. 6명까지.
   archery: {
@@ -143,15 +144,6 @@ const GAMES = {
     fromController: ['aim', 'draw', 'release', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'turn', 'result', 'cue'],
     volatile: ['aim', 'draw']
-  },
-  // 줄다리기: 두 편으로 나눠 구령에 맞춰 폰을 당깁니다. 10명까지(5 대 5, 모자란 쪽은 CPU).
-  tugofwar: {
-    title: '줄다리기',
-    play: '/play/tugofwar/',
-    max: 10,
-    fromController: ['pull', 'team', 'calibrate', 'start_game'],
-    fromDisplay: ['game_state', 'cue', 'result', 'beat'],
-    volatile: []
   },
   // 버거 크루: 1~8명이 함께 버거 가게를 꾸립니다. 엄지로 끌어 움직이고 가까이 가면 저절로 집고 내립니다.
   burger: {
@@ -172,7 +164,7 @@ const GAMES = {
     fromDisplay: ['game_state', 'you', 'chat', 'check', 'result', 'cue'],
     volatile: []
   },
-  // 그려서 맞혀요: 한 명이 폰으로 제시어를 그리면 나머지가 채팅(글·말)으로 맞힙니다. 2~10명.
+  // 그려서 맞혀요: 한 명이 폰으로 제시어를 그리면 나머지가 채팅(글·말)으로 맞힙니다. 혼자 연습 또는 2~10명 대전.
   // 획(stroke·undo·clear)은 하나라도 잃으면 그림이 어긋나므로 volatile 이 아닙니다(폰이 30 Hz 로 점 묶음을 보냄, 다시 붙으면 통째로 재전송).
   draw: {
     title: '그려서 맞혀요',
@@ -182,21 +174,12 @@ const GAMES = {
     fromDisplay: ['game_state', 'cue', 'result', 'word'],
     volatile: []
   },
-  // 마르코폴로 게임: 폰을 이마에 대고 내 낱말을 맞히는 파티 게임(2~10명, 큰 화면이 진행). 낱말은 'word' 로 그 폰에만 보냅니다(game_state 에는 싣지 않음).
-  forehead: {
-    title: '마르코폴로 게임',
-    play: '/play/forehead/',
-    max: 10,
-    fromController: ['chat', 'vote', 'pass', 'guess_now', 'flip', 'calibrate', 'start_game'],
-    fromDisplay: ['game_state', 'word', 'cue', 'result'],
-    volatile: []
-  },
-  // 동네 축구: 5 대 5 축구. 폰 10대까지(두 팀, 자리 고르기), 모자란 자리는 CPU. 스틱은 move(volatile), 놓는 건 stop 으로 따로 보냅니다.
+  // 동네 축구: 6 대 6 축구. 폰 12대까지(두 팀, 자리 고르기), 모자란 자리는 CPU. 스틱은 move(volatile), 놓는 건 stop 으로 따로 보냅니다.
   soccer: {
     title: '동네 축구',
     play: '/play/soccer/',
-    max: 10,
-    fromController: ['move', 'stop', 'pass', 'charge', 'shoot', 'sprint', 'pick', 'calibrate', 'start_game'],
+    max: 12,
+    fromController: ['move', 'stop', 'pass', 'tackle', 'slide', 'charge', 'shoot', 'sprint', 'pick', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'result'],
     volatile: ['move']
   }
@@ -205,10 +188,10 @@ const GAMES = {
 // 모든 종목에 공통으로 오가는 이벤트입니다.
 // settings: 폰에서 난이도·옵션을 바꿈 / tutorial: 폰 튜토리얼 진행 상황
 // msg, msg_v: 종목 안에서 자유롭게 쓰는 범용 통로(msg_v 는 밀리면 버려도 되는 값)
-// haptic: 화면이 특정 폰에 진동·불빛을 요청 / clip: 녹화·사진 임시 다운로드 주소 알림
+// clip: 녹화·사진 임시 다운로드 주소 알림
 for (const g of Object.values(GAMES)) {
   g.fromController = [...new Set([...g.fromController, 'settings', 'tutorial', 'msg', 'msg_v'])];
-  g.fromDisplay = [...new Set([...g.fromDisplay, 'haptic', 'clip', 'msg', 'msg_v'])];
+  g.fromDisplay = [...new Set([...g.fromDisplay, 'clip', 'msg', 'msg_v'])];
   g.volatile = [...new Set([...g.volatile, 'msg_v'])];
 }
 
@@ -222,7 +205,9 @@ const PLAYER_SLOTS = {
   7: { slot: 7, name: '7P', color: '#3ee6d6' },
   8: { slot: 8, name: '8P', color: '#ff9b3d' },
   9: { slot: 9, name: '9P', color: '#b6f03c' },
-  10: { slot: 10, name: '10P', color: '#f4f6fa' }
+  10: { slot: 10, name: '10P', color: '#f4f6fa' },
+  11: { slot: 11, name: '11P', color: '#88a5ff' },
+  12: { slot: 12, name: '12P', color: '#ff965f' }
 };
 
 // ---------- 모두 준비 카운트다운 · 방 시간 제한 ----------
@@ -424,7 +409,8 @@ function readyState(room) {
   // startIn: 시작까지 남은 ms(카운트다운 중일 때만, 아니면 0). 화면·폰은 받은 때부터 각자 셉니다.
   const cd = room.countdown;
   const startIn = cd ? Math.max(0, cd.endsAt - Date.now()) : 0;
-  return { ready, players, away, need: players.length, startIn, startTotal: cd ? cd.total : 0 };
+  return { ready, players, away, need: players.length, startIn, startTotal: cd ? cd.total : 0,
+    hostStart: Boolean(GAMES[room.game].hostStart) };
 }
 function emitReady(room) {
   const st = readyState(room);
@@ -457,7 +443,7 @@ function checkReady(room, data) {
   }
   if (data) room.readyData = data;
   const st = readyState(room);
-  if (!st.need || st.ready.length < st.need) {
+  if (st.hostStart || !st.need || st.ready.length < st.need) {
     // 새로 들어온 사람이 있거나 모두가 빠지면 카운트다운을 멈춥니다. 모두 다시 준비하면 처음부터 셉니다.
     cancelCountdown(room);
     emitReady(room);
@@ -485,7 +471,7 @@ function fireStart(room) {
   }
   const st = readyState(room);
   // 화면이 잠깐 없으면 준비 표시는 남겨 두고, 화면이 돌아오면 다시 셉니다.
-  if (!st.need || st.ready.length < st.need || !room.displayId) {
+  if (!st.need || st.ready.length < st.need || !room.displayId || (st.hostStart && st.away.length)) {
     emitReady(room);
     return;
   }
@@ -791,11 +777,13 @@ io.on('connection', (socket) => {
     io.to(target).emit(msg.event, msg.data || {});
   }));
 
-  // 큰 화면에서 카운트다운 중 Enter: 기다리지 않고 바로 시작(같은 fireStart 길).
+  // 큰 화면에서 카운트다운을 건너뛰거나, 볼링에서 준비 완료 후 게임을 시작합니다.
   socket.on('ready_go', safe(() => {
     const { role, room: code } = socket.data || {};
     const room = rooms.get(code);
-    if (role !== 'display' || !room || room.displayId !== socket.id || !room.countdown) return;
+    if (role !== 'display' || !room || room.displayId !== socket.id) return;
+    if (!room.countdown && !GAMES[room.game].hostStart) return;
+    if (room.startingUntil > Date.now()) return;
     fireStart(room);
   }));
 

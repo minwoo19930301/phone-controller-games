@@ -6,15 +6,14 @@ import {clamp,wrap} from '/seoul/drive.mjs'
 
 // Each gesture captures its own pointer. Steering, panning and activating a skill
 // are independent, even when a browser cancels one of the touches.
-export function controls({dispatch,view,actor,canPlay,select,mode,light,toast,press=()=>{}}){
- const held=new Set(),aimSwitch=$('aim').querySelector('input')
+export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
+ const held=new Set()
  let stick=thumb(0,0)
  let fire=false,aim=false,yaw,last=0,tilt=0,offset=0,focus=0
  const focusSpeed=()=>aim?.45/(GEAR[actor()?.gear]?.zoom??1):1
  const panAt=now=>offset*clamp(2.2-(now-focus)/700,0,1)
  function setAim(enabled){
   aim=enabled
-  if(aimSwitch)aimSwitch.checked=aim
   if(stick.pace)showPace()
   $('hud').classList.toggle('aiming',aim)
   $('aim').setAttribute('aria-pressed',String(aim))
@@ -25,7 +24,6 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast,pr
   if(!actor()?.gear){toast('장비를 주운 뒤 조준할 수 있어요',1000);return}
   if($('hud').classList.contains('on-air'))mode('solo')
   setAim(!aim)
-  press('aim')
   push(true)
  }
  function push(urgent=false){
@@ -84,7 +82,6 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast,pr
   const prev=stick.pace
   stick=thumb(x/radius,-y/radius,prev,!!actor()?.car)
   showStick(radius)
-  if(prev!==3&&stick.pace===3&&!aim&&!actor()?.car)press('sprint')
   if(begin||prev!==stick.pace)push(true)
  },()=>{stick=thumb(0,0);showStick();push(true)})
  const swipe=(e,begin)=>{
@@ -100,22 +97,18 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast,pr
   }
   anchors.set(e.pointerId,[e.clientX,e.clientY])
  }
- if(aimSwitch){
-  aimSwitch.onchange=()=>{toggleAim();aimSwitch.checked=aim}
- }else{
-  bind('aim',(e,begin)=>{
-   if(begin)toggleAim()
-   if(aim)swipe(e,begin)
-  },()=>push(true))
-  // Keyboard activation without duplicating the pointer's click.
-  $('aim').onclick=e=>{if(!e.detail)toggleAim()}
- }
+ bind('aim',(e,begin)=>{
+  if(begin)toggleAim()
+  if(aim)swipe(e,begin)
+ },()=>push(true))
+ // Keyboard activation without duplicating the pointer's click.
+ $('aim').onclick=e=>{if(!e.detail)toggleAim()}
  $('city').oncontextmenu=e=>{if(canPlay())e.preventDefault()}
  $('city').addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse'&&e.button===2&&!$('hud').classList.contains('on-air'))toggleAim()
  })
  bind('city',(e,begin)=>{
-  if(begin&&aim){fire=true;press('fire')}
+  if(begin&&aim)fire=true
   swipe(e,begin)
   if(begin)push(true)
  },()=>{fire=false;push(true)})
@@ -123,13 +116,12 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast,pr
  bind('fire',(e,begin)=>{
   if(begin){
    fire=true;$('fire').classList.add('pressed')
-   press(actor()?.car?'brake':actor()?.gear?'fire':'empty')
    push(true)
   }
   swipe(e,begin)
  },()=>{fire=false;$('fire').classList.remove('pressed');push(true)})
  for(const id of ['take','heal','car'])$(id).onclick=()=>{if(canPlay())dispatch({type:id})}
- $('cam').onclick=()=>{if(canPlay()){press('camera');setAim(false);view();push(true)}}
+ $('cam').onclick=()=>{if(canPlay()){setAim(false);view();push(true)}}
  const keys={KeyF:'car',KeyE:'take',KeyH:'heal',KeyG:'drop'}
  addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||e.target.tagName==='INPUT'||$('confirm').open)return

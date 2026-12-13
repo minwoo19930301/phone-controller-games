@@ -1,0 +1,77 @@
+/* The mirror stays beneath the existing countdown, flash and frozen cut. */
+#fxMirror { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; }
+#fxMirror.fx-drag { pointer-events:auto; touch-action:none; cursor:grab; }
+#fxMirror.fx-drag:active { cursor:grabbing; }
+#camLive, #sLive { pointer-events:none; }
+.fx-example :is(.cam-off,.s-nocam) { display:none; }
+#camBoxWait:has(.camv) { width:min(58vw,230px,21dvh); max-height:none; }
+.fx-panel, .fx-panel * { box-sizing:border-box; }
+.fx-panel [hidden], .fx-panel[hidden] { display:none !important; }
+.fx-panel { --fx:#ffadd3; flex:none; min-width:0; width:100%; max-width:580px; align-self:center; margin:0 auto 8px; }
+.fx-tools, .fx-tabs, #fxToggle, .fx-adjust { display:flex; align-items:center; justify-content:center; gap:6px; }
+.fx-tools { width:max-content; max-width:100%; margin:auto; padding:3px; border-radius:24px; background:#33222e; box-shadow:inset 0 0 0 1px #ffffff14; }
+.fx-panel button { padding:0; background:none; font-size:13px; font-weight:800; border-radius:20px; color:var(--fg); }
+.fx-panel button:focus-visible { outline:2px solid white; outline-offset:1px; }
+.fx-panel button:active { transform:scale(.97); }
+#fxToggle { min-height:36px; gap:7px; padding:0 13px; }
+#fxToggle svg, #fxClear svg { display:block; width:20px; height:20px; }
+#fxToggle svg { fill:var(--fx); }
+#fxToggle b { padding:2px 6px; color:#3a192d; background:var(--fx); border-radius:12px; font-size:11px; }
+#fxToggle b:empty, .fx-panel:not(.fx-open) :is(.fx-tabs, #fxClear:disabled) { display:none; }
+#fxClear { display:grid; place-items:center; width:36px; height:36px; }
+#fxClear svg { stroke:currentColor; stroke-width:2; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+#fxClear:disabled { opacity:.35; }
+.fx-open .fx-tools { width:100%; justify-content:space-between; gap:2px; }
+.fx-open #fxToggle { width:36px; padding:0; }
+.fx-open #fxToggle > * { display:none; }
+.fx-open #fxToggle::before { content:''; width:10px; height:10px; transform:translateY(-2px) rotate(45deg); border:solid currentColor; border-width:0 2px 2px 0; }
+.fx-tabs { flex:1; gap:3px; }
+.fx-tabs button { position:relative; padding:0 4px; min-height:34px; flex:1; color:#e1cfda; white-space:nowrap; }
+.fx-tabs button[aria-pressed=true] { color:#3a192d; background:var(--fx); }
+.fx-tabs .fx-used::after { content:''; display:block; width:4px; height:4px; position:absolute; bottom:3px; left:50%; background:currentColor; border-radius:50%; }
+.fx-shelf { display:flex; gap:5px; padding:7px 1px 3px; overflow:auto hidden; scrollbar-width:none; overscroll-behavior-x:contain; touch-action:pan-x; }
+.fx-shelf::-webkit-scrollbar { display:none; }
+.fx-shelf button { display:flex; align-items:center; flex:1 0 65px; gap:4px; flex-direction:column; border-radius:14px; padding:5px 4px; font-size:11.5px; white-space:nowrap; background:var(--glass); color:#e8d7e2; }
+.fx-shelf canvas { width:100%; max-width:62px; height:auto; border-radius:9px; background:linear-gradient(135deg,#ffead2,#ffd5e5); }
+.fx-shelf [aria-pressed=true] { color:var(--fx); background:#ff86bc21; box-shadow:inset 0 0 0 2px var(--fx); }
+.fx-shelf [aria-pressed=true] span::before { content:'✓ '; }
+.fx-panel .fx-tip, .fx-adjust { height:34px; font-size:12px; font-weight:650; line-height:1.35; color:var(--dim); }
+.fx-tip { text-align:center; display:grid; place-items:center; margin:0; }
+.fx-adjust { padding-inline:6px; gap:10px; }
+.fx-adjust label { color:var(--fx); font-weight:850; }
+#fxSize { min-width:45px; margin:0; accent-color:var(--fx); flex:1; height:100%; touch-action:none; }
+#wScroll.fx-editing { display:flex; flex-direction:column; mask-image:none; padding-block:6px 0; }
+#wScroll.fx-editing :is(.w-head,#opts) { display:none; }
+#wScroll.fx-editing #camCard { container-type:size; flex:1; align-items:center; min-height:120px; }
+#wScroll.fx-editing #camBoxWait { width:min(100cqw,75cqh); max-height:none; }
+#vShoot .fx-panel { margin-bottom:0; }
+#vShoot:has(.fx-panel:not([hidden])) #sBottom { min-height:27px; }
+#vShoot.fx-editing .s-count { inset:8px 8px auto auto; width:42px; height:42px; background:#1e1021a6; border-radius:50%; }
+#vShoot.fx-editing .s-count b { font-size:26px; }
+@media (max-height:650px) {
+  .fx-shelf canvas { max-width:49px; }
+  .fx-shelf button { flex-basis:58px; padding:4px; }
+  .fx-panel { margin-bottom:4px; }
+  #vShoot.fx-editing .s-prompt { min-height:30px; font-size:17px; }
+  #vShoot.fx-editing .s-prompt .em { font-size:22px; }
+  #vShoot.fx-editing #btnSnapFile { padding:9px; font-size:16px; }
+}
+@media (orientation:landscape) and (max-height:520px) {
+  #wScroll.fx-editing { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1fr); grid-template-rows:1fr; gap:12px; }
+  #wScroll.fx-editing #camCard { margin-bottom:3px; }
+  #wScroll.fx-editing #camBoxWait { width:min(100cqw,75cqh); }
+  #vWait:has(.fx-editing) :is(.people, .tut-link) { display:none; }
+  #vWait:has(.fx-editing) .primary { padding:10px; font-size:16px; }
+  #vShoot.on:has(.fx-panel:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto auto 1fr auto; gap:4px 12px; }
+  #vShoot:has(.fx-panel:not([hidden])) .s-stage { grid-row:1 / 5; grid-column:1; }
+  #vShoot:has(.fx-panel:not([hidden])) .s-prompt { font-size:16px; min-height:22px; }
+  #vShoot:has(.fx-panel:not([hidden])) .s-prompt .em { font-size:17px; }
+  #vShoot.fx-editing .s-status { display:none; }
+  #vShoot.fx-editing #sBottom { min-height:0 !important; }
+  #camBoxWait:has(.camv) { width:min(40dvh,210px); }
+}
+@media (orientation:landscape) and (max-height:360px) {
+  #vShoot.fx-editing .s-prompt { display:none; }
+  #vShoot.fx-editing.on { grid-template-rows:auto 1fr auto; }
+  #vShoot.fx-editing .s-stage { grid-row:1 / 4; }
+}

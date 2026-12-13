@@ -1,11 +1,11 @@
 // 네컷 꾸미기: 펜 색·굵기, 스티커 목록, 낙서·스티커 그리기와 누르기 판정.
 // 큰 화면과 폰이 같이 씁니다. 좌표는 판에 대한 비율(0~1)을 10000 배 한 정수로 주고받습니다(가볍고 기기마다 같음).
 //
-// 낙서  { t:'draw', id, sh, slot, c: 색, w: 굵기(판 너비 비율), b: 'pen'|'neon', p: [x0,y0,x1,y1,...] }
+// 낙서  { t:'draw', id, sh, slot, c: 색, w: 굵기(판 너비 비율), b: BRUSHES의 id, p: [x0,y0,x1,y1,...] }
 // 스티커 { t:'stk',  id, sh, slot, k: 스티커 키, x, y(중심, 0~1), s: 크기(판 너비 비율), r: 회전(라디안) }
 
 import { t as T } from '/common/i18n.js';
-import { EMOJI_FONT, SANS, ANTON, rrect } from './frames.js';
+import { EMOJI_FONT, SANS, ANTON, rrect, starPath, sparkPath } from './frames.js';
 
 export const Q = 10000; // 좌표 정수 배율
 
@@ -17,7 +17,12 @@ export const PEN_SIZES = [
 ];
 export const BRUSHES = [
   { id: 'pen', label: '펜' },
-  { id: 'neon', label: '네온' }
+  { id: 'neon', label: '네온' },
+  { id: 'rainbow', label: '무지개' },
+  { id: 'marker', label: '형광펜' },
+  { id: 'stars', label: '별가루' },
+  { id: 'dots', label: '점선' },
+  { id: 'outline', label: '테두리' }
 ];
 
 // 이모지는 기기 글꼴로, 글자 스티커는 직접 그려 어느 기기에서나 같은 모양이 되게 합니다.
@@ -59,46 +64,110 @@ function strokePath(ctx, pts) {
   ctx.lineTo(last[0], last[1]);
 }
 
+// 그린 영역의 긴 축으로 색을 펼치면 세로선이나 제자리에서 그린 작은 원도 무지개가 된다.
+function rainbow(ctx, pts, lw, color) {
+  let [x0, y0] = pts[0], x1 = x0, y1 = y0;
+  for (const [x, y] of pts) {
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  const fill = x1 - x0 >= y1 - y0
+    ? ctx.createLinearGradient(x0 - lw / 2, 0, x1 + lw / 2, 0)
+    : ctx.createLinearGradient(0, y0 - lw / 2, 0, y1 + lw / 2);
+  const first = Math.max(0, PEN_COLORS.indexOf(color) - 2);
+  for (let i = 0; i < 6; i++) fill.addColorStop(i / 5, PEN_COLORS[2 + (i + first) % 6]);
+  return fill;
+}
+
+// 입력 간격이나 화면 해상도에 관계없이 판 위의 같은 거리에 별을 찍는다.
+function stardust(ctx, pts, lw, color) {
+  let length = 0;
+  for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]);
+  const gap = Math.max(lw * 3.5, length / 512);
+  let index = 0;
+  function stamp(x, y) {
+    const a = 2.4 * index++;
+    const r = lw * (1.14 + 0.24 * Math.cos(a));
+    const alt = Math.sin(a) >= 0 ? 1 : -1;
+    starPath(ctx, x, y, r, 0.51, 5, a - Math.PI / 2);
+    ctx.lineWidth = lw * 0.22;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+    ctx.fillStyle = index % 3 ? color : '#ffd349';
+    ctx.fill();
+    sparkPath(ctx, x + r, y - alt * r, lw * 0.58);
+    ctx.fillStyle = index % 2 ? '#fff6ae' : '#fff';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x - r * 0.65, y + alt * r * 1.26, lw * 0.21, 0, 2 * Math.PI);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  stamp(...pts[0]);
+  let next = gap;
+  for (let i = 1; i < pts.length; i++) {
+    const [x, y] = pts[i-1];
+    const dx = pts[i][0] - x, dy = pts[i][1] - y;
+    const distance = Math.hypot(dx, dy);
+    if (!distance) continue;
+    for (; next <= distance; next += gap) stamp(x + dx * next / distance, y + dy * next / distance);
+    next -= distance;
+  }
+}
+
 export function drawStroke(ctx, it, W, H) {
   if (!it.p || it.p.length < 2) return;
   const pts = pointsOf(it.p, W, H);
   const lw = Math.max(1, (it.w || 0.015) * W);
+  const color = it.c || '#fff';
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (pts.length === 1) {
-    // 콕 찍은 점
-    const [x, y] = pts[0];
-    if (it.b === 'neon') { ctx.shadowColor = it.c; ctx.shadowBlur = lw * 1.4; }
-    ctx.fillStyle = it.c || '#fff';
-    ctx.beginPath();
-    ctx.arc(x, y, lw / 2, 0, Math.PI * 2);
-    ctx.fill();
-    if (it.b === 'neon') {
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(255,255,255,.92)';
+  if (pts.length > 1) strokePath(ctx, pts);
+  function paint(ink, width) {
+    if (pts.length === 1) {
+      ctx.fillStyle = ink;
       ctx.beginPath();
-      ctx.arc(x, y, lw * 0.22, 0, Math.PI * 2);
+      ctx.arc(...pts[0], width / 2, 0, 2 * Math.PI);
       ctx.fill();
+    } else {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = width;
+      ctx.stroke();
     }
-    ctx.restore();
-    return;
   }
-  strokePath(ctx, pts);
-  if (it.b === 'neon') {
-    ctx.shadowColor = it.c;
-    ctx.shadowBlur = lw * 1.5;
-    ctx.strokeStyle = it.c;
-    ctx.lineWidth = lw;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(255,255,255,.9)';
-    ctx.lineWidth = lw * 0.38;
-    ctx.stroke();
-  } else {
-    ctx.strokeStyle = it.c || '#fff';
-    ctx.lineWidth = lw;
-    ctx.stroke();
+  switch (it.b) {
+    case 'neon': {
+      // shadowBlur는 캔버스 변환의 배율을 자동으로 반영하지 않는다.
+      const m = ctx.getTransform();
+      ctx.shadowColor = color;
+      ctx.shadowBlur = lw * 1.5 * Math.hypot(m.a, m.b);
+      paint(color, lw);
+      ctx.shadowBlur = 0;
+      paint('rgba(255,255,255,.9)', lw * 0.38);
+      break;
+    }
+    case 'rainbow':
+      paint(rainbow(ctx, pts, lw, color), lw * 1.45);
+      break;
+    case 'marker':
+      ctx.globalAlpha *= 0.48;
+      ctx.lineCap = 'square';
+      paint(color, lw * 2.6);
+      break;
+    case 'stars':
+      stardust(ctx, pts, lw, color);
+      break;
+    case 'dots':
+      ctx.setLineDash([lw * 0.01, lw * 2.45]);
+      paint(color, lw * 1.23);
+      break;
+    case 'outline':
+      paint(color === '#ffffff' ? '#24182e' : '#fff', lw * 1.95);
+      paint(color, lw);
+      break;
+    default:
+      paint(color, lw);
   }
   ctx.restore();
 }
@@ -277,8 +346,8 @@ export function cleanItem(d, slot) {
       r: clamp(Number(d.r) || 0, -20, 20)
     };
   }
-  const c = /^#[0-9a-f]{3,8}$/i.test(String(d.c || '')) ? d.c : '#ffffff';
-  return { t: 'draw', id, sh, slot, c, w: clamp(Number(d.w) || 0.015, 0.002, 0.08), b: d.b === 'neon' ? 'neon' : 'pen', p: [] };
+  const c = typeof d.c === 'string' && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(d.c) ? d.c : '#ffffff';
+  return { t: 'draw', id, sh, slot, c, w: clamp(Number(d.w) || 0.015, 0.002, 0.08), b: BRUSHES.some((b) => b.id === d.b) ? d.b : 'pen', p: [] };
 }
 
 /** 점 묶음을 정수 배열로 다듬기 */

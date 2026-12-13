@@ -33,16 +33,16 @@ const RESULT_S = 2.1; // 결과 배너 보여 주는 시간
 const SWEEP_S = 2.3;
 const RACK_S = 0.8;
 const INTRO_S = 2.8;
+const RELEASE_S = 0.60;
 const SLOW_SCALE = 0.3; // 스트라이크 슬로모 속도
 const SPEED_MIN = 16 / 3.6, SPEED_MAX = 40 / 3.6; // 센서와 같은 범위(m/s)
 // 난이도: dirScale = 폰 방향(도)이 공 각도(도)가 되는 비율, assist = 포켓·남은 핀 쪽으로 끌어 주는 정도, spin = 훅 배율, noise = 흔들림(도)
-// 쉬움·보통(assist>0)은 폰 방향·손목 비틂을 안 씁니다: 서는 자리만 고르면 되고, 훅은 부드러운 고정값(EASY_HOOK)입니다.
+// 보정은 핀을 향한 출발 각도에만 적용합니다. 손목을 비틀지 않은 공에는 회전이 없습니다.
 const DIFF = {
   easy: { dirScale: 0, assist: 1, spin: 0.7, noise: 0.15, guide: true },
   normal: { dirScale: 0.04, assist: 0.85, spin: 0.9, noise: 0.15, guide: false },
   hard: { dirScale: 0.26, assist: 0, spin: 1, noise: 0.55, guide: false }
 };
-const EASY_HOOK = -0.35; // 쉬움·보통의 고정 훅(왼쪽으로 살짝)
 const WARN_S = 10; // 시간 초과 몇 초 전에 폰에 알려 줄지
 let diff = 'easy';
 let D = DIFF.easy;
@@ -106,6 +106,11 @@ socket.on('players', (p) => {
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
 socket.on('start_game', () => startGame());
 socket.on('aim', (d) => onAim(d));
+socket.on('approach', (d) => {
+  if (game.phase !== 'playing' || game.stage !== 'aim' || d?.slot !== curP()?.slot || !Number.isFinite(d.progress)) return;
+  game.reachTarget = clamp(d.progress, 0, 1) * .62;
+  game.reachAt = game.stageT;
+});
 socket.on('throw', (d) => onThrow(d));
 socket.on('calibrate', (d) => { const P = roster.get(Number(d && d.slot)); if (P) { P.calibrated = true; renderLobby(); } });
 
@@ -230,7 +235,7 @@ function onThrow(d) {
 // 폰이 보낸 휘두름 → 물리 입력. speed(km/h), dir(도, +오른쪽), spin(-1..1, +오른쪽으로 휨), quality(0..1)
 function standingTargetX(P, spin) {
   const alive = P.pins.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
-  if (alive.length === 10 || !alive.length) return pocketX(spin);
+  if (alive.length === 10 || !alive.length) return spin === 0 ? 0 : pocketX(spin);
   // 남은 핀 중 가장 앞(헤드 쪽)이고 가운데에 가까운 핀을 겨눔
   let best = alive[0];
   for (const i of alive) if (PIN_SPOTS[i].y < PIN_SPOTS[best].y - 0.01 || (Math.abs(PIN_SPOTS[i].y - PIN_SPOTS[best].y) < 0.01 && Math.abs(PIN_SPOTS[i].x) < Math.abs(PIN_SPOTS[best].x))) best = i;
@@ -239,16 +244,15 @@ function standingTargetX(P, spin) {
 function buildThrow(P, d, rng) {
   const speed = clamp(d.speed / 3.6, SPEED_MIN, SPEED_MAX);
   const x0 = clamp(P.aimX, -1, 1) * AIM_RANGE_X;
-  const spin = D.assist > 0 ? EASY_HOOK : clamp((Number(d.spin) || 0) * D.spin, -1, 1);
+  const spin = clamp((Number(d.spin) || 0) * D.spin, -1, 1);
   const q = clamp(Number(d.quality ?? 0.7), 0, 1);
   const raw = (clamp(Number(d.dir) || 0, -25, 25) * D.dirScale) / 57.2958;
-  const noise = (gauss(rng) * D.noise * (1.25 - q * 0.6)) / 57.2958;
+  const noise = raw === 0 ? 0 : (gauss(rng) * D.noise * (1.25 - q * .6)) / 57.2958;
   let angle = raw + noise;
   if (D.assist > 0) {
     const tx = standingTargetX(P, spin);
-    const ideal = solveAngle(x0, speed, spin, tx);
-    angle = lerp(angle, ideal, D.assist) ;
-    angle += noise * 0.2 * 0; // 보정이 있으면 흔들림은 이미 줄임
+    const ideal = spin === 0 ? Math.atan2(tx - x0, C.HEAD_Y) : solveAngle(x0, speed, spin, tx);
+    angle = lerp(angle, ideal, D.assist);
   }
   return { x: x0, angle, speed, spin, bumpers: game.bumpers };
 }
@@ -284,13 +288,31 @@ function throwBall(P, input, opts = {}) {
   game.sim = sim; game.tp = 0; game.evIdx = 0; game.throwP = P;
   game.throwInfo = { th, kmh: Math.round(th.speed * 3.6 * 10) / 10, hook: hookInfo(th, sim) };
   game.fired = {};
+  if (game.demo) return startRoll();
+  game.releaseFrom = game.approach;
+  game.standX = th.x;
+  view.setGuide(null);
+  view.setMarkerVisible(false);
+  view.setShot('release');
+  setStage('release');
+}
+function updateRelease() {
+  const t = clamp(game.stageT / RELEASE_S, 0, 1);
+  const u = Math.min(1, t / .65);
+  game.approach = lerp(game.releaseFrom, 1, u * u * (3 - 2 * u));
+  view.setStand(game.standX, game.throwP.color);
+  view.ballAtLine(game.standX, game.throwP.color);
+  if (t >= 1) startRoll();
+}
+function startRoll() {
+  const P = game.throwP;
+  const th = game.throwInfo.th;
   setStage('roll');
   audio();
   sfx.drop(); sfx.rollStart();
   view.setGuide(null);
   view.setMarkerVisible(false);
   view.setShot('follow', { ballX: th.x, ballZ: 0 });
-  view.cut();
   showReadout(game.throwInfo);
   view.shake(0.12);
   send('cue', { text: `${game.throwInfo.kmh} km/h`, kind: 'throw' }, P.slot);
@@ -304,7 +326,7 @@ function hookInfo(th, sim) {
 function showReadout(info) {
   $('roSpeed').textContent = info.kmh.toFixed(1);
   const h = info.hook.dx;
-  const a = Math.abs(h);
+  const a = info.th.spin === 0 ? 0 : Math.abs(h);
   $('roHook').textContent = a < 0.04 ? t('직진') : `${h < 0 ? '◀' : '▶'} ${a.toFixed(2)}m`;
   $('readout').classList.add('on');
 }
@@ -328,7 +350,7 @@ function beginTurn(P) {
   view.setMarkerVisible(true);
   view.ballAtLine(P.aimX * AIM_RANGE_X, P.color);
   view.setShot('aim');
-  view.figures.watch(null);
+  game.approach = game.reachTarget = game.reachAt = 0;
   game.standX = P.aimX * AIM_RANGE_X;
   game.aimDeadline = TURN_TIMEOUT_S;
   game.warned = false;
@@ -400,7 +422,6 @@ function updateRoll(dt) {
   }
   const pos = view.applyFrame(sim, game.tp, dt * game.timeScale);
   view.cam.ballX = pos.x; view.cam.ballZ = -pos.y;
-  if (view.ball.visible) view.figures.watch(view.ball.position); // 옆 레인 볼러가 고개로 따라 봄(그림만)
   sfx.rollUpdate(clamp(game.throwInfo.hook.speed01 * 0.8 + 0.2, 0, 1), sim.ballState === 'gutter');
   // 카메라: 핀 가까이 오면 핀 카메라로
   if (!game.pinCam && sim.firstContactT != null && game.tp > sim.firstContactT - 0.45) {
@@ -479,7 +500,6 @@ function finishRoll() {
     const hk = kind === 'strike' || kind === 'turkey' ? 'perfect' : kind === 'spare' ? 'great' : kind === 'gutter' ? 'miss' : count >= 7 ? 'good' : 'bump';
     if (hk !== 'bump') sendHaptic(socket, P.slot, hk, 1);
     send('cue', { text: kind === 'open' ? `${count}핀` : title, kind }, P.slot); // 폰이 자기 언어로 번역하도록 한국어 원문을 보냄
-    view.figures.react(kind); // 옆 레인 볼러: 스트라이크 환호·스페어 박수(그림만)
     if (kind === 'strike' || kind === 'turkey' || kind === 'spare') view.setShot('celebrate');
     else view.setShot('pins2', { side: 1 });
     void sheet; void nb;
@@ -562,6 +582,7 @@ function startGame() {
   view.setStanding(Array(10).fill(true));
   view.resetSweep();
   view.setShot('aim');
+  game.approach = game.reachTarget = 0;
   const first = game.players[0];
   view.setStand(first.aimX * AIM_RANGE_X, first.color);
   showBanner('BOWL NIGHT', [t('{n}프레임', { n: game.frames }), t(DIFF_LABEL[diff] || '보통'), game.bumpers ? t('범퍼') : ''].filter(Boolean).join(' · '), 'intro');
@@ -743,6 +764,14 @@ function renderLobby() {
     }
   }
   const list = lobbyList();
+  const phones = list.filter(p => !p.bot);
+  const count = phones.filter(p => p.connected && readyNow.has(p.slot)).length;
+  const ready = list.length > 0 && count === phones.length;
+  const message = ready ? t('모두 준비됐어요') : phones.length
+    ? t('준비 {a}/{b} · 모두 준비하면 시작할 수 있어요', { a: count, b: phones.length })
+    : t('QR을 찍고 폰에서 준비해 주세요');
+  $('hostStart').disabled = $('hostReplay').disabled = !ready;
+  $('hostHint').textContent = $('hostReplayHint').textContent = message;
   for (let s = 1; s <= MAX_PLAYERS; s++) {
     const { d, sm } = slotEls[s - 1];
     const P = list.find((p) => p.slot === s);
@@ -829,7 +858,11 @@ function tick() {
       case 'intro':
         if (game.stageT >= INTRO_S) { game.turn = game.players.length - 1; game.lastP = null; nextTurn(); }
         break;
+      case 'release': updateRelease(); break;
       case 'aim': {
+        if (P.bot || P.auto) game.reachTarget = .62 * clamp(game.stageT / game.botAt, 0, 1);
+        else if (game.stageT - game.reachAt > 1.1) game.reachTarget = 0;
+        game.approach = lerp(game.approach, game.reachTarget, 1 - Math.exp(-rdt * 10));
         // 서는 자리를 부드럽게 따라가고, 봇과 연결이 끊긴 자리만 자동으로 던집니다.
         game.standX = lerp(game.standX ?? 0, P.aimX * AIM_RANGE_X, 1 - Math.exp(-rdt * 14));
         view.setStand(game.standX, P.color);
@@ -870,7 +903,10 @@ function tick() {
     }
   }
   view.update(rdt);
-  view.updateCamera(rdt);
+  view.updateCamera(rdt, {
+    approach: game.approach || 0,
+    release: game.stage === 'release' ? clamp(game.stageT / RELEASE_S, 0, 1) : 0
+  });
   view.render();
   hudT += rdt;
   if (hudT > 0.5) { hudT = 0; if (game.phase === 'playing') pushStateSlow(); }
@@ -898,12 +934,19 @@ function startDemo() {
   $('readout').classList.remove('on');
 }
 
-// ---------- 키보드 ----------
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    if (game.phase !== 'playing') startGame();
-    return;
-  }
+// 폰의 준비표는 서버에 남고, 큰 화면이 시작을 요청할 때마다 서버가 다시 확인합니다.
+function requestStart() {
+  if (game.phase === 'playing' || $('hostStart').disabled) return;
+  audio();
+  if (serverPlayers.length) {
+    if (socket.connected) socket.emit('ready_go');
+  } else if (BOTS > 0) startGame();
+}
+$('hostStart').addEventListener('click', requestStart);
+$('hostReplay').addEventListener('click', requestStart);
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.repeat || e.target.closest?.('button,input,select,textarea,a')) return;
+  requestStart();
 });
 
 // ================================================================

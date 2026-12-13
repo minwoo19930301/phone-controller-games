@@ -46,6 +46,37 @@ async function main() {
   }
   const ready = (p) => p.emit('c2d', { event: 'start_game', data: {} });
 
+  // 볼링은 폰이 전부 준비해도 큰 화면에서 한 번 더 시작해야 합니다.
+  {
+    const { d, code } = await display('bowling');
+    const a = await phone(code, 'bowling-1-abcdef');
+    const b = await phone(code, 'bowling-2-abcdef');
+    const one = until(d, 'ready_state', st => st.ready.length === 1);
+    ready(a);
+    await one;
+    d.emit('ready_go');
+    await wait(90);
+    assert.equal(d.starts, 0);
+    const both = until(d, 'ready_state', st => st.ready.length === 2);
+    ready(b);
+    const status = await both;
+    assert.equal(status.hostStart, true);
+    assert.equal(status.startIn, 0);
+    b.emit('ready_go');
+    await wait(750);
+    assert.equal(d.starts, 0);
+    const start = once(d, 'start_game');
+    d.emit('ready_go');
+    d.emit('ready_go');
+    await start;
+    d.emit('d2c', { event: 'game_state', data: { phase: 'playing' } });
+    ready(a);
+    ready(b);
+    d.emit('ready_go');
+    await wait(120);
+    assert.equal(d.starts, 1);
+  }
+
   // 1) 한 명만 있어도 바로 시작하지 않고 카운트다운 뒤 한 번 시작합니다.
   {
     const { d, code } = await display();

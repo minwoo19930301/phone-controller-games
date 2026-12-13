@@ -6,10 +6,10 @@
 // 폰을 리모컨처럼 눕혀 쥐면 윗부분이, 카메라처럼 세워 쥐면 뒷면이 겨누는 방향입니다(맞추는 순간 자세로 자동 판단).
 //
 // 공통 모듈:
-// - haptics: 쏠 때마다 짧은 진동 + 총구 번쩍 + (켰으면) 손전등. 좀비를 맞히면 큰 화면의 'hit' 를 받아 더 세게 울립니다.
 // - phone-settings: 대기 화면의 난이도 알약(큰 화면이 값의 주인)
 // - tutorial: 저절로 시작하지 않고, 대기실의 '튜토리얼 다시 하기' 링크를 눌렀을 때만 좀비 쏘기 한 단계
 import { haptics } from '/common/haptics.js';
+import { torch } from '/common/torch.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
 import { requestMotionPermission } from '/common/motion.js';
@@ -134,18 +134,16 @@ function paintDiff() {
   $('pads').classList.toggle('auto', d !== 'hard');
 }
 
-// 큰 화면 색 테두리 번쩍(머리·처치·다침·회복). 쏘기의 총구 번쩍은 haptics 가 합니다.
+// 큰 화면 색 테두리 번쩍(머리·처치·다침·회복).
 function vignette(kind) {
   const f = $('flash');
   f.className = '';
   void f.offsetWidth;
   f.className = `go ${kind}`;
 }
-// 쏘기 = 짧은 진동(24ms) + 총구 번쩍 + 손전등, 몸통 명중 = 46ms, 머리·처치는 두세 번 끊어 더 세게.
-// iPhone 은 진동 대신 번쩍임 + 작은 틱 소리(haptics 가 알아서).
 function feel(kind) {
   switch (kind) {
-    case 'shot': haptics.shot(); break;
+    case 'shot': torch.pulse(); break;
     case 'empty': haptics.tick(); break;
     case 'hit': haptics.play('hit', 0.9); break;
     case 'head': haptics.play('strong', 1, { noFlash: true }); vignette('head'); break;
@@ -336,7 +334,6 @@ function doShoot(repeat = false) {
     ammoView = Math.max(0, ammoView - 1);
     drawAmmo();
   }
-  // 빈 총은 찰칵(틱)만, 쏘면 진동 + 총구 번쩍 + 손전등
   if (empty || reloadingView) lastEmptyAt = now;
   feel(empty || reloadingView ? 'empty' : 'shot');
 }
@@ -857,7 +854,7 @@ socket.on('result', (r) => {
 });
 
 // ---------- 버튼 ----------
-haptics.torch.mountToggle($('torchBox'));
+torch.mountToggle($('torchBox'));
 $('btnStart').addEventListener('click', async () => {
   if (mode !== 'start') return;
   mode = 'connecting';
@@ -962,18 +959,16 @@ mountSwitcher($('langBox'), { reload: true, compact: true });
 paintDiff();
 
 // ---------- 디버그 (&debug) ----------
-let lastHaptic = '';
 function debug(t) {
   if (DEBUG) $('debug').textContent = t;
 }
 if (DEBUG) {
   document.body.classList.add('dbg');
-  haptics.onEvent((h) => { lastHaptic = `${h.kind}${h.remote ? '(화면)' : ''}→${h.skipped || h.did}`; });
   let lastO = 0;
   setInterval(() => {
     debug(`ori ${(oriCount - lastO) * 2}Hz rtt ${Math.round(rtt())}ms aim ${cur.x.toFixed(2)},${cur.y.toFixed(2)} ` +
       `basis ${basis ? (basis.fake ? 'fake' : basis.back ? 'back' : 'top') : 'N'} mode ${mode} fallback ${fallback ? 'Y' : 'N'} ` +
-      `diff ${ps.difficulty()} haptic ${lastHaptic || '-'}`);
+      `diff ${ps.difficulty()}`);
     lastO = oriCount;
   }, 500);
 }

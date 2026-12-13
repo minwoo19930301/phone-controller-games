@@ -1,3 +1,4 @@
+import { practiceView } from '/draw/practice-view.js';
 // 그려서 맞혀요 폰. 그리는 차례에는 제시어를 고르고 손가락으로 그리고, 아닐 때는 채팅(글·말)으로 맞힙니다.
 // 보내는 것: stroke {r,i,o,c,w,e,p,d}(약 30 Hz 묶음, 잃으면 안 되므로 volatile 아님) / undo {r,n} / clear {r}(public/draw/strokes.mjs),
 //   pick {i}, chat {text, via}, calibrate, start_game(준비)
@@ -46,6 +47,10 @@ function send(event, data, volatile) {
   (volatile ? socket.volatile : socket).emit('c2d', { event, data });
   return true;
 }
+const soloView=practiceView($('practice'),{submit:(event,d)=>{
+  if (send(event,d) && event==='pick') haptics.tick();
+}});
+let pendingRestore=null;
 const ps = createPhoneSettings();
 ps.attach(socket); ps.mount($('setBox')); ps.bindReady($('btnGo'));
 haptics.listen(socket, { slot: () => me && me.slot });
@@ -68,7 +73,7 @@ const logLines = []; // 맞히는 사람이 받은 개인 안내
 
 // ---------- 화면 도구 ----------
 function show(id) { for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id); }
-function message(title, body) { mode = 'msg'; $('msgT').textContent = t(title); $('msgB').textContent = body ? t(body) : ''; show('vMsg'); }
+function message(title, body) { soloView.close(); mode = 'msg'; $('msgT').textContent = t(title); $('msgB').textContent = body ? t(body) : ''; show('vMsg'); }
 function banner(text) { bannerText = text; $('banner').textContent = text; $('banner').classList.toggle('hidden', !text); }
 function flash(color) { const f = $('flash'); f.style.background = color; f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 const leftMs = () => Math.max(0, (state.left || 0) - (Date.now() - stateAt));
@@ -295,9 +300,10 @@ function showWait() {
   const mineReady = me && readyList.includes(me.slot);
   const go = $('btnGo'); go.disabled = false; go.classList.remove('ready');
   $('waitT').textContent = over ? t('최종 결과') : t('대기실');
-  $('waitB').textContent = over ? '' : t('2명 이상 모이면 시작할 수 있어요');
-  if (mineReady) { go.textContent = ''; go.append(t('준비 완료 ✓'), el('small', '', t('다른 사람을 기다려요'))); go.disabled = true; go.classList.add('ready'); }
-  else go.textContent = over ? t('다시 하기') : t('준비');
+  const alone=roster.filter(p=>p.connected).length===1;
+  $('waitB').textContent = alone ? t('혼자 준비하면 연습, 두 명부터는 대전이에요.') : over ? '' : t('모두 준비하면 시작해요');
+  if (mineReady) { go.textContent = ''; go.append(t('준비 완료 ✓'), el('small', '', t(alone?'곧 연습이 시작돼요':'다른 사람을 기다려요'))); go.disabled = true; go.classList.add('ready'); }
+  else go.textContent = alone ? t('혼자 연습 준비') : over ? t('다시 하기') : t('준비');
   const box = $('waitChips'); box.textContent = '';
   if (roster.length) { const c = el('span', 'chip', `${t('참가 인원')} `); c.append(el('b', '', t('{n}명', { n: roster.length }))); box.append(c); }
   const r = over ? myResult() : null;
@@ -310,6 +316,18 @@ function showWait() {
 function render() {
   if (!me) return;
   if (mode === 'start' || mode === 'connecting' || mode === 'msg') return;
+  if (state.phase==='playing' && state.practice) {
+    const s=state.practice;
+    show(null);
+    chat.setEnabled(false);
+    soloView.show(s,me.slot);
+    if(pendingRestore?.session===s.session && pendingRestore.practiceRestore.r===s.rev) {
+      soloView.restore(pendingRestore.practiceRestore);
+      pendingRestore=null;
+    }
+    return;
+  }
+  soloView.close();
   if (state.phase === 'playing' && state.stage) { show('vPlay'); renderPlay(); return; }
   showWait();
 }
@@ -356,6 +374,7 @@ socket.on('game_state', (s) => {
 });
 socket.on('word', (w) => {
   if (!w || typeof w !== 'object') return;
+  if(w.practiceRestore) { pendingRestore=w; render(); return; }
   if (w.r !== dr.r) { resetDrawing(w.r); pickedIdx = -1; }
   myWord = w;
   render();
@@ -375,11 +394,12 @@ socket.on('cue', (c) => {
 socket.on('result', (r) => { lastResult = r && typeof r === 'object' ? r : null; render(); });
 
 // ---------- 버튼 ----------
+if(!ROOM) $('btnStart').textContent=t('혼자 연습');
 function keepAwake() { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); }
 $('btnStart').addEventListener('click', () => {
   if (mode !== 'start') return;
   mode = 'connecting'; $('btnStart').disabled = true; keepAwake(); haptics.unlock();
-  if (!ROOM) { message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.'); return; }
+  if (!ROOM) { location.replace('/draw/?practice=1'); return; }
   join();
 });
 $('btnGo').addEventListener('click', () => {

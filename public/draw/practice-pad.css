@@ -1,0 +1,68 @@
+.practice-pad {
+  width: 100%; height: 100%; min-width: 0; min-height: 0;
+  display: grid; grid-template-rows: minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr);
+  container: draw-pad / size;
+  color: #fffdf6; user-select: none; -webkit-user-select: none;
+}
+.practice-pad .pp-sheet {
+  display: grid; place-items: center; min-width: 0; min-height: 0;
+  grid-template: minmax(0,1fr) / minmax(0,1fr);
+}
+.practice-pad canvas {
+  display: block; border-radius: clamp(9px,2.8cqmin,19px); background: #fffdf6;
+  touch-action: none; -webkit-touch-callout: none; cursor: crosshair;
+  box-shadow: 0 5px 0 #031e2280, 0 12px 30px #00131640;
+}
+.practice-pad canvas.pp-erasing { cursor: cell; }
+.practice-pad .pp-tray {
+  box-sizing: border-box; justify-self: center; width: min(100%, 442px);
+  display: grid; gap: 4px; padding: 6px; margin-top: clamp(6px,2cqmin,16px);
+  border: 1px solid #b2f6f336; border-radius: 20px;
+  background: #07383c; box-shadow: 0 5px 15px #00222445;
+}
+.practice-pad .pp-colors, .practice-pad .pp-tools { display: grid; min-width: 0; gap: 2px; }
+.practice-pad .pp-colors { grid-template-columns: repeat(8,minmax(0,1fr)); }
+.practice-pad .pp-tools { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.practice-pad .pp-tray button {
+  display: grid; place-items: center; appearance: none; min-width: 0;
+  height: clamp(28px,11cqmin,46px); border: 0; border-radius: 12px; margin: 0; padding: 0;
+  background: #ecffff10; color: #ecf8f5; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.practice-pad .pp-tray button:disabled { cursor: default; opacity: .36; }
+.practice-pad .pp-tray button:enabled:active { transform: scale(.92); }
+.practice-pad .pp-tray button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.practice-pad .pp-tray svg { width: clamp(16px,6cqmin,23px); height: auto; }
+.practice-pad .pp-colors button { background: transparent; }
+.practice-pad .pp-tray i { display: block; border-radius: 50%; pointer-events: none; }
+.practice-pad .pp-colors i {
+  width: min(70%,8.6cqmin,34px); aspect-ratio: 1; background: var(--ink);
+  box-shadow: inset 0 0 0 1px #fff4, 0 2px 3px #001a1f80;
+}
+.practice-pad .pp-colors [aria-pressed=true] i {
+  box-shadow: 0 0 0 2px #07383c, 0 0 0 4px #ffda59;
+}
+.practice-pad .pp-tools i { width: var(--nib); height: var(--nib); background: currentColor; }
+.practice-pad .pp-tools [aria-pressed=true] { background: #ffda59; color: #053134; }
+@container draw-pad (max-height: 300px) and (max-aspect-ratio: 6 / 5) {
+  .practice-pad .pp-tray { gap: 2px; padding: 3px; border-radius: 12px; }
+}
+@container draw-pad (min-aspect-ratio: 6 / 5) {
+  .practice-pad .pp-sheet { grid-area: 1 / 1 / -1 / -1; width: calc(100cqw - clamp(115px, 36cqh, 156px)); }
+  .practice-pad .pp-tray {
+    grid-area: 1 / 1 / -1 / -1; justify-self: end; align-self: center; margin: 0;
+    width: clamp(102px, 33cqh, 142px); padding: 7px; gap: 8px;
+    margin-right: max(0px, (100cqw - 100cqh - clamp(115px, 36cqh, 156px)) / 2);
+  }
+  .practice-pad .pp-colors, .practice-pad .pp-tools { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .practice-pad .pp-tray button { height: clamp(22px,calc((100cqh - 42px) / 7),48px); }
+  .practice-pad .pp-colors i { width: min(72%,8.7cqh,34px); }
+}
+@container draw-pad (min-aspect-ratio: 3 / 2) and (max-height: 302px) {
+  .practice-pad .pp-sheet { width: calc(100cqw - 163px); }
+  .practice-pad .pp-tray { width: 154px; padding: 5px; margin-right: max(0px, (100cqw - 100cqh - 163px) / 2); }
+  .practice-pad .pp-colors { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .practice-pad .pp-tools { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .practice-pad .pp-tray button { height: clamp(26px,calc((100cqh - 30px) / 4),43px); }
+  .practice-pad .pp-colors i { width: min(70%,24px); }
+}

@@ -5,7 +5,6 @@ import { Driver, district, dist, stages } from '../public/seoul/drive.mjs';
 import { seoulNow, sunDirection } from '../public/seoul/sun.mjs';
 
 import { sceneProgress } from '../public/seoul/loading.mjs';
-import { arenaFeedback } from '../public/play/seoul/feedback.mjs';
 
 const asset = name => readFileSync(new URL('../public/seoul/' + name, import.meta.url));
 const plan = JSON.parse(asset('plan.json'));
@@ -180,90 +179,6 @@ test('광장과 캐릭터를 어느 순서로 불러와도 첫 화면 전에는 
     assert.equal(steps.at(-1).value, 96);
     assert.ok(steps.every(({value}, i) => value > (steps[i - 1]?.value ?? 0) && value < 100));
   }
-});
-
-test('내 폰만 시작·장비·조준에 반응하고 겹친 효과와 재접속 기록은 다시 울리지 않는다', () => {
-  const pulse = arenaFeedback();
-  const player = {slot:2, hp:100, alive:true, aim:false, shield:10, kills:0};
-  const s = {players:[player], wait:2, round:1, phase:'playing', time:0, effects:[], cars:[]};
-  const read = () => pulse(s, 2);
-  assert.equal(read(), undefined);
-  s.wait = 0;
-  assert.ok(read());
-  s.effects.push({id:1, type:'take', slot:1});
-  assert.equal(read(), undefined);
-  player.gear = 'star';
-  s.effects.push({id:2, type:'take', slot:2});
-  assert.ok(read());
-  assert.equal(read(), undefined);
-  player.aim = true;
-  assert.deepEqual(read(), [33]);
-  s.effects.push({id:3, type:'star', slot:2, target:1}, {id:4, type:'star', slot:2, target:3});
-  assert.deepEqual(read(), [32,32,45]);
-  assert.equal(read(), undefined);
-  s.time = .13;
-  s.effects.push({id:5, type:'star', slot:2});
-  assert.equal(read(), undefined);
-  s.time = .45;
-  assert.equal(read(), undefined);
-  assert.equal(arenaFeedback()(s, 2), undefined);
-  player.car = 4;
-  s.cars = [{id:4, hp:75}];
-  assert.ok(read());
-  s.cars[0].hp -= 20;
-  assert.deepEqual(read(), [92]);
-  player.car = null;
-  s.cars[0].hp = 0;
-  assert.ok(read());
-  s.time = 1;
-  player.shield = 0;
-  assert.deepEqual(read(), [92]);
-  player.hp -= 10;
-  assert.equal(read(), undefined);
-  player.alive = false;
-  assert.ok(read());
-  s.effects.push({id:6, type:'take', slot:2});
-  assert.equal(read(), undefined);
-  player.alive = true;
-  s.round++;
-  assert.equal(read(), undefined);
-  s.phase = 'over';
-  s.winner = 2;
-  player.rank = 1;
-  assert.ok(read());
-  assert.equal(read(), undefined);
-  s.keyboard = true;
-  assert.equal(read(), undefined);
-});
-
-test('폰의 발사와 조준 진동은 즉시 울리고 서버가 보낸 같은 입력은 한 번만 처리한다', () => {
-  let now = 0;
-  const read = arenaFeedback(() => now);
-  const player = {slot:1, hp:100, alive:true, gear:'spark', aim:false, shield:0};
-  const s = {round:1, players:[player], effects:[], phase:'playing', wait:0, time:1};
-  read(s, 1);
-  assert.deepEqual(read.press('aim'), [33]);
-  player.aim = true;
-  assert.equal(read(s, 1), undefined);
-  assert.deepEqual(read.press('fire'), [52]);
-  s.effects = [{slot:1, id:1, type:'spark'}];
-  now = 80;
-  assert.equal(read(s, 1), undefined);
-  assert.equal(read.press('fire'), undefined);
-  now = 420;
-  s.time += .42;
-  s.effects = [{slot:1, id:2, type:'spark'}];
-  assert.deepEqual(read(s, 1), [42]);
-  assert.equal(read(s, 1), undefined);
-  assert.ok(read.press('sprint'));
-  assert.equal(read.press('sprint'), undefined);
-  s.keyboard = true;
-  s.round++;
-  read(s, 1, true);
-  player.hp -= 5;
-  assert.deepEqual(read(s, 1, true), [92]);
-  player.hp -= 5;
-  assert.equal(read(s, 1), undefined);
 });
 
 test('같은 오디오 환경은 한 번만 디코딩하고 장비마다 다른 구간과 별도 명중음을 재생한다', async t => {

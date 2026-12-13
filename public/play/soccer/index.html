@@ -16,11 +16,15 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; overscroll-behavior: none;
     font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-  body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 14px);
+  body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 8px) max(12px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(12px, env(safe-area-inset-left));
     background: radial-gradient(120% 50% at 50% 0%, color-mix(in srgb, var(--team) 34%, transparent), transparent 70%), var(--bg); }
   header { position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; height: 44px; }
   .me { font-family: Anton, Impact, sans-serif; font-size: 24px; padding: 2px 13px; border-radius: 999px; background: var(--slot, #fff); color: #0b0f17; }
   .team { padding: 4px 12px; border-radius: 999px; background: var(--team); color: #fff; font-weight: 900; font-size: 15px; border: 2px solid rgba(255,255,255,.7); }
+  #pcg-sound { top: calc(env(safe-area-inset-top) + 9px); bottom: auto !important; }
+  header { padding-right: 47px; }
+  html[data-pcg-locked] .room { visibility:hidden; }
+  #readyBar { position: static !important; transform: none !important; align-self: center; font-size: 12px !important; }
   .room { flex: 1; color: var(--dim); font-size: 12px; letter-spacing: .1em; text-align: right; }
   .hidden { display: none !important; }
   .banner { position: relative; z-index: 2; margin: 6px 0 0; padding: 9px 12px; border-radius: 12px; background: rgba(255,90,95,.14); color: #ffb3b5; font-size: 13px; text-align: center; }
@@ -48,11 +52,11 @@
   .pk-h { width: 100%; text-align: left; font-size: 13px; font-weight: 800; color: var(--dim); margin: 2px 2px -2px; }
   .picker { width: 100%; display: grid; gap: 7px; }
   .picker.t { grid-template-columns: 1fr .8fr 1fr; }
-  .picker.p { grid-template-columns: repeat(5, 1fr); }
+  .picker.p { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .pk { padding: 11px 4px; border-radius: 15px; background: rgba(255,255,255,.07); border: 2px solid var(--line); font-size: 16px; font-weight: 900; display: flex; flex-direction: column; gap: 1px; align-items: center; color: var(--fg); }
   .pk small { font-size: 11.5px; font-weight: 700; color: var(--dim); }
   .picker.p .pk { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 20px; letter-spacing: .03em; }
-  .picker.p .pk small { font-family: "Pretendard Variable", Pretendard, sans-serif; letter-spacing: 0; }
+  .picker.p .pk small { font-family: "Pretendard Variable", Pretendard, sans-serif; letter-spacing: 0; font-size: clamp(10px, 3vw, 12px); overflow-wrap: anywhere; }
   .pk[data-t="A"] { border-color: rgba(47,111,232,.7); }
   .pk[data-t="B"] { border-color: rgba(255,122,46,.7); }
   .pk.on[data-t="A"] { background: #2f6fe8; border-color: #fff; color: #fff; }
@@ -67,6 +71,8 @@
   .readyrow .rr.on { background: var(--pc); color: #0b0f17; box-shadow: none; }
   .readyrow .rr.away { opacity: .45; }
   .readyrow .rr.mine { outline: 2px solid rgba(255,255,255,.75); outline-offset: 2px; }
+  .wait { touch-action: pan-y; }
+  #pickBox { width: 100%; display: grid; gap: 9px; }
   .wait .primary.go { position: sticky; bottom: 0; z-index: 3; }
   .primary.go { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 66px; }
   .primary.go small { font-size: 13px; font-weight: 700; color: var(--dim); }
@@ -82,28 +88,87 @@
   .role { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 2px 0 4px; font-size: 15px; font-weight: 800; color: var(--dim); }
   .role b { padding: 3px 12px; border-radius: 999px; background: var(--team); color: #fff; font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 18px; letter-spacing: .04em; border: 2px solid rgba(255,255,255,.7); }
   .role .arrow { font-size: 22px; color: var(--fg); }
-  .status { min-height: 26px; text-align: center; font-size: 17px; font-weight: 900; color: var(--gold); }
-  .controls { position: relative; flex: 1; min-height: 0; display: flex; }
-  #pad { position: relative; flex: 1; border-radius: 26px; background: radial-gradient(circle at 50% 60%, rgba(255,255,255,.06), rgba(255,255,255,.02)); border: 1.5px dashed rgba(255,255,255,.18); touch-action: none; }
-  #pad .hint { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255,255,255,.35); font-size: 15px; font-weight: 800; pointer-events: none; text-align: center; padding: 20px; }
-  #stickBase { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 3px solid rgba(255,255,255,.4); background: rgba(255,255,255,.08); display: none; pointer-events: none; }
+  #vStart p { text-wrap: balance; max-width: 31em; word-break: keep-all; }
+  .pk-hint { font-size: 12px; line-height: 1.4; word-break: keep-all; }
+  .gameinfo { display:flex; justify-content:space-between; align-items:center; padding: 0 4px 10px; gap: 6px; }
+  #completed { color: var(--dim); font-size: 13px; font-weight: 700; }
+  .status { text-align: center; font-size: 15px; font-weight: 900; color: var(--gold); }
+  .controls { flex: 1; min-height: 0; display: flex; gap: 10px; }
+  #pad { position: relative; flex: 1; border-radius: 26px; border: 1px solid var(--line); background: radial-gradient(circle at 50% 61%, #baffc718, transparent 120%); touch-action: none; }
+  #pad .hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; color: #bed3c5; font-size: 14px; font-weight: 700; text-align: center; pointer-events: none; }
+  .hint svg { width: min(80%, 24dvh, 154px); color: var(--c); }
+  #stickBase { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 3px solid #fff6; background: #ffffff14; display: none; pointer-events: none; }
   #stickKnob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: var(--c); box-shadow: 0 0 22px color-mix(in srgb, var(--c) 60%, transparent); }
-  .btns { position: relative; flex: none; width: 178px; margin-left: 10px; }
-  .bt { position: absolute; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; color: #0b0f17; touch-action: none; box-shadow: inset 0 -8px 0 rgba(0,0,0,.2); }
-  .bt small { font-size: 12px; font-weight: 800; opacity: .75; }
-  .bt:active, .bt.on { transform: scale(.94); filter: brightness(1.2); }
-  #btShoot { width: 114px; height: 114px; right: 0; bottom: 10px; background: radial-gradient(circle at 50% 40%, #ff8a4c, #e8412c); font-size: 24px; color: #fff; box-shadow: 0 0 34px rgba(232,65,44,.45), inset 0 -10px 0 rgba(0,0,0,.2); overflow: hidden; }
-  #btShoot .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(255,255,255,.4); pointer-events: none; }
-  #btShoot span { position: relative; }
-  #btPass { width: 92px; height: 92px; right: 70px; bottom: 138px; background: radial-gradient(circle at 50% 40%, #8ff0ff, #35b6e6); font-size: 22px; box-shadow: 0 0 26px rgba(53,182,230,.4), inset 0 -8px 0 rgba(0,0,0,.2); }
-  #btRun { width: 80px; height: 80px; right: 4px; bottom: 258px; background: radial-gradient(circle at 50% 40%, #ffe27a, #f0a81a); font-size: 19px; box-shadow: 0 0 22px rgba(240,168,26,.4), inset 0 -6px 0 rgba(0,0,0,.2); }
-  .watch { gap: 8px; }
+  .btns { width: min(54%, 345px); display: grid; gap: clamp(6px, 2vmin, 14px); grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: .72fr 1fr 1.12fr; max-height: 460px; align-self: end; height: 100%; }
+  .bt { position: relative; overflow: hidden; padding: 0; border-radius: clamp(18px, 5vmin, 31px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #071a1a; font-weight: 900; font-size: clamp(15px, 4.4vmin, 23px); touch-action: none; background: linear-gradient(#fff3, transparent), var(--face); box-shadow: inset 0 -5px 0 #0002, inset 0 1px 0 #fff6; }
+  .bt > * { position: relative; pointer-events: none; }
+  .bt svg { width: clamp(21px, 8vmin, 42px); height: min(37%, 42px); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .bt small { font-size: clamp(10px, 2.8vmin, 13px); font-weight: 750; opacity: .8; }
+  .bt:active, .bt.on { transform: scale(.96); filter: brightness(1.16); }
+  #btRun { --face: #ffd24c; grid-column: span 2; }
+  #btTackle { --face: #afa1fd; }
+  #btSlide { --face: #f29fd2; }
+  #btPass { --face: #6dd9ff; }
+  #btShoot { --face: #ff7650; }
+  #btShoot .fill { position: absolute; inset: auto 0 0; height: 0; background: #fff8; }
+  .bt.cooling { background: #283c37; color: white; }
+  .bt.cooling::before { content: ''; position: absolute; inset: 0; background: var(--face); opacity: .35; transform-origin: left; transform: scaleX(var(--remain)); }
+  .bt.cooling svg, .bt:not(.cooling) .timer { display: none; }
+  .timer { font-variant-numeric: tabular-nums; font-size: 1.2em; }
+  .bt[aria-disabled="true"]:not(.cooling) { opacity: .52; }
+  @media (orientation: landscape) {
+    .btns { width: min(56%, 490px); max-height: 330px; grid-template-columns: .8fr 1fr 1fr; grid-template-rows: 1fr 1fr; }
+    #btRun { grid-column: 1; grid-row: span 2; }
+  }
+  @media (max-height: 550px) and (orientation: landscape) {
+    .wait { gap: 5px; }
+    #waitT { font-size: 20px; }
+    #waitB { font-size: 13px; line-height: 1.3; }
+    #pickBox { grid-template-columns: 2fr 3fr; gap: 5px 12px; }
+    #pickTeam { grid-area: 2/1; }
+    .pk-hint, .pick-note { grid-column: span 2; }
+    .pk { padding: 6px 1px; font-size: 14px; }
+    .pk small { font-size: 11px; }
+    .picker { gap: 4px; }
+  }
+  @media (max-height: 520px) {
+    #pcg-sound { top: calc(env(safe-area-inset-top) + 2px); }
+    header { height: 28px; }
+    .me { font-size: 17px; }
+    .team { font-size: 13px; padding: 2px 10px; }
+    #vStart { gap: 8px; }
+    #vStart .art { display: none; }
+    #vStart .primary { max-width: 320px; padding: 10px; }
+    .hudrow { padding: 0 9px; width: 32%; min-width: 124px; }
+    .hudrow .tt { font-size: 19px; }
+    .hudrow .tm b { font-size: 20px; }
+    .gameinfo { position: absolute; top: 4px; left: max(130px, 34%); right: 0; height: 35px; padding: 0; }
+    .role, .status { font-size: 13px; }
+    .role b { padding: 1px 7px; font-size: 15px; }
+    .bt { gap: 2px; }
+    .wait .primary.go { min-height: 42px; padding: 9px; font-size: 17px; }
+  }
+  @media (max-height: 520px) and (max-width: 460px) {
+    .hudrow { width: 100%; }
+    .gameinfo { position: static; padding-bottom: 5px; }
+  }
+  @media (max-height: 275px) {
+    #vStart { gap: 4px; }
+    #vStart h1 { font-size: 21px; }
+    #vStart p { line-height: 1.25; font-size: 13px; }
+    .bt svg { display:none; }
+    .bt { gap:0; }
+  }
+  @media (max-width: 366px) {
+    .role { gap: 4px; font-size: 13px; }
+    .role b { padding: 2px 7px; font-size: 15px; }
+    .status, #completed { font-size: 12px; }
+  }
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; background: radial-gradient(circle, transparent 40%, color-mix(in srgb, var(--c) 80%, transparent)); }
   #flash.go { animation: flash .35s ease-out; }
   @keyframes flash { from { opacity: .9; } to { opacity: 0; } }
   .debug { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 2px); font: 11px ui-monospace, monospace; color: rgba(255,255,255,.5); white-space: pre-wrap; pointer-events: none; z-index: 6; }
 </style>
-<script type="module" src="/common/i18n-common.js"></script>
 </head>
 <body data-team="0">
 <header>
@@ -125,8 +190,9 @@
         </g>
       </g>
     </svg>
-    <h1>포지션을 고르고 달려요</h1>
-    <p>스틱으로 뛰고 패스와 슛!</p>
+    <h1>6 대 6 동네 축구</h1>
+    <p>스틱으로 방향을 잡고 패스하세요. 대시는 누르는 동안 유지돼요.</p>
+    <p>가까이선 태클, 멀리선 슬라이딩!</p>
     <button class="primary" id="btnStart" style="margin-top:4px">시작하기</button>
     <div id="langBox"></div>
   </section>
@@ -138,7 +204,7 @@
     <div class="big" id="waitT">대기실</div>
     <p id="waitB"></p>
     <div class="chips" id="waitChips"></div>
-    <div id="pickBox" style="width:100%;display:grid;gap:10px">
+    <div id="pickBox">
       <div class="pk-h">팀</div>
       <div class="picker t" id="pickTeam">
         <button class="pk" data-t="A">새벽별<small id="pkA">0명</small></button>
@@ -147,12 +213,13 @@
       </div>
       <div class="pk-h">포지션</div>
       <div class="picker p" id="pickPos">
-        <button class="pk" data-p="GK">GK<small>골키퍼</small></button>
+        <button class="pk" data-p="auto">자동<small>알아서</small></button>
         <button class="pk" data-p="DF">DF<small>수비</small></button>
         <button class="pk" data-p="MF">MF<small>중원</small></button>
         <button class="pk" data-p="FW">FW<small>공격</small></button>
-        <button class="pk" data-p="auto">자동<small>알아서</small></button>
+        <button class="pk" data-p="GK">GK<small>골키퍼</small></button>
       </div>
+      <p class="pk-hint">골키퍼를 고른 사람이 없으면 CPU가 맡아요. 6명 팀은 마지막 참가자가 맡아요.</p>
       <div class="pick-note" id="pickNote"></div>
     </div>
     <div class="setbox" id="setBox"></div>
@@ -168,14 +235,44 @@
       <div class="tt" id="timeT">0:00<small id="halfT">전반</small></div>
       <div class="tm"><b id="scB">0</b><i id="dotB" style="background:#ff7a2e"></i></div>
     </div>
-    <div class="role"><b id="roleB">DF</b><span>#<span id="numT">0</span></span><span class="arrow" id="arrow">▶</span></div>
-    <div class="status" id="status"></div>
+    <div class="gameinfo">
+      <div class="role"><b id="roleB">DF</b><span>#<span id="numT">0</span></span><span class="arrow" id="arrow">▶</span></div>
+      <div class="status" id="status"></div>
+      <div id="completed"></div>
+    </div>
     <div class="controls">
-      <div id="pad"><div class="hint" id="padHint">여기를 눌러 끌어요</div><div id="stickBase"><div id="stickKnob"></div></div></div>
+      <div id="pad">
+        <div class="hint" id="padHint">
+          <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="60" cy="60" r="55" opacity=".28"/><circle cx="60" cy="60" r="24" fill="currentColor" fill-opacity=".16"/>
+            <path d="m53 21 7-7 7 7m0 78-7 7-7-7m-32-46-7 7 7 7m78 0 7-7-7-7"/>
+          </svg>
+          <span>여기를 눌러 끌어요</span>
+        </div>
+        <div id="stickBase"><div id="stickKnob"></div></div>
+      </div>
       <div class="btns">
-        <button class="bt" id="btRun"><span>대시</span></button>
-        <button class="bt" id="btPass"><span>패스</span></button>
-        <button class="bt" id="btShoot"><i class="fill" id="shootFill"></i><span>슛</span><small>꾹 눌러 세게</small></button>
+        <button class="bt" id="btRun">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m6 7 9 9-9 9m10-18 9 9-9 9" stroke-width="4"/></svg>
+          <span>대시</span><small>꾹 누르기</small>
+        </button>
+        <button class="bt" id="btTackle">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 5 7v8q0 9 11 14 11-5 11-14V7Z"/><path d="M16 9v13m-6-6h12"/></svg>
+          <b class="timer"></b><span>태클</span>
+        </button>
+        <button class="bt" id="btSlide">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="8" cy="6" r="3"/><path d="m8 12 6 11 12-4M5 21l3-9 11 1M2 27h27"/></svg>
+          <b class="timer"></b><span>슬라이딩</span>
+        </button>
+        <button class="bt" id="btPass">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="7" cy="23" r="4"/><path d="M8 15Q13 4 28 9m-5-6 5 6-6 5"/></svg>
+          <span>패스</span><small>자동 보정</small>
+        </button>
+        <button class="bt" id="btShoot">
+          <i class="fill" id="shootFill"></i>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="21" cy="11" r="8"/><path d="m8 12-4 4m8 1L2 27m14-6-7 7m12-21 4 3-2 4h-4l-2-4Z"/></svg>
+          <span>슛</span><small>꾹 눌러 세게</small>
+        </button>
       </div>
     </div>
   </section>

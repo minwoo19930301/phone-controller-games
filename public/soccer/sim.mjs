@@ -5,7 +5,7 @@
 // 오픈소스 엔진은 쓰지 않았습니다(라이선스·크기·DOM 의존 때문). 공 물리는 직접 쓴 것입니다: 중력·바운스·구름 마찰, 골대(기둥·크로스바·그물), 골 판정은 선분 통과 검사.
 //
 // 쓰는 법: const m = new Match({ seed, difficulty, halfSec, teams: [seats0, seats1] }); 매 1/60초 m.step(1/60);
-//   m.setInput(id, { mx, mz, sprint }) 스틱·대시, m.act(id, 'pass'|'shoot', power) 단추, m.drain() 으로 이벤트(소리·진동·자막용)를 비웁니다.
+//   m.setInput(id, { mx, mz, sprint }) 스틱·대시, m.act(id, 'pass'|'shoot'|'tackle'|'slide', power) 단추, m.drain() 으로 이벤트(소리·진동·자막용)를 비웁니다.
 export const PITCH = { L: 64, W: 40, HL: 32, HW: 20, GW: 7, GH: 2.4, GD: 2.2, R: 0.22, BOX_D: 8, BOX_HW: 10, SIX_D: 3, SIX_HW: 5, CIRCLE: 5 };
 const { HL, HW, GW, GH, GD, R } = PITCH;
 const G = 12; // 중력(조금 가볍게: 공이 둥실 떠 보이지 않게)
@@ -15,8 +15,9 @@ const AIR_D = 0.12;
 const RESTITUTION = 0.55;
 const POST_R = 0.08;
 const RUN = 6.3; // 달리기 최고 속도(m/s)
-const SPRINT_MUL = 1.3;
-const ACCEL = 24;
+const SPRINT_MUL = 1.18;
+const ACCEL = 18;
+const TACKLE_SEC = 0.30, SLIDE_SEC = 0.58;
 const HOLD_DIST = 0.58; // 공 가진 사람 앞 공의 거리
 const PICK_R = 0.85;
 const GK_R = 1.35;
@@ -48,6 +49,19 @@ function segDist(px, pz, ax, az, bx, bz) {
   const l2 = dx * dx + dz * dz;
   const t = l2 > 1e-9 ? clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1) : 0;
   return hyp(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+// dv/dt = -F - Dv 를 적분한 이동 거리로부터 발사 속도를 역산한다.
+// 받는 지점에서도 약 8m/s를 유지하므로 긴 패스가 중간에 멈추지 않는다.
+function groundPass(distance) {
+  const end = 8, c = ROLL_F / ROLL_D;
+  let speed = end + ROLL_D * distance;
+  for (let i = 0; i < 3; i++) {
+    const time = Math.log((speed + c) / (end + c)) / ROLL_D;
+    const traveled = (speed - end) / ROLL_D - c * time;
+    speed += (distance - traveled) * (ROLL_D + ROLL_F / speed);
+  }
+  return { speed, time: Math.log((speed + c) / (end + c)) / ROLL_D };
 }
 
 // 포지션별 기본 자리(u: 자기 골대에서 상대 골대까지 0~1, v: 폭 -1~1)
@@ -92,12 +106,13 @@ export class Match {
       seats.forEach((s, k) => {
         const i = (ri[s.role] = (ri[s.role] ?? -1) + 1);
         this.players.push({
-          id: tm * 5 + k, team: tm, role: s.role, ri: i, rn: rn[s.role], num: s.num ?? k + 1, slot: s.slot ?? null,
+          id: this.players.length, team: tm, role: s.role, ri: i, rn: rn[s.role], num: s.num ?? k + 1, slot: s.slot ?? null,
           human: s.slot != null, away: false,
           x: 0, z: 0, vx: 0, vz: 0, face: tm === 0 ? 0 : Math.PI,
           in: { mx: 0, mz: 0, sprint: false, at: -9 }, stam: 1, sprinting: false, lock: 0,
           kickT: 0, stunT: 0, noPick: 0, imm: 0, thinkT: this.rng() * 0.3, holdT: 0, kickBuf: null, tx: 0, tz: 0, sprintAI: false,
-          cele: 0, dive: 0, diveDir: 0, saveT: 0, hits: { shots: 0, passes: 0, tackles: 0, goals: 0 }
+          dash: 0, tackle: 0, slide: 0, tackleCd: 0, slideCd: 0, challengeWon: false,
+          cele: 0, dive: 0, diveDir: 0, saveT: 0, hits: { shots: 0, passes: 0, completed: 0, tackles: 0, goals: 0 }
         });
       });
     }
@@ -146,9 +161,12 @@ export class Match {
       const u = Math.min(this.uOf(p.team, f.x), 0.46);
       p.x = this.dir[p.team] * (u * PITCH.L - HL);
       p.z = f.z;
+      if (p.team !== team && hyp(p.x, p.z) < PITCH.CIRCLE) p.x = -this.dir[p.team] * PITCH.CIRCLE;
       p.vx = p.vz = 0;
       p.face = this.dir[p.team] > 0 ? 0 : Math.PI;
       p.kickT = p.stunT = p.noPick = p.imm = p.cele = p.dive = 0;
+      p.tackle = p.slide = p.tackleCd = p.slideCd = p.dash = 0;
+      p.sprinting = p.challengeWon = false;
       p.kickBuf = null;
       p.holdT = 0;
       p.thinkT = this.rng() * 0.3;
@@ -172,11 +190,16 @@ export class Match {
     this.phaseT = 0;
     this.emit({ type: 'whistle', kind: this.t === 0 && this.half === 1 && !this.goals.length ? 'start' : 'short' });
     const r = this.restart;
-    if (r) { const p = this.players[r.id]; this.giveBall(p); }
+    if (r) { const p = this.players[r.id]; this.giveBall(p); this.useBufferedKick(p); }
   }
 
   giveBall(p) {
     const b = this.ball;
+    if (b.passTo >= 0 && b.lastTeam === p.team && b.lastTouch !== p.id) {
+      this.players[b.lastTouch].hits.completed++;
+      this.emit({ type: 'receive', id: p.id, from: b.lastTouch });
+    }
+    b.passTo = -1; b.passT = 0;
     b.holder = p.id;
     b.lastTouch = p.id;
     b.lastTeam = p.team;
@@ -206,20 +229,69 @@ export class Match {
     if (mag > 0.25) return { x: p.in.mx / mag, z: p.in.mz / mag, stick: true };
     return { x: Math.cos(p.face), z: Math.sin(p.face), stick: false };
   }
-  /** 사람 단추. kind: 'pass' | 'shoot'(power 0~1). 공을 가졌거나 공이 발 앞에 있으면 바로 차고, 아니면 0.3초 동안 기억해 뒀다가 공이 오면 찹니다. */
+  // 패스는 미리 눌러 원터치로 연결할 수 있다. 그 순간 겨눈 방향을 보존한다.
   act(id, kind, power = 0.6) {
     const p = this.players[id];
     if (!p || (this.phase !== 'live' && this.phase !== 'kickoff')) return false;
+    if (kind === 'tackle' || kind === 'slide') return this.challenge(p, kind);
+    if (kind !== 'pass' && kind !== 'shoot') return false;
+    if (this.phase === 'kickoff' && this.restart?.id !== id) return false;
     const b = this.ball;
-    const near = b.holder < 0 && hyp(b.x - p.x, b.z - p.z) < 1.5 && b.y < 1.3 && (this.restrict < 0 || this.restrict === p.team);
-    if (b.holder === p.id || near) {
-      if (this.phase === 'kickoff') return false;
-      if (kind === 'pass') this.doPass(p, null, this.humanAim(p));
-      else this.doShoot(p, clamp(power, 0.15, 1), this.humanAim(p), true);
-      return true;
-    }
-    p.kickBuf = { kind, power, t: 0.3 };
-    return false;
+    const ready = p.noPick <= 0 && p.stunT <= 0 && p.slide <= 0.18 && p.tackle <= 0.12;
+    const near = b.holder < 0 && b.y < 1.2 && (this.restrict < 0 || this.restrict === p.team)
+      && hyp(b.x - p.x, b.z - p.z) < (b.passTo === id ? 1.55 : 1.1 + this.D.pick);
+    p.kickBuf = { kind, power, aim: this.humanAim(p), t: kind === 'pass' ? 0.55 : 0.35 };
+    if (this.phase !== 'live' || !ready || !(b.holder === id || near)) return false;
+    if (near) this.giveBall(p);
+    this.useBufferedKick(p);
+    return true;
+  }
+
+  useBufferedKick(p) {
+    const k = p.kickBuf;
+    if (!k || p.slide > 0.18 || p.tackle > 0.12 || p.stunT > 0 || p.noPick > 0) return;
+    if (k.kind === 'pass') this.doPass(p, null, k.aim);
+    else this.doShoot(p, clamp(k.power, 0.15, 1), k.aim, true);
+  }
+
+  // 가까운 공은 살짝 앞질러 겨누되, 동작이 시작되면 방향을 고정한다.
+  challenge(p, kind) {
+    const slide = kind === 'slide';
+    if (this.phase !== 'live' || this.restrict >= 0 || this.holder?.team === p.team ||
+        p.stunT > 0 || p.noPick > 0 || (slide ? p.slideCd : p.tackleCd) > 0) return false;
+    const b = this.ball, aim = this.humanAim(p);
+    const dx = b.x - p.x, dz = b.z - p.z, d = hyp(dx, dz);
+    const aligned = !aim.stick || aim.x * dx + aim.z * dz > 0.42 * d;
+    if (d < (slide ? 5 : 2.8) && aligned && d > 0.01) {
+      const lead = clamp((d - 1.2) / 12, 0, slide ? 0.22 : 0.09);
+      p.face = Math.atan2(dz + b.vz * lead, dx + b.vx * lead);
+    } else p.face = Math.atan2(aim.z, aim.x);
+    p.slide = slide ? SLIDE_SEC : 0;
+    p.tackle = slide ? 0 : TACKLE_SEC;
+    p.tackleCd = Math.max(p.tackleCd, slide ? 0.95 : 0.9);
+    p.slideCd = Math.max(p.slideCd, slide ? 1.8 : 0.45);
+    p.challengeWon = false;
+    p.kickBuf = null;
+    this.emit({ type: 'challenge', id: p.id, kind });
+    if (this.holder && this.inReach(p)) this.steal(p, this.holder, kind);
+    return true;
+  }
+
+  inReach(p) {
+    const b = this.ball;
+    if (p.challengeWon || (p.slide <= 0.12 && p.tackle <= 0.07) || b.y > 0.8 || this.holder?.imm > 0) return false;
+    const dx = b.x - p.x, dz = b.z - p.z, d = hyp(dx, dz);
+    return d < (p.slide > 0 ? 1.45 : 1.55) &&
+      (d < 0.4 || dx * Math.cos(p.face) + dz * Math.sin(p.face) > 0.48 * d);
+  }
+
+  steal(p, h, kind) {
+    h.noPick = 0.8; h.stunT = 0.45; h.kickBuf = null;
+    p.challengeWon = true;
+    p.hits.tackles++;
+    this.giveBall(p);
+    p.imm = 0.6;
+    this.emit({ type: 'tackle', id: p.id, from: h.id, kind });
   }
 
   // ---------- 차기 ----------
@@ -237,44 +309,81 @@ export class Match {
     if (this.restrict === p.team || this.restrictT <= 0) { this.restrict = -1; }
     this.restart = null;
     b.passTo = -1;
+    b.passT = 0;
     this.emit({ type: 'kick', id: p.id, kind, power: clamp(hyp(vx, vz) / 26, 0, 1) });
   }
 
-  /** 패스: target 이 없으면 aim(조준 방향) 쪽 동료 중 가장 알맞은 사람에게 */
+  // 달리는 동료의 도착점과 공의 구르는 시간을 함께 추정한다.
+  passPlan(q) {
+    const b = this.ball;
+    let x = q.x, z = q.z;
+    let roll = groundPass(hyp(x - b.x, z - b.z));
+    const human = this.isHumanCtl(q);
+    const mag = human && this.now - q.in.at < HUMAN_STALE ? hyp(q.in.mx, q.in.mz) : 0;
+    // 출발하거나 방향을 바꾸는 순간에도 스틱과 현재 속도 사이의 가속 거리를 반영한다.
+    const sprint = q.in.sprint && q.stam > 0.04 && q.lock <= 0;
+    const scale = mag > 0.08 ? RUN * (sprint ? SPRINT_MUL : 1) * Math.min(1, mag * 1.15) / mag : 0;
+    const vx = human ? scale * q.in.mx : q.vx, vz = human ? scale * q.in.mz : q.vz;
+    const turnTime = hyp(vx - q.vx, vz - q.vz) / ACCEL;
+    for (let i = 0; i < 3; i++) {
+      const t = Math.min(roll.time, human ? 2.4 : 0.75);
+      const lag = turnTime > t ? t * (1 - 0.5 * t / turnTime) : turnTime / 2;
+      x = clamp(q.x + vx * t + (q.vx - vx) * lag, -HL + 1, HL - 1);
+      z = clamp(q.z + vz * t + (q.vz - vz) * lag, -HW + 1, HW - 1);
+      roll = groundPass(hyp(x - b.x, z - b.z));
+    }
+    return { x, z, ...roll };
+  }
+
   doPass(p, target, aim) {
     const b = this.ball;
     if (!target) target = this.pickPassTarget(p, aim);
-    let dx, dz, dist;
-    if (target) {
-      // 동료의 이동을 조금 앞질러 보냄
-      const d0 = hyp(target.x - b.x, target.z - b.z);
-      const lead = clamp(d0 / 14, 0, 0.9);
-      const tx = target.x + target.vx * lead, tz = target.z + target.vz * lead;
-      dx = tx - b.x; dz = tz - b.z; dist = hyp(dx, dz);
-    } else {
-      dx = aim.x; dz = aim.z; dist = 13;
+    // 발밑의 공도 패스할 쪽으로 돌린다. 등진 상대에게 공을 먼저 내주지 않도록 한다.
+    if (target && b.holder === p.id) {
+      p.face = Math.atan2(target.z - p.z, target.x - p.x);
+      this.placeBallAtHolder(p);
     }
-    const n = Math.max(dist, 1e-6);
-    const err = (this.isHumanCtl(p) ? 0.02 : 0.02 + this.D.shotErr * 0.4) * (this.rng() * 2 - 1);
-    const ca = Math.cos(err), sa = Math.sin(err);
-    const ux = (dx / n) * ca - (dz / n) * sa, uz = (dx / n) * sa + (dz / n) * ca;
-    const sp = clamp(Math.sqrt(2 * 3.6 * dist + 25), 8, 24);
-    this.kickBall(p, ux * sp, uz * sp, 0, 'pass');
-    if (target) { this.ball.passTo = target.id; this.ball.passT = 1.6; }
+    const plan = target ? this.passPlan(target) : groundPass(13);
+    const dx = target ? plan.x - b.x : aim.x, dz = target ? plan.z - b.z : aim.z;
+    const angle = Math.atan2(dz, dx) + (this.isHumanCtl(p) ? 0 : (0.01 + this.D.shotErr * 0.3) * (this.rng() * 2 - 1));
+    const speed = Math.min(30, plan.speed);
+    this.kickBall(p, Math.cos(angle) * speed, Math.sin(angle) * speed, 0, 'pass');
+    if (target) {
+      b.passTo = target.id;
+      b.passT = plan.time + 0.65;
+      b.passX = plan.x;
+      b.passZ = plan.z;
+    }
     p.hits.passes++;
   }
+
   pickPassTarget(p, aim) {
-    const b = this.ball;
-    let best = null, bestS = -9;
+    let best = null, bestS = -Infinity;
     for (const q of this.mates(p)) {
-      const dx = q.x - b.x, dz = q.z - b.z;
-      const d = hyp(dx, dz);
-      if (d < 2.5 || d > 34) continue;
+      const dx = q.x - p.x, dz = q.z - p.z, d = hyp(dx, dz);
+      if (d < 1 || q.stunT > 0 || q.slide > 0) continue;
       const cos = (dx * aim.x + dz * aim.z) / d;
-      if (cos < 0.5) continue;
-      const open = this.laneOpen(p.team, b.x, b.z, q.x, q.z);
-      const s = cos * 2 - d * 0.02 + (open ? 0.3 : -0.8) + (q.human ? 0.1 : 0);
-      if (s > bestS) { bestS = s; best = q; }
+      const plan = this.passPlan(q);
+      const ax = p.x + dx / d * HOLD_DIST, az = p.z + dz / d * HOLD_DIST;
+      const laneX = plan.x - ax, laneZ = plan.z - az;
+      const length2 = laneX * laneX + laneZ * laneZ;
+      if (length2 > 42 * 42) continue;
+      let lane = 99, cover = 99;
+      for (const o of this.players) {
+        if (o.team === p.team) continue;
+        const along = ((o.x - ax) * laneX + (o.z - az) * laneZ) / Math.max(length2, 0.01);
+        const t = clamp(along * plan.time, 0, 0.4);
+        const gap = segDist(o.x + o.vx * t, o.z + o.vz * t, ax, az, plan.x, plan.z);
+        if (o.noPick <= t) lane = Math.min(lane, gap);
+        cover = Math.min(cover, hyp(o.x - plan.x, o.z - plan.z));
+      }
+      // 방향이 맞는 열린 길을 우선하고, 정면에 선수가 없으면 가까운 쪽을 찾는다.
+      const open = lane >= 1.25 && cover > 1.6;
+      const aligned = cos > 0.38 && d <= 34;
+      const score = (open ? 4.5 : 0) + (aligned ? 2 : 0) + cos * (aligned ? 2.2 : 0.65)
+        - d * (aligned ? 0.043 : 0.09) + Math.min(3, lane) * 0.18 + Math.min(5, cover) * 0.08
+        + (this.isHumanCtl(q) ? 0.18 : 0) - (q.role === 'GK' ? 0.75 : 0);
+      if (score > bestS) { bestS = score; best = q; }
     }
     return best;
   }
@@ -377,10 +486,14 @@ export class Match {
       this.emit({ type: 'full' });
     }
     this.ball.holder = -1;
+    this.ball.passTo = -1;
+    this.ball.passT = 0;
   }
   freeze(dt, keepKickoff) {
     for (const p of this.players) {
       p.vx = p.vz = 0;
+      p.slide = p.tackle = p.dash = 0;
+      p.sprinting = false;
       p.kickT = Math.max(0, p.kickT - dt);
       p.cele = Math.max(0, p.cele - dt);
     }
@@ -399,6 +512,10 @@ export class Match {
       p.cele = Math.max(0, p.cele - dt);
       p.dive = Math.max(0, p.dive - dt);
       p.lock = Math.max(0, p.lock - dt);
+      p.tackle = Math.max(0, p.tackle - dt);
+      p.slide = Math.max(0, p.slide - dt);
+      p.tackleCd = Math.max(0, p.tackleCd - dt);
+      p.slideCd = Math.max(0, p.slideCd - dt);
       if (p.kickBuf) { p.kickBuf.t -= dt; if (p.kickBuf.t <= 0) p.kickBuf = null; }
       let tx = 0, tz = 0, want = 0, sprint = false;
       if (celebrating) {
@@ -417,17 +534,30 @@ export class Match {
         if (d > 0.25) { tx = dx / d; tz = dz / d; want = Math.min(1, d / 1.2) * (a.spd ?? 1); }
         sprint = a.sprint;
       }
+      // 태클은 짧게 내딛고, 슬라이딩은 약 3m 미끄러진다. 공을 따면 일찍 감속한다.
+      if (!celebrating && (p.tackle > 0 || p.slide > 0)) {
+        const v = (p.slide > 0 ? 10.8 * p.slide / SLIDE_SEC : 3.6 * p.tackle / TACKLE_SEC)
+          * (p.challengeWon ? 0.35 : 1);
+        p.dash = 0;
+        p.sprinting = false;
+        p.vx = Math.cos(p.face) * v; p.vz = Math.sin(p.face) * v;
+        p.x = clamp(p.x + p.vx * dt, -HL - 2.5, HL + 2.5);
+        p.z = clamp(p.z + p.vz * dt, -HW - 2, HW + 2);
+        continue;
+      }
       // 대시(체력)
       const moving = want > 0.3;
       if (sprint && moving && p.stam > 0.04 && p.lock <= 0) { p.sprinting = true; p.stam = Math.max(0, p.stam - 0.4 * dt); if (p.stam <= 0.04) p.lock = 0.8; }
       else { p.sprinting = false; p.stam = Math.min(1, p.stam + (moving ? 0.12 : 0.28) * dt); }
       const human = this.isHumanCtl(p);
-      let maxV = RUN * (human ? 1 : this.D.speed * (p.role === 'GK' ? 0.9 : 1)) * (p.sprinting ? SPRINT_MUL : 1);
+      p.dash = clamp(p.dash + (p.sprinting ? 2.3 : -3.5) * dt, 0, 1);
+      let maxV = RUN * (human ? 1 : this.D.speed * (p.role === 'GK' ? 0.9 : 1)) * (1 + p.dash * (SPRINT_MUL - 1));
+      if (p.tackleCd > 0 && p.slideCd > 0 && !p.challengeWon) maxV *= 0.45;
       if (p.stunT > 0) maxV *= 0.4;
       if (b.holder === p.id) maxV *= 0.93; // 공 몰기는 살짝 느림
       const dvx = tx * want * maxV - p.vx, dvz = tz * want * maxV - p.vz;
       const dl = hyp(dvx, dvz);
-      const maxD = ACCEL * dt;
+      const maxD = (dvx * p.vx + dvz * p.vz < 0 ? 24 : ACCEL) * dt;
       if (dl > maxD) { p.vx += (dvx / dl) * maxD; p.vz += (dvz / dl) * maxD; } else { p.vx += dvx; p.vz += dvz; }
       p.x += p.vx * dt;
       p.z += p.vz * dt;
@@ -457,14 +587,7 @@ export class Match {
     // 공 가진 사람: 공이 앞에 붙음
     if (b.holder >= 0) this.placeBallAtHolder(this.players[b.holder]);
     // 킥 예약
-    for (const p of this.players) {
-      if (p.kickBuf && b.holder === p.id && !celebrating) {
-        const k = p.kickBuf;
-        p.kickBuf = null;
-        if (k.kind === 'pass') this.doPass(p, null, this.humanAim(p));
-        else this.doShoot(p, clamp(k.power, 0.15, 1), this.humanAim(p), true);
-      }
-    }
+    if (!celebrating && this.holder) this.useBufferedKick(this.holder);
   }
 
   // ---------- 공 ----------
@@ -476,10 +599,20 @@ export class Match {
       const h = this.players[b.holder];
       h.holdT += dt;
       // 재개(킥오프·스로인·코너·골킥)를 사람이 3.5초 넘게 안 하면 알아서 패스해 경기가 멈추지 않게 함
-      if (this.restart && this.restart.id === h.id && this.isHumanCtl(h) && h.holdT > 3.5 && this.phase === 'live') { this.doPass(h, null, this.humanAim(h)); return; }
-      // 뺏기: 상대가 가까이(0.95m) 붙어 있으면 확률로 공을 뺏음
+      if (this.restart?.id === h.id && this.isHumanCtl(h) && h.holdT > 3.5 && this.phase === 'live') {
+        this.doPass(h, null, this.humanAim(h));
+        return;
+      }
+      // 직접 뻗은 발이 공에 닿으면 즉시 뺏는다. 헛디딘 뒤에는 자동 뺏기도 쉬어 간다.
+      const challenger = this.players.find(q => q.team !== h.team && q.stunT <= 0 && q.noPick <= 0
+        && this.restrict < 0 && this.inReach(q));
+      if (challenger) {
+        this.steal(challenger, h, challenger.slide > 0 ? 'slide' : 'tackle');
+        return;
+      }
       for (const q of this.players) {
         if (q.team === h.team || q.stunT > 0 || q.noPick > 0 || h.imm > 0) continue;
+        if (q.tackleCd > 0 || q.slideCd > 0) continue;
         if (this.restrict >= 0 && this.restrict !== q.team) continue;
         const d = hyp(q.x - h.x, q.z - h.z);
         if (d > 1.05) continue;
@@ -488,12 +621,7 @@ export class Match {
         if (h.sprinting) rate *= 0.8;
         if (h.role === 'GK') rate *= 0.4;
         if (this.rng() < 1 - Math.exp(-rate * dt)) {
-          h.noPick = 0.8; h.stunT = 0.45; h.kickBuf = null;
-          q.imm = 0.6;
-          q.hits.tackles++;
-          b.holder = q.id; b.lastTouch = q.id; b.lastTeam = q.team; b.passTo = -1;
-          q.holdT = 0;
-          this.emit({ type: 'tackle', id: q.id, from: h.id });
+          this.steal(q, h, 'press');
           break;
         }
       }
@@ -505,7 +633,13 @@ export class Match {
       if (p.noPick > 0) continue;
       if (this.restrict >= 0 && this.restrict !== p.team) continue;
       const reachBase = p.role === 'GK' ? GK_R : PICK_R;
-      const reach = reachBase + (this.isHumanCtl(p) ? this.D.pick : 0) + (b.passTo === p.id ? 0.25 : 0);
+      const receiving = b.passTo === p.id;
+      let reach = reachBase + (this.isHumanCtl(p) ? this.D.pick : 0) + (receiving ? 0.45 : 0);
+      if (b.passTo >= 0 && !receiving && b.lastTeam === p.team) reach = 0.42;
+      if (p.slide > 0 || p.tackle > 0) {
+        if (!this.inReach(p)) continue;
+        reach = 1.55;
+      }
       const d = hyp(b.x - p.x, b.z - p.z);
       const hMax = p.role === 'GK' ? 2.3 : 1.15;
       if (d < reach && b.y < hMax && d < bd) { bd = d; best = p; }
@@ -513,7 +647,7 @@ export class Match {
     if (!best) return;
     const p = best;
     const s = hyp(b.vx, b.vz);
-    if (p.role === 'GK' && p.saveT <= 0 && s > 6 && this.ballTowardOwnGoal(p)) {
+    if (p.role === 'GK' && p.saveT <= 0 && s > 6 && b.lastTeam !== p.team && this.ballTowardOwnGoal(p)) {
       p.saveT = 0.6;
       const pSave = this.D.gkSave * (this.isHumanCtl(p) ? 0.9 : 1) * clamp(1.3 - s / 44, 0.45, 1);
       if (this.rng() < pSave) {
@@ -535,10 +669,11 @@ export class Match {
       }
       return;
     }
-    if (s < (p.role === 'GK' ? 14 : 15)) {
-      b.passTo = -1;
+    if (s < (p.role === 'GK' ? 14 : 15) || b.passTo === p.id || (b.passTo >= 0 && s < 19)) {
+      if (p.slide > 0 || p.tackle > 0) p.challengeWon = true;
       this.giveBall(p);
       this.emit({ type: 'trap', id: p.id });
+      this.useBufferedKick(p);
     } else {
       // 너무 빠름: 몸에 맞고 튕김
       b.vx *= 0.35; b.vz *= 0.35; b.vx += (this.rng() - 0.5) * 6; b.vz += (this.rng() - 0.5) * 6; b.vy = Math.max(b.vy, 1.5);
@@ -659,13 +794,15 @@ export class Match {
     this.phaseT = 0;
     this.inNet = true;
     b.holder = -1;
+    b.passTo = -1; b.passT = 0;
     for (const p of this.players) { p.cele = p.team === scorerTeam ? GOAL_SEC : 0; p.kickBuf = null; }
     this.emit({ type: 'goal', team: scorerTeam, id: lt ? lt.id : -1, own, score: [...this.score] });
     return scorer;
   }
   setRestart(kind, team, x, z) {
     const b = this.ball;
-    Object.assign(b, { x, z, y: R, vx: 0, vy: 0, vz: 0, holder: -1, passTo: -1 });
+    Object.assign(b, { x, z, y: R, vx: 0, vy: 0, vz: 0, holder: -1, passTo: -1, passT: 0 });
+    for (const p of this.players) { p.kickBuf = null; p.slide = p.tackle = 0; }
     // 가져갈 사람: 공에 가장 가까운 그 팀 선수(골킥은 골키퍼)
     let taker = null, bd = 1e9;
     for (const p of this.players) {
@@ -680,6 +817,7 @@ export class Match {
     taker.x = x + inX * 0.75;
     taker.z = z + inZ * 0.75;
     taker.vx = taker.vz = 0;
+    taker.noPick = taker.stunT = 0;
     taker.face = Math.atan2(inZ || 0, inX || 0) || 0;
     if (kind === 'goalkick') taker.face = this.dir[team] > 0 ? 0 : Math.PI;
     this.giveBall(taker);
@@ -697,7 +835,7 @@ export class Match {
     this.chasers = [new Set(), new Set()];
     for (let tm = 0; tm < 2; tm++) {
       const h = this.holder;
-      if (h && h.team === tm) continue;
+      if (h?.team === tm || (b.passTo >= 0 && b.lastTeam === tm)) continue;
       const cand = this.players.filter((p) => p.team === tm && p.role !== 'GK' && !this.isHumanCtl(p));
       const bu = this.uOf(tm, b.x);
       const elig = cand.filter((p) => (p.role === 'DF' ? bu < 0.6 : p.role === 'FW' ? bu > 0.28 : true));
@@ -707,8 +845,6 @@ export class Match {
       const n = humanNear ? (h ? 1 : 0) : bu < 0.55 && cand.length > 2 ? 2 : 1;
       for (let i = 0; i < Math.min(n, list.length); i++) { this.chasers[tm].add(list[i].id); list[i].chaseRank = i; }
     }
-    // 패스가 날아가는 중: 받을 사람은 공을 향해
-    if (b.passTo >= 0) this.chasers[this.players[b.passTo].team].add(b.passTo);
     for (const p of this.players) {
       if (this.isHumanCtl(p)) continue;
       p.thinkT -= 1 / 60;
@@ -728,6 +864,17 @@ export class Match {
     a.sprint = false;
     a.spd = 1;
     const restricted = this.restrict >= 0 && this.restrict !== tm;
+
+    // 예정된 만남 지점으로 이동한다. 가까워지면 실제 공의 경로에 맞춰 받는다.
+    if (b.passTo === p.id) {
+      const d = hyp(b.x - p.x, b.z - p.z);
+      const t = clamp((d - 0.8) / Math.max(1, hyp(b.vx, b.vz)), 0, 0.25);
+      const closing = d < 4 || b.passT < 0.8;
+      a.x = closing ? b.x + b.vx * t : b.passX;
+      a.z = closing ? b.z + b.vz * t : b.passZ;
+      a.sprint = hyp(a.x - p.x, a.z - p.z) > 3;
+      return;
+    }
 
     if (me) {
       // 공 가진 CPU: 판단 간격마다 슛·패스·드리블
@@ -818,7 +965,9 @@ export class Match {
     if (restricted && !mine) {
       // 상대 재개 중: 공에서 6m 떨어져 제자리를 지킴
       const d = hyp(tx - b.x, tz - b.z);
-      if (d < 6) { tx = b.x + ((tx - b.x) / (d || 1)) * 6; tz = b.z + ((tz - b.z) / (d || 1)) * 6; }
+      const here = hyp(p.x - b.x, p.z - b.z);
+      if (here < 6) { tx = b.x + ((p.x - b.x) / (here || 1)) * 6; tz = b.z + ((p.z - b.z) / (here || 1)) * 6; }
+      else if (d < 6) { tx = b.x + ((tx - b.x) / (d || 1)) * 6; tz = b.z + ((tz - b.z) / (d || 1)) * 6; }
       a.x = tx; a.z = tz; return;
     }
     if (mine) {
@@ -882,6 +1031,6 @@ export class Match {
 function defaultSeats() {
   return [
     { role: 'GK', slot: null, num: 1 }, { role: 'DF', slot: null, num: 4 }, { role: 'DF', slot: null, num: 5 },
-    { role: 'MF', slot: null, num: 8 }, { role: 'FW', slot: null, num: 9 }
+    { role: 'MF', slot: null, num: 8 }, { role: 'MF', slot: null, num: 6 }, { role: 'FW', slot: null, num: 9 }
   ];
 }

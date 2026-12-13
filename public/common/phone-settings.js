@@ -10,8 +10,6 @@
 //   ps.bindReady($('btnGo'));                // 다 정하기 전에는 준비를 막음
 //   const win = ps.pick({ easy: 0.3, normal: 0.2, hard: 0.12 });
 
-import { haptics } from './haptics.js';
-
 const DIFF_FALLBACK = 'easy'; // 큰 화면의 기본값과 같습니다(첫 상태가 오기 전에도 같은 값)
 const PENDING_MS = 2500; // 화면이 이 시간 안에 확인하지 않으면 원래 값으로 되돌립니다
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -166,7 +164,6 @@ export function createPhoneSettings(opts = {}) {
     }, PENDING_MS);
     pending.set(key, p);
     send({ [key]: o.value });
-    try { haptics.tick({ noFlash: true }); } catch (e) {}
     changed({ chose: key });
     return true;
   }
@@ -274,14 +271,10 @@ export function createPhoneSettings(opts = {}) {
     const diff = list.filter((f) => f.key === 'difficulty');
     const rest = list.filter((f) => f.key !== 'difficulty');
     for (const f of diff) html += rowHtml(f);
-    // 이 폰의 진동 설정은 방 설정이 아직 없거나 잠겼을 때도 바꿀 수 있습니다.
-    html += '<div class="pcgp-tools">';
-    if (rest.length) html += '<button type="button" class="pcgp-opt" data-opt aria-expanded="false" hidden><span>옵션</span><svg viewBox="0 0 12 12"><path d="M2 4.5l4 4 4-4"/></svg></button>';
-    html += '</div>';
+    if (rest.length) html += '<div class="pcgp-tools"><button type="button" class="pcgp-opt" data-opt aria-expanded="false" hidden><span>옵션</span><svg viewBox="0 0 12 12"><path d="M2 4.5l4 4 4-4"/></svg></button></div>';
     if (rest.length) html += `<div class="pcgp-more" hidden>${rest.map(rowHtml).join('')}</div>`;
     html += '<div class="pcgp-note" hidden></div>';
     parts.root.innerHTML = html;
-    haptics.mountToggle(parts.root.querySelector('.pcgp-tools'));
     parts.opt = parts.opt || false; // 펼침 상태는 줄을 다시 그려도 유지
   }
 
@@ -352,7 +345,6 @@ export function createPhoneSettings(opts = {}) {
         try { card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
       }
     }
-    try { haptics.play('warn', 0.6); } catch (e) {}
   }
   // 버튼을 disabled 로 만들지 않고, 누르면 질문 카드를 흔들어 무엇을 해야 하는지 알려 줍니다.
   const guard = (e) => {

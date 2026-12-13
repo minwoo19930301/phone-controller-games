@@ -10,7 +10,7 @@ import {
   carpetTexture, makeLaneMirror, LANE_LEN, LANE_SPACING, APPROACH
 } from './models.js';
 import { makeBallReturn, makeBallRack, makeFascia, makeKickbacks, wallTexture, setLayer, mergeStatic, makePoster, ceilingTexture } from './props.js';
-import { createFigures } from './figures.js';
+import { makeHand } from './hands.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -37,7 +37,7 @@ export function createScene(canvas, { low = false } = {}) {
 
   const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.05, 80);
   camera.position.set(0, 1.5, 4.2);
-  camera.layers.enable(1); // 1 층: 레인 거울에는 안 비치는 것(사람·볼 리턴·랙·뒤쪽 가구)
+  camera.layers.enable(1); // 어프로치 장비는 레인 거울에서 제외
 
   // ---------- 건물 ----------
   // 레인 7개(가운데가 본 레인). 옆 벽은 바깥 레인 옆 통로 뒤. 벽은 흡음판, 위는 네온 띠.
@@ -234,6 +234,10 @@ export function createScene(canvas, { low = false } = {}) {
   const ball = makeBall('#ff5a5f');
   scene.add(ball);
   ball.visible = false;
+  const hand = makeHand();
+  scene.add(hand.root);
+  hand.root.visible = false;
+  setLayer(hand.root);
 
   // 점수 모니터(본 레인)
   const monitor = makeMonitor(2.3, 1.25);
@@ -275,9 +279,6 @@ export function createScene(canvas, { low = false } = {}) {
   const guideMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, toneMapped: false, depthWrite: false });
   for (let i = 0; i < 38; i++) { const d = new THREE.Mesh(dotGeo, guideMat); d.rotation.x = -Math.PI / 2; guide.add(d); guideDots.push(d); }
   guide.visible = false;
-
-  // ---------- 사람(옆 레인) ----------
-  const figures = createFigures(scene, { low, makeBallMesh: makeBall });
 
   // ---------- 조명 ----------
   scene.add(new THREE.HemisphereLight('#ffe4bf', '#2a1a12', 0.55));
@@ -390,8 +391,9 @@ export function createScene(canvas, { low = false } = {}) {
   }
   function ballAtLine(x, color, show = true) {
     setBallColor(ball, color);
+    ball.quaternion.identity();
     ball.visible = show;
-    ball.position.set(x, C.BALL_R, -0.12);
+    ball.position.set(x, C.BALL_R, 0);
     ball.userData.roll.rotation.set(0, 0, 0);
   }
   function setGuide(points, color) {
@@ -416,14 +418,58 @@ export function createScene(canvas, { low = false } = {}) {
     tp: new THREE.Vector3(), tl: new THREE.Vector3(), tf: 40, k: 3, side: 1, ballX: 0, ballZ: 0, hold: 0
   };
   function setShot(name, o = {}) {
-    if (cam.shot !== name) cam.t = 0;
+    if (cam.shot !== name) {
+      cam.t = 0;
+      cam.followThrough = cam.shot === 'release' && name === 'follow';
+      if (cam.followThrough) ball.quaternion.copy(gripQ);
+      if (name === 'aim' && cam.shot !== 'release') cam.snap = true;
+    }
     cam.shot = name;
     Object.assign(cam, o);
   }
   function cut() { cam.snap = true; }
+  const smooth = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
+  const local = new THREE.Vector3();
+  const atLine = new THREE.Vector3();
+  const gripQ = new THREE.Quaternion();
+  // 시점 좌표로 들던 공을 마지막 스텝에서 월드 좌표의 실제 릴리스 지점에 연결한다.
+  function poseDelivery(step, release) {
+    const follow = cam.shot === 'follow' && cam.followThrough && cam.t < 0.42;
+    const ready = cam.shot === 'aim' || cam.shot === 'release';
+    hand.root.visible = (ready && ball.visible) || follow;
+    if (!hand.root.visible) return;
+    if (follow) {
+      const t = cam.t / 0.42;
+      const reach = Math.sin(Math.PI * t);
+      hand.root.position.set(stand.x + 0.34 * t * t, C.BALL_R + 0.71 * reach - t * t * 0.39, -0.4 * reach);
+      hand.root.quaternion.copy(gripQ).slerp(camera.quaternion, smooth(0, 0.6, t));
+      hand.root.rotateX(-0.44 * reach);
+      hand.pose(smooth(0, 0.35, t), 1);
+      return;
+    }
+    const push = Math.sin(Math.PI * smooth(0.08, 0.64, step));
+    const back = smooth(0.35, 0.82, step);
+    const down = clamp((release - 0.42) / 0.58, 0, 1) ** 2;
+    const breathe = Math.sin(tAmb * 1.8) * 0.004 * (1 - step);
+    const aspect = Math.min(1, camera.aspect / 1.38);
+    local.set(0.192 * aspect + 0.065 * back, -0.06 + breathe - 0.053 * push - 0.53 * back, -0.86 - 0.22 * push + 0.49 * back);
+    local.applyQuaternion(camera.quaternion).add(camera.position);
+    atLine.set(stand.x, C.BALL_R, 0);
+    ball.position.copy(local).lerp(atLine, down);
+    // 손목 아래로 공을 보내고 나서 손바닥을 위로 돌려 공을 놓는다.
+    ball.position.y = lerp(C.BALL_R, local.y, (1 - down) ** 2);
+    _q.setFromAxisAngle(_ax.set(1, 0, 0), -0.99 * back);
+    gripQ.copy(camera.quaternion).multiply(_q);
+    hand.root.position.copy(ball.position);
+    hand.root.quaternion.copy(gripQ);
+    hand.pose(0, smooth(0.05, 0.88, step));
+    ball.quaternion.copy(gripQ);
+  }
   function updateCamera(dt, ctx = {}) {
     cam.t += dt;
     const sx = stand.x;
+    const step = clamp(ctx.approach || 0, 0, 1);
+    const release = clamp(ctx.release || 0, 0, 1);
     switch (cam.shot) {
       case 'hero': {
         const a = Math.sin(cam.t * 0.12) * 0.5;
@@ -433,12 +479,18 @@ export function createScene(canvas, { low = false } = {}) {
         break;
       }
       case 'aim':
-        cam.tp.set(sx * 0.5, 1.5, APPROACH + 0.1);
-        cam.tl.set(sx * 0.15, -0.4, -8.5);
-        cam.tf = 29; cam.k = 2.4;
+      case 'release': {
+        const landing = smooth(0.54, 1, step);
+        const stride = Math.sin(Math.PI * step);
+        const bob = stride * Math.sin(Math.PI * step * 7);
+        cam.tp.set(sx - 0.1 + bob * 0.025, 1.57 - step * 0.12 - landing * 0.58 + bob * 0.025, 4.1 - step * 2.94);
+        cam.tl.set(sx * 0.32, 0.12 - landing * 1.15, -6.4 + landing * 2.6);
+        cam.tf = 41 + landing * 5; cam.k = cam.shot === 'release' ? 23 : 11;
         break;
+      }
       case 'follow': {
-        const z = Math.max(cam.ballZ + 3.2, -8.5);
+        const progress = smooth(0, 0.5, cam.t);
+        const z = Math.max(cam.ballZ + lerp(1.16, 3.2, progress), -8.5);
         cam.tp.set(cam.ballX * 0.55, 0.8 + Math.max(0, (cam.ballZ + 3) * 0.02), z);
         cam.tl.set(cam.ballX * 0.3, 0.18, Math.max(cam.ballZ - 9, -19));
         cam.tf = 38; cam.k = 5;
@@ -468,17 +520,17 @@ export function createScene(canvas, { low = false } = {}) {
       default: break;
     }
     const kk = cam.snap ? 1 : 1 - Math.exp(-dt * cam.k);
+    cam.fov = lerp(cam.fov, cam.tf, cam.snap ? 1 : 1 - Math.exp(-dt * 6));
     cam.snap = false;
     cam.pos.lerp(cam.tp, kk);
     cam.look.lerp(cam.tl, kk);
-    cam.fov = lerp(cam.fov, cam.tf, 1 - Math.exp(-dt * 4));
     camera.fov = cam.fov;
     camera.updateProjectionMatrix();
     cam.shake = Math.max(0, cam.shake - dt * 2.5);
     const sh = cam.shake * cam.shake * 0.05;
     camera.position.set(cam.pos.x + (Math.random() - 0.5) * sh, cam.pos.y + (Math.random() - 0.5) * sh, cam.pos.z);
     camera.lookAt(cam.look);
-    void ctx;
+    poseDelivery(step, release);
   }
 
   function resize() {
@@ -492,14 +544,13 @@ export function createScene(canvas, { low = false } = {}) {
   let tAmb = 0;
   function update(dt) {
     tAmb += dt;
-    figures.update(dt);
     marker.material.opacity = 0.7 + 0.25 * Math.sin(tAmb * 4);
     markerGlow.material.opacity = 0.18 + 0.08 * Math.sin(tAmb * 4);
   }
   function render() { renderer.render(scene, camera); }
 
   return {
-    renderer, scene, camera, pins, ball, monitor, sweep, cam, marker, markerGlow, guide, ret, rack, pinPose, figures,
+    renderer, scene, camera, pins, ball, monitor, sweep, cam, marker, markerGlow, guide, ret, rack, pinPose,
     posePin, setStanding, applyFrame, sweepAt, resetSweep, rackDrop, setStand, ballAtLine, setGuide, setShot, cut, updateCamera, update, render, resize,
     drawMonitor: (rows, o) => drawMonitor(monitor, rows, o),
     setMarkerVisible(v) { marker.visible = v; markerGlow.visible = v; },

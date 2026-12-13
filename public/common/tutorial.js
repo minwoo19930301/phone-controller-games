@@ -3,7 +3,7 @@
 // 튜토리얼은 저절로 시작하지 않습니다. firstTime() 은 주소에 ?tut=1 이 있을 때만 true 이고, 평소에는 '튜토리얼 다시 하기'
 // 링크(link())를 눌렀을 때만 run() 됩니다. 한 번 시작해도 단계는 최대 2개입니다(createTutorial 에 { full: true } 를 주면 전부).
 // 단계마다 큰 제목 + 한 줄 설명 + 동작 그림을 보여 주고, 종목의 감지기가 t.signal('swing', data) 처럼 알려 주면 ✓ 와 함께
-// 진동·번쩍임·소리로 칭찬하고 바로 다음 단계로 넘어갑니다(마지막 단계 뒤에는 따로 끝 카드가 없이 닫힙니다).
+// 성공 표시를 보여 주고 바로 다음 단계로 넘어갑니다(마지막 단계 뒤에는 따로 끝 카드가 없이 닫힙니다).
 // 막히지 않도록 3번 틀리거나 12초가 지나면 그 단계는 저절로 통과하고, 건너뛰기 버튼은 늘 크게 보입니다.
 // 진행 상황은 c2d tutorial {step, total, title, done} 으로 큰 화면에 보내, 대기실에 "2P 연습 중 2/2 · 휘둘러 보기" 가 뜹니다.
 //
@@ -16,8 +16,6 @@
 //   tut.link($('waitBox'));   // "튜토리얼 다시 하기" 링크 — 눌렀을 때만 연습합니다(필요할 때만 하는 방식)
 //
 // 주소로 시험: ?tut=1 (시작할 때 띄움), &debug (단계마다 '시험: 성공 처리' 버튼)
-
-import { haptics } from './haptics.js';
 
 const params = new URLSearchParams(location.search);
 const FORCE = params.get('tut');
@@ -355,7 +353,6 @@ export function createTutorial(opts = {}) {
   function run(el, ro = {}) {
     if (running) return running.promise;
     injectCss();
-    try { haptics.unlock(); } catch (e) {}
     const root = document.createElement('div');
     root.className = 'pcgt' + (ro.inline ? ' inline' : '');
     root.setAttribute('role', 'dialog');
@@ -419,7 +416,7 @@ export function createTutorial(opts = {}) {
       (!manual ? `<button type="button" class="pcgt-help" hidden>잘 안 되면 넘어가기 →</button>` : '') +
       (DEBUG && !manual ? '<button type="button" class="pcgt-sim">시험: 성공 처리</button>' : '');
     const next = bottom.querySelector('.pcgt-next');
-    if (next) next.addEventListener('click', () => { try { haptics.tick({ noFlash: true }); } catch (e) {} go(i + 1); });
+    if (next) next.addEventListener('click', () => go(i + 1));
     const help = bottom.querySelector('.pcgt-help');
     if (help) {
       help.addEventListener('click', () => go(i + 1));
@@ -467,7 +464,6 @@ export function createTutorial(opts = {}) {
       void art.offsetWidth;
       art.classList.add('bad');
     }
-    try { haptics.play('warn', 0.5); } catch (e) {}
   }
 
   /** 3번 틀렸거나 12초가 지난 단계: 막히지 않게 그냥 통과시킵니다. */
@@ -478,7 +474,6 @@ export function createTutorial(opts = {}) {
     setMsg('괜찮아요, 다음으로 가요', true);
     const help = r.root.querySelector('.pcgt-help');
     if (help) help.hidden = true;
-    try { haptics.tick({ noFlash: true }); } catch (e) {}
     later(() => go(i + 1), 450);
   }
 
@@ -494,7 +489,6 @@ export function createTutorial(opts = {}) {
       // 여러 번 해야 하는 단계: 작은 ✓ 만
       if (art) { art.classList.remove('pip'); void art.offsetWidth; art.classList.add('pip'); }
       setMsg(msg || T('좋아요! {n}번 더', { n: r.need - r.got }), true);
-      try { haptics.hit(0.6); } catch (e) {}
       return;
     }
     r.busy = true;
@@ -504,7 +498,6 @@ export function createTutorial(opts = {}) {
     setMsg(msg || '', true);
     const help = r.root.querySelector('.pcgt-help');
     if (help) help.hidden = true;
-    try { haptics.success(); } catch (e) {}
     const i = r.i;
     later(() => go(i + 1), opts.advanceMs ?? 500);
   }
@@ -534,7 +527,6 @@ export function createTutorial(opts = {}) {
     r.busy = false;
     markDone(false);
     report({ step: steps.length, title: '연습 끝', done: true });
-    try { haptics.success(); } catch (e) {}
     finish(false);
   }
 

@@ -13,6 +13,8 @@
 <link rel="stylesheet" href="style.css">
 <!-- 사전을 공통 사전과 같은 모듈 묶음에서 먼저 등록해, 첫 번역(부팅)이 사전이 다 들어온 뒤에 돌게 합니다 -->
 <script type="module" src="/draw/i18n.js"></script>
+<link rel="stylesheet" href="/draw/practice-pad.css">
+<link rel="stylesheet" href="/draw/practice.css">
 </head>
 <body>
 <!-- 놀이 중 화면 -->
@@ -47,12 +49,12 @@
 <section id="lobby" class="screen">
   <div class="lobby">
     <div class="lobby-copy">
-      <div class="eyebrow">2~10인 · 그리고 맞히기</div>
+      <div class="eyebrow">1인 연습 · 2~10인 대전</div>
       <h1 class="wordmark">DRAW<br>&amp; GUESS</h1>
       <p class="lede">폰으로 그리고, 말하거나 써서 맞혀요</p>
       <div class="slots" id="slots"></div>
       <div class="setbox" id="setBox"></div>
-      <div class="hint-keys"><kbd>T</kbd><span>그리는 시간</span><span class="dot"></span><kbd>R</kbd><span>바퀴 수</span><span class="dot"></span><kbd>C</kbd><span>범주</span></div>
+      <div class="hint-keys"><button type="button" id="soloStart"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 3.6a1 1 0 0 0-1.5.86v15.08A1 1 0 0 0 7 20.4l13-7.54a1 1 0 0 0 0-1.72Z"/></svg><span>혼자 연습</span></button><kbd>T</kbd><span>그리는 시간</span><span class="dot"></span><kbd>R</kbd><span>바퀴 수</span><span class="dot"></span><kbd>C</kbd><span>범주</span></div>
     </div>
     <div class="lang-box" id="langBox"></div>
     <div class="sound-chip hidden" id="soundChip">화면을 한 번 눌러 소리 켜기</div>
@@ -79,6 +81,7 @@
 
 <section id="replaced" class="screen hidden"><div class="over"><h1 class="wordmark sm">다른 화면에서 열었어요</h1><p class="lede">이 방은 마지막으로 연 화면에서 이어져요.</p></div></section>
 
+<section id="practice" aria-label="혼자 연습" hidden></section>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common/ready.js"></script>
 <script type="module" src="game.js"></script>
