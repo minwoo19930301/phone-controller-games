@@ -1,6 +1,7 @@
 // All coordinates in metres. X is east. Negative Z is north.
 import * as T from 'three'
 import {surfaceMaps,cladding,shopAtlas,publicArt} from './facades/finish.js'
+import {weatherMask,weatherFloor} from './weathering.js'
 import {addGrove} from '../golf/nature.js'
 const PI=Math.PI, C=v=>new T.Color(v)
 export const imageMap=(path,tile=1,linear=false)=>{
@@ -61,7 +62,7 @@ export function buildCity(scene,plan) {
    if(sub){g.font='600 '+H*.22+'px Arial';g.fillText(sub,W/2,H*.746,W*.87)}
   })
   const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshStandardMaterial({map,roughness:.6,emissiveMap:map,emissive:0xffffff,emissiveIntensity:.25}))
-  m.position.set(x,y,z);m.rotation.y=yaw;base.add(m)
+  m.position.set(x,y,z);m.rotation.y=yaw;base.add(m);return m
  }
  // Street paving with a contiguous curb edge around the union of the carriageways.
  const concrete=imageMap('/burger/finish/concrete_tiles_02-Diffuse.webp',.23)
@@ -84,17 +85,14 @@ export function buildCity(scene,plan) {
  const rough=imageMap('/burger/finish/clean_asphalt-Rough.webp',.17,true)
  const pavement=new T.MeshStandardMaterial({map:asp,normalMap:norm,roughnessMap:rough,normalScale:new T.Vector2(.27,.27),roughness:.95,color:0xe2e2e2})
  // Pool the light from the two rows of street lamps at pavement level.
- const night={value:0}
+ const night={value:0},wearMap=weatherMask()
+ flat.defines.ROAD_PAINT=1
  for(const mat of [pavement,paving.material,flat]){
   mat.onBeforeCompile=shader=>{
    shader.uniforms.night=night
-   shader.vertexShader='varying vec3 surface;\n'+shader.vertexShader.replace('#include <project_vertex>',`
-    #include <project_vertex>
-    surface=transformed;
-    #ifdef USE_INSTANCING
-     surface=(instanceMatrix*vec4(surface,1.)).xyz;
-    #endif`)
-   shader.fragmentShader='varying vec3 surface; uniform float night;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+   weatherFloor(shader)
+   shader.fragmentShader='uniform float night;\n'+shader.fragmentShader
+    .replace('#include <emissivemap_fragment>',`
     #include <emissivemap_fragment>
     if(night>.001 && surface.z>73. && surface.z<661.){
      float x=abs(surface.x-26.-.027*surface.z)-12.16;
@@ -240,7 +238,7 @@ export function buildCity(scene,plan) {
  }
  roofs.finish(base,new T.MeshStandardMaterial({...textures[1],normalScale:new T.Vector2(.3,.3),color:new T.Color(2,2,2)}))
  wallSets.forEach((walls,k)=>{
-  const m=cladding(k,textures,night,rooms)
+  const m=cladding(k,textures,night,rooms,wearMap)
   glass.push(m);walls.finish(base,m,true)
  })
  // Sejong Center's deeply recessed front colonnade, overhang and granite stairs.
@@ -338,12 +336,18 @@ export function buildCity(scene,plan) {
  for(const z of [104,198,369,479,605]){
   const x=axis(z)+13.7
   box(x,3.16,z,.21,6.32,.21,0x525961,0,steel)
-  box(x-5.6,6.26,z,11.4,.2,.21,0x596065,0,steel)
+  // Two failed crossarm brackets. Rotate the entire assembly about the
+  // pole and keep the dark signal heads, lenses and name panel attached.
+  const drop=z===104?.15:z===479?.096:0
+  const c=Math.cos(drop),s=Math.sin(drop)
+  const head=(u,y)=>[x-u*c-y*s,6.26-u*s+y*c]
+  box(...head(5.6,0),z,11.4,.2,.21,0x596065,0,steel,drop)
   for(const i of [3,9]){
-   box(x-i,6.09,z,2.04,.56,.37,0x161b1c)
-   for(let j=0;j<4;j++)box(x-i-.68+j*.45,6.09,z+.2,.298,.29,.06,j===3?0x21ff94:0x283536,0,glow)
+   box(...head(i,-.17),z,2.04,.56,.37,0x161b1c,0,stone,drop)
+   for(let j=0;j<4;j++)box(...head(i+.68-j*.45,-.17),z+.2,.298,.29,.06,
+     !drop&&j===1&&z!==369?0xd29133:0x222829,0,glow,drop)
   }
-  sign('세종대로',x-5.9,6.27,z+.14,3.1,.86,0,'#154395','#fff','Sejong-daero')
+  sign('세종대로',...head(5.9,.01),z+.14,3.1,.86,0,'#154395','#fff','Sejong-daero').rotation.z=drop
  }
  for(const [x,z,text,sub] of [[34,151,'← 사직로    율곡로 →','Sajik-ro                  Yulgok-ro'],[42,545,'↑ 광화문    시청 ↓','Gwanghwamun           City Hall']]){
   box(x+10,3.7,z,.29,7.4,.29,0x7d8589,0,steel);box(x+3.2,7.4,z,13.8,.24,.24,0x858b89,0,steel)

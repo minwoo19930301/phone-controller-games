@@ -1,6 +1,7 @@
 // Room-local simulation. Controllers only submit axes and actions, never positions,
 // inventories, scores or claimed hits. Positive X is east, camera yaw zero is north.
 import { district, Driver, clamp, dist, wrap } from './drive.mjs'
+import { makeCover } from './ruin-layout.mjs'
 
 export const BOUNDS = Object.freeze({ minX:-70, maxX:78, minZ:36, maxZ:640 })
 export const GEAR = Object.freeze({
@@ -28,13 +29,6 @@ const start = [
   [8,438,3.1], [12,586,.4], [35,503,-1.2], [49,187,-2.5], [-25,80,1.44]
 ]
 const parking = [[36,119],[24,222],[42,284],[31,373],[42,455],[32,516],[31,586]]
-const scenery = [
-  [-31,69],[-10,97],[6,91],[2,113],[20,127],[54,112],[45,146],[-34,156],[19,166],
-  [7,189],[23,203],[54,213],[-4,225],[15,236],[61,249],[-32,261],[4,266],[21,264],
-  [58,290],[-4,307],[27,317],[53,318],[-24,329],[-4,352],[21,356],[61,366],
-  [6,386],[15,405],[-25,421],[50,442],[-3,452],[21,463],[65,478],
-  [1,507],[15,515],[53,539],[-4,544],[24,568],[47,588],[6,606],[38,619]
-]
 const supplies = [
   [-35,102],[6,66],[41,63],[61,104],[20,145],[-31,169],[11,183],[28,194],[49,209],
   [-3,219],[10,233],[33,255],[55,267],[10,278],[25,294],[64,306],[-2,314],[46,324],
@@ -59,17 +53,11 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
   let randomState=seed>>>0
   const rand=()=> (randomState=(Math.imul(1664525,randomState)+1013904223)>>>0)/4294967296
   const humans=new Set(slots.filter(s=>Number.isInteger(s)&&s>=1&&s<=10))
-  const players=[], loot=[], cover=[], effects=[]
-  const cars=parking.map(([x,z],i)=>({id:i+1,x,z,a:i%2?PI-.028:-.028,speed:0,driver:null,lock:0}))
+  const players=[], loot=[], cover=makeCover(plan,map), effects=[]
+  const cars=parking.map(([x,z],i)=>({id:i+1,x,z,a:i%2?PI-.028:-.028,speed:0,hp:100,driver:null,lock:0,bumpAt:0}))
   let time=0, winner=null, phase='playing', nextId=1
   const zone={x:14,z:296,r:365}
 
-  // Cover has one set of dimensions in both the physics and the rendered scene.
-  for(const [x,z] of scenery) {
-    const w=rand()>.5?2.3:4.2, d=rand()>.6?1.65:2.4
-    if (map.hit(x,z,.8)||cars.some(c=>within(c,{x,z},5))||start.some(([a,b])=>hypot(x-a,z-b)<10))continue
-    cover.push({x,z,w,d,h:rand()>.5?1.9:2.35})
-  }
   const solid=(x,z,r)=>outside(x,z,r)||map.hit(x,z,r)||cover.some(b=>box(x,z,b,r))
   const floor=(x,z,r=.4)=>!solid(x,z,r)&&!cars.some(c=>carBody(x,z,c,r))
   const traffic={area:map.area,hit:solid,actors:[]}
@@ -99,9 +87,9 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
   const practice=players.length<2
   const get=slot=>players.find(p=>p.slot===slot)
   const alive=()=>players.filter(p=>p.alive)
-  const emit=(type,p,to=p)=>effects.push({
+  const emit=(type,p,to=p,c)=>effects.push({
     id:nextId++,type,time:cents(time),slot:p.slot,target:to.slot||null,
-    x:cents(p.x),z:cents(p.z),tx:cents(to.x),tz:cents(to.z)
+    x:cents(p.x),z:cents(p.z),tx:cents(to.x),tz:cents(to.z),...(c?{car:c.id}:{})
   })
   const currentInput=p=>time-p.inputAt<.45
   function input(slot,m) {
@@ -165,16 +153,28 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
   function leave(p,forced=false){
     const c=cars[p.car-1]
     if(!c||(!forced&&abs(c.speed)>3))return false
+    const open=(x,z)=>floor(x,z)&&!players.some(v=>v!==p&&v.alive&&within(v,{x,z},.9))
     let exit
     for(const [side,back] of [[-1.9,0],[1.9,0],[-1.9,1],[1.9,1],[0,3.4],[0,-3.4]]){
       const x=c.x+cos(c.a)*side-sin(c.a)*back,z=c.z+sin(c.a)*side+cos(c.a)*back
-      if(floor(x,z)&&!players.some(v=>v!==p&&v.alive&&within(v,{x,z},.9))){
+      if(open(x,z)){
         exit={x,z};break
       }
     }
-    if(!exit&&!forced)return false
+    // Wrecks stay solid. If both doors are pinned, search progressively
+    // wider rings for the nearest open landing instead of spawning inside.
+    if(forced&&!exit){
+      for(let r=1.8;!exit&&r<=32;r+=.6){
+        const n=Math.ceil(2*PI*r/.7)
+        for(let k=0;k<n;k++){
+          const x=c.x+r*cos(k*2*PI/n),z=c.z+r*sin(k*2*PI/n)
+          if(open(x,z)){exit={x,z};break}
+        }
+      }
+    }
+    if(!exit)return false
     c.driver=null;c.speed=0
-    Object.assign(p,exit||{x:c.x,z:c.z},{car:null,speed:0,driver:null,face:p.a,pitch:0,pan:0})
+    Object.assign(p,exit,{car:null,speed:0,driver:null,face:p.a,pitch:0,pan:0})
     return true
   }
   function car(p){
@@ -182,7 +182,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
       if(leave(p))emit('car',p)
       return
     }
-    const c=cars.find(c=>within(p,c,4.5)&&abs(c.speed)<=3&&c.lock<=time&&clear(p,{...c,car:c.id}))
+    const c=cars.find(c=>c.hp>0&&within(p,c,4.5)&&abs(c.speed)<=3&&c.lock<=time&&clear(p,{...c,car:c.id}))
     if(!c)return
     if(c.driver!==null&&!leave(get(c.driver)))return
     c.driver=p.slot;c.speed=0;c.lock=time+2
@@ -219,6 +219,40 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     p.heals=0
     emit('down',source||p,p)
   }
+  function loseHP(q,amount,source){
+    const blocked=min(q.shield,amount)
+    q.shield-=blocked
+    q.hp-=amount-blocked
+    if(q.hp<=0)down(q,source)
+  }
+  function dent(c,amount,source){
+    if(!c.hp)return
+    c.hp=max(0,c.hp-amount)
+    if(c.hp)return
+    if(c.driver!==null)leave(get(c.driver),true)
+    c.speed=0
+    emit('wreck',{slot:source.slot,x:c.x,z:c.z},c,c)
+  }
+  function impact(p,car,contact,loss){
+    // Only the speed lost at contact counts. A car pushing against the
+    // same obstacle cannot keep dealing damage while the stick is held.
+    if(!contact||loss<=8||time<car.bumpAt)return
+    const wear=round((loss-5)*3.2)
+    car.bumpAt=time+.85
+    if(contact.slot){
+      const q=get(contact.slot)
+      if(!q.alive||q===p||q.car)return
+      emit('bump',p,q,car)
+      loseHP(q,min(100,round((loss-6)*5)),p)
+      dent(car,round(wear*.35),p)
+    }else{
+      if(contact!=='wall'){
+        contact.bumpAt=time+.85
+        dent(contact,wear,p)
+      }
+      dent(car,wear,p)
+    }
+  }
   function tag(p) {
     const skill=GEAR[p.gear]
     if(!skill||time<p.readyAt||p.car)return
@@ -229,7 +263,16 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
       if(q===p||!q.alive||p.bot&&!q.bot&&q.alertAt>time||!within(p,q,skill.range))continue
       const diff=abs(wrap(bearing(p,q)-p.a))
       if(diff>skill.arc||!clear(p,q))continue
-      candidates.push({q,weight:diff+dist(p,q)/skill.range*.25})
+      candidates.push({q,c:q.car?cars[q.car-1]:null,weight:diff+dist(p,q)/skill.range*.25})
+    }
+    // Occupied cars already have a single candidate above. An empty car
+    // can receive a direct hit but never steals aim assist from a player.
+    for(const c of cars){
+      if(!c.hp||c.driver!==null||!within(p,c,skill.range))continue
+      const diff=abs(wrap(bearing(p,c)-p.a))
+      if(p.gear!=='frost'&&diff>min(skill.arc,Math.atan2(1.12,dist(p,c))))continue
+      if(!clear(p,{x:c.x,z:c.z,car:c.id}))continue
+      candidates.push({c,weight:5+diff+dist(p,c)/skill.range*.25})
     }
     if(!candidates.length){
       // A miss still leaves a short-lived effect, ending at the scenery.
@@ -242,24 +285,25 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
       return
     }
     candidates.sort((a,b)=>a.weight-b.weight)
-    for(const {q} of candidates.slice(0,skill.count)) {
-      emit(p.gear,p,q)
-      const amount=round(skill.power*(q.car ? .65 : 1)*(p.bot ? .56 : 1))
-      const blocked=min(q.shield,amount)
-      q.shield-=blocked
-      q.hp-=amount-blocked
-      if(p.gear==='frost')q.slowUntil=time+.85
-      if(q.hp<=0)down(q,p)
+    const amount=round(skill.power*(p.bot ? .56 : 1))
+    for(const {q,c} of candidates.slice(0,skill.count)) {
+      emit(p.gear,p,c||q,c)
+      if(c)dent(c,amount,p)
+      else{
+        if(p.gear==='frost')q.slowUntil=time+.85
+        loseHP(q,amount,p)
+      }
     }
   }
 
   function move(p,dt,m) {
     if(p.car){
-      const driver=p.driver
+      const driver=p.driver,previous=driver.speed
       driver.step(dt,m)
       const {x,z,a,speed}=driver
       Object.assign(p,{x,z,a,face:a,speed})
       driver.vehicle.speed=speed
+      impact(p,driver.vehicle,driver.contact,abs(previous-speed))
       return
     }
     p.a=wrap(p.a+dt*(m.turn||0)*2.7)
@@ -304,7 +348,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
       const stop=distance<50||abs(delta)>.9||time>=p.stopAt||time>=p.checkAt&&abs(p.speed)<1
       if(stop&&abs(p.speed)<=3)leave(p)
       if(p.car)return p.brain={x:clamp(delta*2,-1,1),y:stop?0:1,brake:stop}
-    }else if(skill&&distance>100&&time>=(p.retryCar||0)&&cars.some(c=>!c.driver&&within(p,c,4.3))){
+    }else if(skill&&distance>100&&time>=(p.retryCar||0)&&cars.some(c=>c.hp>0&&!c.driver&&within(p,c,4.3))){
       p.retryCar=time+12
       car(p)
       if(p.car){
@@ -342,7 +386,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     time+=dt
     if(!practice)zone.r=radius(time)
     while(effects.length&&effects[0].time<time-.4)effects.shift()
-    traffic.actors=cars.concat(players.filter(p=>p.alive&&!p.car).map(p=>({x:p.x,z:p.z,a:p.a,half:0,radius:.43})))
+    traffic.actors=cars.concat(players.filter(p=>p.alive&&!p.car).map(p=>({slot:p.slot,x:p.x,z:p.z,a:p.a,half:0,radius:.43})))
     const firing=[]
     for(const p of players) {
       if(!p.alive)continue
@@ -370,7 +414,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     const steps=Math.ceil(min(dt,210)*30)
     for(let i=0;i<steps&&phase==='playing';i++)advance(min(dt,210)/steps)
   }
-  function snapshot() {
+  function snapshot({includeCover=true}={}) {
     return {
       phase,time:cents(time),winner,
       players:players.map(p=>({
@@ -379,8 +423,9 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
         hp:Math.ceil(p.hp),shield:p.shield,kills:p.kills,gear:p.gear,heals:p.heals,
         car:p.car,alive:p.alive,rank:p.rank,speed:cents(p.speed)
       })),
-      cars:cars.map(c=>({id:c.id,x:cents(c.x),z:cents(c.z),a:cents(c.a),speed:cents(c.speed),driver:c.driver})),
-      loot:loot.map(i=>({...i})),cover:cover.map(b=>({...b})),effects:effects.map(e=>({...e})),
+      cars:cars.map(c=>({id:c.id,hp:c.hp,x:cents(c.x),z:cents(c.z),a:cents(c.a),speed:cents(c.speed),driver:c.driver})),
+      loot:loot.map(i=>({...i})),effects:effects.map(e=>({...e})),
+      ...(includeCover?{cover:cover.map(b=>({...b}))}:{}),
       zone:{...zone,r:cents(zone.r)}
     }
   }

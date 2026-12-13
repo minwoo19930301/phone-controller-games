@@ -11,13 +11,13 @@ const hasTouch=phone||matchMedia('(pointer:coarse)').matches
 mount(phone)
 const socket=io({autoConnect:false,transports:['websocket','polling'],tryAllTransports:true})
 let seat=0,code=(query.get('room')||'').toUpperCase().trim()
-let roster={seats:[],loaded:[],bots:true,phase:'lobby',round:0}
+let roster={seats:[],loaded:[],bots:false,phase:'lobby',round:0}
 let world,drawMap,ready=false,joined=false,loadPromise,latest=null,arena=null,inputs
 let focus=1,mode='lobby',camera=0,cells=[],key='',pending=false,solo=false,choiceAt=0
 let warningTimer,clock=0,audio,output,misses=0,afterMatch=0
 const me=()=>latest?.players.find(p=>p.slot===(phone?seat:1)&&!p.bot)
 const actor=()=>latest?.players.find(p=>p.slot===focus)
-const interactive=()=>phone?!latest?.keyboard:!!latest?.keyboard
+const interactive=()=>phone?!latest?.keyboard:!!latest?.keyboard&&(mode==='solo'||mode==='broadcast')
 const canPlay=()=>!!(ready&&joined&&latest?.phase==='playing'&&!latest.wait&&interactive()&&me()?.alive&&$('manual').hidden&&!$('confirm').open)
 const manager=()=>!phone||roster.seats[0]===seat
 function fitScreen(){
@@ -49,7 +49,7 @@ function enableAudio(){
 }
 function tagTone(type){
  if(!soundEnabled()||!output||audio.state!=='running')return
- const hz={heal:630,shield:810,car:194,take:920,down:105,wait:490,prism:830,pulse:343,spark:210,frost:1190}[type]
+ const hz={heal:630,shield:810,car:194,take:920,down:105,wreck:76,bump:145,wait:490,prism:830,pulse:343,spark:210,frost:1190}[type]
  if(!hz)return
  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime
  o.type=type==='spark'?'triangle':'sine'
@@ -92,7 +92,7 @@ socket.on('room',async r=>{
 })
 socket.on('assigned',p=>{
  if(p.game!=='seoul'){socket.disconnect();connection('다른 게임의 방이에요','광화문 중계 화면의 방 코드를 입력하세요.',true);return}
- misses=0;seat=p.slot;joined=true;$('connect').hidden=true
+ misses=0;personalAvatar=null;seat=p.slot;joined=true;$('connect').hidden=true
  fitScreen()
  if(ready)dispatch({type:'loaded'})
  boot()
@@ -112,23 +112,28 @@ for(const [event,label] of Object.entries({no_room:'방을 찾을 수 없어요'
 socket.on('room_closing',()=>notice('방 이용 시간이 곧 끝납니다.'))
 socket.on('display_status',m=>{if(!m.connected)notice('중계 화면이 다시 연결될 때까지 기다리고 있어요.')})
 socket.on('arena:notice',notice)
-const selectedHood=()=>roster.avatars?.[(seat||1)-1]??((seat||1)-1)
-function changeHood(direction){
- dispatch({type:'avatar',direction})
+let personalAvatar=null
+if(phone){
+ $('prevHood').onclick=()=>dispatch({type:'avatar',direction:-1})
+ $('nextHood').onclick=()=>dispatch({type:'avatar',direction:1})
+ socket.on('arena:avatar',avatar=>{
+  personalAvatar=avatar
+  refreshLobby()
+ })
 }
-$('prevHood').onclick=()=>changeHood(-1)
-$('nextHood').onclick=()=>changeHood(1)
 function refreshLobby(){
  const {seats,loaded,bots}=roster
  const connected=seats.filter(n=>loaded.includes(n)).length
  const waiting=connected!==seats.length||!loaded.includes(0)
  $('joinLine').hidden=!ready;$('load').hidden=ready;$('choice').hidden=!ready||!manager()
  $('start').disabled=$('again').disabled=waiting||!joined
- const selected=selectedHood()
- if(ready&&roster.phase==='lobby')world.preview(seat||seats[0]||1,roster.avatars)
- $('cast').hidden=!ready||!roster.avatars||(!phone&&seats.length>0)
- say($('hoodName'),hoodNames[selected])
- say($('hoodIndex'),'캐릭터  '+String(selected+1).padStart(2,'0')+' / '+hoodNames.length)
+ const selected=personalAvatar??seat-1
+ if(phone){
+  if(ready&&roster.phase==='lobby')world.preview(seat,personalAvatar)
+  $('cast').hidden=!ready||!seat||personalAvatar===null
+  say($('hoodName'),hoodNames[selected])
+  say($('hoodIndex'),'내 캐릭터  '+String(selected+1).padStart(2,'0')+' / '+hoodNames.length)
+ }
  say($('count'),phone?seat+'P '+hoodNames[selected]+'   ·   '+code:'참가 '+seats.length+' / 10')
  say($('wait'),waiting?'접속 준비 중':seats.length?'준비 완료  '+connected+'명':'혼자서도 시작 가능')
  $('runners').innerHTML=Array.from({length:10},(_,i)=>'<b style="--p:'+colors[i]+'" class="'+(seats.includes(i+1)?loaded.includes(i+1)?'in':'loading':'')+'">'+(i+1)+'</b>').join('')
@@ -149,20 +154,31 @@ socket.on('arena:roster',r=>{
  }
  refreshLobby()
 })
-socket.on('arena:map',data=>{arena=data;if(world)world.setMap(data)})
+socket.on('arena:map',data=>{
+ arena={...data,cover:data.cover??arena?.cover??[]}
+ if(world)world.setMap(arena)
+})
+function switchTo(next){
+ if(next===mode)return
+ inputs.reset()
+ mode=next;camera=0;key='';choiceAt=performance.now()
+ if(mode==='free'&&document.activeElement?.tagName==='BUTTON')document.activeElement.blur()
+ $('hud').classList.remove('first')
+}
 function setMode(next){
- if(!latest||phone)return
- if(latest.keyboard){
-  if(!['broadcast','solo'].includes(next)||hasTouch)return
-  if(next==='solo'&&!me()?.alive)next='follow'
- }else if(next==='solo')return
- mode=next;key='';choiceAt=performance.now()
- if(mode==='director'&&!actor()?.alive)cycle()
+ if(!latest||phone||latest.phase!=='playing'||(latest.keyboard&&hasTouch))return
+ if(next==='solo'&&!latest.keyboard)return
+ if(next==='solo'&&!me()?.alive)next='follow'
+ switchTo(next)
+ if(latest.keyboard&&(next==='solo'||next==='broadcast'))focus=1
+ if(next==='director'&&!actor()?.alive)cycle()
 }
 function choose(n){
- if(!latest||!latest.players.some(p=>p.slot===n&&p.alive))return
- if((phone||latest.keyboard)&&me()?.alive&&interactive())return
- focus=n;mode='follow';key=''
+ if(!latest||latest.phase!=='playing'||(phone&&interactive()&&me()?.alive))return
+ const p=latest.players.find(p=>p.slot===n)
+ if(!p?.alive){notice(p?n+'P는 탈락했어요.':n+'P는 참가하지 않았어요.');return}
+ switchTo('follow')
+ focus=n;key=''
 }
 function cycle(){
  const list=latest?.players.filter(p=>p.alive)||[]
@@ -172,7 +188,7 @@ function cycle(){
 }
 function startFrame(s){
  solo=!phone&&s.keyboard;fitScreen()
- const own=interactive()?me():null
+ const own=(phone?!s.keyboard:s.keyboard)?me():null
  mode=own&&(phone||hasTouch)?'solo':phone?'follow':'broadcast'
  focus=(own||s.players.find(p=>p.alive)||s.players[0]).slot
  choiceAt=performance.now();camera=0;key=''
@@ -182,7 +198,7 @@ function startFrame(s){
  $('home').hidden=phone&&!(manager()&&s.players.length===1&&!s.keyboard)
  $('switch').hidden=phone||solo&&hasTouch
  $('solo').hidden=!solo
- for(const id of ['grid','director','drone'])$(id).hidden=solo
+ for(const id of ['grid','director'])$(id).hidden=solo
  $('ribbon').hidden=phone||solo
  $('hud').classList.toggle('multi',!phone&&!solo)
  document.body.classList.toggle('touch',hasTouch&&(phone||solo))
@@ -210,8 +226,9 @@ function setLayout(){
  if(key===k)return
  key=k;pending=true
  cells=layout(mode,focus,latest?.players||[])
- for(const n of ['broadcast','solo','director','grid','drone'])$(n).classList.toggle('active',n===mode)
+ for(const n of ['broadcast','solo','director','grid','drone','free'])$(n).classList.toggle('active',n===mode)
  $('air').hidden=mode!=='broadcast'
+ $('cameraHelp').hidden=mode!=='free'
  $('ribbon').hidden=phone||solo||mode==='broadcast'||mode==='lobby'
  $('hud').classList.toggle('on-air',mode==='broadcast')
  $('cells').replaceChildren()
@@ -228,7 +245,7 @@ function setLayout(){
 function loop(now){
  const dt=clampStep((now-clock)/1000);clock=now
  if(latest){
-  const watching=(phone||solo)&&(!interactive()||!me()?.alive)
+  const watching=(phone||solo)&&(!interactive()||!me()?.alive)&&!['free','drone','grid'].includes(mode)
   if(watching&&mode!=='broadcast'&&(!actor()?.alive||mode==='solo')){
    mode='follow';camera=0;$('hud').classList.remove('first')
    if(!actor()?.alive)cycle()
@@ -270,7 +287,7 @@ const view=()=>{
  $('hud').classList.toggle('first',camera===1)
 }
 inputs=controls({dispatch,view,actor,canPlay,select:choose,mode:setMode,light})
-for(const n of ['broadcast','solo','director','grid','drone'])$(n).onclick=()=>setMode(n)
+for(const n of ['broadcast','solo','director','grid','drone','free'])$(n).onclick=()=>setMode(n)
 $('cycle').onclick=cycle
 $('day').onclick=light
 $('bots').onclick=()=>dispatch({type:'bots',enabled:!roster.bots})

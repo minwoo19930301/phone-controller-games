@@ -1,0 +1,4 @@
+/* Skip browser double-tap zoom without swallowing the second game input.
+   The universal selector keeps zero specificity so pads, joysticks and
+   scrolling panels can still set their own stricter touch actions. */
+* { touch-action: manipulation; }

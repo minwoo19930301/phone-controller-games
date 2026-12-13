@@ -1,0 +1,114 @@
+/* Both cameras keep the same short, high-contrast health strip on phones.
+   The second row changes from equipment to vehicle condition while driving. */
+#readout{
+ background:linear-gradient(110deg,#061116f7,#0a1719ec);
+ box-shadow:0 1px 12px #0004;
+ border-radius:6px;
+ font-variant-numeric:tabular-nums;
+ white-space:nowrap;
+}
+#readout .health-row{
+ display:flex;align-items:center;gap:.45em;color:var(--health);
+ margin:.1em 0;line-height:1;
+}
+.health-label{display:inline-flex;gap:.2em;align-items:center;font-weight:900}
+.health-label svg{width:1.12em;height:1.12em}
+#readout .health-row b{
+ font:900 1.86em/1.16 "Pretendard Variable",sans-serif;
+ letter-spacing:-.04em;text-align:right;color:white;min-width:1.9em;
+}
+.health-row .tracks{
+ display:block;background:#3d494b;position:relative;border-radius:2px;
+ height:.85em;
+}
+.health-row .tracks::after{
+ content:"";position:absolute;inset:0;
+ background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),#0a10177a calc(10% - 1px) 10%);
+}
+.health-row .tracks i{
+ display:block;height:100%;border-radius:2px;background:var(--health);
+ transition:width .13s linear;
+}
+.health-row .tracks #shield{
+ position:absolute;height:3px;left:0;bottom:-4px;background:#6dc9ff;
+}
+#readout #carVitals{margin-top:.3em}
+#readout #carAmount{font-size:1.42em;min-width:2.48em}
+#carVitals .tracks{height:.55em}
+#readout #kit{margin-top:.35em}
+/* Reserve the joystick and pickup footprints, also in rotated layouts. */
+.touch #hud{
+ --pad-unit:clamp(38px,min(var(--sh)*.136,var(--sw)*.083),80px);
+ --left-pad:calc(max(5%,var(--safe-l)) + var(--pad-unit)*2.59 + 6px);
+ --right-pad:calc(max(18px,var(--safe-r)) + var(--pad-unit)*3.81 + 6px);
+}
+.touch #hud #readout,.touch #hud.first #readout{
+ display:grid;grid-template-columns:auto 1fr;column-gap:.75em;
+ top:auto;bottom:max(9px,var(--safe-b));left:var(--left-pad);right:var(--right-pad);
+ margin-inline:auto;transform:none;width:auto;max-width:min(39%,350px);padding:.36em .78em .48em;
+ font-size:clamp(11px,calc(var(--sh)*.031),16px);
+}
+.touch #readout #vitals{grid-column:1/-1;grid-row:1;margin:0 0 .3em}
+.touch #readout #identity{grid-row:2;grid-column:1}
+.touch #readout #kit{grid-row:2;grid-column:2;margin:0}
+.touch #readout #carVitals{grid-column:1/-1;grid-row:2;margin:0}
+.touch #readout:has(#carVitals:not([hidden])) #identity{grid-row:3;grid-column:1/-1;margin-top:.2em}
+.touch #hud #watch{bottom:max(calc(20% + 20px),calc(var(--safe-b) + 90px));font-size:12px;padding:4px 9px}
+.touch #readout .tracks #shield:not([hidden]){display:block}
+@media(max-width:700px) and (max-height:420px),(max-height:700px) and (max-width:420px){
+ .touch #readout #armor,.touch #readout #kills{display:none}
+ .touch #hud #readout,.touch #hud.first #readout{padding:.25em .58em .38em;bottom:max(5px,var(--safe-b))}
+}
+/* Broadcast bubbles have a separate vehicle badge, leaving the green bar
+   and number reserved for the person, even when their car is damaged. */
+#air .pov strong{
+ color:var(--health);font:900 1.15em/1.12 "Pretendard Variable",sans-serif;
+ letter-spacing:-.015em;bottom:9%;font-variant-numeric:tabular-nums;
+}
+#air .pov .meter{height:4px;background:var(--health);bottom:3.5%}
+#air .pov .action{max-width:54%;text-overflow:ellipsis;overflow:hidden;bottom:9%}
+#air .pov .motor{
+ display:flex;position:absolute;align-items:center;gap:.25em;right:4%;top:5%;
+ background:#071219ec;border-radius:6px;padding:.25em .42em;font-size:.97em;
+ font-variant-numeric:tabular-nums;
+}
+#air .pov.small .meter{height:3px}
+#air .pov.mini .meter{height:2px}
+#air .pov.mini strong{font-size:1em}
+#air .pov.mini .action{max-width:42%}
+#air .pov.mini .motor{font-size:.92em;padding:.1em .3em;gap:.1em}
+#air .pov.mini .motor svg{width:1em;height:1em}
+.cell>span{
+ display:flex;align-items:center;gap:.56em;max-width:94%;
+ font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.cell:not(.gone)>span::after{
+ content:"";position:absolute;height:3px;bottom:0;left:0;right:0;
+ background:linear-gradient(to right,var(--health) var(--fill),#49555e var(--fill));
+}
+.cell small{color:var(--health);font-weight:900;font-size:1em}
+.cell.gone small{color:white}
+.cell em,#ribbon em{font-style:normal;color:#79dfff;font-size:.84em}
+#ribbon button{display:flex;align-items:center;justify-content:space-between;padding:0 .6em .17em;gap:.2em;line-height:2.7;container-type:inline-size;height:44px}
+#ribbon button span,#ribbon button small{margin:0;float:none}
+#ribbon button i{position:absolute;bottom:0;left:0;background:var(--health)}
+#ribbon button small{display:inline;color:var(--health);font-size:1em}
+#ribbon button em:not(:empty){font-family:"Pretendard Variable",sans-serif;font-size:11px}
+#ribbon button em:empty{display:none}
+@container (max-width:120px){
+ #ribbon button:has(em:not(:empty)) :is(span,small){transform:translateY(-7px)}
+ #ribbon button em:not(:empty){position:absolute;bottom:6px;left:0;right:0;text-align:center;line-height:1.1;font-size:10px}
+}
+@container (max-width:56px){
+ #ribbon button span,#ribbon button small{font-size:12px}
+}
+@container (max-width:38px){
+ #ribbon button span,#ribbon button small{position:absolute;left:0;right:0;text-align:center;line-height:1.1}
+ #ribbon button span{top:4px}
+ #ribbon button small{bottom:7px}
+ #ribbon button:has(em:not(:empty)) :is(span,small){transform:none}
+ #ribbon button em:not(:empty){display:none}
+}
+@media(max-width:760px),(max-height:560px){
+ .cell>span{font-size:10px;padding:4px;gap:4px}
+}

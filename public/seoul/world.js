@@ -1,13 +1,12 @@
 import * as T from 'three'
+import {statusTag} from './status-tag.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {addPlaza} from './plaza.js'
 import {streetFurniture} from './street.js'
 import {buildCity} from './city.js'
 import {lighting} from './light.js'
-import {loadCast} from '/common/cast.js'
 const color=id=>[0x126bbd,0xdf4025,0xf8b723,0x1ba491,0xc9cdd1,0x61457d,0x172834][id-1]
 export async function init(canvas,progress){
- const portraits=loadCast()
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
  renderer.setPixelRatio(Math.min(1.65,devicePixelRatio,Math.sqrt((matchMedia('(pointer:coarse)').matches?920000:2180000)/innerWidth/innerHeight)))
@@ -19,7 +18,6 @@ export async function init(canvas,progress){
  const [plan,region,gate,sejong,yi,coupe]=await Promise.all([
   fetchData('./plan.json','json'),fetchData('./relief.bin','arrayBuffer'),...['gate','sejong','yi','coupe'].map(n=>loader.loadAsync('/seoul/'+n+'.glb').then(g=>g.scene))
  ])
- await portraits
  const city=buildCity(scene,plan)
  const plaza=addPlaza(scene)
  streetFurniture(scene).traverse(m=>{
@@ -71,7 +69,10 @@ export async function init(canvas,progress){
  sky.follow(34,128);reflect(37,180)
  progress?.(.94)
  function makeCar(id){
-  const car=coupe.clone(true),wheels=[]
+  const car=coupe.clone(true),wheels=[],finish=[]
+  const tag=statusTag('차량','#6ae2fc')
+  const burned=new T.MeshStandardMaterial({color:0x2b2724,metalness:.36,roughness:.9})
+  let broken=false
   car.traverse(o=>{
    if(o.isMesh){
     o.castShadow=true;o.receiveShadow=true
@@ -81,18 +82,25 @@ export async function init(canvas,progress){
      o.material.envMapIntensity=1.55
     }
    }
+   if(o.isMesh)finish.push([o,o.material])
    if(/^Wheel(F|R)(L|R)$/.test(o.name))wheels.push([o,o.quaternion.clone()])
   })
   const shade=contact(3.65,6.95)
-  car.add(shade);scene.add(car)
+  car.add(shade,tag);scene.add(car)
   let roll=0
   function update(p,dt) {
-   car.position.set(p.x,.057,p.z);car.rotation.y=-p.a
+   tag.setHP(p.hp??100)
+   if(broken!==(p.hp===0)){
+    broken=p.hp===0
+    for(const [mesh,material] of finish)mesh.material=broken?burned:material
+   }
+   car.position.set(p.x,broken?-.066:.057,p.z)
+   car.rotation.set(broken?-.047:0,-p.a,broken?.032:0,'YXZ')
    roll+=p.speed*dt/.352
    for(const [wheel,q] of wheels)wheel.quaternion.copy(q).multiply(spin.setFromAxisAngle(axis,-roll))
   }
   const axis=new T.Vector3(1,0,0),spin=new T.Quaternion()
-  return {car,update}
+  return {car,tag,update}
  }
  return {scene,camera,renderer,makeCar,sky,reflect,plan,plaza,globalTime,landmarks,contact}
 }

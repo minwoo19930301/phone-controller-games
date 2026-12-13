@@ -146,18 +146,9 @@ dl{display:grid;grid-template-columns:1fr 2.2fr;gap:12px}dt{color:var(--lime);fo
 #cast{position:absolute;left:64%;bottom:12%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:4px;background:var(--panel);border:1px solid #ffffff42;box-shadow:0 4px 22px #0003;border-radius:12px;text-align:center;font-size:clamp(14px,1.25vw,22px)}
 #cast button{background:#ffffff0e;width:max(42px,2.8em);height:max(42px,2.8em);padding:0;border-radius:8px}
 #prevHood svg{transform:rotate(180deg)}
-#cast div{min-width:5.5em;display:grid;gap:2px}
+#cast div{min-width:6.5em;display:grid;gap:2px}
 #cast small{font-size:.65em;color:var(--lime);white-space:pre;font-variant-numeric:tabular-nums}
 #cast b{font-size:1.1em}
-body:not(.phone) #cast{left:60%;bottom:10%}
-@media(min-aspect-ratio:1/1) and (max-width:1149px){
- #join>div+div{display:none}
- #join{padding:.7em}
- #join:after{content:"휴대폰 참가";font-size:11px;color:white;writing-mode:vertical-rl;letter-spacing:.1em}
-}
-@media(min-aspect-ratio:1/1) and (max-width:790px){
- #join:after{display:none}
- body:not(.phone) #cast{left:58%}
-}
-@media(max-aspect-ratio:1/1){body:not(.phone) #cast{left:56%;bottom:26%}}
 .landscape #lobby #cast{left:64%;bottom:9%;font-size:clamp(13px,calc(var(--sh)*.037),20px)}
+#cameraHelp{position:absolute;left:50%;transform:translateX(-50%);bottom:var(--lower);padding:9px 16px;color:#f0f6f6;background:#091215ce;border-radius:6px;font-size:clamp(11px,1vw,17px);width:max-content;max-width:80%;text-align:center;line-height:1.5}
+@media(max-width:670px){#switch{gap:3px}#switch button{font-size:10px;min-width:0;padding:0 6px}#switch svg{display:none}#cameraHelp{bottom:calc(var(--lower) + 12px)}}

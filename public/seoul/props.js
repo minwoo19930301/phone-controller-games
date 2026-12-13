@@ -30,27 +30,14 @@ function cases(scene){
   mesh.castShadow=m===wall;mesh.receiveShadow=m!==lit
   batches.set(m,mesh);scene.add(mesh)
  }
- batch(wall,140);batch(dark,900);batch(lit,500)
+ batch(wall,100);batch(dark,300);batch(lit,300)
  function boxAt(m,col,...args){
   const mesh=batches.get(m)
   if(mesh.count>=mesh.instanceMatrix.count)return
   mesh.setColorAt(mesh.count,new T.Color(col));mesh.setMatrixAt(mesh.count++,matrix(...args))
  }
- return (cover,loot)=>{
+ return loot=>{
   for(const mesh of batches.values())mesh.count=0
-  for(const [i,{x,z,w,d,h}] of cover.entries()){
-   const tint=[0x6d7977,0x925039,0x64798b,0x526a65][i%4]
-   boxAt(wall,tint,x,h/2,z,w-.04,h,d-.04)
-   for(const s of [-1,1]){
-    for(const t of [-1,1])boxAt(dark,0x2c3437,x+s*(w/2-.06),h/2,z+t*(d/2-.06),.17,h,.17)
-    boxAt(dark,0x272c2d,x,s===1?h-.1:.17,z,w,.19,d)
-    boxAt(dark,0x222a2a,x,h*.58,z+s*d*.5,w-.1,.116,.05)
-    for(const side of [-1,1]){
-     boxAt(lit,0xffc950,x+w*.33*side,h*.58,z+s*(d*.5+.03),.33,.071,.015)
-     boxAt(dark,0x3a4343,x+w*.34*side,h*.33,z+s*d*.5,.12,.39,.05)
-    }
-   }
-  }
   for(const {x,z,type} of loot){
    const color=gear[type][1]
    boxAt(wall,type==='heal'?0xbbe1ce:0x27343e,x,.233,z,.78,.38,.56)
@@ -177,7 +164,7 @@ const TAU=PI*2
 const white=new T.Color(0xfffdf2),gold=new T.Color(0xffdc53),ember=new T.Color(0xff4015)
 const lilac=new T.Color(0x924cff),aqua=new T.Color(0x0dceff),snow=new T.Color(0xd6fbff)
 const colors=Object.fromEntries(Object.entries(gear).map(([type,meta])=>[type,new T.Color(meta[1])]))
-const duration={spark:.35,prism:.37,pulse:.5,frost:.65,down:.81,heal:1,shield:.84,guard:.37,car:.43,take:.47}
+const duration={spark:.35,prism:.37,pulse:.5,frost:.65,down:.81,heal:1,shield:.84,guard:.37,car:.43,take:.47,bump:.48,wreck:1.34}
 const frac=x=>x-Math.floor(x)
 function animate(scene){
  const fx=particles(scene)
@@ -278,7 +265,33 @@ function animate(scene){
  function special(e,t,p){
   const {type,id}=e
   const x=p?.x??e.x,z=p?.z??e.z,fade=1-t,col=colors[type]||gold
-  if(type==='heal'){
+  if(type==='wreck'){
+   const {x,z}=e
+   const shock=1-fade**4
+   glow(x,1.08,z,9.8,ember,fade**3)
+   glow(x,1.35,z,6.7,white,fade**6)
+   hoop(x,.14,z,.4+shock*4.7,gold,fade**4)
+   for(let i=0;i<27;i++){
+    const a=id+i*2.4,l=frac(i*.617)
+    const r=shock*(.33+l*2),y=.63+.6*l+t*(2.32+l*2.62)
+    const u=x+r*sin(a)+t*t,v=z+r*cos(a)
+    glow(u,y,v,(1.56+l*2.11)*(1-.55*t),i%3?ember:gold,fade**2)
+   }
+   for(let i=0;i<42;i++){
+    const a=id+i*2.39,l=frac(i*.723),s=1+frac(i*.418)*5.4
+    const u=x+sin(a)*s*t,v=z+cos(a)*s*t
+    const y=.96+t*(4.6+9*l)-t*t*15
+    if(y<.07)continue
+    shard(u,y,v,.053*fade,.119*fade,a,i%2?gold:ember,fade)
+    beam(u,y,v,u-.3*fade*sin(a),y-(.8-t)*.67,v-.3*fade*cos(a),.019,gold,fade)
+   }
+  }else if(type==='bump'){
+   for(let i=0;i<13;i++){
+    const a=i*2.399,r=.21+1.6*t
+    shard(e.tx+cos(a)*r,.65+sin(i)*t+t,e.tz+sin(a)*r,.052*fade,.119*fade,a,gold,fade)
+   }
+   glow(e.tx,1,e.tz,2.5,white,fade**2)
+  }else if(type==='heal'){
    glow(x,1,z,2.6,col,.77*fade)
    for(let i=0;i<9;i++){
     const q=frac(t+i/9),a=q*TAU+i*2.1
@@ -353,6 +366,15 @@ function animate(scene){
    if(e.type==='spark'||e.type==='prism'||e.type==='pulse'||e.type==='frost')arc(e,t,colors[e.type])
    else special(e,t,packet.players.find(p=>p.slot===(e.type==='down'?e.target:e.slot)))
   }
+  for(const c of packet.cars){
+   if(c.hp>32||c.hp===undefined)continue
+   const strength=c.hp===0?1:.42
+   const x=c.x+sin(c.a)*1.46,z=c.z-cos(c.a)*1.46
+   for(let j=0;j<4;j++){
+    const t=frac(age*1.32+j*.25)
+    glow(x+sin(j*3.7)*.4,.93+t*strength,z+.28*cos(j),strength*(1.35-t),j%2?gold:ember,.8*(1-t))
+   }
+  }
   for(const {x,z,type,id} of drops.values()){
    const col=colors[type],q=frac(age*.84+id*.43)
    fx.field(matrix(x,.97,z,1,.98,1),col,.45)
@@ -407,7 +429,7 @@ export function props(scene){
   visual.step(packet,elapsed,origins,drops)
  }
  function setMap(data){
-  load(data.cover,data.loot)
+  load(data.loot)
   const left=new Map(data.loot.map(i=>[i.id,i.type]))
   for(const [id,item] of drops){
    if(left.get(id)===item.type)continue

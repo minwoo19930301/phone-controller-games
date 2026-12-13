@@ -6,14 +6,14 @@ const axis = v => typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Mat
 const warmup = 3;
 const avatarCount = 14;
 function arenaRoom(room, io, onPhase) {
-  let sim, interval, keyboard = false, bots = true, round = 0, staticMap, frame, lootKey, startTime, stepped;
+  let sim, interval, keyboard = false, bots = false, round = 0, staticMap, frame, lootKey, startTime, stepped;
   const loaded = new Set(), inputs = new Map();
   // Keep one choice per seat across reconnects and rematches, including AI seats.
   const avatars = Array.from({length:10}, (_, i) => i);
   const all = () => io.to(room.code + ':display').to(room.code + ':controllers');
   const seats = () => [...room.slots.values()].filter(e => e.connected).map(e => e.slot).sort((a,b)=>a-b);
   function status(out = all()) {
-    out.emit('arena:roster', { seats:seats(), loaded:[...loaded], avatars:[...avatars], bots, keyboard, round, phase:room.lastState.phase });
+    out.emit('arena:roster', { seats:seats(), loaded:[...loaded], bots, keyboard, round, phase:room.lastState.phase });
   }
   function stop() {
     clearInterval(interval);
@@ -21,13 +21,15 @@ function arenaRoom(room, io, onPhase) {
     inputs.clear();
   }
   function publish(full = false) {
-    const {cover, loot, ...data} = sim.snapshot();
+    const {cover, loot, ...data} = sim.snapshot({includeCover:full});
     for (const player of data.players) player.avatar = avatars[player.slot - 1];
     const key = JSON.stringify(loot);
     if (full || key !== lootKey) {
-      staticMap = {round, cover, loot};
+      staticMap = {round, cover:cover ?? staticMap.cover, loot};
       lootKey = key;
-      all().emit('arena:map', staticMap);
+      // Send the complete map on start and reconnect, only the dynamic
+      // inventory on each subsequent pickup.
+      all().emit('arena:map', full ? staticMap : {round,loot});
     }
     frame = { ...data, round, keyboard, wait:Math.max(0, Math.ceil((startTime - performance.now())/1000)) };
     const done = data.phase === 'over';
@@ -103,11 +105,18 @@ function arenaRoom(room, io, onPhase) {
     const display = socket.data.role === 'display';
     const seat = display ? 0 : socket.data.slot;
     if (display ? room.displayId !== socket.id : !seat || room.slots.get(seat)?.socketId !== socket.id) return;
-    if (data.type === 'loaded') { loaded.add(seat); status(); return; }
+    if (data.type === 'loaded') {
+      loaded.add(seat);
+      // Before play, each phone receives only its own preview. Public roster
+      // changes (ready, AI, disconnect) never reveal anyone's choice.
+      if (!display) socket.emit('arena:avatar', avatars[seat-1]);
+      status();
+      return;
+    }
     if (!loaded.has(seat)) return;
     if (data.type === 'avatar') {
-      if (room.lastState.phase !== 'lobby' || (display && seats().length)) return;
-      const index = display ? 0 : seat - 1;
+      if (display || room.lastState.phase !== 'lobby') return;
+      const index = seat - 1;
       let {avatar,direction} = data;
       // Resolve each tap here, even if the phone has not received the last
       // roster yet. Reserved seats are skipped until their grace period ends.
@@ -125,7 +134,8 @@ function arenaRoom(room, io, onPhase) {
       }
       if (owner >= 0) avatars[owner] = avatars[index];
       avatars[index] = avatar;
-      return status();
+      socket.emit('arena:avatar', avatar);
+      return;
     }
     if (display || seat === seats()[0]) {
       if (data.type === 'start') return start(socket);

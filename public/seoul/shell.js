@@ -31,22 +31,22 @@ export function mount(phone){
   <article>
    <div class="kicker"><i></i> GWANGHWAMUN &nbsp; / &nbsp; SEOUL</div>
    <h1>광화문<br><em>배틀로얄</em></h1>
-   <p id="intro">${phone?'왼쪽 아래 스틱으로 이동하고<br>빈 곳을 쓸어 시점을 돌리세요.':'맨손으로 시작해 장비를 모으고<br>좁아지는 광장에서 끝까지 살아남으세요.'}</p>
+   <p id="intro">${phone?'왼쪽 아래 스틱으로 이동하고<br>빈 곳을 쓸어 시점을 돌리세요.':'광장 곳곳에서 장비를 모으고<br>무너진 벽 뒤에 숨어 끝까지 살아남으세요.'}</p>
    <div id="load">광장을 불러오고 있어요 <progress max="1" value=".01"></progress></div>
    <div id="joinLine" hidden><span id="count"></span><span id="wait"></span></div>
    <div id="runners"></div>
    <div id="choice" hidden>
     <button class="primary" id="start">경기 시작 ${icon('next')}</button>
-    <button id="bots" aria-pressed="true">빈자리 AI</button>
+    <button id="bots" aria-pressed="false">빈자리 AI</button>
    </div>
    <p id="joinInfo"></p>
    <button id="tutorial">조작법과 경기 규칙 ↗</button>
   </article>
-  <div id="cast" hidden role="group" aria-label="캐릭터 선택">
+  ${phone?`<div id="cast" hidden role="group" aria-label="캐릭터 선택">
    <button id="prevHood" aria-label="이전 캐릭터">${icon('next')}</button>
    <div aria-live="polite"><small id="hoodIndex"></small><b id="hoodName"></b></div>
    <button id="nextHood" aria-label="다음 캐릭터">${icon('next')}</button>
-  </div>
+  </div>`:''}
   <aside id="join" ${phone?'hidden':''}>
    <div id="paper"><img alt="참가 QR 코드" id="qr"><b id="code">----</b></div>
    <div><strong>휴대폰으로 참가</strong><div>QR을 찍으면 내 시점으로<br>플레이할 수 있어요.</div><small>1–10 PLAYERS</small></div>
@@ -58,15 +58,23 @@ export function mount(phone){
    <svg id="wires" aria-hidden="true"></svg><div id="bubbles"></div>
    <button id="extras" aria-pressed="false" hidden>AI 시점</button>
   </div>
+  <div id="cameraHelp" hidden>마우스 드래그로 회전　WASD 이동　Q · E 높이　휠 앞뒤 이동　Shift 가속</div>
   <header id="score"><span id="live"><i></i> LIVE</span><b id="standing">10</b><span id="total">/ 10 생존</span><time id="timer">00:00</time><span id="field"></span></header>
   <nav id="switch" hidden>
-   <button id="broadcast">${icon('broadcast')}현장 중계</button><button id="solo" hidden>${icon('camera')}직접 플레이</button><button id="director">${icon('live')}자동 추적</button><button id="grid">${icon('grid')}분할</button><button id="drone">${icon('drone')}전경</button>
+   <button id="broadcast">${icon('broadcast')}현장 중계</button><button id="solo" hidden>${icon('camera')}직접 플레이</button><button id="director">${icon('live')}자동 추적</button><button id="grid">${icon('grid')}분할</button><button id="drone" title="전경 (−)">${icon('drone')}전경</button><button id="free" title="자유 중계 (=)">${icon('camera')}자유 중계</button>
   </nav>
   <canvas id="map" width="360" height="360"></canvas>
   <div id="zone"></div><div id="feed"></div>
   <div id="readout">
     <div id="identity"><b id="user"></b><span id="kills"></span><span id="armor"></span></div>
-    <div id="vitals"><div class="tracks"><i id="hp"></i><i id="shield"></i></div><b id="amount">100</b><small>HP</small></div>
+    <div id="vitals" class="health-row" aria-label="선수 체력">
+     <span class="health-label"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22 2 12C-4 4 6-2 12 5 18-2 28 4 22 12Z"/></svg>HP</span><b id="amount">100</b>
+     <div class="tracks"><i id="hp"></i><i id="shield"></i></div>
+    </div>
+    <div id="carVitals" class="health-row" aria-label="차량 내구도" hidden>
+     <span class="health-label">${icon('car')}HP</span><b id="carAmount">100</b>
+     <div class="tracks"><i id="carHP"></i></div>
+    </div>
     <div id="kit"><span id="equip"></span><span id="med"></span></div>
   </div>
   <div id="cross"><i></i></div><div id="hint"></div><div id="toast"></div>
@@ -98,9 +106,11 @@ export function mount(phone){
  <section class="modal" id="manual" hidden>
   <article><button id="close" aria-label="닫기">${icon('close')}</button>
    <h2>광장에서 살아남기</h2>
-   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 장비를 얻으면 오른쪽 큰 버튼을 길게 눌러 발동하세요. 누른 채로 밀어도 시점을 돌릴 수 있어요. 동물 후드를 쓴 선수만 경기 대상입니다.</p>
+   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 장비를 얻으면 오른쪽 큰 버튼을 길게 눌러 발동하세요. 누른 채로 밀어도 시점을 돌릴 수 있어요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
    <p>HP가 0이 되면 탈락하고 다른 선수를 관전해요. 파란 경계 안으로 이동하세요. 차가 멈춰 있을 때 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
+   <p>차에 타면 내 HP 아래에 차량 HP가 표시돼요. 빠르게 달리는 차와 부딪히면 선수와 차량 모두 피해를 입어요. 차량 HP가 0이 되면 자동으로 내리고 차는 폭발해 잔해로 남아요.</p>
    <dl><dt>휴대폰</dt><dd>가로로 들고 빈 곳을 쓸어 시점을 돌려요. 왼쪽 아래 스틱을 살짝 밀면 걷고, 중간은 조깅, 끝까지 밀면 전력 질주해요.</dd>
+   <dt>중계 화면</dt><dd>1~9 및 0으로 1~10번 선수를 따라가요. −는 전경, =는 자유 중계예요. 자유 중계에서는 마우스를 드래그해 방향을 바꾸고 WASD로 이동해요. Q와 E로 높이를 조절해요.</dd>
    <dt>W A S D · Z · Shift</dt><dd>이동 · 걷기 · 전력 질주 / 차에서는 조향과 전후진</dd>
    <dt>드래그 · ← →</dt><dd>시점 회전</dd>
    <dt>Space · E · G</dt><dd>장비 발동 또는 제동 · 줍기 · 장비 내려놓기</dd>

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createArena, GEAR } from '../public/seoul/arena.mjs'
+import { makeCover } from '../public/seoul/ruin-layout.mjs'
 import { district, dist, wrap } from '../public/seoul/drive.mjs'
 
 const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json',import.meta.url)))
@@ -60,6 +61,61 @@ test('모든 참가자는 빈손으로 시작하고, 앞으로 이동하면 각�
   a.action(1,'take')
   assert.equal(get(a).gear,ready.players[0].gear)
   assert.ok(ready.players.every(p=>p.kills===0))
+})
+
+test('폐허 배치는 대기실과 경기에서 같고 모든 시작점에 통로와 엄폐물이 있다',()=>{
+  const {cover,loot,players,cars}=make(all).snapshot()
+  assert.deepEqual(cover,makeCover(plan))
+  assert.deepEqual(cover,make([1],8913).snapshot().cover)
+  assert.deepEqual(new Set(cover.map(b=>b.kind)),new Set(['wall','slab','barrier','wreck']))
+  assert.equal(loot.length,45)
+  const gap=(x,z,b)=>Math.max(Math.abs(b.x-x)-b.w/2,Math.abs(b.z-z)-b.d/2)
+  for(const b of cover){
+    assert.ok(b.h>=1.6&&b.h<=3&&Math.max(b.w,b.d)<=6)
+    assert.ok(loot.every(i=>gap(i.x,i.z,b)>1))
+    assert.ok(cars.every(c=>gap(c.x,c.z,b)>3))
+    for(let u=-b.w/2;u<=b.w/2;u+=.5)for(let v=-b.d/2;v<=b.d/2;v+=.5){
+      assert.ok(!city.hit(b.x+u,b.z+v,.25))
+    }
+  }
+  // A continuous lane remains wide enough for a car between junctions.
+  for(let z=95;z<=630;z+=.5){
+    const x=26+.027*z
+    assert.ok(!city.hit(x,z,1.045))
+    assert.ok(cover.every(b=>gap(x,z,b)>1.7))
+  }
+  for(const p of players){
+    const sides=new Set()
+    for(const b of cover){
+      const dx=b.x-p.x,dz=b.z-p.z
+      const forward=dx*Math.sin(p.a)-dz*Math.cos(p.a)
+      const side=dx*Math.cos(p.a)+dz*Math.sin(p.a)
+      if(dist(p,b)<20&&forward>0&&Math.abs(side)<forward*1.2)sides.add(Math.sign(side))
+      for(let k=0;k<=7;k++)assert.ok(gap(p.x+k*Math.sin(p.a),p.z-k*Math.cos(p.a),b)>1)
+    }
+    assert.deepEqual(sides,new Set([-1,1]),'빈 출발 지점 '+p.slot)
+  }
+})
+
+test('같은 엄폐물이 이동과 태그를 막고 옆으로 돌아갈 수 있다',()=>{
+  const a=make()
+  walk(a,1,36,126)
+  walk(a,2,30,123)
+  face(a,1,2)
+  advance(a,1,{fire:true},1)
+  assert.equal(get(a,2).hp,100)
+  assert.ok(a.snapshot().effects.some(e=>e.type==='prism'&&e.target===null))
+  const b=a.snapshot().cover.find(v=>v.kind==='barrier'&&v.z<126&&v.z>122&&Math.abs(v.x-36)<6)
+  walk(a,2,b.x,b.z-1.5)
+  advance(a,2,{yaw:Math.PI,y:1,run:true},20)
+  const q=get(a,2)
+  const edge=b.z-b.d/2
+  assert.ok(q.z<edge&&q.z>edge-.65&&q.speed===0)
+  walk(a,2,30,q.z)
+  walk(a,2,30,126)
+  face(a,1,2)
+  advance(a,1,{fire:true},1)
+  assert.ok(get(a,2).hp<100)
 })
 
 test('가짜 상태값은 무시하고 입력이 끊기면 멈춘다',()=>{
@@ -216,4 +272,106 @@ test('중계용 상하 시선과 차 안의 둘러보기는 독립적이며 조�
   a.action(1,'car')
   assert.equal(get(a).car,null)
   assert.deepEqual(view(),[0,0])
+})
+
+test('탑승자 대신 차량의 HP가 줄고, 파괴된 차량은 재탑승할 수 없는 장애물이 된다',()=>{
+  const a=make()
+  const {cover,...frame}=a.snapshot()
+  assert.ok(cover.length>0)
+  assert.deepEqual(a.snapshot({includeCover:false}),frame)
+  assert.ok(frame.cars.every(c=>c.hp===100))
+  walk(a,1,36,126)
+  walk(a,2,33,118)
+  a.action(2,'car')
+  for(const hp of [61,22,0]){
+    advance(a,1,{fire:true},1)
+    const {cars,effects}=a.snapshot(),c=cars[0]
+    assert.equal(c.hp,hp)
+    assert.equal(get(a,2).hp,100)
+    assert.ok(effects.some(e=>e.car===c.id&&e.type==='prism'&&e.target===null))
+    const explosions=effects.filter(e=>e.type==='wreck')
+    if(hp){
+      assert.equal(c.driver,2)
+      assert.equal(explosions.length,0)
+      a.step(1)
+    }else{
+      assert.equal(c.driver,null)
+      assert.equal(c.speed,0)
+      assert.equal(get(a,2).car,null)
+      assert.ok(dist(get(a,2),c)>1.5)
+      assert.equal(explosions.length,1)
+      const e=explosions[0]
+      assert.deepEqual([e.x,e.z,e.car,e.slot],[c.x,c.z,1,1])
+    }
+  }
+  a.step(1)
+  a.action(2,'car')
+  assert.equal(get(a,2).car,null)
+  advance(a,2,{y:1,yaw:Math.PI/2},20)
+  assert.ok(dist(get(a,2),a.snapshot().cars[0])>1.3)
+  advance(a,1,{fire:true},1)
+  assert.equal(a.snapshot().cars[0].hp,0)
+  assert.ok(!a.snapshot().effects.some(e=>e.type==='wreck'))
+  assert.equal(make().snapshot().cars[0].hp,100)
+})
+
+test('차량 충돌은 속도에 따라 한 번만 태그하고 저속 접촉은 피해를 주지 않는다',()=>{
+  const losses=[]
+  for(const z of [115,108,99]){
+    const a=make()
+    walk(a,1,36,123)
+    a.action(1,'car')
+    walk(a,2,36,z)
+    const bumps=new Set()
+    for(let i=0;i<55;i++){
+      advance(a,1,{y:1},1)
+      for(const e of a.snapshot().effects.filter(e=>e.type==='bump')){
+        assert.deepEqual([e.slot,e.target,e.car],[1,2,1])
+        bumps.add(e.id)
+      }
+    }
+    const victim=get(a,2),car=a.snapshot().cars[0]
+    assert.ok(dist(victim,car)<3.4)
+    assert.equal(bumps.size,z===115?0:1)
+    losses.push(100-victim.hp)
+    advance(a,1,{y:1},40)
+    assert.equal(get(a,2).hp,victim.hp)
+    assert.equal(a.snapshot().cars[0].hp,car.hp)
+    assert.equal(get(a).hp,100)
+  }
+  assert.ok(losses[0]===0&&losses[1]>0&&losses[2]>losses[1])
+})
+
+test('주차 중 입은 피해는 탑승 후에도 유지되고 충돌로 파괴되면 안전하게 내린다',()=>{
+  const a=make([1])
+  walk(a,1,36,126)
+  advance(a,1,{fire:true},21)
+  assert.equal(a.snapshot().cars[0].hp,22)
+  walk(a,1,36,123)
+  a.action(1,'car')
+  assert.equal(get(a).car,1)
+  assert.equal(a.snapshot().cars[0].hp,22)
+  for(let i=0;i<60&&get(a).car;i++)advance(a,1,{x:-.32,y:1},1)
+  const p=get(a),s=a.snapshot()
+  assert.ok(p.alive&&!p.car&&p.hp===100)
+  assert.ok(!city.hit(p.x,p.z,.35))
+  assert.ok(s.cover.every(b=>Math.abs(p.x-b.x)>b.w/2+.35||Math.abs(p.z-b.z)>b.d/2+.35))
+  assert.equal(s.cars[0].hp,0)
+  assert.equal(s.cars[0].driver,null)
+  assert.ok(s.effects.some(e=>e.type==='wreck'&&e.car===1))
+})
+
+test('AI 경기도 각 차량의 HP와 운전자 상태를 유지한다',()=>{
+  const a=createArena(plan,[],{seed:3})
+  for(let i=0;i<210;i++){
+    a.step(1)
+    const s=a.snapshot({includeCover:false})
+    for(const c of s.cars){
+      assert.ok(c.hp>=0&&c.hp<=100)
+      if(c.hp===0)assert.ok(c.driver===null&&c.speed===0)
+      assert.equal(s.players.find(p=>p.car===c.id)?.slot??null,c.driver)
+    }
+    if(s.phase==='over')break
+  }
+  assert.equal(a.snapshot().phase,'over')
 })

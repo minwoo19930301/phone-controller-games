@@ -25,7 +25,7 @@ export function surfaceMaps(imageMap){
  })
 }
 
-export function cladding(k,textures,night,rooms){
+export function cladding(k,textures,night,rooms,wearMap){
  const [stone,tone,tint,...opening]=skins[k]
  const wall=new T.MeshStandardMaterial({
   ...textures[stone],normalScale:new T.Vector2(.34,.34),side:T.DoubleSide,roughness:.94
@@ -33,18 +33,22 @@ export function cladding(k,textures,night,rooms){
  wall.name='Seoul • '+k
  wall.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,{
-   wallNight:night,roomImage:{value:rooms},
+   wallNight:night,roomImage:{value:rooms},wearMap,
    finish:{value:new T.Color(tone).multiplyScalar([1.92,3.7,21][stone])},
    glazing:{value:new T.Color(tint)},
    aperture:{value:new T.Vector4(...opening)},
    bayType:{value:k}
   })
-  shader.vertexShader='varying vec3 buildingPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  shader.vertexShader='varying vec3 buildingPoint; varying vec2 wallPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
-   buildingPoint=position;`)
+   buildingPoint=position;
+   // Project in metres along the wall. Offset parallel streets separately.
+   wallPoint=vec2(dot(position.xz,vec2(normal.z,-normal.x)),position.y+dot(position.xz,normal.xz)*.7);`)
   shader.fragmentShader=`
    uniform float wallNight;
    uniform sampler2D roomImage;
+   uniform sampler2D wearMap;
+   varying vec2 wallPoint;
    uniform float bayType;
    uniform vec3 finish;
    uniform vec3 glazing;
@@ -90,7 +94,27 @@ export function cladding(k,textures,night,rooms){
        slab=vec3(.78,.8,.76)*fluting*collar;
        rim*=.15;
      }
-     diffuseColor.rgb=mix(mix(slab,frame,rim),mix(windowTint,vec3(.18,.165,.135)*blades,.62*sunshade),pane)*(.63+.37*damp);
+     // Group damage over several adjacent storeys. Finer rain streaks
+     // run down from fractured panes over the stone beam underneath.
+     vec4 stain=texture2D(wearMap,wallPoint*vec2(.014,.010));
+     vec4 streak=texture2D(wearMap,wallPoint*vec2(.28,.04));
+     float soot=smoothstep(.49,.70,stain.b+.30*(streak.b-.5)+.05*(1.-damp));
+     float worn=smoothstep(.34,.80,streak.b);
+     slab*=vec3(1.,.97,.91)*(.98-.20*worn-.15*streak.r);
+     frame*=1.-.53*soot;
+     vec3 facade=mix(mix(slab,frame,rim),mix(windowTint,vec3(.18,.165,.135)*blades,.62*sunshade),pane);
+     facade*=mix(vec3(1.),vec3(.27,.23,.20),soot);
+     // Glints are limited to the slivers of glass left around a dark bay.
+     // Clearing pane here also removes the old reflections and night light.
+     vec2 halfCell=vec2(fract(cell.x*2.),cell.y);
+     float torn=min(min(halfCell.x,1.-halfCell.x),min(cell.y-ap.y,ap.z-cell.y));
+     float bite=torn+(streak.b-.5)*.79+(streak.a-.5)*.16;
+     float damaged=smoothstep(.52,.72,stain.b+.20*(chance-.5)+.045*street);
+     float hole=pane*damaged*smoothstep(.052,.164,bite);
+     float shard=stroke(.104-bite,.018,.019+aa.y)*pane*damaged;
+     facade=mix(facade,vec3(.009,.011,.013)*(.8+.8*chance),hole);
+     diffuseColor.rgb=(facade+vec3(.09,.121,.132)*shard)*(.63+.37*damp);
+     pane*=(1.-hole)*(1.-.66*soot);
     `)
     .replace('#include <roughnessmap_fragment>',`
      #include <roughnessmap_fragment>
@@ -239,7 +263,13 @@ export function publicArt(base,canvas,box,trim,night){
     shader.uniforms.boardNight=night
     shader.fragmentShader='uniform float boardNight;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
      #include <emissivemap_fragment>
-     totalEmissiveRadiance*=1.23-.35*boardNight;
+     // Static failed LED modules, with no animation or flashing.
+     vec2 moduleID=floor(vMapUv*vec2(49.,17.));
+     vec2 rel=moduleID-vec2(43.,5.);
+     float chip=fract(sin(dot(moduleID,vec2(12.7,23.1)))*532.37);
+     float screenPower=step(.025,chip)*step(9.6,length(rel)+4.5*chip);
+     totalEmissiveRadiance*=screenPower*(.32-.12*boardNight);
+     diffuseColor.rgb=mix(vec3(.013,.017,.02),diffuseColor.rgb,screenPower*.73);
     `)
    }
   }

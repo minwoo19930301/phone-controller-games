@@ -1,9 +1,20 @@
 import {viewport} from './viewport.js'
+import {makeCover} from './ruin-layout.mjs'
 import {colors,$,icon,gear} from './shell.js'
 import {dist,clamp,wrap} from './drive.mjs'
 
 export const say=(el,value)=>{const str=String(value);if(el.textContent!==str)el.textContent=str}
 export const name=p=>p.bot?'AI '+p.slot:p.slot+'P'
+export const carFor=(p,s)=>p.car?s.cars.find(c=>c.id===p.car):null
+export function healthColor(hp,vehicle=false){
+ return hp<=25?'#ff645a':hp<=50?'#ffbb49':vehicle?'#63deff':'#cdfe4e'
+}
+function healthRow(row,amount,bar,value,vehicle=false){
+ const hp=clamp(Math.ceil(value),0,100)
+ say(amount,hp)
+ row.style.setProperty('--health',healthColor(hp,vehicle))
+ bar.style.width=hp+'%'
+}
 const remain=(n)=>String(Math.floor(n)).padStart(2,'0')
 const time=t=>remain(t/60)+':'+remain(t%60)
 function nearest(p,list){let min=Infinity,best;for(const item of list){const d=dist(p,item);if(d<min){best=item;min=d}}return [best,min]}
@@ -34,6 +45,12 @@ export function radar(plan){
  g.fillStyle='#405154'
  for(const [poly] of plan.buildings){path(poly);g.fill()}
  for(const [line,width] of plan.roads){path(line);g.lineCap='round';g.lineWidth=width;g.strokeStyle='#6a767e';g.stroke()}
+ // Paint fixed obstacles once. A slightly wider stroke keeps narrow walls
+ // legible when the radar is reduced to a thumbnail.
+ g.fillStyle='#beab84'
+ for(const {x,z,w,d} of makeCover(plan)){
+  g.fillRect(x-w/2-.5,z-d/2-.5,w+1,d+1)
+ }
  const ctx=$('map').getContext('2d')
  return (p,s,items,watch)=>{
   const {zone}=s
@@ -48,7 +65,7 @@ export function radar(plan){
   ctx.beginPath();ctx.arc(zone.x,zone.z,zone.r,0,Math.PI*2)
   ctx.lineWidth=3/d;ctx.strokeStyle='#58cbff';ctx.stroke()
   for(const item of items.loot)circle(item,5.8,gear[item.type][1])
-  for(const car of s.cars)if(!car.driver){
+  for(const car of s.cars)if(!car.driver&&car.hp!==0){
    ctx.fillStyle='#f0f3ff';ctx.fillRect(car.x-2,car.z-3,4,6)
   }
   for(const other of s.players)if(other.alive&&other.slot!==p.slot&&(watch||dist(p,other)<25))circle(other,9,colors[other.slot-1])
@@ -70,7 +87,11 @@ export function scoreboard(s){
 }
 export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,tagTone}){
  const now=performance.now(),outside=dist(s.zone,p)-s.zone.r
- const hide=mode==='grid'||mode==='drone'||mode==='broadcast'
+ const hide=mode==='grid'||mode==='drone'||mode==='free'||mode==='broadcast'
+ // A keyboard player can detach the camera without leaving their slot.
+ // Keep the free camera clear of that slot's prompts, controls and hit flash.
+ if(mode==='free')playing=false
+ $('toast').hidden=$('damage').hidden=mode==='free'
  if(oldRound!==s.round){
   seen.clear();$('feed').replaceChildren();oldRound=s.round;handle=-1;expires=0;previousHP=null;oldGear=null
  }
@@ -81,7 +102,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  say($('standing'),s.players.filter(n=>n.alive).length)
  say($('total'),'/ '+s.players.length+' 생존')
  say($('timer'),time(s.time))
- say($('field'),s.players.length===1?'연습':mode==='grid'?'모든 시점':mode==='drone'?'전경':playing?'광화문':'중계')
+ say($('field'),s.players.length===1?'연습':mode==='grid'?'모든 시점':mode==='drone'?'전경':mode==='free'?'자유 시점':playing?'광화문':'중계')
  if(s.wait!==lastBadge&&s.wait>0)tagTone('wait')
  lastBadge=s.wait
  for(const id of ['readout','map','zone'])$(id).hidden=hide
@@ -94,9 +115,13 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   say($('user'),name(p)+(p.car?'   '+Math.round(Math.abs(p.speed)*3.6)+' km/h':''))
   say($('kills'),p.kills+' KO')
   say($('armor'),p.shield?'보호막 '+p.shield:'')
-  say($('amount'),p.hp)
-  $('hp').style.width=p.hp+'%';$('hp').style.background=p.hp<30?'#ff6855':'#cdfe4e'
-  $('shield').style.width=(100*p.shield/50)+'%'
+  healthRow($('vitals'),$('amount'),$('hp'),p.hp)
+  $('shield').hidden=!p.shield
+  $('shield').style.width=clamp(100*p.shield/50,0,100)+'%'
+  const car=carFor(p,s)
+  $('carVitals').hidden=!car
+  $('kit').hidden=!!car
+  if(car)healthRow($('carVitals'),$('carAmount'),$('carHP'),car.hp??100,true)
   const item=p.gear||'none'
   if(oldGear!==item){
    oldGear=item;$('equip').style.color=gear[item][1]
@@ -108,7 +133,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  }
  let instruction='',warning=''
  if(playing&&!s.wait){
-  const [item,d]=nearest(p,data.loot),[car,dc]=nearest(p,s.cars)
+  const [item,d]=nearest(p,data.loot),[car,dc]=nearest(p,s.cars.filter(c=>c.hp!==0))
   const ready=dc<4.5&&Math.abs(car.speed)<=3
   $('take').classList.toggle('near',d<3.5&&!p.car)
   $('heal').classList.toggle('near',!!p.heals&&p.hp<100&&!p.car)
@@ -164,16 +189,26 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  $('cross').classList.toggle('hit',now<hitUntil)
  say($('warning'),warning);say($('hint'),instruction)
  for(const n of s.players){
+  const car=carFor(n,s),motor=car?'차량 '+Math.ceil(car.hp??100)+' HP':''
   const b=$('p'+n.slot)
   if(b){
    b.classList.toggle('out',!n.alive);b.classList.toggle('current',!hide&&p.slot===n.slot)
    say(b.querySelector('small'),n.alive?n.hp+' HP':'OUT')
    b.querySelector('i').style.width=n.hp+'%'
+   b.style.setProperty('--health',healthColor(n.hp))
+   let status=b.querySelector('em')
+   if(motor&&!status)status=b.appendChild(document.createElement('em'))
+   if(status)say(status,motor)
   }
   const cell=$('g'+n.slot)
   if(cell){
    cell.classList.toggle('gone',!n.alive)
-   say(cell.querySelector('small'),n.alive?'   '+n.hp+' HP   ·   '+n.kills+' KO':'  OUT  #'+n.rank)
+   cell.style.setProperty('--health',healthColor(n.hp))
+   cell.style.setProperty('--fill',n.hp+'%')
+   say(cell.querySelector('small'),n.alive?n.hp+' HP':'OUT  #'+n.rank)
+   let status=cell.querySelector('em')
+   if(!status)status=cell.querySelector('span').appendChild(document.createElement('em'))
+   say(status,n.alive?motor||n.kills+' KO':'')
   }
  }
 }

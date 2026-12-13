@@ -118,6 +118,8 @@ export class Driver{
   }else this.say('내 차까지 '+Math.round(dist(this,this.vehicle))+' m')
  }
  step(dt,input={}){
+  // Publish the actual collision to the room for this simulation step only.
+  this.contact=null
   this.ttl-=dt;this.flash=Math.max(0,(this.flash||0)-dt)
   const x=clamp(+input.x||0,-1,1),y=clamp(+input.y||0,-1,1)
   const prevX=this.x,prevZ=this.z
@@ -134,11 +136,13 @@ export class Driver{
    const sinA=sin(this.a),cosA=cos(this.a),ds=this.speed*dt
    this.x+=ds*sinA;this.z-=ds*cosA
    if([-1.42,0,1.42].some(d=>this.city.hit(this.x+d*sinA,this.z-d*cosA,1.045))){
+    this.contact='wall'
     this.x=prevX;this.z=prevZ;this.a=old;this.speed=0
     if(abs(v)>2)this.say('후진해서 빠져나오세요',1.5)
    }else{
     const q=ds&&closingIn(this,old)
     if(q){
+     this.contact=q
      this.x=prevX;this.z=prevZ;this.a=old
      const along=(q.speed||0)*cos(old-q.a)
      this.speed=v*along>0?Math.sign(v)*Math.min(abs(v),abs(along)):0

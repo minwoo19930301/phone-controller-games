@@ -428,6 +428,12 @@ function makeSaloon(atlas, taxi) {
   return finish();
 }
 
+// The abandoned cars use the parked shells, without any traffic paths.
+export function scrapBodies(){
+  const atlas = graphics();
+  return [makeSaloon(atlas,false),makeSaloon(atlas,true)];
+}
+
 // Clones share geometries and materials. Clone only the Body material for an
 // individual tint. Example: body.material = body.material.clone().
 export async function trafficModels() {

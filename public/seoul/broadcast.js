@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {hoodNames} from './hoods.js'
-import {colors,$,gear} from './shell.js'
+import {colors,$,gear,icon} from './shell.js'
+import {carFor,healthColor} from './hud.js'
 import {placeBalloons} from './balloons.mjs'
 import {viewport} from './viewport.js'
 import {clamp,wrap} from './drive.mjs'
@@ -76,11 +77,12 @@ function newBubble(slot,select){
  button.className='pov';pin.className='anchor'
  button.id='pov'+slot;button.dataset.slot=slot
  button.style.setProperty('--tint',tint);pin.style.setProperty('--tint',tint)
- button.innerHTML='<i></i><b></b><span class="aim"></span><span class="action"></span><strong></strong><span class="meter"></span>'
+ button.innerHTML='<i></i><b></b><span class="aim"></span><span class="action"></span><strong></strong><span class="meter"></span><span class="motor" hidden>'+icon('car')+'<span></span></span>'
  button.onclick=()=>select(slot)
  pin.textContent=slot+'P'
  $('bubbles').append(pin,button)
- return {line,pin,button,tail:button.querySelector('i'),name:button.querySelector('b'),action:button.querySelector('.action'),hp:button.querySelector('strong'),meter:button.querySelector('.meter')}
+ return {line,pin,button,tail:button.querySelector('i'),name:button.querySelector('b'),action:button.querySelector('.action'),hp:button.querySelector('strong'),
+  motor:button.querySelector('.motor'),power:button.querySelector('.motor span'),meter:button.querySelector('.meter')}
 }
 function decorate(entry,b,p,anchor,selected,data){
  const {button,pin,line,tail}=entry
@@ -93,8 +95,17 @@ function decorate(entry,b,p,anchor,selected,data){
  button.classList.toggle('mini',w<115)
  button.setAttribute('aria-pressed',String(selected))
  button.title=selected?'전체 중계로 돌아가기':p.slot+'P 따라가기'
- label(entry.name,(p.bot?'AI '+p.slot:p.slot+'P')+'  '+hoodNames[p.avatar??(p.slot-1)])
+ const car=carFor(p,data)
+ const who=p.bot?'AI '+p.slot:p.slot+'P'
+ label(entry.name,car&&w<158?who:who+'  '+hoodNames[p.avatar??(p.slot-1)])
  label(entry.hp,p.hp+' HP')
+ button.style.setProperty('--health',healthColor(p.hp))
+ entry.motor.hidden=!car
+ if(car){
+  const hp=Math.ceil(car.hp??100)
+  label(entry.power,hp+' HP')
+  entry.motor.style.color=healthColor(hp,true)
+ }
  label(entry.action,activity(p,data,entry))
  entry.meter.style.width=p.hp*.88+'%'
  const u=clamp(anchor.x,20,viewport.width-20)

@@ -1,6 +1,7 @@
 // Gwanghwamun Square. Metres in the same local frame as plan.json.
 // Photographic references, dimensions and approximations in scripts/seoul/statues.md.
 import * as T from 'three'
+import {weatherFloor} from './weathering.js'
 
 function print(w,h,draw){
  const c=document.createElement('canvas')
@@ -89,7 +90,8 @@ export function addPlaza(scene){
  })
  const east=z=>Math.min(11+.027*z,59.7-.068*z)
  const stops=[114,205,320,410,492,512.63,558,604]
- strip('화강석 판석',stops.map(z=>[-29,east(z),z,-29/10,east(z)/10,-z/10]),slab,.028,.74,0,.06)
+ const paving=strip('화강석 판석',stops.map(z=>[-29,east(z),z,-29/10,east(z)/10,-z/10]),slab,.028,.74,0,.06)
+ paving.material.onBeforeCompile=weatherFloor
  const grate=print(64,512,(g,w,h)=>{
   g.fillStyle='#636467';g.fillRect(0,0,w,h)
   g.fillStyle='#252a2c'

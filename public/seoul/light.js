@@ -28,7 +28,9 @@ export function lighting(scene,renderer,city,heights){
     float dotSun=clamp(dot(light,d),0.,1.);
     vec3 top=mix(vec3(.002,.006,.026),vec3(.095,.285,.61),day);
     vec3 h=mix(horizon,top,smoothstep(0.,.65,zen));
-    vec3 col=mix(h,k,day*.66*smoothstep(.0,.19,zen));
+    vec3 col=mix(h,k,day*.57*smoothstep(.0,.19,zen));
+    // Warm suspended dust close to the horizon, retaining the mapped sun.
+    col=mix(col,horizon,day*.22*(1.-smoothstep(.0,.42,zen)));
     col+=vec3(1.,.7,.34)*(.23*pow(dotSun,8.)+.7*pow(dotSun,90.)+pow(dotSun,1900.)*2.+12.*smoothstep(.99996,.99999,dotSun))*day;
     gl_FragColor=vec4(col,1.);
     #include <tonemapping_fragment>
@@ -63,17 +65,17 @@ export function lighting(scene,renderer,city,heights){
  let slot=0
  function set(mode){
   slot=(mode+phase.length)%phase.length
-  const date=slot===3?seoulNow():[2026,9,20,[14.7,17.85,20,0,8.2][slot]]
+  const date=slot===3?seoulNow():[2026,9,20,[16.32,17.85,20,0,8.2][slot]]
   const p=sunDirection(...date),day=T.MathUtils.smoothstep(p.y,-.16,.15)
   dir.set(p.x,p.y,p.z)
   const amber=1-T.MathUtils.smoothstep(p.y,.02,.57)
   sun.color.set(0xfff1da).lerp(new T.Color(0xff9962),amber)
   sun.intensity=day*(2.55+Math.max(0,p.y)*1.6)
-  skyLight.color.set(0x7797cd).lerp(new T.Color(0xd4e6ff),day)
+  skyLight.color.set(0x7797cd).lerp(new T.Color(0xd7e2ec),day)
   skyLight.groundColor.set(0x473854).lerp(new T.Color(0xc3afa3),day)
   skyLight.intensity=.61+day*.77
-  fog.color.set(0x172649).lerp(new T.Color(0xc6d7e3).lerp(new T.Color(0xffc39c),amber*.83),day)
-  fog.density=.0016+(1-day)*.0022
+  fog.color.set(0x172649).lerp(new T.Color(0xd5cfc4).lerp(new T.Color(0xffc39c),amber*.83),day)
+  fog.density=.00285+(1-day)*.0018
   sky.material.uniforms.light.value.copy(dir)
   sky.material.uniforms.day.value=day
   sky.material.uniforms.horizon.value.copy(fog.color)

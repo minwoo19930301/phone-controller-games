@@ -91,8 +91,13 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light}){
   if(e.code==='KeyL')light()
   if(e.code==='Enter'&&!$('lobby').hidden&&!$('start').hidden){e.preventDefault();$('start').click();return}
   if($('hud').hidden)return
+  if(!document.body.classList.contains('phone')){
+   const n=e.code.match(/^(?:Digit|Numpad)([0-9])$/)
+   if(n){e.preventDefault();select(+n[1]||10);return}
+   if(e.code==='Minus'||e.code==='NumpadSubtract'){e.preventDefault();mode('drone');return}
+   if(e.code==='Equal'||e.code==='NumpadAdd'){e.preventDefault();mode('free');return}
+  }
   if(!canPlay()){
-   if(/^Digit/.test(e.code))select(+e.key||10)
    if(e.code==='KeyV')mode('grid')
    if(e.code==='KeyB')mode('director')
    return

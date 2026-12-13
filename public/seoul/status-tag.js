@@ -1,0 +1,28 @@
+import * as T from 'three'
+
+// One canvas per entity, reused by all cameras. Never upload a new texture
+// just because the player or camera moved.
+export function statusTag(label,color){
+ const canvas=document.createElement('canvas')
+ canvas.width=288;canvas.height=104
+ const ctx=canvas.getContext('2d')
+ const map=new T.CanvasTexture(canvas)
+ map.colorSpace=T.SRGBColorSpace
+ const sprite=new T.Sprite(new T.SpriteMaterial({map,fog:false,depthWrite:false,toneMapped:false}))
+ let last
+ sprite.setHP=hp=>{
+  if(hp===last)return
+  last=hp
+  ctx.clearRect(0,0,288,104)
+  ctx.fillStyle='#071013ed'
+  ctx.beginPath();ctx.roundRect(0,0,288,104,16);ctx.fill()
+  ctx.font='900 47px sans-serif';ctx.textBaseline='middle'
+  ctx.textAlign='left';ctx.fillStyle=color;ctx.fillText(label,14,40,94)
+  ctx.textAlign='right';ctx.fillStyle='white';ctx.fillText(hp+' HP',274,40,151)
+  ctx.fillStyle='#445157';ctx.fillRect(15,75,258,14)
+  ctx.fillStyle=hp<30?'#ff6b52':hp<55?'#ffc454':color
+  ctx.fillRect(15,75,258*hp/100,14)
+  map.needsUpdate=true
+ }
+ return sprite
+}

@@ -40,7 +40,7 @@ Z = (37.57595 − 위도) × 110,990
 | 이순신 장군 동상 | [서울미래유산의 김세중 작 입상 기록](https://futureheritage.seoul.go.kr/futureHeritageMeet/futureHeritage/view.do?htNo=391)을 따라 기단 10.5m와 동상 6.5m를 합해 높이 17m로 만들었습니다. 게임에서는 빈손으로 표현했습니다. 두 동상의 얼굴, 의복, 기단 폭과 부조는 사진을 바탕으로 추정했습니다. |
 | 광장 | [서울시 광장 사진](https://mediahub.seoul.go.kr/archives/2005250), [서울사랑의 분수 소개](https://love.seoul.go.kr/articles/9025), [내 손안에 서울](https://mediahub.seoul.go.kr/archives/2005249), [서울문화포털](https://culture.seoul.go.kr/culture/bbs/B0000001/view.do?menuNo=200051&nttId=6532&pageIndex=1)을 참고했습니다. 212m 역사물길과 명량분수 안쪽 물줄기 133개를 구현했습니다. 연표는 연도만 새겼고 사헌부 문터, 정원, 벤치와 기둥의 위치는 보행 공간에 맞춰 조정했습니다. |
 
-차량 차체와 표지판, 승강장과 교통 그래픽은 직접 만들었습니다. 버스 색과 노선은 [광화문광장 교통 안내](https://gwanghwamun.seoul.go.kr/ghm/contents/16.do?mid=1009)와 [서울시 교통 안내](https://news.seoul.go.kr/traffic/archives/1706), 승강장과 표지판은 [정류장 사진](https://www.koreatimes.co.kr/southkorea/society/20260113/seoul-commute-disrupted-by-bus-strike-despite-extra-subway-shuttle-service)과 [정류장 01118의 노선 예시](https://allnosun.com/citybus/seoul/stop/01118)를 참고했습니다. 교통 흐름과 차량 번호는 게임용으로 구성했습니다.
+차량 차체와 표지판, 승강장과 교통 그래픽은 직접 만들었습니다. 버스 색과 노선은 [광화문광장 교통 안내](https://gwanghwamun.seoul.go.kr/ghm/contents/16.do?mid=1009)와 [서울시 교통 안내](https://news.seoul.go.kr/traffic/archives/1706), 승강장과 표지판은 [정류장 사진](https://www.koreatimes.co.kr/southkorea/society/20260113/seoul-commute-disrupted-by-bus-strike-despite-extra-subway-shuttle-service)과 [정류장 01118의 노선 예시](https://allnosun.com/citybus/seoul/stop/01118)를 참고했습니다. 차량 번호는 게임용으로 구성했습니다. 배경 차량은 도로와 광장에 멈춘 잔해로만 등장합니다.
 
 ## 재질, 식생, 글꼴과 렌더링
 
@@ -86,8 +86,9 @@ blender -b -P scripts/seoul/coupe.py
 ## 배틀로얄의 표현
 
 - [외벽 재질과 전시물](./facades/CREDITS.md)에 석재, 금속, 유리 표현과 원본 자료를 기록했습니다. 건물 윤곽을 바탕으로 만든 외벽과 상점 내부는 게임용으로 재구성했습니다.
-- 선수는 아래 동물 후드 캐릭터 14종 중 하나를 선택할 수 있습니다. 배경의 보행자는 [공용 인물 모델](../orchestra/CREDITS.md)을 사용합니다.
+- 선수는 자신의 휴대폰에서 동물 후드 캐릭터 14종 중 하나를 선택할 수 있습니다. 대기 중에는 본인만 미리 볼 수 있습니다. 배경 보행자는 등장하지 않으며 AI 선수는 방에서 설정한 경우에만 참가합니다.
 - 중계 화면은 각 참가자의 위치와 시선 방향을 받아 1인칭 화면을 그립니다. 휴대폰 화면이나 전면 카메라 영상은 전송하지 않습니다. 멀리서도 참가자를 알아볼 수 있도록 넓은 중계 구도에서는 캐릭터와 탑승 차량을 확대해 표시합니다.
+- 무너진 담장과 콘크리트, 뒤집힌 차, 건물의 그을음과 도로의 균열은 게임을 위해 상상한 연출입니다. [엄폐물 배치](./ruin-layout.mjs)는 화면과 서버의 충돌 판정에 공통으로 쓰입니다.
 - 아이템, 장애물, 주차된 경기 차량, 구역 경계와 출발 지점은 이 게임의 경기 규칙에 맞춰 배치했습니다.
 
 ## 동물 후드 캐릭터

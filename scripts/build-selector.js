@@ -45,9 +45,9 @@ fs.mkdirSync(path.join(output, 'previews'));
 for (const [,name] of html.matchAll(/src="\/previews\/([a-z0-9_.-]+)"/gi)) {
   fs.copyFileSync(path.join(root, 'public/previews', name), path.join(output, 'previews', name));
 }
-// 다국어: 선택창도 들어오는 순간 각자 언어로 보이도록 번역 모듈과 공통 사전을 같이 내보냅니다.
+// Keep shared touch behavior and translations on the standalone selector.
 fs.mkdirSync(path.join(output, 'common'), { recursive: true });
-for (const f of ['i18n.js', 'i18n-common.js', 'i18n-wait.js']) fs.copyFileSync(path.join(root, 'public/common', f), path.join(output, 'common', f));
+for (const f of ['touch.css', 'i18n.js', 'i18n-common.js', 'i18n-wait.js']) fs.copyFileSync(path.join(root, 'public/common', f), path.join(output, 'common', f));
 const fontRoot = path.join(output, 'vendor');
 fs.mkdirSync(path.join(fontRoot, 'pretendard/variable'), { recursive: true });
 fs.cpSync(path.join(root, 'node_modules/pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'), path.join(fontRoot, 'pretendard/variable/pretendardvariable-dynamic-subset.css'));
