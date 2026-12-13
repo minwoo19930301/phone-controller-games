@@ -77,6 +77,27 @@ export async function createView(progress){
  let roaming=false
  const fly=createFreeCamera($('city'),()=>roaming&&$('manual').hidden&&!$('confirm').open&&!$('hud').hidden)
  const mainPose=c.clone()
+ const anchor=new T.Vector3()
+ // Use depth along the viewing axis. A tag beside the lens may be several
+ // metres from it yet project across the entire screen after a dismount.
+ function fitTag(tag,origin,base,size,width,height){
+  if(!tag.visible)return
+  anchor.copy(origin)
+  anchor.y+=base
+  anchor.applyMatrix4(c.matrixWorldInverse)
+  const depth=-anchor.z
+  if(depth<.85){tag.visible=false;return}
+  const projection=c.projectionMatrix.elements
+  const limit=Math.min(width*.18,height*.22,144)
+  size=Math.min(size,limit*2*depth/(height*projection[5]))
+  tag.position.y=base+size*.26
+  tag.scale.set(size,size*.361,1)
+  anchor.y+=size*.26
+  anchor.applyMatrix4(c.projectionMatrix)
+  const halfWidth=size*projection[0]/(2*depth)
+  const halfHeight=size*.361*projection[5]/(2*depth)
+  if(Math.abs(anchor.x)+halfWidth>.985||Math.abs(anchor.y)+halfHeight>.96)tag.visible=false
+ }
  const drivers=[],vehicles=[],people=new Map(),cars=new Map()
  const sunLamp=new T.SpotLight(0xffe6c3,0,52,.61,.81,1.44)
  scene.add(sunLamp,sunLamp.target)
@@ -214,6 +235,7 @@ export async function createView(progress){
     position(overhead?data:eye,mode,pov,local?pan:eye.pan||0,local?tilt:eye.pitch||0,aiming)
     if(!packet)stage.label(c,people)
    }
+   c.updateMatrixWorld()
    w.levels?.update(c,eye)
    // Remember the main lens before the small first-person feeds reuse it.
    if(!entry&&(!multiple||slot===cells[0].slot))mainPose.copy(c,false)
@@ -239,8 +261,7 @@ export async function createView(progress){
     const range=c.position.distanceTo(obj.root.position)
     obj.flag.visible=active&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
     const size=clamp(range*(mobile?.176:.113),1.07,overhead?42:54)
-    obj.flag.scale.set(size,size*.361,1)
-    obj.flag.position.set(0,overhead?14:2.09+size*.24,0)
+    fitTag(obj.flag,obj.root.position,overhead?14:2.09,size,width,height)
    }
    for(const a of data.cars){
     const {car,tag}=vehicles[a.id]
@@ -249,8 +270,7 @@ export async function createView(progress){
     const range=c.position.distanceTo(car.position)
     tag.visible=!entry&&!high&&!overhead&&!a.driver&&a.hp>0&&range<(a.hp<100?38:22)
     const size=clamp(range*(mobile?.158:.1),1,3.6)
-    tag.scale.set(size,size*.361,1)
-    tag.position.y=vehicleSpec(a).height+size*.26
+    fitTag(tag,car.position,vehicleSpec(a).height,size,width,height)
    }
    objects.follow(eye.x,eye.z,elapsed,scoped||overhead||high&&studio.distance>90)
    sunLamp.visible=!roaming&&!high&&!overhead
