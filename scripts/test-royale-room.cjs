@@ -89,6 +89,16 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 장비 획득, 
   assert.ok(map.loot.length>=10 && map.cover.length>0);
 
   await until(screen,'arena:state',f => f.wait===0);
+  // The broadcast and the other phone see the same validated camera angles.
+  const cameraFrames = [screen, phones[3]].map(client =>
+    until(client,'arena:state',f => seat(f,1).pitch===.31 && seat(f,10).pitch===-.68));
+  arena(phones[0],'move',{slot:2,pitch:.31,pan:2});
+  arena(phones[9],'move',{pitch:-1});
+  for (const frame of await Promise.all(cameraFrames)) {
+    assert.equal(seat(frame,1).pan,0);
+    assert.equal(seat(frame,2).pitch,0);
+    assert.equal(seat(frame,1).a,seat(first,1).a);
+  }
   const changes = until(screen,'arena:map',m=>m.loot.length<=map.loot.length-2);
   const collecting = until(phones[4],'arena:state',f=>seat(f,1).gear && seat(f,10).gear);
   // Controllers drive their own slots only. An extra slot field is ignored.

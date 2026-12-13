@@ -9,6 +9,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light}){
  const held=new Set()
  let stick=thumb(0,0)
  let fire=false,yaw,last=0,tilt=0,offset=0,focus=0
+ const panAt=now=>offset*clamp(2.2-(now-focus)/700,0,1)
  function push(urgent=false){
   if(!canPlay())return
   const p=actor()
@@ -22,7 +23,8 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light}){
    y:clamp(stick.y+key('KeyW')-key('KeyS')+key('ArrowUp')-key('ArrowDown'),-1,1),
    walk:stick.pace===1||held.has('KeyZ'),
    run:stick.pace===3||held.has('ShiftLeft')||held.has('ShiftRight'),
-   yaw:p.car?undefined:yaw,fire:press&&!p.car,brake:press&&!!p.car},!urgent)
+   yaw:p.car?undefined:yaw,pitch:tilt,pan:p.car?panAt(now):0,
+   fire:press&&!p.car,brake:press&&!!p.car},!urgent)
   last=now
  }
  const pointers=new Map(),anchors=new Map()
@@ -49,8 +51,9 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light}){
   pointers.clear();anchors.clear();held.clear();fire=false
   stick=thumb(0,0);showStick()
   $('fire').classList.remove('pressed')
+  tilt=offset=0
   push(true)
-  yaw=undefined;tilt=offset=0
+  yaw=undefined
  }
  bind('joystick',(e,begin)=>{
   const r=$('joystick').getBoundingClientRect(),radius=r.width*.42
@@ -105,5 +108,5 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light}){
  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()})
  $('controls').oncontextmenu=e=>e.preventDefault()
  setInterval(()=>{if(!document.hidden)push()},40)
- return {reset,get heading(){return yaw},get tilt(){return tilt},get offset(){return offset*clamp(2.2-(performance.now()-focus)/700,0,1)}}
+ return {reset,get heading(){return yaw},get tilt(){return tilt},get offset(){return panAt(performance.now())}}
 }

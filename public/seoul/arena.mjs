@@ -103,12 +103,16 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     id:nextId++,type,time:cents(time),slot:p.slot,target:to.slot||null,
     x:cents(p.x),z:cents(p.z),tx:cents(to.x),tz:cents(to.z)
   })
+  const currentInput=p=>time-p.inputAt<.45
   function input(slot,m) {
     const p=get(slot)
     if(!p?.alive || p.bot || phase!=='playing' || !m)return
     // A quick tap can begin and end between two simulation ticks.
     if(m.fire&&!p.control.fire&&p.gear&&!p.car)p.tap=true
     if(!p.car&&Number.isFinite(m.yaw))p.a=wrap(m.yaw)
+    // Camera-only offsets never steer the participant or vehicle.
+    p.pitch=Number.isFinite(m.pitch)?clamp(m.pitch,-.68,.56):0
+    p.pan=p.car&&Number.isFinite(m.pan)?clamp(m.pan,-PI,PI):0
     p.control={walk:!!m.walk,x:steering(m.x),y:steering(m.y),turn:steering(m.turn),run:!!m.run,fire:!!m.fire,brake:!!m.brake}
     p.inputAt=time
   }
@@ -170,7 +174,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     }
     if(!exit&&!forced)return false
     c.driver=null;c.speed=0
-    Object.assign(p,exit||{x:c.x,z:c.z},{car:null,speed:0,driver:null,face:p.a})
+    Object.assign(p,exit||{x:c.x,z:c.z},{car:null,speed:0,driver:null,face:p.a,pitch:0,pan:0})
     return true
   }
   function car(p){
@@ -184,7 +188,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     c.driver=p.slot;c.speed=0;c.lock=time+2
     p.driver=new Driver(p.slot,traffic)
     Object.assign(p.driver,{x:c.x,z:c.z,a:c.a,vehicle:c})
-    Object.assign(p,{x:c.x,z:c.z,a:c.a,face:c.a,car:c.id,speed:0})
+    Object.assign(p,{x:c.x,z:c.z,a:c.a,face:c.a,car:c.id,speed:0,pitch:0,pan:0})
     emit('car',p)
   }
   function useHeal(p) {
@@ -342,7 +346,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     const firing=[]
     for(const p of players) {
       if(!p.alive)continue
-      const m=p.bot?think(p):time-p.inputAt<.45?p.control:{brake:true}
+      const m=p.bot?think(p):currentInput(p)?p.control:{brake:true}
       move(p,dt,m)
       if(m.fire||p.tap)firing.push(p)
       p.tap=false
@@ -371,6 +375,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
       phase,time:cents(time),winner,
       players:players.map(p=>({
         slot:p.slot,bot:p.bot,x:cents(p.x),z:cents(p.z),a:cents(p.a),face:cents(p.face),
+        pitch:p.alive&&currentInput(p)?cents(p.pitch):0,pan:p.alive&&currentInput(p)?cents(p.pan):0,
         hp:Math.ceil(p.hp),shield:p.shield,kills:p.kills,gear:p.gear,heals:p.heals,
         car:p.car,alive:p.alive,rank:p.rank,speed:cents(p.speed)
       })),

@@ -1,4 +1,5 @@
 import {viewport,syncViewport} from './viewport.js'
+import {hoodNames} from './hoods.js'
 import {mount,$,colors} from './shell.js'
 import {createView} from './view.js'
 import {layout,say,radar,update,scoreboard,name,toast} from './hud.js'
@@ -93,7 +94,7 @@ socket.on('assigned',p=>{
  if(p.game!=='seoul'){socket.disconnect();connection('다른 게임의 방이에요','광화문 중계 화면의 방 코드를 입력하세요.',true);return}
  misses=0;seat=p.slot;joined=true;$('connect').hidden=true
  fitScreen()
- if(ready)dispatch({type:'loaded'})
+ if(ready){world.preview(seat);dispatch({type:'loaded'})}
  boot()
 })
 socket.on('disconnect',()=>{joined=false;inputs.reset();connection('다시 연결 중','연결되면 같은 자리로 돌아갑니다.')})
@@ -117,13 +118,13 @@ function refreshLobby(){
  const waiting=connected!==seats.length||!loaded.includes(0)
  $('joinLine').hidden=!ready;$('load').hidden=ready;$('choice').hidden=!ready||!manager()
  $('start').disabled=$('again').disabled=waiting||!joined
- say($('count'),phone?seat+'P   ·   '+code:'참가 '+seats.length+' / 10')
+ say($('count'),phone?seat+'P '+(hoodNames[seat-1]||'')+'   ·   '+code:'참가 '+seats.length+' / 10')
  say($('wait'),waiting?'접속 준비 중':seats.length?'준비 완료  '+connected+'명':'혼자서도 시작 가능')
  $('runners').innerHTML=Array.from({length:10},(_,i)=>'<b style="--p:'+colors[i]+'" class="'+(seats.includes(i+1)?loaded.includes(i+1)?'in':'loading':'')+'">'+(i+1)+'</b>').join('')
  $('bots').setAttribute('aria-pressed',String(bots));say($('bots'),bots?'AI 채우기 켜짐':'AI 채우기 꺼짐')
  $('start').innerHTML=(!bots&&seats.length<2?'연습 시작':'경기 시작')+' <span>↗</span>'
  say($('joinInfo'),!ready?'':phone&&!manager()?'중계 화면이나 첫 참가자가 경기를 시작합니다.':
-  seats.length===0?'키보드·터치로 바로 플레이':'휴대폰으로 플레이하고 큰 화면에서 중계합니다.')
+  seats.length===0?'키보드·터치로 바로 플레이':'큰 화면의 말풍선으로 각 참가자의 시점을 볼 수 있어요.')
  $('again').hidden=$('leave').hidden=!manager()
  say($('after'),manager()?'':'다음 경기 시작을 기다리고 있습니다.')
 }
@@ -139,7 +140,11 @@ socket.on('arena:roster',r=>{
 })
 socket.on('arena:map',data=>{arena=data;if(world)world.setMap(data)})
 function setMode(next){
- if(!latest||phone||latest.keyboard)return
+ if(!latest||phone)return
+ if(latest.keyboard){
+  if(!['broadcast','solo'].includes(next)||hasTouch)return
+  if(next==='solo'&&!me()?.alive)next='follow'
+ }else if(next==='solo')return
  mode=next;key='';choiceAt=performance.now()
  if(mode==='director'&&!actor()?.alive)cycle()
 }
@@ -157,14 +162,17 @@ function cycle(){
 function startFrame(s){
  solo=!phone&&s.keyboard;fitScreen()
  const own=interactive()?me():null
- mode=own?'solo':phone?'follow':'director'
+ mode=own&&(phone||hasTouch)?'solo':phone?'follow':'broadcast'
  focus=(own||s.players.find(p=>p.alive)||s.players[0]).slot
  choiceAt=performance.now();camera=0;key=''
  $('hud').classList.remove('first')
  $('lobby').hidden=$('end').hidden=$('manual').hidden=true
  $('hud').hidden=false
  $('home').hidden=phone&&!(manager()&&s.players.length===1&&!s.keyboard)
- $('switch').hidden=$('ribbon').hidden=phone||solo
+ $('switch').hidden=phone||solo&&hasTouch
+ $('solo').hidden=!solo
+ for(const id of ['grid','director','drone'])$(id).hidden=solo
+ $('ribbon').hidden=phone||solo
  $('hud').classList.toggle('multi',!phone&&!solo)
  document.body.classList.toggle('touch',hasTouch&&(phone||solo))
  $('ribbon').innerHTML=s.players.map(p=>'<button id="p'+p.slot+'" style="--p:'+colors[p.slot-1]+'"><span>'+name(p)+'</span><small></small><i></i></button>').join('')
@@ -191,7 +199,10 @@ function setLayout(){
  if(key===k)return
  key=k;pending=true
  cells=layout(mode,focus,latest?.players||[])
- for(const n of ['director','grid','drone'])$(n).classList.toggle('active',n===mode)
+ for(const n of ['broadcast','solo','director','grid','drone'])$(n).classList.toggle('active',n===mode)
+ $('air').hidden=mode!=='broadcast'
+ $('ribbon').hidden=phone||solo||mode==='broadcast'||mode==='lobby'
+ $('hud').classList.toggle('on-air',mode==='broadcast')
  $('cells').replaceChildren()
  if(mode==='grid'){
   for(const {slot,x,y,width,height} of cells){
@@ -207,7 +218,7 @@ function loop(now){
  const dt=clampStep((now-clock)/1000);clock=now
  if(latest){
   const watching=(phone||solo)&&(!interactive()||!me()?.alive)
-  if(watching&&(!actor()?.alive||mode==='solo')){
+  if(watching&&mode!=='broadcast'&&(!actor()?.alive||mode==='solo')){
    mode='follow';camera=0;$('hud').classList.remove('first')
    if(!actor()?.alive)cycle()
   }
@@ -227,6 +238,7 @@ const clampStep=dt=>Math.max(.001,Math.min(.1,dt))
 function boot(){
  return loadPromise??=(async()=>{
   world=await createView(n=>document.querySelector('progress').value=n)
+  if(phone&&seat)world.preview(seat)
   drawMap=radar(world.plan)
   if(arena)world.setMap(arena)
   ready=true;refreshLobby()
@@ -243,11 +255,12 @@ function boot(){
 }
 const light=()=>world?.light()
 const view=()=>{
+ if(solo&&mode==='broadcast')setMode('solo')
  camera=(camera+1)%3
  $('hud').classList.toggle('first',camera===1)
 }
 inputs=controls({dispatch,view,actor,canPlay,select:choose,mode:setMode,light})
-for(const n of ['director','grid','drone'])$(n).onclick=()=>setMode(n)
+for(const n of ['broadcast','solo','director','grid','drone'])$(n).onclick=()=>setMode(n)
 $('cycle').onclick=cycle
 $('day').onclick=light
 $('bots').onclick=()=>dispatch({type:'bots',enabled:!roster.bots})

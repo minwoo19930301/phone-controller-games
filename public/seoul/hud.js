@@ -70,7 +70,7 @@ export function scoreboard(s){
 }
 export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,tagTone}){
  const now=performance.now(),outside=dist(s.zone,p)-s.zone.r
- const hide=mode==='grid'||mode==='drone'
+ const hide=mode==='grid'||mode==='drone'||mode==='broadcast'
  if(oldRound!==s.round){
   seen.clear();$('feed').replaceChildren();oldRound=s.round;handle=-1;expires=0;previousHP=null;oldGear=null
  }
@@ -85,7 +85,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  if(s.wait!==lastBadge&&s.wait>0)tagTone('wait')
  lastBadge=s.wait
  for(const id of ['readout','map','zone'])$(id).hidden=hide
- $('cross').hidden=!playing||!!p.car||!!s.wait
+ $('cross').hidden=hide||!playing||!!p.car||!!s.wait
  $('keys').hidden=!playing||hasTouch
  $('controls').hidden=!playing||!hasTouch
  $('watch').hidden=!watching||hide
@@ -149,7 +149,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   }
   if(e.slot===p.slot){
    const msg={heal:'HP 회복',shield:'보호막 획득',car:p.car?'차량 탑승':'차량 하차',take:'아이템 획득'}
-   if(msg[e.type])toast(msg[e.type],950)
+   if(!hide&&msg[e.type])toast(msg[e.type],950)
    if(e.target&&e.target!==p.slot)hitUntil=now+170
    if(e.type===p.gear&&!p.car&&!$('controls').hidden){
     const ring=$('fire').querySelector('i')

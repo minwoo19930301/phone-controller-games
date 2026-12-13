@@ -16,6 +16,7 @@ const paths={
  fire:'M12 1V6M12 18V23M1 12H6M18 12H23M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M11 12h2',
  grid:'M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z',
  drone:'M2 8L9 4L15 7L22 3V17L15 21L9 18L2 22ZM9 4V18M15 7V21',
+ broadcast:'M3 4H21V16H13L8 21V16H3ZM10 8L15 10L10 12Z',
  live:'M3 5H21V18H3ZM8 21H16M10 9L15 11.5L10 14Z',
  sun:'M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0M12 2V4M2 12H4M12 20V22M20 12H22M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4',
  back:'M9 4L2 11L9 18M2 11H16Q22 11 21 18',
@@ -48,9 +49,13 @@ export function mount(phone){
  </section>
  <section id="hud" hidden>
   <div id="damage"></div><div id="cells"></div>
+  <div id="air" hidden>
+   <svg id="wires" aria-hidden="true"></svg><div id="bubbles"></div>
+   <button id="extras" aria-pressed="false" hidden>AI 시점</button>
+  </div>
   <header id="score"><span id="live"><i></i> LIVE</span><b id="standing">10</b><span id="total">/ 10 생존</span><time id="timer">00:00</time><span id="field"></span></header>
   <nav id="switch" hidden>
-   <button id="director">${icon('live')}자동 중계</button><button id="grid">${icon('grid')}모든 시점</button><button id="drone">${icon('drone')}전경</button>
+   <button id="broadcast">${icon('broadcast')}현장 중계</button><button id="solo" hidden>${icon('camera')}직접 플레이</button><button id="director">${icon('live')}자동 추적</button><button id="grid">${icon('grid')}분할</button><button id="drone">${icon('drone')}전경</button>
   </nav>
   <canvas id="map" width="360" height="360"></canvas>
   <div id="zone"></div><div id="feed"></div>
@@ -88,14 +93,14 @@ export function mount(phone){
  <section class="modal" id="manual" hidden>
   <article><button id="close" aria-label="닫기">${icon('close')}</button>
    <h2>광장에서 살아남기</h2>
-   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 장비를 얻으면 오른쪽 큰 버튼을 길게 눌러 발동하세요. 누른 채로 밀어도 시점을 돌릴 수 있어요. 배낭과 번호가 있는 선수만 경기 대상입니다.</p>
+   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 장비를 얻으면 오른쪽 큰 버튼을 길게 눌러 발동하세요. 누른 채로 밀어도 시점을 돌릴 수 있어요. 동물 후드를 쓴 선수만 경기 대상입니다.</p>
    <p>HP가 0이 되면 탈락하고 다른 선수를 관전해요. 파란 경계 안으로 이동하세요. 차가 멈춰 있을 때 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
    <dl><dt>휴대폰</dt><dd>가로로 들고 빈 곳을 쓸어 시점을 돌려요. 왼쪽 아래 스틱을 살짝 밀면 걷고, 중간은 조깅, 끝까지 밀면 전력 질주해요.</dd>
    <dt>W A S D · Z · Shift</dt><dd>이동 · 걷기 · 전력 질주 / 차에서는 조향과 전후진</dd>
    <dt>드래그 · ← →</dt><dd>시점 회전</dd>
    <dt>Space · E · G</dt><dd>장비 발동 또는 제동 · 줍기 · 장비 내려놓기</dd>
    <dt>F · H · C</dt><dd>승하차 · 힐팩 · 시점 전환</dd>
-   <dt>중계 화면</dt><dd>아래 선수 번호를 누르거나 숫자 키로 한 선수를 선택해요. 0은 10번이에요.</dd></dl>
+   <dt>중계 화면</dt><dd>말풍선에 각 선수의 1인칭 시점과 행동이 나와요. 한 번 누르면 위에서 따라가고, 다시 누르면 전체로 돌아와요. AI 시점도 켤 수 있어요.</dd></dl>
    <p>AI를 끄고 혼자 시작하면 시간 제한과 구역 피해 없이 연습할 수 있어요.</p>
   </article>
  </section>

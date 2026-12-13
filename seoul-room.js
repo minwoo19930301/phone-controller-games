@@ -114,7 +114,11 @@ function arenaRoom(room, io, onPhase) {
       const last = inputs.get(slot);
       if (last && now - last.at < 9 && data.fire && last.fire) return;
       inputs.set(slot,{at:now,fire:!!data.fire});
-      sim.input(slot, {x:axis(data.x), y:axis(data.y), turn:axis(data.turn), yaw:Number.isFinite(data.yaw)?data.yaw:undefined, walk:!!data.walk, brake:!!data.brake, run:!!data.run, fire:!!data.fire});
+      sim.input(slot, {
+        x:axis(data.x), y:axis(data.y), turn:axis(data.turn), yaw:Number.isFinite(data.yaw)?data.yaw:undefined,
+        pitch:Number.isFinite(data.pitch)?data.pitch:0, pan:Number.isFinite(data.pan)?data.pan:0,
+        walk:!!data.walk, brake:!!data.brake, run:!!data.run, fire:!!data.fire
+      });
     } else if (actions.has(data.type)) {
       sim.action(slot,data.type);
     }

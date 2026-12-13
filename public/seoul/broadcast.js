@@ -1,0 +1,246 @@
+import * as T from 'three'
+import {hoodNames} from './hoods.js'
+import {colors,$,gear} from './shell.js'
+import {placeBalloons} from './balloons.mjs'
+import {viewport} from './viewport.js'
+import {clamp,wrap} from './drive.mjs'
+
+const {sin,cos,tan,PI}=Math
+const v=new T.Vector3()
+
+// Fit the surviving human players into the open centre of the broadcast.
+// With one subject, follow from above and behind instead of framing empty map.
+function crane(){
+ let x,z,distance,yaw,elevation,previous
+ return function frame(camera,group,dt,cut){
+  const {width,height}=viewport,aspect=width/height
+  const single=group.length===1,hero=group[0]
+  const loX=Math.min(...group.map(p=>p.x)),hiX=Math.max(...group.map(p=>p.x))
+  const loZ=Math.min(...group.map(p=>p.z)),hiZ=Math.max(...group.map(p=>p.z))
+  const aim=single?hero.a:aspect>=1?-1.43:0
+  const transition=cut||x===undefined||previous!==single
+  const alpha=transition?1:1-Math.exp(-dt*(single?6:2.9))
+  if(transition)yaw=aim
+  yaw+=wrap(aim-yaw)*alpha
+  const lead=single?(hero.car?4:1.4):0
+  const tx=(loX+hiX)*.5+sin(yaw)*lead,tz=(loZ+hiZ)*.5-cos(yaw)*lead
+  x=transition?tx:x+(tx-x)*alpha
+  z=transition?tz:z+(tz-z)*alpha
+  const lift=single?.62:Math.min(1.12,.73+Math.hypot(hiX-loX,hiZ-loZ)*.0028)
+  elevation=transition?lift:elevation+(lift-elevation)*alpha
+  previous=single
+  const fov=single?49:43,half=tan(fov*PI/360)
+  let desired=single?(hero.car?17:10.3):15
+  for(const p of group){
+   const lateral=(p.x-x)*cos(yaw)+(p.z-z)*sin(yaw)
+   const depth=(p.x-x)*sin(yaw)-(p.z-z)*cos(yaw)
+   const spanX=aspect>=1?.51:.43,spanY=aspect<1?.56:height<510?.22:.35
+   desired=Math.max(desired,Math.max(
+    (Math.abs(lateral)+1.7)/(half*aspect*spanX),
+    (Math.abs(depth)*sin(elevation)+1.1)/(half*spanY))-depth*cos(elevation))
+  }
+  distance=transition?desired:Math.max(.95*desired,distance+(desired-distance)*alpha)
+  camera.aspect=aspect;camera.fov=fov
+  camera.position.set(x-sin(yaw)*distance*cos(elevation),.8+distance*sin(elevation),z+cos(yaw)*distance*cos(elevation))
+  camera.lookAt(x,.8,z)
+  camera.updateProjectionMatrix()
+  // Offset the optical centre into the clear space below the broadcast tools.
+  camera.projectionMatrix.elements[9]=single?0:height<510?.22:width<=1130?.135:.075
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+  camera.updateMatrixWorld()
+  return {x,z,a:yaw,distance,scale:clamp(distance*half*(aspect<1?.054:.084),1,39)}
+ }
+}
+
+function activity(p,data,entry){
+ if(data.wait)return '준비'
+ let recent
+ for(const e of data.effects)if(e.slot===p.slot)recent=e
+ if(recent&&entry.id!==recent.id){
+  entry.id=recent.id
+  entry.label=({shield:'보호막 획득',heal:'HP 회복',car:p.car?'승차':'하차',take:'아이템 획득',down:'KO'})[recent.type]||(gear[recent.type]&&gear[recent.type][0]+' 발동')
+  entry.expires=recent.time+.8
+ }
+ if(entry.expires>data.time&&entry.label)return entry.label
+ if(p.car)return Math.abs(p.speed)<.6?'정차':Math.round(Math.abs(p.speed)*3.6)+' km/h'
+ if(p.speed>.2)return p.speed>4.7?'전력 질주':p.speed>2.1?'조깅':'걷기'
+ return p.gear?gear[p.gear][0]:'대기'
+}
+function label(node,s){if(node.textContent!==s)node.textContent=s}
+function newBubble(slot,select){
+ const button=document.createElement('button'),pin=document.createElement('div')
+ const line=document.createElementNS('http://www.w3.org/2000/svg','path')
+ const tint=colors[slot-1]
+ line.setAttribute('stroke',tint)
+ $('wires').append(line)
+ button.className='pov';pin.className='anchor'
+ button.id='pov'+slot;button.dataset.slot=slot
+ button.style.setProperty('--tint',tint);pin.style.setProperty('--tint',tint)
+ button.innerHTML='<i></i><b></b><span class="aim"></span><span class="action"></span><strong></strong><span class="meter"></span>'
+ button.onclick=()=>select(slot)
+ pin.textContent=slot+'P'
+ $('bubbles').append(pin,button)
+ return {line,pin,button,tail:button.querySelector('i'),name:button.querySelector('b'),action:button.querySelector('.action'),hp:button.querySelector('strong'),meter:button.querySelector('.meter')}
+}
+function decorate(entry,b,p,anchor,selected,data){
+ const {button,pin,line,tail}=entry
+ const {x,y,width:w,height:h}=b
+ if(entry.box!==b){
+  entry.box=b
+  Object.assign(button.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'})
+ }
+ button.classList.toggle('small',w<174)
+ button.classList.toggle('mini',w<115)
+ button.setAttribute('aria-pressed',String(selected))
+ button.title=selected?'전체 중계로 돌아가기':p.slot+'P 따라가기'
+ label(entry.name,(p.bot?'AI '+p.slot:p.slot+'P')+'  '+hoodNames[p.slot-1])
+ label(entry.hp,p.hp+' HP')
+ label(entry.action,activity(p,data,entry))
+ entry.meter.style.width=p.hp*.88+'%'
+ const u=clamp(anchor.x,20,viewport.width-20)
+ const below=y>anchor.base+18&&Math.abs(x+w*.5-u)<w*.84
+ const v=clamp(below?anchor.base+14:anchor.y,76,viewport.height-35)
+ // Choose the closest facing edge, including when a player runs past the
+ // corner of a speech bubble between two layout updates.
+ const dx=u-(x+w/2),dy=v-(y+h/2),side=Math.abs(dx)*h>Math.abs(dy)*w
+ const ox=side?(dx>0?w:0):clamp(u-x,.18*w,.82*w)
+ const oy=side?clamp(v-y,.18*h,.82*h):(dy>0?h:0)
+ const tx=x+ox,ty=y+oy
+ const angle=Math.atan2(v-ty,u-tx)
+ tail.style.left=(ox/w*100)+'%';tail.style.top=(oy/h*100)+'%';tail.style.transform='rotate('+angle+'rad)'
+ pin.style.transform='translate('+Math.round(u)+'px,'+Math.round(v)+'px)'
+ const show=anchor.inside
+ pin.hidden=!show
+ tail.hidden=!show||Math.hypot(v-ty,u-tx)<22
+ line.style.display=show?'':'none'
+ if(show)line.setAttribute('d','M'+tx.toFixed(1)+' '+ty.toFixed(1)+' L'+u.toFixed(1)+' '+v.toFixed(1))
+}
+
+// Store the small views in GPU textures. The shared map and people are animated
+// once per frame, and each first-person camera renders on a rotating schedule.
+function compositor(renderer){
+ const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,2)
+ camera.position.z=1
+ const material=new T.ShaderMaterial({
+  uniforms:{feed:{value:null},size:{value:new T.Vector2()}},
+  depthTest:false,depthWrite:false,
+  vertexShader:'varying vec2 xy; void main(){ xy=uv; gl_Position=vec4(position.xy,0.,1.); }',
+  fragmentShader:`uniform sampler2D feed;
+   uniform vec2 size;
+   varying vec2 xy;
+   void main(){
+    float r=min(17.,size.y*.13);
+    vec2 q=abs(xy-.5)*size-size*.5+r;
+    if(length(max(q,vec2(0.)))>r) discard;
+    gl_FragColor=texture2D(feed,xy);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`
+ })
+ const quad=new T.Mesh(new T.PlaneGeometry(2,2),material)
+ scene.add(quad)
+ const floating=renderer.extensions.has('EXT_color_buffer_float')
+ function target(b,entry){
+  const w=Math.max(1,Math.min(560,Math.round(b.width*1.3))),h=Math.max(1,Math.round(w*b.height/b.width))
+  if(!entry.buffer)entry.buffer=new T.WebGLRenderTarget(w,h,{type:floating?T.HalfFloatType:T.UnsignedByteType})
+  entry.buffer.setSize(w,h)
+  return entry.buffer
+ }
+ function display(layout,entries){
+  const auto=renderer.autoClear
+  renderer.setScissorTest(false);renderer.autoClear=false
+  for(const b of layout){
+   const item=entries.get(b.slot)
+   if(!item.buffer)continue
+   material.uniforms.feed.value=item.buffer.texture
+   material.uniforms.size.value.set(b.width,b.height)
+   renderer.setViewport(b.x,viewport.height-b.y-b.height,b.width,b.height)
+   renderer.render(scene,camera)
+  }
+  renderer.autoClear=auto
+  renderer.setViewport(0,0,viewport.width,viewport.height)
+ }
+ return {target,display}
+}
+
+export function createBroadcast(renderer){
+ const frame=crane(),entries=new Map(),screen=compositor(renderer)
+ let layout=[],round,selected=0,includeAI=false,cursor=0,key='',lastLayout=-1,wasSelected=0
+ const select=slot=>{if(layout.length>1)selected=selected===slot?0:slot}
+ $('extras').onclick=()=>{
+  includeAI=!includeAI
+  $('extras').setAttribute('aria-pressed',String(includeAI))
+ }
+ function release(slot){
+  const item=entries.get(slot)
+  item.buffer?.dispose()
+  item.button.remove();item.pin.remove();item.line.remove()
+  entries.delete(slot)
+ }
+ function clear(){
+  for(const slot of entries.keys())release(slot)
+  selected=wasSelected=0;layout=[];key='';round=undefined
+ }
+ function prepare(data,people,camera,dt,t){
+  const cut=round!==data.round||key===''
+  if(cut){clear();round=data.round}
+  const live=data.players.filter(p=>p.alive)
+  const humans=live.filter(p=>!p.bot)
+  const subjects=(includeAI||!humans.length?live:humans).map(p=>people.get(p.slot))
+  $('extras').hidden=humans.length===0||humans.length===live.length
+  if(!subjects.some(p=>p.slot===selected)||subjects.length===1)selected=0
+  const group=selected?[people.get(selected)]:subjects
+  const pose=frame(camera,group,dt,cut||selected!==wasSelected)
+  const scales=new Map()
+  // In a distant group shot the figures double as animated map markers.
+  // Cap their size by neighbour separation so two nearby runners stay distinct.
+  for(const p of subjects){
+   let scale=pose.scale
+   for(const q of subjects)if(q!==p)scale=Math.min(scale,Math.max(1,Math.hypot(p.x-q.x,p.z-q.z)*.84))
+   scales.set(p.slot,p.car?clamp(scale*.55,1,10):scale)
+  }
+  pose.scales=scales
+  wasSelected=selected
+  const {width,height}=viewport,anchors=[]
+  const visible=new Set(subjects.map(p=>p.slot))
+  for(const slot of entries.keys())if(!visible.has(slot))release(slot)
+  for(const p of subjects){
+   if(!entries.has(p.slot))entries.set(p.slot,newBubble(p.slot,select))
+   const scale=scales.get(p.slot)
+   const base=(1-v.set(p.x,0,p.z).project(camera).y)*height/2
+   v.set(p.x,(p.car?1.75:2.12)*scale,p.z).project(camera)
+   anchors.push({slot:p.slot,base,x:(v.x+1)*width/2,y:(1-v.y)*height/2-11,
+    inside:!selected||selected===p.slot||Math.abs(v.x)<.49&&Math.abs(v.y)<.43&&Math.abs(v.z)<1})
+  }
+  const signature=[width,height,...visible].join('/')
+  if(signature!==key||!selected&&t-lastLayout>.35){
+   layout=placeBalloons({width,height,players:anchors,previous:layout})
+   if(subjects.length===1&&width>760){
+    const b=layout[0]
+    b.x=width-b.width-Math.round(width*.035)
+    b.y=Math.max(width>1130?64:height>560?106:86,Math.round(height*.15))
+   }
+   key=signature;lastLayout=t
+  }
+  for(const b of layout){
+   const p=people.get(b.slot),entry=entries.get(b.slot)
+   decorate(entry,b,p,anchors.find(a=>a.slot===p.slot),selected===p.slot,data)
+  }
+  $('air').classList.toggle('single',subjects.length===1)
+  return {...pose,visible}
+ }
+ function composite(draw){
+  if(!layout.length)return
+  const budget=layout.length>4?2:1,needed=new Set()
+  for(const b of layout)if(!entries.get(b.slot).buffer)needed.add(b)
+  for(let i=0;i<budget;i++)needed.add(layout[cursor++%layout.length])
+  for(const box of needed){
+   const entry=entries.get(box.slot)
+   renderer.setRenderTarget(screen.target(box,entry))
+   draw(box,entry)
+  }
+  renderer.setRenderTarget(null)
+  screen.display(layout,entries)
+ }
+ return {prepare,composite,clear}
+}
