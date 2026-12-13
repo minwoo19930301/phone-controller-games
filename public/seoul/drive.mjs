@@ -67,6 +67,21 @@ export const stages=[
  {name:'이순신 장군 동상',x:12,z:582,r:8,foot:true,landmark:[12,8,552.93]},
  {name:'세종대로',x:34,z:298,r:14,foot:false}
 ]
+// A swept footprint sampled along the car centreline against nearby road users.
+// A vehicle can back out of an overlap after joining, respawning or turning.
+function closingIn(driver,old){
+ const {x,z,a}=driver
+ for(const q of driver.city.actors||[]){
+  if(driver.vehicle===q||Math.abs(x-q.x)>11||Math.abs(z-q.z)>11)continue
+  const r=q.radius??1.13,half=q.half??1.34
+  const sx=half*sin(q.a),sz=half*cos(q.a)
+  const gap=(px,pz,ang,d)=>segmentDistance(px+d*sin(ang),pz-d*cos(ang),q.x-sx,q.z+sz,q.x+sx,q.z-sz)
+  for(const d of [-1.42,0,1.42]){
+   const ahead=gap(x,z,a,d)
+   if(ahead<r+1.11&&ahead<gap(driver.vehicle.x,driver.vehicle.z,old,d)-1e-7)return q
+  }
+ }
+}
 export class Driver{
  constructor(slot,city){
   this.slot=slot;this.city=city
@@ -121,7 +136,15 @@ export class Driver{
    if([-1.42,0,1.42].some(d=>this.city.hit(this.x+d*sinA,this.z-d*cosA,1.045))){
     this.x=prevX;this.z=prevZ;this.a=old;this.speed=0
     if(abs(v)>2)this.say('후진해서 빠져나오세요',1.5)
-   }else this.rotation+=ds/.352
+   }else{
+    const q=ds&&closingIn(this,old)
+    if(q){
+     this.x=prevX;this.z=prevZ;this.a=old
+     const along=(q.speed||0)*cos(old-q.a)
+     this.speed=v*along>0?Math.sign(v)*Math.min(abs(v),abs(along)):0
+     if(abs(v-this.speed)>4)this.say(q.half===0?'보행자에게 양보하세요':'차량 간격을 두세요',1.35)
+    }else this.rotation+=ds/.352
+   }
    Object.assign(this.vehicle,{x:this.x,z:this.z,a:this.a})
    if(!input.look && abs(this.speed)>1.5)this.look*=Math.exp(-dt*1.65)
   }else{

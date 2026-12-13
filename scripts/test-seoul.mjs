@@ -144,3 +144,20 @@ test('서울 시각의 날짜 경계와 광화문 일조 방향, 계절별 남�
     }
   }
 });
+
+test('버스 또는 다른 운전자 앞에서 멈추고 후진하거나 옆 차로로 지나갈 수 있다', () => {
+  const bus = { x: 36, z: 105, a: 0, radius: 1.36, half: 4.34 };
+  const p = new Driver(1, { ...city, actors: [bus] });
+  for (let i = 0; i < 4 * 60; ++i) p.step(dt, { y: 1 });
+  assert.ok(p.z > bus.z + 7.8 && p.z < bus.z + 8.6);
+  assert.equal(p.speed, 0);
+  for (let i = 0; i < 60; ++i) p.step(dt, { y: -1 });
+  assert.ok(p.speed < -2);
+  const q = new Driver(3, { ...city, actors: [p.vehicle] });
+  for (let i = 0; i < 3 * 60; ++i) q.step(dt, { y: 1 });
+  assert.ok(dist(p, q) > 4.6 && dist(p, q) < 5.25);
+  assert.equal(q.speed, 0);
+  bus.x += 4;
+  for (let i = 0; i < 3 * 60; ++i) p.step(dt, { y: 1 });
+  assert.ok(p.z < bus.z);
+});

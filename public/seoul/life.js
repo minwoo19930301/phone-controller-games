@@ -13,6 +13,7 @@ export async function cityLife(scene) {
  function traffic(pts,count,pace,offset){
   const path=new T.CatmullRomCurve3(pts.map(([x,z])=>new T.Vector3(x,.055,z)))
   const len=path.getLength()
+  const lane=[]
   for(let k=0;k<count;k++){
    const kind=k%7===0?'bus':(k%4===1?'taxi':'sedan')
    const o=models[kind].clone()
@@ -20,7 +21,12 @@ export async function cityLife(scene) {
    if(body&&kind==='sedan'){body.material=body.material.clone();body.material.color.set(colors[k%colors.length])}
    o.traverse(m=>{if(m.isMesh)m.castShadow=m.receiveShadow=true})
    scene.add(o)
-   cars.push({path,len,pace,t:(k/count+offset)%1,o,step:0,kind})
+   const radius=kind==='bus'?1.36:1.14,half=kind==='bus'?4.34:1.36
+   lane.push({path,len,pace,t:(k/count+offset)%1,o,step:0,kind,half,radius})
+  }
+  for(const [i,m] of lane.entries()){
+   m.ahead=lane[(i+1)%lane.length]
+   cars.push(m)
   }
  }
  traffic(south,15,11,.05);traffic(north,12,13,.046)
@@ -33,18 +39,26 @@ export async function cityLife(scene) {
   people.push({line,figure,k:i*.31})
  }
  const tmp=new T.Vector3(),forward=new T.Vector3()
- return function step(dt,elapsed,players){
+ const actors=[]
+ function step(dt,elapsed,players){
+  actors.length=0
+  const roadUsers=players.flatMap(p=>p.car?[p]:[p,p.vehicle])
   const active=(p,r)=>players.some(u=>dist(u,p)<r)
   for(const m of cars){
    const {path,pace,len,o,kind}=m
    path.getPointAt(m.t,tmp);path.getTangentAt(m.t,forward)
    o.visible=active(tmp,205)
    if(o.visible){
-    const pause=players.some(p=>{
+    const pause=roadUsers.some(p=>{
      const dx=p.x-tmp.x,dz=p.z-tmp.z,l=dx*forward.x+dz*forward.z
-     return l>-2 && l<(kind==='bus'?10:7) && Math.abs(dx*forward.z-dz*forward.x)<2.05
+     return l>-2 && l<(kind==='bus'?12:9) && Math.abs(dx*forward.z-dz*forward.x)<m.radius+1.18
     })
-    m.step+=(Number(!pause)-m.step)*Math.min(1,dt*5)
+    const distance=((m.ahead.t-m.t+1)%1)*len
+    const room=distance-(m.half+m.radius+m.ahead.half+m.ahead.radius+1)
+    const target=pause?0:clamp(room/7,0,1)
+    m.step+=(target-m.step)*Math.min(1,dt*6)
+    m.x=tmp.x;m.z=tmp.z;m.a=Math.atan2(forward.x,-forward.z);m.speed=pace*m.step
+    actors.push(m)
     o.position.copy(tmp);o.rotation.y=Math.atan2(-forward.x,-forward.z)
    }else m.step=1
    m.t=(m.t+dt*pace*m.step/len)%1
@@ -54,9 +68,12 @@ export async function cityLife(scene) {
    figure.root.position.set(a+(c-a)*p,.068,b+(d-b)*p)
    figure.root.visible=active(figure.root.position,136)
    if(figure.root.visible){
+    actors.push({x:figure.root.position.x,z:figure.root.position.z,a:0,radius:.48,half:0})
     figure.root.rotation.y=Math.atan2(c-a,d-b)+(t<1?0:Math.PI)
     figure.update(dt)
    }
   }
  }
+ step.actors=actors
+ return step
 }

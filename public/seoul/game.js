@@ -260,6 +260,8 @@ function camera(p,dt){
 function render(now){
  const dt=clamp((now-clock)*.001,0,.095);clock=now;elapsed+=dt
  const r=w.renderer,c=w.camera,n=users.length
+ city.actors=life.actors.concat(users.map(p=>p.vehicle))
+ for(const p of users)if(!p.car)city.actors.push({x:p.x,z:p.z,a:0,radius:.48,half:0})
  for(const p of users){
   if(playing){
    const inp=input(p,now),steps=Math.ceil(dt*90)
