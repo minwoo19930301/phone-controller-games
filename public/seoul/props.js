@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {makeRelic} from './relics.js'
 import {gear} from './shell.js'
 
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
@@ -25,7 +26,7 @@ function cases(scene){
  const batches=new Map()
  function batch(m,n){
   const mesh=new T.InstancedMesh(box,m,n)
-  mesh.frustumCulled=false
+  mesh.frustumCulled=false;mesh.count=0
   mesh.castShadow=m===wall;mesh.receiveShadow=m!==lit
   batches.set(m,mesh);scene.add(mesh)
  }
@@ -65,6 +66,324 @@ function cases(scene){
   }
  }
 }
+function aidShape(){
+ const plus=new T.Shape()
+ for(const [i,[x,y]] of [[-.25,1],[.25,1],[.25,.25],[1,.25],[1,-.25],[.25,-.25],[.25,-1],[-.25,-1],[-.25,-.25],[-1,-.25],[-1,.25],[-.25,.25]].entries()){
+  if(i)plus.lineTo(x,y);else plus.moveTo(x,y)
+ }
+ return plus
+}
+// Batch all transients across every player. One draw per shape per viewport,
+// with no new textures or scene objects made when a tag lands.
+function particles(scene) {
+ const batches=[]
+ function batch(geometry,max,style,fromCamera=false,glow=false){
+  const rgba=new T.InstancedBufferAttribute(new Float32Array(max*4),4).setUsage(T.DynamicDrawUsage)
+  geometry.setAttribute('tint',rgba)
+  const material=new T.ShaderMaterial({
+   transparent:true,depthWrite:false,toneMapped:false,side:style==='field'?T.DoubleSide:T.FrontSide,
+   blending:glow?T.AdditiveBlending:T.NormalBlending,
+   vertexShader:`
+    attribute vec4 tint;
+    varying vec4 hue;
+    varying vec2 p;
+    varying vec3 n;
+    void main(){
+     hue=tint;
+     p=uv*2.-1.;
+     mat4 m=modelViewMatrix*instanceMatrix;
+     vec4 q=${fromCamera?'m[3]+vec4(position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y),0.,0.)':'m*vec4(position,1.)'};
+     ${glow?'hue.a*=smoothstep(.23,1.5,-q.z);':''}
+     n=normalMatrix*mat3(instanceMatrix)*normal;
+     gl_Position=projectionMatrix*q;
+    }`,
+   fragmentShader:`
+    varying vec4 hue;
+    varying vec2 p;
+    varying vec3 n;
+    void main(){
+     vec4 v=hue;
+     ${({
+      glow:'float a=max(0.,1.-length(p)); v.a*=a*a*(a+.28);',
+      field:'float y=.5+p.y*.5; v.a*=pow(1.-y,2.)*(.48+.52*pow(.5+.5*cos(28.*p.y),6.));',
+      ice:'v.rgb*=.71+.29*abs(dot(normalize(n),normalize(vec3(-.55,.83,.36))));',
+      bubble:'float f=1.-abs(normalize(n).z); v.a*=(.08+.7*f*f+.22*smoothstep(.87,1.,cos(p.y*48.)));',
+      streak:'v.a*=1.-pow(abs(p.y),3.);',
+      halo:'v.a*=1.-smoothstep(.4,1.,abs(p.y));'
+     })[style]||''}
+     gl_FragColor=v;
+     #include <colorspace_fragment>
+    }`
+  })
+  const mesh=new T.InstancedMesh(geometry,material,max)
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  mesh.frustumCulled=false;mesh.count=0;mesh.renderOrder=glow?4:3
+  scene.add(mesh)
+  batches.push([mesh,rgba])
+  return (m,col,a=1)=>{
+   const j=mesh.count
+   if(a<=0||j>=max)return
+   rgba.setXYZW(j,col.r,col.g,col.b,a)
+   mesh.setMatrixAt(j,m);mesh.count++
+  }
+ }
+ const shine=batch(new T.PlaneGeometry(),880,'glow',true,true)
+ const ray=batch(new T.CylinderGeometry(1,1,1,5,1,true),860,'streak')
+ const crystal=batch(new T.OctahedronGeometry(),1152,'ice')
+ const ring=batch(new T.TorusGeometry(1,.034,3,32),260,'halo')
+ const field=batch(new T.CylinderGeometry(.39,.21,1,18,1,true),72,'field')
+ const shell=batch(new T.SphereGeometry(1,16,12),32,'bubble')
+ const cross=batch(new T.ShapeGeometry(aidShape()),140,'flat',true)
+ const up=vec(0,1,0),front=vec(0,0,1),delta=vec(0,0,0)
+ function beam(ax,ay,az,bx,by,bz,width,col,opacity){
+  delta.set(bx-ax,by-ay,bz-az)
+  const len=delta.length()
+  if(len<.002)return
+  unit.position.set((ax+bx)/2,(ay+by)/2,(az+bz)/2)
+  unit.quaternion.setFromUnitVectors(up,delta.multiplyScalar(1/len))
+  unit.scale.set(width,len,width);unit.updateMatrix()
+  ray(unit.matrix,col,opacity)
+ }
+ function hoop(x,y,z,r,col,opacity,axis=up){
+  unit.position.set(x,y,z);unit.scale.setScalar(r)
+  unit.quaternion.setFromUnitVectors(front,axis);unit.updateMatrix()
+  ring(unit.matrix,col,opacity)
+ }
+ function shard(x,y,z,r,h,a,col,opacity){
+  unit.position.set(x,y,z);unit.scale.set(r,h,r)
+  unit.rotation.set(Math.cos(a)*.35,a,Math.sin(a)*.4)
+  unit.updateMatrix()
+  crystal(unit.matrix,col,opacity)
+ }
+ function glow(x,y,z,r,col,opacity){
+  shine(matrix(x,y,z,r,r,1),col,opacity)
+ }
+ function finish(){
+  for(const [mesh,rgba] of batches){
+   mesh.visible=mesh.count>0
+   if(!mesh.visible)continue
+   for(const attr of [mesh.instanceMatrix,rgba]){
+    attr.clearUpdateRanges()
+    attr.addUpdateRange(0,mesh.count*attr.itemSize)
+    attr.needsUpdate=true
+   }
+  }
+ }
+ function begin(){for(const [m] of batches)m.count=0}
+ return {begin,finish,beam,hoop,shard,glow,shell,cross,field}
+}
+const {sin,cos,PI}=Math
+const TAU=PI*2
+const white=new T.Color(0xfffdf2),gold=new T.Color(0xffdc53),ember=new T.Color(0xff4015)
+const lilac=new T.Color(0x924cff),aqua=new T.Color(0x0dceff),snow=new T.Color(0xd6fbff)
+const colors=Object.fromEntries(Object.entries(gear).map(([type,meta])=>[type,new T.Color(meta[1])]))
+const duration={spark:.35,prism:.37,pulse:.5,frost:.65,down:.81,heal:1,shield:.84,guard:.37,car:.43,take:.47}
+const frac=x=>x-Math.floor(x)
+function animate(scene){
+ const fx=particles(scene)
+ const {beam,hoop,shard,glow}=fx
+ const events=new Map(),protection=new Map()
+ let round
+ const forward=vec(0,0,0)
+ function arc(e,t,col){
+  const {ox:x,oy:y,oz:z,tx,tz,id}=e
+  const vx=tx-x,vy=1.08-y,vz=tz-z
+  forward.set(vx,vy,vz)
+  const len=forward.length()
+  if(len<.01)return
+  forward.multiplyScalar(1/len)
+  const nx=forward.z,nz=-forward.x,fade=1-t
+  const q=Math.min(1,t*4.9),hx=x+q*vx,hy=y+q*vy,hz=z+q*vz
+  glow(x,y,z,.82+fade*.4,col,Math.pow(fade,4))
+  if(e.type==='spark'){
+   // An advancing crest, with cooler curled wisps up top and a bright core.
+   const back=Math.max(0,(t-.4)*1.45)
+   const count=e.first?25:10
+   for(let i=0;i<count;i++){
+    const j=i/count,k=q-(q-back)*j,a=TAU*frac(i*.618+id*.43)+3*t
+    const width=(.075+.47*k)*(.6+.4*sin(2*i))*(.75+.25*fade)
+    const r=width*(.55+.75*frac(i*.739+id*.387))
+    const px=x+vx*k+nx*cos(a)*width,pz=z+vz*k+nz*cos(a)*width
+    const py=y+vy*k+sin(a)*width+t*t*(.3+k*.78)+.13*cos(t*5+i*.32)
+    const warm=i%3===0?gold:ember
+    glow(px,py,pz,1+r*2.2,warm,fade*(i%3 ? .52 : .33))
+    const tail=Math.min(.23,len*.042)
+    beam(px-nx*.04,py,pz,px+forward.x*tail,py+r*.85,pz+forward.z*tail,.24*r+.019,warm,Math.sqrt(fade))
+    shard(px,py,pz,r*.55,r*.76,a,i%5===2?gold:col,fade)
+    if(i%3===0)shard(px+nx*width,py+.44+sin(a)*.35,pz+nz*width,.034,.091,a,gold,fade)
+   }
+  }else if(e.type==='prism'){
+   // Twin violet contours spiral around a short-lived axial flash.
+   const onset=Math.min(1,t*12),a=x+onset*vx,b=y+onset*vy,c=z+onset*vz
+   beam(x,y,z,a,b,c,.042,white,fade*fade)
+   beam(x,y,z,a,b,c,.079,lilac,.58*fade)
+   for(let side=0;side<2;side++){
+    let ax=x,ay=y,az=z
+    for(let i=1;i<=16;i++){
+     const k=i/16,j=side*PI+k*TAU*1.8-t*5,width=(.06+.16*sin(PI*k))*fade
+     const bx=x+k*(a-x)+cos(j)*nx*width,by=y+k*(b-y)+sin(j)*width,bz=z+k*(c-z)+cos(j)*nz*width
+     beam(ax,ay,az,bx,by,bz,.026,col,fade)
+     if(i%2===1)glow(bx,by,bz,.7,lilac,fade*.55)
+     ax=bx;ay=by;az=bz
+    }
+   }
+   for(let i=0;i<4;i++){
+    const k=frac(.22*i+t)
+    hoop(x+k*vx,y+k*vy,z+k*vz,.12+.38*Math.sin(k*PI),col,fade,forward)
+   }
+  }else if(e.type==='pulse'){
+   const f=Math.min(1,t*3.65),a=x+vx*f,b=y+vy*f,c=z+vz*f
+   const size=.27*fade
+   shard(a,b,c,size,size*1.36,9*t,snow,fade)
+   glow(a,b,c,1.9,aqua,fade)
+   for(let i=0;i<9;i++){
+    const k=f-i*.095
+    if(k<=0)break
+    const radius=(.14+.5*Math.sin(PI*k))*(1-i*.061)
+    hoop(x+k*vx,y+k*vy,z+k*vz,radius,i%2?col:snow,fade*(1-i*.09),forward)
+    glow(x+k*vx,y+k*vy,z+k*vz,.98,col,fade*.46)
+   }
+   hoop(tx,.15,tz,.25+t*2.4,col,fade)
+  }else{
+   // Frozen constellations spread out on the ground at the avatar's feet.
+   if(e.first){
+    for(let i=0;i<2;i++)hoop(e.x,.16+.21*i,e.z,.6+Math.sqrt(t)*(4+i*2),i?col:snow,fade)
+    for(let i=0;i<18;i++){
+     const a=i*TAU/18+id,r=(1+2.7*Math.sqrt(t))*(i%2 ? .86 : 1)
+     const h=(i%2 ? .34 : .81)*sin(t*PI)
+     const u=e.x+cos(a)*r,v=e.z+sin(a)*r
+     shard(u,.18+h*.5,v,.137*fade,h,a,i%2?snow:col,fade)
+     glow(u,.35,v,1.13,col,.82*fade)
+    }
+   }
+   for(let i=0;i<14;i++){
+    const k=(i+.5)/14,a=i*2.39+t*3
+    const h=.163*fade,u=x+vx*k+cos(a)*nx*.23,v=z+vz*k+cos(a)*nz*.23
+    shard(u,.25+.82*(1-k)+sin(a)*.18,v,h*.47,h,a,snow,fade)
+    if(i%2===0)glow(u,.7,v,.78,col,fade*.45)
+   }
+  }
+  if(e.target){
+   // Bright spokes mark a confirmed tag. Misses only get the travelling trail.
+   const hit=1-Math.pow(fade,3)
+   glow(tx,1.2,tz,1.6+hit,col,fade)
+   hoop(tx,1.14,tz,.14+hit*.69,white,fade,forward)
+   for(let j=0;j<11;j++){
+    const a=j*2.4+id,r=.2+hit*(.54+frac(j*.571)*.44)
+    const u=cos(a),v=sin(a),w=sin(a*1.73)
+    beam(tx+u*r*.52,1.13+w*r*.52,tz+v*r*.52,tx+u*r,1.13+w*r,tz+v*r,.032,j%3?col:white,fade)
+   }
+  }
+ }
+ function special(e,t,p){
+  const {type,id}=e
+  const x=p?.x??e.x,z=p?.z??e.z,fade=1-t,col=colors[type]||gold
+  if(type==='heal'){
+   glow(x,1,z,2.6,col,.77*fade)
+   for(let i=0;i<9;i++){
+    const q=frac(t+i/9),a=q*TAU+i*2.1
+    const size=(.08+.056*sin(i*2.3))*sin(q*PI)
+    fx.cross(matrix(x+cos(a)*.59,.22+1.84*q,z+sin(a)*.59,size,size,1),col,Math.sqrt(fade))
+   }
+   hoop(x,.23+t*1.68,z,.62,col,fade)
+  }else if(type==='guard'){
+   // Only pulse the shield when the simulation confirms absorption.
+   const r=.83+.23*t
+   fx.shell(matrix(x,1,z,r,1.11*r,r),aqua,fade)
+   hoop(x,1+.52*t,z,r,snow,fade)
+   if(e.broken){
+    for(let i=0;i<13;i++){
+     const a=i*2.39,radius=r+t*.57
+     shard(x+cos(a)*radius,1+.79*sin(a*1.41)-t*t*.43,z+sin(a)*radius,.053*fade,.145*fade,a,aqua,fade)
+    }
+   }
+  }else if(type==='shield'){
+   const r=.91+.27*sin(PI*t)
+   fx.shell(matrix(x,1,z,r,1.08*r,r),col,fade)
+   hoop(x,.14+1.85*t,z,Math.sin(t*PI)*r,snow,Math.sqrt(fade))
+  }else if(type==='down'){
+   for(let i=0;i<29;i++){
+    const a=i*2.39+id,r=t*(.5+.75*frac(i*.471)),h=frac(i*.381)*1.84+t*1.13
+    shard(x+cos(a)*r,h,z+sin(a)*r,.074*fade,.113*fade,a,i%3?aqua:white,fade)
+   }
+   hoop(x,.16,z,.34+t*1.11,aqua,fade)
+   glow(x,1,z,1.6,aqua,fade)
+  }else if(type==='take'){
+   for(let i=0;i<9;i++){
+    const a=i*TAU/9+t*4,r=.48*fade
+    const u=e.tx*fade+x*t+cos(a)*r,v=e.tz*fade+z*t+sin(a)*r,h=.45+1.03*t+.12*sin(a*2)
+    shard(u,h,v,.045,.087,a,gold,fade)
+    glow(u,h,v,.44,white,fade*.5)
+   }
+  }else if(type==='car')hoop(x,.142,z,1+1.7*t,white,fade)
+ }
+ function reset(){
+  events.clear();protection.clear()
+  fx.begin();fx.finish()
+ }
+ function step(packet,elapsed,origins,drops){
+  if(round!==packet.round){reset();round=packet.round}
+  const age=elapsed??packet.time
+  for(const p of packet.players){
+   if(protection.get(p.slot)>p.shield){
+    events.set(-p.slot,{slot:p.slot,type:'guard',time:packet.time,start:age,broken:p.shield===0,x:p.x,z:p.z})
+   }
+   protection.set(p.slot,p.shield)
+  }
+  const first=new Set()
+  for(const e of packet.effects){
+   if(!Object.hasOwn(duration,e.type)||events.has(e.id))continue
+   const origin=origins?.get(e.slot)
+   const valid=origin&&Math.hypot(origin.x-e.x,origin.z-e.z)<3
+   const token=e.slot+'-'+e.time
+   events.set(e.id,{...e,start:age-Math.min(.19,Math.max(0,packet.time-e.time)),first:!first.has(token),
+    ox:valid?origin.x:e.x,oy:valid?origin.y:1.2,oz:valid?origin.z:e.z})
+   first.add(token)
+  }
+  fx.begin()
+  for(const [id,e] of events){
+   // Local time fills the gaps between packets. Resuming a backgrounded
+   // tab must also retire trails which have already ended on the server.
+   const t=Math.max(0,age-e.start,packet.time-e.time)/duration[e.type]
+   if(t>=1){
+    // Retain expired IDs while old network frames can still contain them.
+    if(packet.time-e.time>.42)events.delete(id)
+    continue
+   }
+   if(e.type==='spark'||e.type==='prism'||e.type==='pulse'||e.type==='frost')arc(e,t,colors[e.type])
+   else special(e,t,packet.players.find(p=>p.slot===(e.type==='down'?e.target:e.slot)))
+  }
+  for(const {x,z,type,id} of drops.values()){
+   const col=colors[type],q=frac(age*.84+id*.43)
+   fx.field(matrix(x,.97,z,1,.98,1),col,.45)
+   hoop(x,.48,z,.238,col,.91)
+   hoop(x,.105,z,.513+q*.31,col,.86*(1-q))
+   glow(x,.65,z,1.23,col,.39)
+  }
+  fx.finish()
+ }
+ return {step,reset}
+}
+function miniature(type){
+ const preview=new T.Group()
+ if(type==='heal'||type==='shield'){
+  const shape=type==='heal'?aidShape():new T.Shape()
+  if(type==='shield'){
+   shape.moveTo(0,1);shape.lineTo(.84,.68);shape.lineTo(.78,-.09)
+   shape.quadraticCurveTo(.74,-.61,0,-1)
+   shape.quadraticCurveTo(-.74,-.61,-.78,-.09);shape.lineTo(-.84,.68)
+  }
+  const geo=new T.ExtrudeGeometry(shape,{depth:.21,bevelSize:.09,bevelThickness:.12,bevelSegments:2})
+  geo.center()
+  const mat=new T.MeshStandardMaterial({color:colors[type],emissive:colors[type],emissiveIntensity:.48,roughness:.21,metalness:.42})
+  preview.add(new T.Mesh(geo,mat));preview.scale.setScalar(.224)
+ }else{
+  const {root}=makeRelic(type,{static:true})
+  root.position.sub(new T.Box3().setFromObject(root).getCenter(vec(0,0,0)))
+  preview.add(root);preview.scale.setScalar(.81)
+ }
+ return preview
+}
 export function props(scene){
  const load=cases(scene),drops=new Map()
  const icons={}
@@ -81,71 +400,51 @@ export function props(scene){
   }`
  }))
  edge.visible=false;scene.add(edge)
- // Short-lived glowing trail instances for the four arcade abilities.
- const tube=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,6),new T.MeshBasicMaterial({transparent:true,opacity:.88,depthWrite:false,toneMapped:false}),192)
- const burst=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),tube.material,512)
- const wave=new T.InstancedMesh(new T.TorusGeometry(1,.018,5,44).rotateX(Math.PI/2),tube.material,64)
- const fx=[tube,burst,wave]
- for(const m of fx){m.count=0;m.frustumCulled=false;scene.add(m)}
- function mark(o,color,matrix){
-  if(o.count>=o.instanceMatrix.count)return
-  o.setMatrixAt(o.count,matrix)
-  o.setColorAt(o.count++,new T.Color(color))
- }
- const up=vec(0,1,0)
- function update(packet){
-  const {zone,time}=packet
+ const visual=animate(scene),models=new Map()
+ function update(packet,elapsed,origins){
+  const {zone}=packet
   edge.visible=zone.r<350;edge.scale.set(zone.r,35,zone.r);edge.position.set(zone.x,17.5,zone.z)
-  for(const mesh of fx)mesh.count=0
-  for(const e of packet.effects){
-   const {x,z,tx,tz,type}=e,t=Math.max(0,Math.min(1,(time-e.time)*2.5))
-   const col=gear[type]?.[1]||'#e8fe7d',s=(1-t)*.058
-   const tagged=gear[type]&&type!=='heal'&&type!=='shield'
-   if(tagged){
-    const from=vec(x,1.26,z),to=vec(tx,1.12,tz)
-    const v=to.clone().sub(from),length=v.length()
-    if(length>0){
-     unit.position.lerpVectors(from,to,.5);unit.scale.set(s*.63,length,s*.63)
-     unit.quaternion.setFromUnitVectors(up,v.normalize());unit.updateMatrix()
-     mark(tube,col,unit.matrix)
-    }
-   }
-   const count=type==='spark'?20:9
-   for(let j=0;j<count;j++){
-    const a=j*2.4+e.id,u=(j/count+t*1.4)%1
-    const start=type==='spark'?u:1
-    const width=type==='spark'?u*.65:.74*t
-    const d=type==='spark'?(.045+.22*u)*(1-t):s*2
-    mark(burst,j%4?col:0xffffff,matrix(x+(tx-x)*start+Math.cos(a)*width,1.15+Math.sin(a*3)*width+t*.8,z+(tz-z)*start+Math.sin(a)*width,d,d,d))
-   }
-   if(type==='frost'||!tagged||type==='pulse'){
-    const r=.54+t*(type==='frost'?12:1.7)
-    mark(wave,col,matrix(x,.2+t*.45,z,r,3,r))
-   }
-  }
-  for(const m of fx)if(m.count){m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
+  visual.step(packet,elapsed,origins,drops)
  }
  function setMap(data){
   load(data.cover,data.loot)
-  const left=new Set(data.loot.map(i=>i.id))
-  for(const [id,m] of drops)if(!left.has(id)){scene.remove(m);drops.delete(id)}
+  const left=new Map(data.loot.map(i=>[i.id,i.type]))
+  for(const [id,item] of drops){
+   if(left.get(id)===item.type)continue
+   scene.remove(item.marker,item.preview);drops.delete(id)
+  }
   for(const {id,x,z,type} of data.loot){
-   let m=drops.get(id)
-   if(!m){m=new T.Sprite(icons[type]);scene.add(m);drops.set(id,m)}
-   m.material=icons[type];m.position.set(x,1.17,z)
+   let item=drops.get(id)
+   if(!item){
+    if(!models.has(type))models.set(type,miniature(type))
+    const marker=new T.Sprite(icons[type]),preview=models.get(type).clone()
+    marker.renderOrder=5
+    item={id,x,z,type,marker,preview}
+    scene.add(marker,preview);drops.set(id,item)
+   }
+   item.x=x;item.z=z
   }
  }
  function follow(x,z,t,overview=false){
-  for(const [id,m] of drops){
-   const d=Math.hypot(x-m.position.x,z-m.position.z)
-   m.visible=d<72&&!overview
-   m.scale.setScalar(Math.max(.54,.031*d))
-   m.position.y=1.12+Math.sin(t*2+id)*.074
+  // Re-evaluate for each split-screen camera. Distant drops use a single glyph.
+  for(const item of drops.values()){
+   const {marker,preview,id}=item,d=Math.hypot(x-item.x,z-item.z)
+   preview.visible=d<22&&!overview
+   marker.visible=d<72&&!overview
+   if(!marker.visible)continue
+   const bob=sin(t*2.35+id)*.068
+   marker.position.set(item.x,1.72+bob,item.z)
+   marker.scale.setScalar(Math.max(.47,.029*d))
+   if(preview.visible){
+    preview.position.set(item.x,1.02+bob,item.z)
+    const support=item.type==='shield'||item.type==='heal'
+    const yaw=support?Math.atan2(x-item.x,z-item.z)+.52*sin(t*1.32+id):t*1.32+id
+    preview.rotation.set(.13*sin(t+id),yaw,.09*cos(t*1.2))
+   }
   }
  }
  function hide(){
-  setMap({cover:[],loot:[]});edge.visible=false
-  for(const m of fx)m.count=0
+  setMap({cover:[],loot:[]});edge.visible=false;visual.reset()
  }
  return {setMap,update,follow,hide}
 }

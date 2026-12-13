@@ -1,26 +1,29 @@
 import {$} from '/seoul/shell.js'
-import {clamp} from '/seoul/drive.mjs'
+import {viewport,localDelta} from '/seoul/viewport.js'
+import {thumb} from './motion.mjs'
+import {clamp,wrap} from '/seoul/drive.mjs'
 
-// Each gesture captures its own pointer. Steering, panning and activating a tag
+// Each gesture captures its own pointer. Steering, panning and activating a skill
 // are independent, even when a browser cancels one of the touches.
 export function controls({dispatch,view,actor,canPlay,select,mode,light}){
  const held=new Set()
- const stick={x:0,y:0}
- let fire=false,yaw=0,last=0,tilt=0,offset=0,focus=0
+ let stick=thumb(0,0)
+ let fire=false,yaw,last=0,tilt=0,offset=0,focus=0
  function push(urgent=false){
   if(!canPlay())return
   const p=actor()
   if(!p)return
   const key=k=>Number(held.has(k))
   const press=fire||held.has('Space')
-  const dt=clamp((performance.now()-last)*.001,.03,.08)
-  const turn=clamp(yaw/(2.7*dt),-1,1)
-  yaw-=turn*2.7*dt
+  const now=performance.now(),dt=clamp((now-last)*.001,0,.08)
+  const turn=key('ArrowRight')-key('ArrowLeft')
+  if(turn&&!p.car)yaw=wrap((yaw??p.a)+turn*2.7*dt)
   dispatch({type:'move',x:clamp(stick.x+key('KeyD')-key('KeyA'),-1,1),
    y:clamp(stick.y+key('KeyW')-key('KeyS')+key('ArrowUp')-key('ArrowDown'),-1,1),
-   run:!!(key('ShiftLeft')||key('ShiftRight')||Math.hypot(stick.x,stick.y)>.73),
-   turn:clamp(turn+key('ArrowRight')-key('ArrowLeft'),-1,1),fire:press&&!p.car,brake:press&&!!p.car},!urgent)
-  last=performance.now()
+   walk:stick.pace===1||held.has('KeyZ'),
+   run:stick.pace===3||held.has('ShiftLeft')||held.has('ShiftRight'),
+   yaw:p.car?undefined:yaw,fire:press&&!p.car,brake:press&&!!p.car},!urgent)
+  last=now
  }
  const pointers=new Map(),anchors=new Map()
  function bind(id,update,up){
@@ -32,34 +35,45 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light}){
    update(e,true)
   }
   el.onpointermove=e=>{if(pointers.get(el)===e.pointerId)update(e,false)}
-  el.onlostpointercapture=el.onpointercancel=e=>{
+  el.onpointerup=el.onlostpointercapture=el.onpointercancel=e=>{
    if(pointers.get(el)!==e.pointerId)return
    pointers.delete(el);anchors.delete(e.pointerId);up()
   }
  }
- function reset(){
-  pointers.clear();anchors.clear();held.clear();fire=false;stick.x=stick.y=0;yaw=tilt=offset=0
-  $('fire').classList.remove('pressed');$('knob').style.transform=''
-  push(true)
+ function showStick(radius=0){
+  $('knob').style.transform='translate('+stick.dx*radius+'px,'+(-stick.dy*radius)+'px)'
+  $('joystick').dataset.pace=stick.pace
+  $('gait').textContent=actor()?.car?'운전':['이동','걷기','조깅','전력 질주'][stick.pace]
  }
- bind('joystick',e=>{
-  const r=$('joystick').getBoundingClientRect(),radius=r.width*.38
-  const x=(e.clientX-r.left-r.width/2)/radius,y=(r.top+r.height/2-e.clientY)/radius,l=Math.max(1,Math.hypot(x,y))
-  stick.x=x/l;stick.y=y/l
-  $('knob').style.transform='translate('+stick.x*radius+'px,'+(-stick.y*radius)+'px)'
- },()=>{stick.x=stick.y=0;$('knob').style.transform='';push(true)})
+ function reset(){
+  pointers.clear();anchors.clear();held.clear();fire=false
+  stick=thumb(0,0);showStick()
+  $('fire').classList.remove('pressed')
+  push(true)
+  yaw=undefined;tilt=offset=0
+ }
+ bind('joystick',(e,begin)=>{
+  const r=$('joystick').getBoundingClientRect(),radius=r.width*.42
+  const [x,y]=localDelta(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)
+  const prev=stick.pace
+  stick=thumb(x/radius,-y/radius,prev,!!actor()?.car)
+  showStick(radius)
+  if(begin||prev!==stick.pace)push(true)
+ },()=>{stick=thumb(0,0);showStick();push(true)})
  const swipe=(e,begin)=>{
   if(!begin&&anchors.has(e.pointerId)){
-   const [dx,dy]=anchors.get(e.pointerId)
-   const sensitivity=4.4/Math.min(innerWidth,970),d=(e.clientX-dx)*sensitivity
-   if(actor()?.car){offset=clamp(offset-d,-3.12,3.12);focus=performance.now()}
-   else yaw=clamp(yaw-d,-.85,.85)
-   tilt=clamp(tilt+(e.clientY-dy)*sensitivity*.53,-.48,.42)
+   const [px,py]=anchors.get(e.pointerId)
+   const [dx,dy]=localDelta(e.clientX-px,e.clientY-py)
+   const delta=dx*4.4/Math.min(viewport.width,1120)
+   const p=actor()
+   if(p?.car){offset=wrap(offset+delta);focus=performance.now()}
+   else if(p)yaw=wrap((yaw??p.a)+delta)
+   tilt=clamp(tilt-dy*1.45/viewport.height,-.68,.56)
   }
   anchors.set(e.pointerId,[e.clientX,e.clientY])
  }
- bind('city',swipe,()=>{})
- bind('drag',swipe,()=>{})
+ bind('city',swipe,()=>push(true))
+ bind('drag',swipe,()=>push(true))
  bind('fire',(e,begin)=>{
   if(begin){fire=true;$('fire').classList.add('pressed');push(true)}
   swipe(e,begin)
@@ -90,6 +104,6 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light}){
  addEventListener('pagehide',reset)
  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()})
  $('controls').oncontextmenu=e=>e.preventDefault()
- setInterval(()=>{if(!document.hidden)push()},42)
- return {reset,get tilt(){return tilt},get offset(){return offset*clamp(2.2-(performance.now()-focus)/700,0,1)}}
+ setInterval(()=>{if(!document.hidden)push()},40)
+ return {reset,get heading(){return yaw},get tilt(){return tilt},get offset(){return offset*clamp(2.2-(performance.now()-focus)/700,0,1)}}
 }

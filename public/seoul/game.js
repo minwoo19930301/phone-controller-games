@@ -1,3 +1,4 @@
+import {viewport,syncViewport} from './viewport.js'
 import {mount,$,colors} from './shell.js'
 import {createView} from './view.js'
 import {layout,say,radar,update,scoreboard,name,toast} from './hud.js'
@@ -18,6 +19,14 @@ const actor=()=>latest?.players.find(p=>p.slot===focus)
 const interactive=()=>phone?!latest?.keyboard:!!latest?.keyboard
 const canPlay=()=>!!(ready&&joined&&latest?.phase==='playing'&&!latest.wait&&interactive()&&me()?.alive&&$('manual').hidden&&!$('confirm').open)
 const manager=()=>!phone||roster.seats[0]===seat
+function fitScreen(){
+ if(syncViewport(hasTouch&&(phone?!!seat:solo))){
+  inputs?.reset()
+  world?.resize(cells.length||1)
+  key=''
+ }
+}
+fitScreen()
 function notice(s){
  say($('notice'),s);$('notice').hidden=false
  clearTimeout(warningTimer);warningTimer=setTimeout(()=>$('notice').hidden=true,2400)
@@ -83,6 +92,7 @@ socket.on('room',async r=>{
 socket.on('assigned',p=>{
  if(p.game!=='seoul'){socket.disconnect();connection('다른 게임의 방이에요','광화문 중계 화면의 방 코드를 입력하세요.',true);return}
  misses=0;seat=p.slot;joined=true;$('connect').hidden=true
+ fitScreen()
  if(ready)dispatch({type:'loaded'})
  boot()
 })
@@ -121,7 +131,7 @@ socket.on('arena:roster',r=>{
  roster=r
  if(r.phase==='lobby'||(latest&&latest.round!==r.round)){
   latest=null;arena=null;pending=false
-  mode='lobby';camera=0;key=''
+  mode='lobby';camera=0;key='';solo=false;fitScreen()
   $('lobby').hidden=false;$('hud').hidden=$('end').hidden=$('home').hidden=true
   $('confirm').close();inputs.reset();document.body.classList.remove('touch')
  }
@@ -145,11 +155,12 @@ function cycle(){
  focus=list[(i+1)%list.length].slot;choiceAt=performance.now();key=''
 }
 function startFrame(s){
- solo=!phone&&s.keyboard
+ solo=!phone&&s.keyboard;fitScreen()
  const own=interactive()?me():null
  mode=own?'solo':phone?'follow':'director'
  focus=(own||s.players.find(p=>p.alive)||s.players[0]).slot
  choiceAt=performance.now();camera=0;key=''
+ $('hud').classList.remove('first')
  $('lobby').hidden=$('end').hidden=$('manual').hidden=true
  $('hud').hidden=false
  $('home').hidden=phone&&!(manager()&&s.players.length===1&&!s.keyboard)
@@ -163,7 +174,9 @@ function startFrame(s){
 socket.on('arena:state',s=>{
  if(!arena||arena.round!==s.round)return
  const first=!latest||s.round!==latest.round
+ const oldCar=me()?.car
  latest=s
+ if(!first&&oldCar!==me()?.car)inputs.reset()
  if(!ready)return
  if(first)startFrame(s)
  if(s.phase==='over'){
@@ -174,7 +187,7 @@ socket.on('arena:state',s=>{
  pending=true
 })
 function setLayout(){
- const k=[mode,innerWidth,innerHeight,focus,latest?.round].join('/')
+ const k=[mode,viewport.width,viewport.height,focus,latest?.round].join('/')
  if(key===k)return
  key=k;pending=true
  cells=layout(mode,focus,latest?.players||[])
@@ -195,18 +208,19 @@ function loop(now){
  if(latest){
   const watching=(phone||solo)&&(!interactive()||!me()?.alive)
   if(watching&&(!actor()?.alive||mode==='solo')){
-   mode='follow';camera=0
+   mode='follow';camera=0;$('hud').classList.remove('first')
    if(!actor()?.alive)cycle()
   }
   if(mode==='director'&&(!actor()?.alive||now-choiceAt>8500))cycle()
   if(mode==='follow'&&!actor()?.alive)cycle()
   setLayout()
   if(pending){
-   update(latest,actor(),arena,mode,{phone,playing:!!(interactive()&&me()?.alive),watching,hasTouch,drawMap,tagTone})
+   const current=actor(),heading=inputs.heading
+   update(latest,mode==='solo'&&!current.car&&Number.isFinite(heading)?{...current,a:heading}:current,arena,mode,{phone,playing:!!(interactive()&&me()?.alive),watching,hasTouch,drawMap,tagTone})
    pending=false
   }
  }else setLayout()
- if(latest?.phase!=='over'||afterMatch++<2)world.draw(latest,cells,mode,dt,camera,inputs.offset,inputs.tilt)
+ if(latest?.phase!=='over'||afterMatch++<2)world.draw(latest,cells,mode,dt,camera,inputs.offset,inputs.tilt,inputs.heading)
  requestAnimationFrame(loop)
 }
 const clampStep=dt=>Math.max(.001,Math.min(.1,dt))
@@ -228,7 +242,10 @@ function boot(){
  })().catch(e=>{console.error(e);socket.disconnect();$('retry').hidden=false;connection('경기장을 불러오지 못했습니다','WebGL 2 지원 브라우저로 새로고침해 주세요.')})
 }
 const light=()=>world?.light()
-const view=()=>{camera=(camera+1)%3}
+const view=()=>{
+ camera=(camera+1)%3
+ $('hud').classList.toggle('first',camera===1)
+}
 inputs=controls({dispatch,view,actor,canPlay,select:choose,mode:setMode,light})
 for(const n of ['director','grid','drone'])$(n).onclick=()=>setMode(n)
 $('cycle').onclick=cycle
@@ -243,11 +260,14 @@ $('close').onclick=()=>$('manual').hidden=true
 $('full').onclick=async()=>{
  try{
   if(document.fullscreenElement)await document.exitFullscreen()
-  else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen()
+  else if(document.documentElement.requestFullscreen){
+   await document.documentElement.requestFullscreen()
+   if(hasTouch)try{await screen.orientation?.lock?.('landscape')}catch{/* CSS fallback */}
+  }
   else notice('브라우저 메뉴에서 홈 화면에 추가하면 전체 화면으로 열 수 있어요.')
  }catch{notice('브라우저에서 전체 화면을 허용해 주세요.')}
 }
-addEventListener('resize',()=>{world?.resize(cells.length||1);key=''})
+addEventListener('resize',fitScreen)
 if(phone&&!/^[A-Z0-9]{4}$/.test(code))connection('광화문 배틀로얄','큰 화면의 방 코드를 입력하세요.',true)
 else socket.connect()
 if(!phone)boot()

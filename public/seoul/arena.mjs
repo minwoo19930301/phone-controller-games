@@ -108,7 +108,8 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     if(!p?.alive || p.bot || phase!=='playing' || !m)return
     // A quick tap can begin and end between two simulation ticks.
     if(m.fire&&!p.control.fire&&p.gear&&!p.car)p.tap=true
-    p.control={x:steering(m.x),y:steering(m.y),turn:steering(m.turn),run:!!m.run,fire:!!m.fire,brake:!!m.brake}
+    if(!p.car&&Number.isFinite(m.yaw))p.a=wrap(m.yaw)
+    p.control={walk:!!m.walk,x:steering(m.x),y:steering(m.y),turn:steering(m.turn),run:!!m.run,fire:!!m.fire,brake:!!m.brake}
     p.inputAt=time
   }
   function clear(from,to) {
@@ -258,7 +259,8 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
       return
     }
     p.a=wrap(p.a+dt*(m.turn||0)*2.7)
-    const rate=(m.run?8.5:5.25)*(time<p.slowUntil ? .48 : 1)
+    const target=(m.walk?1.7:m.run?6.4:3.65)*(time<p.slowUntil ? .48 : 1)
+    const rate=min(target,p.speed+dt*24)
     const x=m.x||0,y=m.y||0,scale=rate*dt/max(1,hypot(x,y))
     const dx=(x*cos(p.a)+y*sin(p.a))*scale,dz=(x*sin(p.a)-y*cos(p.a))*scale
     const ox=p.x,oz=p.z

@@ -45,7 +45,7 @@ test('모든 참가자는 빈손으로 시작하고, 앞으로 이동하면 각�
   assert.ok(s.cars.every(c=>c.id>0&&!city.hit(c.x,c.z,1.04)))
   a.action(1,'take')
   assert.equal(get(a).gear,null)
-  for(let i=0;i<21;i++){
+  for(let i=0;i<32;i++){
     for(const slot of all)a.input(slot,{y:1})
     a.step(.05)
   }
@@ -173,4 +173,19 @@ test('인원 충원과 자기장 축소, 남은 한 명의 우승, 새 경기 �
   assert.equal(over.winner,over.players.find(p=>p.alive).slot)
   assert.deepEqual(over.players.map(p=>p.rank).sort((x,y)=>x-y),all)
   assert.deepEqual(make([1,4]).snapshot(),s)
+})
+
+test('빈 화면 시점 변경은 이동과 독립이고 걷기, 조깅, 질주 속도는 방향에 무관하다',()=>{
+  const a=make([1]),before=get(a)
+  advance(a,1,{yaw:Math.PI*4+.6},3)
+  assert.equal(get(a).a,.6)
+  assert.equal(dist(get(a),before),0)
+  advance(a,1,{yaw:NaN},2)
+  assert.equal(get(a).a,.6)
+  for(const [m,speed] of [[{walk:true},1.7],[{},3.65],[{run:true},6.4]]){
+    advance(a,1,{...m,x:1,y:1},7)
+    assert.equal(get(a).speed,speed)
+  }
+  a.step(.04)
+  assert.equal(get(a).speed,0)
 })

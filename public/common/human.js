@@ -2815,6 +2815,8 @@ function upperFor(name, P, t, o, rig) {
 function motionParams(name, t, o, rig) {
   const k = rig.S.k;
   let P = { hip: 0, sh: 0, tilt: 3, side: 0, ptilt: 6, pside: 0, hx: 0, hy: -0.012 * k, hz: -0.01 * k, clavL: [0, -6], clavR: [0, -6], hands: { L: 'relaxed', R: 'relaxed' } };
+  // 게임별 보행은 같은 자세를 IK가 여러 번 풀어도 시간이 진행되지 않도록 샘플링만 합니다.
+  if (typeof o.samplePose === 'function') return o.samplePose(P, rig, t);
   const moveSpeed = name === 'walk' ? o.speed ?? 1.3 : name === 'run' ? o.speed ?? 3.5 : name === 'lurch' ? o.speed ?? 0.5 : o.speed || 0;
   const sitting = name === 'sit';
   if (sitting) {

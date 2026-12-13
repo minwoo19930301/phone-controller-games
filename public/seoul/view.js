@@ -2,9 +2,14 @@ import * as T from 'three'
 import {makeHuman} from '/common/cast.js'
 import {init} from './world.js'
 import {cityLife} from './life.js'
-import {district,dist,clamp,wrap} from './drive.mjs'
+import {district,dist,clamp} from './drive.mjs'
 import {props} from './props.js'
-import {colors,gear,$} from './shell.js'
+import {smooth} from './render-motion.mjs'
+import {viewport} from './viewport.js'
+import {loadRelics} from './relics.js'
+import {createGrip,createFirstPerson} from './grip.js'
+import {createStride} from './stride.js'
+import {colors,$} from './shell.js'
 
 const lobby={
  players:[[21.13,88.55,3.0],[19.8,87.45,2.94],[21.97,87.12,3.47]].map(([x,z,a],i)=>({slot:i+1,x,z,a,face:a,speed:0,alive:true})),
@@ -28,60 +33,25 @@ function runner(w,n){
  human.root.traverse(m=>{if(m.isMesh)m.castShadow=true})
  const root=new T.Group(),flag=badge(n,color),shade=w.contact(1.4,1.22)
  root.add(human.root,shade,flag);w.scene.add(root)
- const orb=new T.Group(),core=new T.Mesh(new T.OctahedronGeometry(.115),new T.MeshBasicMaterial({toneMapped:false}))
- const loop=new T.Mesh(new T.TorusGeometry(.185,.016,6,26),core.material)
- const glyphs={}
- for(const type of ['spark','pulse','prism','frost']){
-  const node=glyphs[type]=new T.Group()
-  const rays={spark:5,pulse:3,prism:2,frost:8}[type]
-  for(let j=0;j<rays;j++){
-   const a=type==='prism'?(j-.5)*2.45:type==='spark'?(j-2)*.28:j/rays*2*Math.PI
-   const ray=new T.Mesh(type==='pulse'?loop.geometry:core.geometry,core.material)
-   if(type==='pulse')ray.rotation.set(j*1.047,0,0)
-   else{
-    ray.scale.set(.27,type==='prism'?1.37:.6+.17*Math.cos(j),.27)
-    ray.rotation.z=-a
-    ray.position.set(.155*Math.sin(a),.155*Math.cos(a),0)
-   }
-   node.add(ray)
-  }
-  orb.add(node)
- }
- orb.add(core,loop);root.add(orb)
+ const stride=createStride(human),hold=createGrip(human)
  const guard=new T.Mesh(new T.TorusGeometry(.53,.014,5,48),new T.MeshBasicMaterial({color:0x53ceff}))
  guard.rotation.x=-Math.PI/2;guard.position.y=.16;root.add(guard)
  shade.position.y=.017;shade.material.opacity=.52
- function update(p,dt,t){
-  root.position.set(p.x,.068,p.z)
-  human.root.rotation.y=Math.PI-p.face
-  const pose=p.speed>6?'run':p.speed>.19?'walk':'idle'
-  if(pose!==human.motion)human.pose(pose,0)
-  human.update(dt)
-  orb.visible=!!p.gear&&!p.car
-  if(orb.visible){
-   const a=p.a
-   orb.position.set(.46*Math.cos(a)+.38*Math.sin(a),1.13+.042*Math.cos(t*4),.46*Math.sin(a)-.38*Math.cos(a))
-   for(const [k,node] of Object.entries(glyphs))node.visible=p.gear===k
-   loop.visible=p.gear==='frost'||p.gear==='prism'
-   core.rotation.set(t*2,t*1.4,t*.36)
-   orb.rotation.set(0,-p.a+.21*Math.cos(t),p.gear==='frost'?t:0)
-   core.material.color.set(gear[p.gear][1])
-  }
+ function update(p,dt,t,data,cut){
+  const plaza=p.z>114&&p.z<604&&p.x> -29&&p.x<Math.min(11+.027*p.z,59.7-.068*p.z)
+  root.position.set(p.x,plaza?.034:.018,p.z)
+  human.root.rotation.y=Math.PI-p.a
+  const tip=hold(p,dt,t,data,cut)
+  stride(p,dt,{cut})
   guard.visible=p.shield>0&&!p.car
   human.root.visible=shade.visible=!p.car
+  return tip
  }
  return {root,human,flag,update}
 }
-function smooth(previous,raw,dt,cut){
- if(!previous||cut||dist(previous,raw)>6)return {...raw}
- const a=1-Math.exp(-dt*17)
- const out={...raw}
- for(const k of ['x','z'])out[k]=previous[k]+(raw[k]-previous[k])*a
- for(const k of ['a','face'])if(k in out)out[k]=previous[k]+wrap(raw[k]-previous[k])*a
- return out
-}
 export async function createView(progress){
- const w=await init($('city'),progress)
+ const [w]=await Promise.all([init($('city'),progress),loadRelics()])
+ const origins=new Map(),hands=createFirstPerson()
  const {renderer:r,camera:c,scene}=w
  const life=await cityLife(scene),world=district(w.plan),objects=props(scene)
  const drivers=[],vehicles=[],people=new Map(),cars=new Map()
@@ -99,9 +69,9 @@ export async function createView(progress){
  }
  changeLight(0,false)
  function resize(count=1){
-  const dpr=Math.min(mobile?1.3:1.65,devicePixelRatio,Math.sqrt((mobile?910000:count>=5?1570000:2220000)/innerWidth/innerHeight))
+  const dpr=Math.min(mobile?1.3:1.65,devicePixelRatio,Math.sqrt((mobile?910000:count>=5?1570000:2220000)/viewport.width/viewport.height))
   if(ratio!==dpr){ratio=dpr;r.setPixelRatio(dpr)}
-  r.setSize(innerWidth,innerHeight,false);rows=count
+  r.setSize(viewport.width,viewport.height,false);rows=count
  }
  function position(p,kind,view,offset,pitch){
   const tiny=c.aspect<1,car=p?.car
@@ -121,9 +91,11 @@ export async function createView(progress){
   }else{
    const close=view===1,wide=view===2
    const yaw=p.a+(car?offset:0),sn=Math.sin(yaw),cs=Math.cos(yaw)
-   const range=car?(close?2.48:wide?11:7.4):(close?.12:wide?6:3.48)
-   const y=car?(close?1.45:wide?5.8:2.85):(close?1.6:wide?3.5:1.98)
-   const shift=car||close?0:.54
+   const angle=pitch-(car?.114:close?.024:wide?.255:.14)
+   const orbit=wide?6.65:4.19
+   const range=car?(close?2.48:wide?11:7.4):(close?.12:orbit*Math.cos(angle))
+   const y=car?(close?1.45:wide?5.8:2.85):(close?1.6:Math.max(.28,1.34-orbit*Math.sin(angle)))
+   const shift=car||close?0:.71
    const back=car&&close?-range:range
    const dx=-back*sn+shift*cs,dz=back*cs+shift*sn
    let slide=1
@@ -136,15 +108,16 @@ export async function createView(progress){
     }
    }
    c.position.set(p.x+dx*slide,y,p.z+dz*slide)
-   const lean=car?.114:close?.024:wide?.205:.094
-   c.lookAt(c.position.x+12*sn,c.position.y+12*(pitch-lean),c.position.z-12*cs)
+   const lean=Math.tan(angle)
+   c.lookAt(c.position.x+12*sn,c.position.y+12*lean,c.position.z-12*cs)
    c.fov=(close?69:car?56:54)+(tiny?13:0)+(car?Math.min(11,Math.abs(p.speed)*.34):0)
   }
   c.updateProjectionMatrix()
  }
  let cover=[]
  function setMap(data){cover=data.cover;objects.setMap(data)}
- function draw(packet,cells,mode,dt,view,pan,tilt){
+ function draw(packet,cells,mode,dt,view,pan,tilt,heading){
+  origins.clear()
   const data=packet||lobby,cut=lastRound!==data.round
   const multiple=cells.length>1
   if(!packet&&active){objects.hide();cover=[]}
@@ -159,26 +132,33 @@ export async function createView(progress){
   for(const raw of data.players){
    const id=raw.slot
    const a=drivers[id]??=runner(w,id)
-   const p=smooth(people.get(id),raw,dt,cut)
+   const p=smooth(people.get(id),raw,dt,cut,data.time)
+   if(mode==='solo'&&id===cells[0]?.slot&&!p.car&&Number.isFinite(heading))p.a=heading
    people.set(id,p)
-   if(p.alive&&near(p,142))a.update(p,dt,elapsed)
+   if(p.alive&&near(p,142)){
+    const tip=a.update(p,dt,elapsed,data,cut)
+    if(tip)origins.set(id,tip)
+   }
   }
   for(const raw of data.cars){
-   const i=raw.id,v=vehicles[i]??=w.makeCar(i),p=smooth(cars.get(i),raw,dt,cut)
+   const i=raw.id,v=vehicles[i]??=w.makeCar(i),p=smooth(cars.get(i),raw,dt,cut,data.time)
    cars.set(i,p);v.update(p,dt)
   }
-  if(packet)objects.update(packet)
   w.plaza(elapsed);life(dt,elapsed,focus.length?focus:lobby.players)
   const first=people.get(cells[0]?.slot)||lobby.players[0]
   w.sky.follow(first.x,first.z)
   r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=mode!=='drone'
-  r.setScissorTest(false);r.setViewport(0,0,innerWidth,innerHeight);r.clear()
+  r.setScissorTest(false);r.setViewport(0,0,viewport.width,viewport.height);r.clear()
   r.setScissorTest(multiple)
+  let updated=false
   for(const {x,y,width,height,slot} of cells){
    const eye=people.get(slot)||first,overhead=mode==='drone'
    c.aspect=width/height
    position(overhead?data:eye,mode,multiple?0:view,pan,tilt)
-   r.setScissor(x,innerHeight-y-height,width,height);r.setViewport(x,innerHeight-y-height,width,height)
+   const held=packet&&!multiple&&!overhead&&view===1&&eye.alive&&!eye.car&&eye.gear
+   if(held)origins.set(slot,hands.pose(eye,packet,elapsed,c))
+   if(packet&&!updated){objects.update(packet,elapsed,origins);updated=true}
+   r.setScissor(x,viewport.height-y-height,width,height);r.setViewport(x,viewport.height-y-height,width,height)
    for(const [model,range] of w.landmarks)model.visible=overhead||dist(eye,model.position)<(multiple?Math.min(198,range):range)
    for(const a of data.players){
     const p=people.get(a.slot),d=dist(eye,p),obj=drivers[a.slot]
@@ -197,6 +177,7 @@ export async function createView(progress){
    const haze=scene.fog.density
    if(overhead)scene.fog.density=.00031
    r.render(scene,c)
+   if(held)hands.draw(r)
    scene.fog.density=haze
   }
  }

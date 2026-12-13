@@ -111,9 +111,10 @@ function arenaRoom(room, io, onPhase) {
     if (!frame?.players.some(p => p.slot === slot && p.alive && !p.bot)) return;
     if (data.type === 'move') {
       const now = performance.now();
-      if (now - (inputs.get(slot)?.at ?? -Infinity) < 9 && data.fire) return;
-      inputs.set(slot,{at:now});
-      sim.input(slot, {x:axis(data.x), y:axis(data.y), turn:axis(data.turn), brake:!!data.brake, run:!!data.run, fire:!!data.fire});
+      const last = inputs.get(slot);
+      if (last && now - last.at < 9 && data.fire && last.fire) return;
+      inputs.set(slot,{at:now,fire:!!data.fire});
+      sim.input(slot, {x:axis(data.x), y:axis(data.y), turn:axis(data.turn), yaw:Number.isFinite(data.yaw)?data.yaw:undefined, walk:!!data.walk, brake:!!data.brake, run:!!data.run, fire:!!data.fire});
     } else if (actions.has(data.type)) {
       sim.action(slot,data.type);
     }

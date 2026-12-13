@@ -30,7 +30,7 @@ export function mount(phone){
   <article>
    <div class="kicker"><i></i> GWANGHWAMUN &nbsp; / &nbsp; SEOUL</div>
    <h1>광화문<br><em>배틀로얄</em></h1>
-   <p id="intro">맨손으로 시작해 장비를 모으고<br>좁아지는 광장에서 끝까지 살아남으세요.</p>
+   <p id="intro">${phone?'왼쪽 아래 스틱으로 이동하고<br>빈 곳을 쓸어 시점을 돌리세요.':'맨손으로 시작해 장비를 모으고<br>좁아지는 광장에서 끝까지 살아남으세요.'}</p>
    <div id="load">광장을 불러오고 있어요 <progress max="1" value=".01"></progress></div>
    <div id="joinLine" hidden><span id="count"></span><span id="wait"></span></div>
    <div id="runners"></div>
@@ -63,8 +63,8 @@ export function mount(phone){
   <div id="clock"></div><div id="warning"></div>
   <div id="controls" hidden>
    <div id="drag"></div>
-   <div id="joystick"><div id="knob"></div></div>
-   <button id="fire">${icon('fire')}<span>태그</span></button>
+   <div id="joystick" aria-label="이동 스틱"><span id="gait">이동</span><i></i><div id="knob"></div></div>
+   <button id="fire">${icon('fire')}<span>발동</span></button>
    <button id="take">${icon('grab')}<span>줍기</span></button>
    <button id="car">${icon('car')}<span>탑승</span></button>
    <button id="heal">${icon('heal')}<span>힐팩</span></button>
@@ -72,7 +72,7 @@ export function mount(phone){
   </div>
   <div id="watch" hidden><span></span><button id="cycle">다음 선수 ${icon('next')}</button></div>
   <footer id="ribbon" hidden></footer>
-  <div id="keys">WASD 이동　 드래그 시점　 Space 태그　 E 줍기　 H 힐팩　 F 승하차　 C 시점</div>
+  <div id="keys">WASD 이동　 Z 걷기　 Shift 질주　 드래그 시점　 Space 발동　 E 줍기　 H 힐팩　 F 승하차　 C 시점</div>
  </section>
  <nav id="tools">
   <button id="day" title="조명 전환 (L)">${icon('sun')}<span>오후</span></button>
@@ -88,12 +88,12 @@ export function mount(phone){
  <section class="modal" id="manual" hidden>
   <article><button id="close" aria-label="닫기">${icon('close')}</button>
    <h2>광장에서 살아남기</h2>
-   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 장비가 있으면 태그를 길게 눌러 앞쪽 상대의 HP를 깎을 수 있어요. 배낭과 번호가 있는 선수만 경기 대상입니다.</p>
+   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 장비를 얻으면 오른쪽 큰 버튼을 길게 눌러 발동하세요. 누른 채로 밀어도 시점을 돌릴 수 있어요. 배낭과 번호가 있는 선수만 경기 대상입니다.</p>
    <p>HP가 0이 되면 탈락하고 다른 선수를 관전해요. 파란 경계 안으로 이동하세요. 차가 멈춰 있을 때 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
-   <dl><dt>휴대폰</dt><dd>왼쪽 스틱으로 이동, 오른쪽을 쓸어 시점 회전</dd>
-   <dt>W A S D · Shift</dt><dd>이동 · 달리기 / 차에서는 조향과 전후진</dd>
+   <dl><dt>휴대폰</dt><dd>가로로 들고 빈 곳을 쓸어 시점을 돌려요. 왼쪽 아래 스틱을 살짝 밀면 걷고, 중간은 조깅, 끝까지 밀면 전력 질주해요.</dd>
+   <dt>W A S D · Z · Shift</dt><dd>이동 · 걷기 · 전력 질주 / 차에서는 조향과 전후진</dd>
    <dt>드래그 · ← →</dt><dd>시점 회전</dd>
-   <dt>Space · E · G</dt><dd>태그 또는 제동 · 줍기 · 장비 내려놓기</dd>
+   <dt>Space · E · G</dt><dd>장비 발동 또는 제동 · 줍기 · 장비 내려놓기</dd>
    <dt>F · H · C</dt><dd>승하차 · 힐팩 · 시점 전환</dd>
    <dt>중계 화면</dt><dd>아래 선수 번호를 누르거나 숫자 키로 한 선수를 선택해요. 0은 10번이에요.</dd></dl>
    <p>AI를 끄고 혼자 시작하면 시간 제한과 구역 피해 없이 연습할 수 있어요.</p>

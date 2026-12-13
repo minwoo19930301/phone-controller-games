@@ -1,0 +1,25 @@
+import {dist,wrap} from './drive.mjs'
+
+// A 15 Hz snapshot can span several rendered frames. Spread its motion over
+// those frames instead of starting a new ease-in on every step. Prediction
+// lasts at most one packet and never feeds back into the room simulation.
+export function smooth(previous,raw,dt,cut,time){
+ const next={...raw,sample:raw,stamp:time,age:0,vx:0,vz:0}
+ if(!previous||cut||previous.car!==raw.car||dist(previous,raw)>6)return next
+ const interval=time-previous.stamp
+ if(raw.slot&&!raw.car&&raw.alive&&raw.speed>.05){
+  if(interval>0&&interval<=.22){
+   const dx=raw.x-previous.sample.x,dz=raw.z-previous.sample.z
+   const scale=Math.min(raw.speed/Math.max(.001,Math.hypot(dx,dz)),1/interval)
+   next.vx=dx*scale;next.vz=dz*scale
+  }else if(interval===0){
+   next.age=Math.min(1/15,previous.age+dt)
+   next.vx=previous.vx;next.vz=previous.vz
+  }
+ }
+ const a=1-Math.exp(-dt*17)
+ next.x=previous.x+(raw.x+next.vx*next.age-previous.x)*a
+ next.z=previous.z+(raw.z+next.vz*next.age-previous.z)*a
+ next.a=previous.a+wrap(raw.a-previous.a)*a
+ return next
+}

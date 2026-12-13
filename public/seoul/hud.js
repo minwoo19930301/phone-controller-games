@@ -1,3 +1,4 @@
+import {viewport} from './viewport.js'
 import {colors,$,icon,gear} from './shell.js'
 import {dist,clamp,wrap} from './drive.mjs'
 
@@ -8,7 +9,7 @@ const time=t=>remain(t/60)+':'+remain(t%60)
 function nearest(p,list){let min=Infinity,best;for(const item of list){const d=dist(p,item);if(d<min){best=item;min=d}}return [best,min]}
 
 export function layout(mode,focus,players){
- const width=innerWidth,height=innerHeight
+ const {width,height}=viewport
  if(mode!=='grid')return [{slot:focus,x:0,y:0,width,height}]
  const n=players.length
  const cols=width>height?(n<=2?2:n<=4?2:n<=9?3:4):(n<4?1:n<=8?2:3)
@@ -50,7 +51,7 @@ export function radar(plan){
   for(const car of s.cars)if(!car.driver){
    ctx.fillStyle='#f0f3ff';ctx.fillRect(car.x-2,car.z-3,4,6)
   }
-  for(const other of s.players)if(other.alive&&other!==p&&(watch||dist(p,other)<25))circle(other,9,colors[other.slot-1])
+  for(const other of s.players)if(other.alive&&other.slot!==p.slot&&(watch||dist(p,other)<25))circle(other,9,colors[other.slot-1])
   ctx.translate(p.x,p.z);ctx.rotate(p.a);ctx.scale(1/d,1/d)
   ctx.fillStyle='#f6ffad';ctx.beginPath();ctx.moveTo(0,-21);ctx.lineTo(14,15);ctx.lineTo(0,9);ctx.lineTo(-14,15);ctx.closePath();ctx.fill();ctx.stroke()
   ctx.restore()
@@ -113,7 +114,12 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   $('heal').classList.toggle('near',!!p.heals&&p.hp<100&&!p.car)
   $('car').classList.toggle('near',ready&&!p.car)
   say($('car').querySelector('span'),p.car?'하차':ready&&car.driver?'뺏기':'탑승')
-  say($('fire').querySelector('span'),p.car?'제동':'태그')
+  const button=$('fire'),kind=p.car?'car':p.gear||'none'
+  if(button.dataset.kind!==kind){
+   button.dataset.kind=kind
+   button.style.setProperty('--aura',p.car?'#ffb970':p.gear?gear[p.gear][1]:'#d3fa42')
+   button.innerHTML=icon(kind==='none'?'fire':kind)+'<span>'+({car:'제동',none:'발동',prism:'섬광',spark:'불꽃',frost:'빙결',pulse:'파동'}[kind])+'</span><i></i>'
+  }
   $('take').hidden=$('heal').hidden=!!p.car
   if(p.car)instruction=Math.abs(p.speed)<3?'정차 중  ·  '+(hasTouch?'하차':'F  내리기'):''
   else if(d<3.5)instruction=(hasTouch?'줍기':'E')+'  ·  '+gear[item.type][0]
@@ -145,6 +151,11 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
    const msg={heal:'HP 회복',shield:'보호막 획득',car:p.car?'차량 탑승':'차량 하차',take:'아이템 획득'}
    if(msg[e.type])toast(msg[e.type],950)
    if(e.target&&e.target!==p.slot)hitUntil=now+170
+   if(e.type===p.gear&&!p.car&&!$('controls').hidden){
+    const ring=$('fire').querySelector('i')
+    const delay={spark:140,prism:990,pulse:460,frost:650}[e.type]
+    ring?.animate([{opacity:1,transform:'scale(.8)'},{opacity:0,transform:'scale(1.23)'}],delay)
+   }
    tagTone(e.type)
   }
  }
