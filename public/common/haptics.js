@@ -225,7 +225,7 @@ function setEnabled(on, save = true) {
 }
 
 /** 이 브라우저에서 모든 종목이 공유하는 진동 스위치. 게임 설정 전송이나 권한 요청이 없습니다. */
-function mountToggle(container) {
+function mountToggle(container, { preview = true } = {}) {
   injectCss();
   const button = document.createElement('button');
   button.type = 'button';
@@ -235,7 +235,7 @@ function mountToggle(container) {
   button.addEventListener('click', (e) => {
     e.stopPropagation();
     setEnabled(!enabled);
-    if (enabled) play('tick', 1, { pattern: [20], noFlash: true, noTone: true });
+    if (enabled && preview) play('tick', 1, { pattern: [20], noFlash: true, noTone: true });
   });
   paintToggle(button);
   if (container) container.appendChild(button);

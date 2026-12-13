@@ -77,3 +77,10 @@ button#cam{right:calc(var(--edge) + var(--unit)*.32);bottom:var(--base);width:ca
 #hud.aiming #cross i{background:var(--gear-color);box-shadow:0 0 0 1px #071317c2}
 #hud.aiming #cross.hit{transform:translate(-50%,-50%) rotate(45deg) scale(.8);border-color:var(--lime)}
 #hud.aiming #hint{display:none}
+
+#vibrationCheck{display:flex;align-items:center;gap:10px;color:#cae2ec;font-size:13px;line-height:1.4;margin:12px 0;word-break:keep-all}
+#vibrationCheck button{color:var(--lime);padding:.75em}
+#tools .native-feedback{display:flex;align-items:center;gap:6px;background:var(--panel);height:100%;padding:0 7px;border:1px solid #ffffff45;border-radius:6px}
+#tools .native-feedback input,#aim.aim-switch input{appearance:auto;accent-color:#88b21c;cursor:pointer;margin:0;padding:0;touch-action:none}
+#aim.aim-switch{position:absolute;border-radius:50%;border:1.5px solid #fff8;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1px;cursor:pointer;touch-action:none;font-size:clamp(10px,calc(var(--sh)*.026),14px)}
+#aim.aim-switch input{max-width:82%;max-height:45%}

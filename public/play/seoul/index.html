@@ -2,10 +2,12 @@
 <html lang="ko"><head><base href="/seoul/">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="stylesheet" href="/common/touch.css">
+<script defer src="/common/touch-guard.js"></script>
 <meta name="theme-color" content="#090e10"><title>광화문 배틀로얄 · 플레이어</title>
 <!-- Paint before the game, socket client and 3D modules arrive. -->
 <style>
 html,body{margin:0;background:#091213}
+html,#city,#controls *{touch-action:none}
 #entry{--accent:#d3fa42;position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;justify-content:space-between;
  padding:clamp(14px,calc(var(--sh,100dvh)*.095),72px) max(6%,var(--safe-r,0px)) max(6%,var(--safe-b,0px)) max(6%,var(--safe-l,0px));
  color:white;background:linear-gradient(0deg,#051012 0%,#051012cc 17%,transparent 55%),linear-gradient(90deg,#051012fa,#061314a6 35%,transparent 73%),#192e32 url(/previews/seoul.jpg) 50% 34%/cover;

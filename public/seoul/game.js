@@ -4,19 +4,18 @@ import {mount,$,colors} from './shell.js'
 import {createView} from './view.js'
 import {layout,say,radar,update,scoreboard,name,toast} from './hud.js'
 import {controls} from '/play/seoul/controller.js'
-import {haptics} from '/common/haptics.js'
+import {setupTouchFeedback} from '/play/seoul/tactile.js'
 import {arenaFeedback} from '/play/seoul/feedback.mjs'
 import {loadingScreen} from '/play/seoul/entry.js'
 import {paint} from './loading.mjs'
-import {speaker,soundEnabled} from '/common/sound-output.js'
+import {createBroadcastAudio,createPlayerAudio} from './broadcast-audio.js'
 
 const phone=location.pathname.startsWith('/play/'),query=new URLSearchParams(location.search)
 const hasTouch=phone||matchMedia('(pointer:coarse)').matches
 mount(phone)
 const loading=loadingScreen(),feedback=arenaFeedback()
-function pulse(pattern){
- if(phone&&pattern)haptics.buzz(pattern,{noFlash:true,noTone:true})
-}
+const sound=phone?createPlayerAudio():createBroadcastAudio()
+const pulse=hasTouch?setupTouchFeedback(notice):()=>{}
 // A second tab can open a different Pages room and change the shared cookie.
 // Keep this room's server number on socket reconnects and QR requests.
 const srv=/^\d+$/.test(query.get('srv'))?query.get('srv'):null
@@ -26,7 +25,7 @@ let seat=0,code=(query.get('room')||'').toUpperCase().trim()
 let roster={seats:[],loaded:[],ready:[],bots:false,phase:'lobby',round:0}
 let world,drawMap,ready=false,joined=false,loadPromise,latest=null,arena=null,inputs
 let focus=1,mode='lobby',camera=0,cells=[],key='',pending=false,solo=false,choiceAt=0
-let warningTimer,clock=0,audio,output,misses=0,afterMatch=0
+let warningTimer,clock=0,misses=0,afterMatch=0
 const me=()=>latest?.players.find(p=>p.slot===(phone?seat:1)&&!p.bot)
 const actor=()=>latest?.players.find(p=>p.slot===focus)
 const interactive=()=>phone?!latest?.keyboard:!!latest?.keyboard&&(mode==='solo'||mode==='broadcast')
@@ -53,24 +52,11 @@ function dispatch(data,volatile=false){
  if(data.type==='move'&&data.fire&&!me()?.gear)toast('먼저 장비를 주워 주세요',850)
  ;(volatile?socket.volatile:socket).emit('arena',data)
 }
-function enableAudio(){
- if(!soundEnabled()||!window.AudioContext)return
- if(!audio){audio=new AudioContext();output=speaker(audio)}
- if(audio.state==='suspended')audio.resume().catch(()=>{})
-}
-function tagTone(type){
- if(!soundEnabled()||!output||audio.state!=='running')return
- const hz={heal:630,shield:810,car:194,take:920,down:105,wreck:76,bump:145,wait:490,prism:830,pulse:343,spark:210,frost:1190,arc:1040,gravity:118,star:1370,bloom:600}[type]
- if(!hz)return
- const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime
- o.type=type==='spark'?'triangle':'sine'
- o.frequency.setValueAtTime(hz,t);o.frequency.exponentialRampToValueAtTime(hz*(type==='take'||type==='heal'?1.55:.49),t+.14)
- g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.061,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+.16)
- o.connect(g).connect(output);o.start();o.stop(t+.17)
-}
-addEventListener('pointerdown',enableAudio,{passive:true})
-addEventListener('keydown',enableAudio,{passive:true})
-addEventListener('pcg-sound-change',e=>{if(e.detail)enableAudio()})
+// Touch browsers can defer activation until release. A display must also
+// unlock on keyboard start or a click after rejoining a match.
+const tagTone=(type,hit)=>{if(phone)sound.cue(type,hit)}
+for(const event of ['pointerdown','pointerup','click','keydown'])addEventListener(event,sound.unlock,{passive:true})
+addEventListener('pcg-sound-change',e=>{if(e.detail)sound.unlock()})
 function connection(title,reason='',form=false){
  loading.suspend(form)
  if(phone)$('retry').hidden=form
@@ -111,7 +97,7 @@ socket.on('assigned',p=>{
  if(ready)dispatch({type:'loaded'})
  boot()
 })
-socket.on('disconnect',()=>{joined=false;feedback(null);inputs.reset();connection('다시 연결 중','연결되면 같은 자리로 돌아갑니다.')})
+socket.on('disconnect',()=>{joined=false;feedback(null);sound.lobby();inputs.reset();connection('다시 연결 중','연결되면 같은 자리로 돌아갑니다.')})
 socket.on('connect_error',()=>connection('서버 연결 중','잠시 후 다시 연결합니다.'))
 for(const [event,label] of Object.entries({no_room:'방을 찾을 수 없어요',room_expired:'경기가 만료됐어요',room_full:'10명 모두 참가했어요',room_closed:'방이 닫혔어요',replaced:'다른 기기에서 접속했어요',display_replaced:'다른 화면에서 중계 중입니다'})){
  socket.on(event,()=>{
@@ -128,11 +114,10 @@ socket.on('display_status',m=>{if(!m.connected)notice('중계 화면이 다시 �
 socket.on('arena:notice',notice)
 let personalAvatar=null,lineup=[]
 if(phone){
- $('tools').prepend(haptics.mountToggle())
  $('prevHood').onclick=()=>dispatch({type:'avatar',direction:-1})
  $('nextHood').onclick=()=>dispatch({type:'avatar',direction:1})
  socket.on('arena:avatar',avatar=>{
-  if(personalAvatar!==null&&personalAvatar!==avatar)pulse([10])
+  if(personalAvatar!==null&&personalAvatar!==avatar)pulse([28])
   personalAvatar=avatar
   refreshLobby()
  })
@@ -183,11 +168,12 @@ function refreshLobby(){
 socket.on('arena:roster',r=>{
  if(phone&&seat&&ready&&r.phase==='lobby'&&roster.phase==='lobby'&&personalAvatar!==null){
   const confirmed=r.ready.includes(seat)
-  if(confirmed!==roster.ready.includes(seat))pulse(confirmed?[15,32,28]:[10])
+  if(confirmed!==roster.ready.includes(seat))pulse(confirmed?[45,40,65]:[32])
  }
  roster=r
  if(r.phase==='lobby'||(latest&&latest.round!==r.round)){
   feedback(null)
+  sound.lobby()
   latest=null;arena=null;pending=false
   mode='lobby';camera=0;key='';solo=false;fitScreen()
   $('lobby').hidden=false;$('hud').hidden=$('end').hidden=$('home').hidden=true
@@ -250,12 +236,14 @@ function startFrame(s){
 socket.on('arena:state',s=>{
  if(!arena||arena.round!==s.round)return
  const first=!latest||s.round!==latest.round
- const oldCar=me()?.car
+ const oldCar=me()?.car,oldWait=latest?.wait
  latest=s
  if(!first&&oldCar!==me()?.car)inputs.reset()
  if(!ready)return
  if(first)startFrame(s)
- if(phone&&joined)pulse(feedback(s,seat))
+ if(!phone)sound.frame(s)
+ else if(oldWait&&s.wait===0)sound.cue('go')
+ if(hasTouch&&joined&&(phone||solo))pulse(feedback(s,phone?seat:1,solo))
  if(s.phase==='over'){
   afterMatch=0
   scoreboard(s);$('end').hidden=false;$('hud').hidden=true
@@ -345,7 +333,7 @@ const view=()=>{
  camera=(camera+1)%3
  $('hud').classList.toggle('first',camera===1)
 }
-inputs=controls({dispatch,view,actor,canPlay,select:choose,mode:setMode,light,toast})
+inputs=controls({dispatch,view,actor,canPlay,select:choose,mode:setMode,light,toast,press:kind=>pulse(feedback.press(kind))})
 for(const n of ['broadcast','solo','director','grid','drone','free'])$(n).onclick=()=>setMode(n)
 $('cycle').onclick=cycle
 $('day').onclick=light

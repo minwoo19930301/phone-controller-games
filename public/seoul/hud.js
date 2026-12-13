@@ -190,7 +190,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
     const delay=(GEAR[e.type]?.delay??.3)*1000
     ring?.animate([{opacity:1,transform:'scale(.8)'},{opacity:0,transform:'scale(1.23)'}],delay)
    }
-   tagTone(e.type)
+   tagTone(e.type,!!(e.target||e.car))
   }
  }
  if(now>expires)say($('toast'),'')

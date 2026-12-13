@@ -197,9 +197,9 @@ test('내 폰만 시작·장비·조준에 반응하고 겹친 효과와 재접�
   assert.ok(read());
   assert.equal(read(), undefined);
   player.aim = true;
-  assert.deepEqual(read(), [9]);
+  assert.deepEqual(read(), [33]);
   s.effects.push({id:3, type:'star', slot:2, target:1}, {id:4, type:'star', slot:2, target:3});
-  assert.deepEqual(read(), [26]);
+  assert.deepEqual(read(), [32,32,45]);
   assert.equal(read(), undefined);
   s.time = .13;
   s.effects.push({id:5, type:'star', slot:2});
@@ -211,13 +211,13 @@ test('내 폰만 시작·장비·조준에 반응하고 겹친 효과와 재접�
   s.cars = [{id:4, hp:75}];
   assert.ok(read());
   s.cars[0].hp -= 20;
-  assert.deepEqual(read(), [44]);
+  assert.deepEqual(read(), [92]);
   player.car = null;
   s.cars[0].hp = 0;
   assert.ok(read());
   s.time = 1;
   player.shield = 0;
-  assert.deepEqual(read(), [44]);
+  assert.deepEqual(read(), [92]);
   player.hp -= 10;
   assert.equal(read(), undefined);
   player.alive = false;
@@ -234,4 +234,65 @@ test('내 폰만 시작·장비·조준에 반응하고 겹친 효과와 재접�
   assert.equal(read(), undefined);
   s.keyboard = true;
   assert.equal(read(), undefined);
+});
+
+test('폰의 발사와 조준 진동은 즉시 울리고 서버가 보낸 같은 입력은 한 번만 처리한다', () => {
+  let now = 0;
+  const read = arenaFeedback(() => now);
+  const player = {slot:1, hp:100, alive:true, gear:'spark', aim:false, shield:0};
+  const s = {round:1, players:[player], effects:[], phase:'playing', wait:0, time:1};
+  read(s, 1);
+  assert.deepEqual(read.press('aim'), [33]);
+  player.aim = true;
+  assert.equal(read(s, 1), undefined);
+  assert.deepEqual(read.press('fire'), [52]);
+  s.effects = [{slot:1, id:1, type:'spark'}];
+  now = 80;
+  assert.equal(read(s, 1), undefined);
+  assert.equal(read.press('fire'), undefined);
+  now = 420;
+  s.time += .42;
+  s.effects = [{slot:1, id:2, type:'spark'}];
+  assert.deepEqual(read(s, 1), [42]);
+  assert.equal(read(s, 1), undefined);
+  assert.ok(read.press('sprint'));
+  assert.equal(read.press('sprint'), undefined);
+  s.keyboard = true;
+  s.round++;
+  read(s, 1, true);
+  player.hp -= 5;
+  assert.deepEqual(read(s, 1, true), [92]);
+  player.hp -= 5;
+  assert.equal(read(s, 1), undefined);
+});
+
+test('같은 오디오 환경은 한 번만 디코딩하고 장비마다 다른 구간과 별도 명중음을 재생한다', async t => {
+  const { GEAR } = await import('../public/seoul/arena.mjs');
+  const { createArenaImpacts } = await import('data:text/javascript;base64,' + asset('impacts.js').toString('base64'));
+  const audio = asset('impact-bank.mp3');
+  const starts = [];
+  let loads = 0;
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, '/seoul/impact-bank.mp3');
+    ++loads;
+    return new Response(audio);
+  });
+  const gain = () => ({gain:{},connect(){}});
+  const context = {
+    currentTime: 1,
+    decodeAudioData: async bytes => { assert.equal(bytes.byteLength, audio.length); return {}; },
+    createGain: gain,
+    createBufferSource: () => ({playbackRate:{}, connect(){}, start(...args){ starts.push(args); }})
+  };
+  const player = createArenaImpacts(context, gain());
+  assert.equal(await player.ready, true);
+  assert.equal(await createArenaImpacts(context, gain()).ready, true);
+  assert.equal(loads, 1);
+  for (const name of Object.keys(GEAR)) player(name);
+  const offsets = starts.map(([,offset])=>offset);
+  assert.equal(new Set(offsets).size, Object.keys(GEAR).length);
+  player('spark', {hit:true});
+  assert.equal(starts.length, offsets.length + 2);
+  const [time,offset] = starts.at(-1);
+  assert.ok(time > context.currentTime && !offsets.includes(offset));
 });
