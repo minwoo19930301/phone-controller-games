@@ -1,5 +1,5 @@
 import { speaker } from '/common/sound-output.js';
-// Sector Zero. Shared QR, motion calibration, touch input and ready protocol.
+// Kart Game. Shared QR, motion calibration, touch input and ready protocol.
 // 핸들 각도: deviceorientation 의 beta/gamma 로 "세계의 위쪽" 벡터를 폰 화면 평면(x 오른쪽, y 위)에 옮기고, 그 벡터의 회전각을 영점에 대해 잽니다.
 // beta/gamma 는 폰 몸체 기준 값이라 화면이 돌아가도(자동 회전) 바뀌지 않습니다. 그래서 화면 방향은 핸들 계산에 전혀 쓰지 않습니다.
 // 핸들을 오른쪽(시계 방향)으로 돌리면 +, 왼쪽이면 -. drive { steer(-1..1), gas(0/1), brake(0/1) } 를 30Hz 로 보냅니다(밀리면 버려도 되는 이벤트).

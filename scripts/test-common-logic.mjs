@@ -107,7 +107,13 @@ test('songTitle / songComposer: 한국어 페이지는 한국어 필드, 그 밖
   globalThis.PCG = undefined;
 });
 
-test('큰 화면과 폰의 기본 오디오 출력은 음소거이고 효과음과 음악은 같은 출력 노드를 공유한다', async () => {
+test('일반 사용자는 소리가 켜지고 무음 테스트 설정은 해당 탭에만 적용된다', async () => {
+  setUrl('');
+  const normal = await load('sound-output.js', 'normal');
+  assert.equal(normal.soundEnabled(), true);
+  const ctx = {createGain: () => ({gain:{value:1},connect(){}})};
+  assert.equal(normal.speaker(ctx).gain.value, 1);
+  setUrl('?room=ABC&mute=1');
   const bus = await load('sound-output.js', 'mute');
   const destination = {};
   const stages = [];
@@ -118,6 +124,9 @@ test('큰 화면과 폰의 기본 오디오 출력은 음소거이고 효과음�
     } };
   } };
   assert.equal(bus.soundEnabled(), false);
+  setUrl('');
+  assert.equal(normal.soundEnabled(), true);
+  assert.equal((await load('sound-output.js','another')).soundEnabled(),true);
   const output = bus.speaker(context);
   assert.equal(output.gain.value, 0);
   assert.equal(bus.speaker(context), output);

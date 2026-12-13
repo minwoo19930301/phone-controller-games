@@ -1,4 +1,4 @@
-// Sector Zero uses the existing kart room ID to preserve QR links and reconnections.
+// Kart Game uses the existing kart room ID to preserve QR links and reconnections.
 import {Drive,Road,LEN,clamp} from './drive.js'
 import {World} from './world.js'
 import {Motor} from './sound.js'
@@ -254,6 +254,10 @@ function frame(now){
 function keyboard(){start(true,false)}
 $('keyboard').onclick=$('againBtn').onclick=keyboard;$('demo').onclick=()=>start(true,true)
 $('return').onclick=$('home').onclick=home
+// On a normal visit, a display gesture can unlock the engine for phone races.
+for(const event of ['pointerdown','keydown'])window.addEventListener(event, e=>{
+ if(soundEnabled()&&!e.target.closest?.('#pcg-sound')&&motor.ctx?.state!=='running')motor.start()
+})
 window.addEventListener('pcg-sound-change',e=>{if(e.detail)motor.start()})
 window.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return

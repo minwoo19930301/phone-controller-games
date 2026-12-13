@@ -1,4 +1,4 @@
-SECTOR ZERO   /   SPIELBERG
+카트 게임   /   SPIELBERG
 An independent, unofficial time trial. Original APEX 27 and trackside architecture.
 Circuit layout based on at-1969.geojson, Tomislav Bacinger, MIT. License included.
 https://github.com/bacinger/f1-circuits

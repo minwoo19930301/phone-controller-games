@@ -1,5 +1,6 @@
 // Per-tab monitor bus. Do not suspend the musical clock or the separate recording path.
-let enabled = false;
+// Each browser tab chooses its own monitor state. Never persist test settings.
+let enabled = new URLSearchParams(globalThis.location?.search || '').get('mute') !== '1';
 const monitors = new Map();
 const media = new Set();
 export const soundEnabled = () => enabled;

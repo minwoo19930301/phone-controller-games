@@ -17,7 +17,7 @@ No app install required — open the game on a TV or laptop, scan the QR code wi
 
 ## How It Works
 
-The display and each phone start muted. The speaker button enables sound only for the current tab. Turning sound off does not remove the audio track from an orchestra recording.
+Sound is on by default, subject to browser autoplay rules. The speaker button affects only the current tab. For silent testing, append `?mute=1` to the display or controller URL. Turning sound off does not remove the audio track from an orchestra recording.
 
 1. **Open on a Big Screen** — Visit the [updated game menu](https://phone-controller-games.onrender.com/) or [server selector](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
 2. **Scan the QR Code** — Point your phone camera at the screen QR code to join the room instantly in your mobile browser.
@@ -85,8 +85,8 @@ The display and each phone start muted. The speaker button enables sound only fo
       Drop-in lake fishing with no lobby timer — cast, wait for the bite haptic, hookset, and reel in.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/sector-zero.jpg" alt="Sector Zero" width="100%"><br>
-      <strong>Sector Zero</strong> (<code>/kart/</code>) • 1–9P<br>
+      <img src="public/previews/kart.jpg" alt="Kart Game" width="100%"><br>
+      <strong>Kart Game</strong> (<code>/kart/</code>) • 1–9P<br>
       Race an original open-wheel car around Spielberg. Tilt to steer, use the pedals and switch between three cameras. Try the keyboard or a demonstration lap from the lobby.
     </td>
   </tr>
@@ -188,7 +188,7 @@ npm test         # Runs room, relay, and game physics tests
 - **Game Servers (Render)**: Configured via `render.yaml` / `render-replica.yaml` (Node 22, auto-deploy on `main`).
 
 
-### Sector Zero and scenery
+### Kart Game and scenery
 
 The original APEX 27, circuit meshes and trackside architecture were built in Blender. The game uses Three.js and the existing `kart` room type. Use the phone in landscape, or start on the keyboard with the arrow keys or WASD. C cycles the camera and Escape returns to the lobby. Easy mode accelerates automatically. Use `/kart/?laps=3` for three laps. The default is one lap.
 
