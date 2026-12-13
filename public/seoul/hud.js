@@ -1,3 +1,4 @@
+import {GEAR} from './arena.mjs'
 import {viewport} from './viewport.js'
 import {makeCover} from './ruin-layout.mjs'
 import {colors,$,icon,gear} from './shell.js'
@@ -143,9 +144,10 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   if(button.dataset.kind!==kind){
    button.dataset.kind=kind
    button.style.setProperty('--aura',p.car?'#ffb970':p.gear?gear[p.gear][1]:'#d3fa42')
-   button.innerHTML=icon(kind==='none'?'fire':kind)+'<span>'+({car:'제동',none:'발동',prism:'섬광',spark:'불꽃',frost:'빙결',pulse:'파동'}[kind])+'</span><i></i>'
+   $('hud').style.setProperty('--gear-color',gear[p.gear]?.[1]||'#d3fa42')
+   button.innerHTML=icon(kind==='none'?'fire':kind)+'<span>'+(p.car?'제동':'발사')+'</span><i></i>'
   }
-  $('take').hidden=$('heal').hidden=!!p.car
+  $('aim').hidden=$('take').hidden=$('heal').hidden=!!p.car
   if(p.car)instruction=Math.abs(p.speed)<3?'정차 중  ·  '+(hasTouch?'하차':'F  내리기'):''
   else if(d<3.5)instruction=(hasTouch?'줍기':'E')+'  ·  '+gear[item.type][0]
   else if(ready)instruction=(hasTouch?'탑승':'F')+'  ·  '+(car.driver?'차량 빼앗기':'차량 탑승')
@@ -163,6 +165,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
    warning=(Math.abs(angle)<.55?'↑':Math.abs(angle)>2.5?'↶':angle>0?'→':'←')+'   안전 구역으로 이동  ·  '+Math.ceil(outside)+' m'
   }
  }
+ let lastTrigger
  for(const e of s.effects){
   if(seen.has(e.id))continue
   seen.add(e.id)
@@ -175,10 +178,16 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   if(e.slot===p.slot){
    const msg={heal:'HP 회복',shield:'보호막 획득',car:p.car?'차량 탑승':'차량 하차',take:'아이템 획득'}
    if(!hide&&msg[e.type])toast(msg[e.type],950)
-   if(e.target&&e.target!==p.slot)hitUntil=now+170
+   if(e.target&&e.target!==p.slot||e.car&&GEAR[e.type])hitUntil=now+170
+   // A burst or arc can tag multiple players with a single cast.
+   if(e.healed)toast('체력 +'+e.healed,660)
+   if(GEAR[e.type]){
+    if(lastTrigger===e.time)continue
+    lastTrigger=e.time
+   }
    if(e.type===p.gear&&!p.car&&!$('controls').hidden){
     const ring=$('fire').querySelector('i')
-    const delay={spark:140,prism:990,pulse:460,frost:650}[e.type]
+    const delay=(GEAR[e.type]?.delay??.3)*1000
     ring?.animate([{opacity:1,transform:'scale(.8)'},{opacity:0,transform:'scale(1.23)'}],delay)
    }
    tagTone(e.type)

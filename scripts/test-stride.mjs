@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Vector3} from 'three'
 import {smooth} from '../public/seoul/render-motion.mjs'
+import {SPEED} from '../public/seoul/arena.mjs'
 
 // Load the browser ESM with the same skeleton and IK solver used in the game.
 async function browserModule(file){
  const three=new URL('../node_modules/three/build/three.module.js',import.meta.url).href
  const src=readFileSync(new URL('../public/'+file,import.meta.url),'utf8')
   .replaceAll("from 'three'", "from '"+three+"'")
+  .replaceAll("from './arena.mjs'","from '"+new URL('../public/seoul/arena.mjs',import.meta.url).href+"'")
  return import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'))
 }
 const {makeHuman}=await browserModule('common/human.js')
@@ -36,7 +38,7 @@ function player(t,a=.67){
 test('Both feet plant during the walk, jog and sprint, with distinct cadence and flight time',t=>{
  const {h,step,bone}=player(t)
  let lastHz=0,lastLift=0
- for(const speed of [1.7,3.65,6.4]){
+ for(const speed of [SPEED.walk,SPEED.jog,SPEED.run]){
   for(let i=0;i<90;i++)step(speed)
   let phase=h.params.gaitPh,cycles=0,peak=0,air=0
   const prev={},samples={L:0,R:0}
@@ -61,9 +63,9 @@ test('Both feet plant during the walk, jog and sprint, with distinct cadence and
    }
   }
   assert.ok(samples.L>2&&samples.R>2)
-  assert.ok(cycles/3>lastHz+.2&&cycles/3<2.1)
+  assert.ok(cycles/3>lastHz+.2&&cycles/3<2.35)
   assert.ok(peak>lastLift+.04)
-  assert.ok(speed===1.7?air===0:air>20)
+  assert.ok(speed===SPEED.walk?air===0:air>20)
   lastHz=cycles/3;lastLift=peak
  }
 })
@@ -95,7 +97,7 @@ test('Facing stays independent of lateral and reverse steps, including with a ca
 test('Continuous phase through changes in speed, rest, turns in place and cuts',t=>{
  const {h,p,step}=player(t)
  let ph=h.params.gaitPh
- for(const speed of [1.7,3.65,6.4,3.65,1.7,0]){
+ for(const speed of [SPEED.walk,SPEED.jog,SPEED.run,SPEED.jog,SPEED.walk,0]){
   for(let i=0;i<75;i++){
    const {gaitPh}=step(speed)
    const advance=(gaitPh-ph+1)%1
@@ -149,9 +151,9 @@ test('Interpolated 15 Hz snapshots keep a flat planted ankle stationary at 60 Hz
  assert.equal(h.motion,'idle')
 })
 
-test('Diagonal footwork leaves clearance between the ankles at all three speeds',t=>{
+test('Diagonal footwork leaves clearance between the ankles at full and intermediate speeds',t=>{
  const {step,bone}=player(t,0)
- for(const speed of [1.7,3.65,6.4]){
+ for(const speed of [1.7,3.65,6.4,...Object.values(SPEED)]){
   for(const angle of [-2.1,-1.05,-.54,.54,1.05,2.1]){
    step(0,0,1/60,true)
    for(let i=0;i<100;i++){
@@ -173,4 +175,29 @@ test('Stale frames coast for one packet at most, then stop. Cuts reset history.'
  const cut=smooth(p,raw,1/60,true,0)
  assert.equal(cut.x,0)
  assert.equal(cut.vx,0)
+})
+
+test('Rounded server packets keep a steady sprint on low and uneven phone frame rates',t=>{
+ const cents=n=>Math.round(n*100)/100
+ for(const fps of [5,6,12,20,24,30]){
+  const {h,stride}=player(t,0)
+  let prev,phase
+  for(let i=0;i<fps*4;i++){
+   const time=Math.floor(i*15/fps)/15,dt=Math.min(.1,1/fps)
+   const raw={slot:1,x:0,z:cents(-SPEED.run*time),a:0,speed:SPEED.run,alive:true}
+   const frame=smooth(prev,raw,dt,false,cents(time))
+   stride(frame,dt)
+   const ph=h.params.gaitPh
+   if(i>=fps){
+    assert.equal(h.motion,'run','sprint reset at '+fps+' fps')
+    const advance=(ph-phase+1)%1
+    assert.ok(advance>0&&advance<.5,'skipped a step')
+    if(fps>=10){
+     assert.ok(Math.abs((prev.z-frame.z)/dt-SPEED.run)<.14,'packet judder at '+fps+' fps')
+     assert.ok(advance/dt>2.12&&advance/dt<2.34,'sprint cadence changed at '+fps+' fps')
+    }
+   }
+   prev=frame;phase=ph
+  }
+ }
 })

@@ -5,6 +5,10 @@ export const gear={
  prism:['빛의 석궁','#db9bff','M5 19L19 5M11 3Q20 4 21 13M11 3L9 15L21 13M8 19L5 16'],
  pulse:['파동구','#63e7ff','M7 4Q-1 12 7 20M17 4Q25 12 17 20M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0'],
  frost:['서리 고리','#a0b6ff','M12 2V22M3 7L21 17M21 7L3 17M8 4L12 7L16 4M8 20L12 17L16 20'],
+ arc:['번개 부채','#ffe54e','M12 21L2 9Q12-2 22 9L12 21M12 21L7 6M12 21L17 6M12 17L14 10H10L13 3'],
+ gravity:['중력 구슬','#a18aff','M5 12a7 7 0 1 0 14 0a7 7 0 1 0-14 0M2 17Q3 12 17 7Q27 4 19 12Q8 21 2 17Z'],
+ star:['별빛 왕관','#ff86ca','M3 8L8 13L12 4L16 13L21 8L19 18H5ZM6 21H18M3 4V5M21 4V5'],
+ bloom:['생명 연꽃','#67f3a1','M12 20Q1 20 2 10Q12 11 12 20Q23 20 22 10Q12 11 12 20ZM8 12Q7 7 12 3Q17 7 16 12M12 20V15'],
  heal:['힐팩','#60faac','M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z'],
  shield:['보호막','#5bbaff','M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6Z M8 12L11 15L16 9'],
  none:['맨손','#ffffff','M5 15V6a1.5 1.5 0 0 1 3 0V12V4a1.5 1.5 0 0 1 3 0V12V3a1.5 1.5 0 0 1 3 0V12V5a1.5 1.5 0 0 1 3 0V14L19 11Q22 10 21 13L18 19Q12 26 5 16Z']
@@ -13,6 +17,7 @@ const paths={
  full:'M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15',
  grab:'M3 10L12 5L21 10V19L12 23L3 19ZM3 10L12 15L21 10M12 15V23M9 2L12 5L15 2',
  car:'M3 11L6 5H18L21 11V19H18V17H6V19H3ZM3 11H21M6 14H8M16 14H18',
+ aim:'M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0M11.5 12h1',
  fire:'M12 1V6M12 18V23M1 12H6M18 12H23M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M11 12h2',
  grid:'M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z',
  drone:'M2 8L9 4L15 7L22 3V17L15 21L9 18L2 22ZM9 4V18M15 7V21',
@@ -36,8 +41,9 @@ export function mount(phone){
    <div id="joinLine" hidden><span id="count"></span><span id="wait"></span></div>
    <div id="runners"></div>
    <div id="choice" hidden>
-    <button class="primary" id="start">경기 시작 ${icon('next')}</button>
-    <button id="bots" aria-pressed="false">빈자리 AI</button>
+    ${phone?'<button class="primary" id="ready" aria-pressed="false" disabled>준비하기</button>':`
+    <button class="primary" id="start" disabled>경기 시작 ${icon('next')}</button>
+    <button id="bots" aria-pressed="false">빈자리 AI</button>`}
    </div>
    <p id="joinInfo"></p>
    <button id="tutorial">조작법과 경기 규칙 ↗</button>
@@ -46,7 +52,7 @@ export function mount(phone){
    <button id="prevHood" aria-label="이전 캐릭터">${icon('next')}</button>
    <div aria-live="polite"><small id="hoodIndex"></small><b id="hoodName"></b></div>
    <button id="nextHood" aria-label="다음 캐릭터">${icon('next')}</button>
-  </div>`:''}
+  </div>`:'<div id="lineup" aria-label="준비한 선수"></div>'}
   <aside id="join" ${phone?'hidden':''}>
    <div id="paper"><img alt="참가 QR 코드" id="qr"><b id="code">----</b></div>
    <div><strong>휴대폰으로 참가</strong><div>QR을 찍으면 내 시점으로<br>플레이할 수 있어요.</div><small>1–10 PLAYERS</small></div>
@@ -82,7 +88,8 @@ export function mount(phone){
   <div id="controls" hidden>
    <div id="drag"></div>
    <div id="joystick" aria-label="이동 스틱"><span id="gait">이동</span><i></i><div id="knob"></div></div>
-   <button id="fire">${icon('fire')}<span>발동</span></button>
+   <button id="aim" aria-pressed="false" aria-label="조준">${icon('aim')}<span>조준</span></button>
+   <button id="fire">${icon('fire')}<span>발사</span></button>
    <button id="take">${icon('grab')}<span>줍기</span></button>
    <button id="car">${icon('car')}<span>탑승</span></button>
    <button id="heal">${icon('heal')}<span>힐팩</span></button>
@@ -90,7 +97,7 @@ export function mount(phone){
   </div>
   <div id="watch" hidden><span></span><button id="cycle">다음 선수 ${icon('next')}</button></div>
   <footer id="ribbon" hidden></footer>
-  <div id="keys">WASD 이동　 Z 걷기　 Shift 질주　 드래그 시점　 Space 발동　 E 줍기　 H 힐팩　 F 승하차　 C 시점</div>
+  <div id="keys">WASD 이동　 Z 걷기　 Shift 질주　 Q 조준　 Space 발사　 E 줍기　 H 힐팩　 F 승하차　 C 시점</div>
  </section>
  <nav id="tools">
   <button id="day" title="조명 전환 (L)">${icon('sun')}<span>오후</span></button>
@@ -101,19 +108,21 @@ export function mount(phone){
  <section class="modal" id="end" hidden>
   <article><div class="kicker">FINAL &nbsp; / &nbsp; GWANGHWAMUN</div>
   <h2 id="champ"></h2><div id="ranking"></div>
-  <button id="again" class="primary">다시 경기</button><button id="leave">대기실</button><p id="after"></p></article>
+  ${phone?'':'<button id="leave" class="primary">대기실로 돌아가기</button>'}<p id="after"></p></article>
  </section>
  <section class="modal" id="manual" hidden>
   <article><button id="close" aria-label="닫기">${icon('close')}</button>
    <h2>광장에서 살아남기</h2>
-   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 장비를 얻으면 오른쪽 큰 버튼을 길게 눌러 발동하세요. 누른 채로 밀어도 시점을 돌릴 수 있어요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
+   <p>휴대폰에서 캐릭터를 고르고 준비를 누르세요. 전원이 준비되면 메인 화면에서만 경기를 시작할 수 있어요.</p>
+   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 오른쪽에서 조준을 누르면 시야가 확대돼요. 발사 버튼을 눌러 쏘고, 누른 채로 밀어 방향을 조절하세요. 조준을 다시 누르면 원래 시점으로 돌아가요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
+   <div class="gear-guide">${['spark','prism','pulse','frost','arc','gravity','star','bloom'].map((id,i)=>`<span style="color:${gear[id][1]}">${icon(id)} ${gear[id][0]} <small>${['연속 불꽃','긴 사거리','에너지 파동','주변 감속','연쇄 번개','주변을 한곳으로','부채꼴 별빛','체력 흡수'][i]}</small></span>`).join('')}</div>
    <p>HP가 0이 되면 탈락하고 다른 선수를 관전해요. 파란 경계 안으로 이동하세요. 차가 멈춰 있을 때 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
    <p>차에 타면 내 HP 아래에 차량 HP가 표시돼요. 빠르게 달리는 차와 부딪히면 선수와 차량 모두 피해를 입어요. 차량 HP가 0이 되면 자동으로 내리고 차는 폭발해 잔해로 남아요.</p>
    <dl><dt>휴대폰</dt><dd>가로로 들고 빈 곳을 쓸어 시점을 돌려요. 왼쪽 아래 스틱을 살짝 밀면 걷고, 중간은 조깅, 끝까지 밀면 전력 질주해요.</dd>
    <dt>중계 화면</dt><dd>1~9 및 0으로 1~10번 선수를 따라가요. −는 전경, =는 자유 중계예요. 자유 중계에서는 마우스를 드래그해 방향을 바꾸고 WASD로 이동해요. Q와 E로 높이를 조절해요.</dd>
    <dt>W A S D · Z · Shift</dt><dd>이동 · 걷기 · 전력 질주 / 차에서는 조향과 전후진</dd>
    <dt>드래그 · ← →</dt><dd>시점 회전</dd>
-   <dt>Space · E · G</dt><dd>장비 발동 또는 제동 · 줍기 · 장비 내려놓기</dd>
+   <dt>Q · Space · E · G</dt><dd>조준 전환 · 발사 또는 제동 · 줍기 · 장비 내려놓기</dd>
    <dt>F · H · C</dt><dd>승하차 · 힐팩 · 시점 전환</dd>
    <dt>중계 화면</dt><dd>말풍선에 각 선수의 1인칭 시점과 행동이 나와요. 한 번 누르면 위에서 따라가고, 다시 누르면 전체로 돌아와요. AI 시점도 켤 수 있어요.</dd></dl>
    <p>AI를 끄고 혼자 시작하면 시간 제한과 구역 피해 없이 연습할 수 있어요.</p>

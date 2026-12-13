@@ -1,4 +1,4 @@
-// Four original enchanted sporting relics. All coordinates are local to the
+// Original enchanted sporting relics. All coordinates are local to the
 // character's right fist. The positive Z axis points towards the arena.
 import * as T from 'three'
 
@@ -9,7 +9,11 @@ const data={
  spark:{title:'Phoenix',color:0xff6135,tip:[0,.11,.51],core:[0,.118,.322]},
  prism:{title:'Moon gate',color:0xea79ff,tip:[0,.132,.56],core:[0,.146,.377],pair:true},
  pulse:{title:'Orrery',color:0x21eeff,tip:[0,.165,.684],core:[0,.165,.415],pair:true},
- frost:{title:'Snow blossom',color:0x799dff,tip:[0,.30,.49],core:[0,.29,.35]}
+ frost:{title:'Snow blossom',color:0x799dff,tip:[0,.30,.49],core:[0,.29,.35]},
+ arc:{title:'Thunder fan',color:0xffe54e,tip:[0,.385,.39],core:[0,.305,.275]},
+ gravity:{title:'Eclipse',color:0xa18aff,tip:[0,.224,.62],core:[0,.224,.396],pair:true},
+ star:{title:'Star crown',color:0xff86ca,tip:[0,.328,.45],core:[0,.328,.293]},
+ bloom:{title:'Jade lotus',color:0x67f3a1,tip:[0,.255,.468],core:[0,.255,.328]}
 }
 const body=(hex,metal=.65,rough=.31,glow=0)=>[new T.Color(hex),metal,rough,glow]
 const shine=(hex,n=1.3)=>body(hex,.19,.255,n)
@@ -277,7 +281,127 @@ function snow(part){
  for(const s of [-1,1])bloom.gem([s*.09,.29,.35],Y,.023,.113,blue,white)
 }
 
-const art={spark:phoenix,prism:moon,pulse:orrery,frost:snow}
+function thunderFan(part){
+ const m=part('frame'),c=data.arc.core
+ const lemon=shine(0xffde25),amber=body(0xff9228,.41,.23,.15),jade=body(0x054247,.45,.31)
+ handle(m,gold,lemon,false)
+ m.line([[0,.09,0],[0,.116,.109],[0,.079,.19]],.033,jade,9)
+ m.gem([0,.076,.18],Z,.068,.175,brass,gold,10)
+ m.ring([0,.076,.135],Z,.05,.009,gold,15)
+ m.bead([0,.076,.123],.032,lemon)
+ // Pleat the gilded paper along alternating raised ribs.
+ const fan=part('wheel',[0,.076,.18])
+ function pleat(i,r,offset=0){
+  const a=(i-6)*.201
+  return [r*sin(a),.076+r*.87*cos(a),.18+r*.48*cos(a)+(i%2?.019:-.019)+offset]
+ }
+ for(let i=0;i<=12;i++){
+  const tip=pleat(i,.38)
+  fan.link(pleat(i,.04),tip,i%2?.004:.009,i%2?brass:gold,5)
+  if(i%2===0){
+   fan.gem(tip,[sin((i-6)*.201),cos((i-6)*.201),.24],.019,.093,lemon,bright,4)
+   fan.link(pleat(i,.17,-.014),pleat(i,.335,-.014),.005,lemon,4)
+  }
+  if(i===12)continue
+  for(const [a,b,col] of [[.097,.192,jade],[.192,.203,gold],[.203,.321,i%2?amber:pearl],[.321,.335,lemon],[.335,.367,ink]]){
+   fan.quad(...[[i,a],[i+1,a],[i+1,b],[i,b]].map(args=>point(pleat(...args))),col)
+  }
+ }
+ const spirit=part('spirit',c)
+ spirit.leaf([[.056,.47,.32,.003],[-.062,.308,.24,.037],[.038,.312,.24,.034],[-.042,.156,.159,.001]],Z,.014,lemon,gold,bright)
+}
+
+function eclipse(part){
+ const m=part('cradle'),c=data.gravity.core
+ const indigo=body(0x33216c,.77,.19),violet=shine(0x6a3aff,2),lilac=shine(0xb796ff)
+ handle(m,silver,violet,true)
+ m.leaf([[0,.112,-.126,.018],[0,.11,.019,.092],[0,.108,.153,.058],[0,.081,.32,.083]],Y,.038,indigo,silver,ink)
+ for(const s of [-1,1]){
+  m.leaf([[s*.03,.097,.216,.038],[s*.12,.079,.314,.054],[s*.21,.115,.382,.027],[s*.25,.25,.432,.002]],Z,.031,indigo,silver)
+  m.gem([s*.058,.154,.072],[s*.43,.23,-1],.026,.178,violet,lilac)
+ }
+ const core=part('spirit',c)
+ core.bead(c,.139,body(0x060411,.07,.83),2)
+ core.ring(c,Z,.143,.014,violet,32)
+ core.ring(c,Z,.159,.006,bright,32)
+ // A tilted, broken disc of stardust spins around the dark centre.
+ const disk=part('wheel',c)
+ for(let i=0;i<5;i++){
+  const r=.181+i*.024
+  disk.ring(c,Y,r,i%2?.009:.005,[lilac,violet,silver,violet,lilac][i],22,4,PI*1.44,i*2.39)
+ }
+ const moons=part('satellite',c)
+ for(let i=0;i<7;i++){
+  const a=i*TAU/7,p=[.263*cos(a),c[1]+.018*sin(a*2),c[2]+.263*sin(a)]
+  moons.gem(p,[sin(a),.22,-cos(a)],i%2?.026:.037,.112,indigo,lilac,5)
+  moons.bead([p[0],p[1]+.035,p[2]],.014,bright)
+ }
+}
+
+function crown(part){
+ const m=part('sceptre'),c=data.star.core
+ const rose=body(0xd72d65,.41,.25),pink=shine(0xff297c),silk=shine(0xffc2ed)
+ handle(m,gold,pink,false)
+ m.leaf([[0,.113,-.048,.041],[0,.104,.103,.06],[0,.074,.241,.051],[0,.099,.34,.025]],Y,.032,rose,gold)
+ m.gem([0,.144,.026],[0,.55,-1],.037,.117,pink,silk)
+ const rim=part('wheel',[0,.151,c[2]])
+ for(const [h,r,w,col] of [[.107,.111,.023,rose],[.116,.142,.016,gold],[.143,.154,.023,rose],[.161,.163,.009,silk]]){
+  rim.ring([0,h,c[2]],Y,r,w,col,24)
+ }
+ for(let i=0;i<10;i++){
+  const a=i*PI/5,u=sin(a),v=cos(a)
+  const xyz=(r,h)=>[r*u,h,c[2]+r*v]
+  const h=i%2?.252:.303
+  rim.leaf([[...xyz(.153,.136),.052],[...xyz(.171,.199),.046],[...xyz(.217,h),.002]],[u,0,v],.012,gold,pearl,rose)
+  rim.bead(xyz(.185,.2),.019,pink)
+  rim.gem(xyz(.217,h),Y,.019,.07,rose,silk,4)
+ }
+ const spirit=part('spirit',c)
+ const star=i=>{
+  const a=i*PI/5,r=i%2?.065:.153
+  return vec(sin(a)*r,c[1]+cos(a)*r,c[2])
+ }
+ for(let i=0;i<10;i++){
+  const a=star(i),b=star(i+1)
+  for(const s of [-1,1])spirit.tri(a,b,vec(0,c[1],c[2]+s*.056),i%2?pink:silk)
+  spirit.link(a,b,.008,gold,5)
+ }
+}
+
+function lotus(part){
+ const m=part('vine'),c=data.bloom.core
+ const leaf=body(0x02685b,.43,.32),jade=body(0x0bbf75,.33,.18,.3)
+ const mint=shine(0x4fffa2,1.12),honey=shine(0xff9b10)
+ handle(m,gold,mint,false)
+ m.line([[0,.096,0],[0,.151,.133],[0,.149,.266],[0,.213,.353]],.028,leaf,9)
+ for(const s of [-1,1]){
+  m.leaf([[0,.098,0,.008],[s*.091,.118,.076,.058],[s*.158,.181,.041,.053],[s*.184,.213,-.061,.002]],Y,.017,leaf,gold,jade)
+  m.line([[0,.126,.008],[s*.09,.137,.076],[s*.159,.20,.04],[s*.184,.213,-.06]],.004,mint)
+ }
+ // Nested whorls of overlapping petals curl back from the centre.
+ for(let j=0;j<2;j++){
+  const petals=part(j?'satellite':'wheel',c)
+  for(let i=0;i<8;i++){
+   const a=(i+j*.5)*PI/4,u=sin(a),v=cos(a)
+   const pointOnPetal=(r,h,w)=>[u*r,c[1]+h,c[2]+v*r,w]
+   petals.leaf([
+    pointOnPetal(.018,-.076,.014),pointOnPetal(.102,-.057,.056),
+    pointOnPetal(.17-j*.04,.012+j*.047,.069),
+    pointOnPetal(.218-j*.097,.087+j*.076,.038),
+    pointOnPetal(.273-j*.15,.113+j*.09,.001)
+   ],[u,0,v],.019,j?pearl:jade,j?mint:gold,leaf)
+  }
+ }
+ const heart=part('spirit',c)
+ heart.gem(c,Y,.071,.233,honey,bright,8)
+ heart.bead([0,c[1]+.091,c[2]-.091],.049,honey,1)
+ for(let i=0;i<6;i++){
+  const a=i*PI/3
+  heart.bead([.071*cos(a),c[1]+.056,c[2]+.071*sin(a)],.023,mint)
+ }
+}
+
+const art={spark:phoenix,prism:moon,pulse:orrery,frost:snow,arc:thunderFan,gravity:eclipse,star:crown,bloom:lotus}
 function prepare(type,fixed=false){
  const key=type+Number(fixed)
  if(pools.has(key))return pools.get(key)
@@ -353,6 +477,27 @@ export function makeRelic(type,{static:fixed=false}={}){
    satellite.rotation.set(t*1.61,t*1.1,.36)
    wheel.rotation.set(.41,t*.82,.46*sin(t*.66))
    wheel.scale.setScalar(1+.16*spring)
+  }else if(type==='arc'){
+   wheel.rotation.z=.055*drift+.27*spring
+   wheel.scale.x=.95+.05*drift+.23*f
+   spirit.rotation.z=wheel.rotation.z
+  }else if(type==='gravity'){
+   spirit.rotation.z=t*.63
+   wheel.rotation.set(.14+.12*drift,t*1.8,.37,'ZXY')
+   satellite.rotation.set(.14+.12*drift,-t*1.6,.37,'ZXY')
+   wheel.scale.setScalar(1-.38*spring)
+   satellite.scale.setScalar(1-.35*spring)
+  }else if(type==='star'){
+   spirit.rotation.z=.23*sin(t*2.1)+spring*1.25
+   spirit.rotation.y=.37*sin(t*1.54)
+   wheel.rotation.y=t*.76
+   spirit.position.y+=.062*spring
+  }else if(type==='bloom'){
+   spirit.rotation.y=t*2.1
+   wheel.rotation.set(-.86,t*.37,0)
+   satellite.rotation.set(-.86,-t*.44,0)
+   wheel.scale.set(1+.18*f,1-.32*f,1+.18*f)
+   satellite.scale.set(1+.32*f,1-.23*f,1+.32*f)
   }else{
    spirit.rotation.y=t*1.46
    wheel.rotation.z=t*.32+spring*.75

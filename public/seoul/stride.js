@@ -1,6 +1,8 @@
 // Motion is measured in the displayed player's frame (+X left, +Z forward).
 // Clock the legs from distance, so uneven snapshot delivery won't make a foot
 // glide across the pavement. The base rig supplies the two-link IK and toe roll.
+import {SPEED} from './arena.mjs'
+
 const {sin,cos,PI,abs,hypot,exp}=Math
 const clamp=x=>Math.min(1,Math.max(0,x))
 const mix=(a,b,t)=>a+(b-a)*t
@@ -16,13 +18,13 @@ export function createStride(human){
 
  function samplePose(P,rig,t){
   const k=rig.S.legS,w=rig.S.k
-  const jog=smooth(1.72,3.32,speed),run=smooth(3.55,6.42,speed)
+  const jog=smooth(SPEED.walk,3.65,speed),run=smooth(3.65,SPEED.run,speed)
   const moving=smooth(.035,.83,speed)
   const sideways=abs(dx),back=Math.max(0,-dz)
   const pivot=Math.abs(turn)*(1-moving)
-  const contact=mix(.605,.36,jog)-.138*run
+  const contact=mix(.605,.36,jog)-.156*run
   // Shorter plant for lateral shuffles keeps the ankles from crossing.
-  const duty=Math.min(contact, k*(.842-.532*sideways-.182*back)/Math.max(.01,travel))
+  const duty=Math.min(contact, k*(.82-.06*jog-(.51-.06*jog)*sideways-.154*back)/Math.max(.01,travel))
   // Keep mid-stance on the same beat while the contact window shrinks.
   const stepPhase=(phase+.75+.5*duty)%1
   const beat=stepPhase*2*PI
@@ -39,15 +41,17 @@ export function createStride(human){
   P.hip=dx*dz*35*moving-(7+4*jog+2*run)*swing-9*turn-5*load
   P.sh=-P.hip+(6+6*jog+2*run)*swing*(1-.77*load)+5*load
   P.hx=w*(weight*(.029-.016*jog)*moving+.013*still*sin(t*1.39))
-  P.hz=w*(-.006-.031*load-.012*moving*dz)
-  P.hy=k*(-.023-.027*load-.037*moving-.04*jog+.008*run
-   +(.025-.064*jog-.009*run)*(2*weight*weight-1)*moving+.003*breath*still)
+  P.hz=w*(-.006-.022*load+.014*moving*dz)
+  // Pass over a long support leg when walking. On a run, compress on
+  // landing, then drive the hips up between contacts.
+  P.hy=k*(-.014-.012*load-.018*moving-.017*jog+.006*run
+   +(.025-.052*jog-.007*run)*(2*weight*weight-1)*moving+.003*breath*still)
   P.pside=(2.4+1.4*jog)*weight*moving
-  P.ptilt=5+4*jog+2*run
-  P.tilt=2+4*load+(2.5+(6*jog+5*run)*Math.max(0,dz))*moving
+  P.ptilt=3+3*jog+2*run
+  P.tilt=2+2*load+(1.5+(4*jog+4*run)*Math.max(0,dz))*moving
   P.side=-(3+6*jog)*dx*moving-1.9*weight*moving+1.1*still*sin(t*1.39+.5)
   P.breath=breath*(.56+.64*jog)
-  P.lookDir=[.08*dx*moving+.019*still*sin(t*.88),-.031+.012*breath,1]
+  P.lookDir=[.08*dx*moving+.019*still*sin(t*.88),-.008+.012*breath,1]
 
   for(const [sd,s] of sides){
    const q=(stepPhase+(s<0?.5:0))%1
@@ -57,16 +61,16 @@ export function createStride(human){
    // extend that tangent briefly at each end, then pass the support foot.
    const recovery=u-.146*jog*arc*dz
    const along=reach-travel*Math.min(q,duty)+2*reach*smooth(0,1,recovery)
-    -Math.min(.7-.42*sideways,travel*(1-duty))*u*(1-u)*(1-2*u)
-    -k*(.034*moving+.04*jog)*dz
+    -Math.min(.43-.15*sideways,travel*(1-duty))*u*(1-u)*(1-2*u)
+    -k*(.027*moving+.053*jog)*dz
    const stride=moving*(1-.60*sideways)
    const heel=mix(14,4,jog)*stride, toe=(30+10*jog+6*run)*stride
    const landing=mix(-heel,toe*.61,back)
    const push=mix(toe,-heel,back)
    const pitch=q<duty
-    ?landing*(1-smooth(0,.24,q/duty))+push*smooth(.54,1,q/duty)
+    ?landing*(1-smooth(0,.21,q/duty))+push*smooth(.62,1,q/duty)
     :mix(push,landing,smooth(.16,.92,u))+(12+16*jog)*dz*moving*smooth(0,.24,u)*(1-smooth(.24,.66,u))
-   const lift=k*(arc**1.48*moving*(.063+(.116+.107*run)*jog*(1-.58*back))*(1+.46*jog*cos(u*PI))+.06*pivot*arc)
+   const lift=k*(arc**1.48*moving*(.079+(.109+.102*run)*jog*(1-.58*back))*(1+.46*jog*cos(u*PI))+.06*pivot*arc)
    const lane=s*width+s*w*.02*arc*moving
    P.feet[sd]={
     x:lane+dx*along,
@@ -99,7 +103,10 @@ export function createStride(human){
  return function stride(p,dt,{cut=false}={}){
   const x=p.x,z=p.z,a=p.a,gear=p.gear?1:0
   dt=Math.max(0,dt)
-  const reset=!prev||cut||dt>.25||p.car||p.alive===false||hypot(x-prev.x,z-prev.z)>Math.max(.75,12*dt)
+  // A busy phone can render only every third packet. The UI caps dt at
+  // 100 ms, so use the server span to distinguish a sprint from a cut.
+  const span=prev&&dt>=.1?Math.max(dt,Math.min(.22,p.stamp-prev.stamp||0)):dt
+  const reset=!prev||cut||dt>.25||p.car||p.alive===false||hypot(x-prev.x,z-prev.z)>Math.max(.75,12*span)
   if(reset){
    phase=.25; speed=travel=turn=dx=0;dz=1;load=gear
   }else if(dt>0){
@@ -115,17 +122,17 @@ export function createStride(human){
    }
    // Use the reported speed to filter packet cadence without ignoring stops
    // at walls. Keep a single phase through all gait changes.
-   const target=Math.max(0,Math.min(6.5,p.speed??dist/dt,dist/dt*2.4))
+   const target=Math.max(0,Math.min(SPEED.run,p.speed??dist/dt,dist/dt*2.4))
    speed+=Math.max(-dt*34,Math.min(dt*28,(target-speed)*follow))
-   const cadence=(.72+.225*Math.min(1.7,speed)+.155*Math.max(0,speed-1.7)
+   const cadence=(.66+.37*Math.min(SPEED.walk,speed)+.102*Math.max(0,speed-SPEED.walk)
     +.25*abs(dx)+.13*Math.max(0,-dz))/Math.sqrt(human.rig.S.legS)
    travel=speed/cadence
    // Avoid skipping a step on a late snapshot or an abrupt camera swipe.
-   const advance=Math.min(1.9*dt*cadence,dist/Math.max(.44,travel))
+   const advance=Math.min(.48,1.9*span*cadence,dist/Math.max(.44,travel))
    const pivot=Math.min(dt*1.9,abs(yaw)*.34)*(1-smooth(.08,.85,speed))
    phase=(phase+advance+pivot)%1
   }
-  prev=p.car||p.alive===false?null:{x,z,a}
+  prev=p.car||p.alive===false?null:{x,z,a,stamp:p.stamp}
   const motion=speed>2.72?'run':speed>.11||abs(turn)>.1?'walk':'idle'
   if(human.motion!==motion||reset)human.pose(motion,human.time,options)
   human.update(Math.min(dt,.1))

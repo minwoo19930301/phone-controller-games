@@ -7,7 +7,8 @@ export function lighting(scene,renderer,city,heights){
  const low=innerWidth<780
  sun.castShadow=!low
  const sh=sun.shadow
- sh.mapSize.set(2048,2048)
+ const resolution=matchMedia('(pointer:coarse)').matches?1024:2048
+ sh.mapSize.set(resolution,resolution)
  Object.assign(sh.camera,{near:2,far:520,left:-88,right:88,top:88,bottom:-88})
  sh.camera.updateProjectionMatrix()
  sh.bias=-.00009;sh.normalBias=.037;sh.radius=3

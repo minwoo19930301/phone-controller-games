@@ -64,7 +64,8 @@ function activity(p,data,entry){
  }
  if(entry.expires>data.time&&entry.label)return entry.label
  if(p.car)return Math.abs(p.speed)<.6?'정차':Math.round(Math.abs(p.speed)*3.6)+' km/h'
- if(p.speed>.2)return p.speed>4.7?'전력 질주':p.speed>2.1?'조깅':'걷기'
+ if(p.aim)return '조준 중'
+ if(p.speed>.2)return p.speed>6?'전력 질주':p.speed>3.4?'조깅':'걷기'
  return p.gear?gear[p.gear][0]:'대기'
 }
 function label(node,s){if(node.textContent!==s)node.textContent=s}

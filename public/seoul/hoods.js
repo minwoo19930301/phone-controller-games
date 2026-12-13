@@ -5,6 +5,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {makeHuman} from '/common/human.js'
 import {createRetarget} from './retarget.js'
+import {SPEED} from './arena.mjs'
 import {avatars} from './avatars/catalog.js'
 
 export const hoodNames=avatars.map(a=>a.label)
@@ -22,8 +23,8 @@ function toon(shader){
  shader.fragmentShader='varying vec3 vHoodNormal;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
   vec3 N = normalize(vHoodNormal) * (gl_FrontFacing ? 1. : -1.);
   float light = dot(N, vec3(-.35,.55,.76));
-  float lit = smoothstep(.04,.20,light);
-  outgoingLight *= mix(vec3(.66,.59,.69),vec3(.97,.945,.93),lit);
+  float lit = .67 * smoothstep(.04,.20,light) + .33 * smoothstep(-.4,1.,light);
+  outgoingLight *= mix(vec3(.61,.55,.69),vec3(1.07,1.035,1.015),lit);
   outgoingLight *= 1. - .60 * (1. - smoothstep(.0,.23,abs(N.z)));
   #include <opaque_fragment>`)
 }
@@ -33,6 +34,16 @@ function prepare(mesh,costume=false){
  if(costume){old.dispose();mesh.material=mat}
  mat.toneMapped=false
  if(!costume)mat.color.multiplyScalar(/_SKIN|CLOTH/.test(mat.name)?.77:.91)
+ // Pull the hidden waist in under the pleats. The original body and
+ // skirt have different thigh weights and overlap on long steps.
+ if(/Body_00_SKIN/.test(mat.name)){
+  const v=mesh.geometry.attributes.position
+  for(let i=0;i<v.count;i++){
+   const y=v.getY(i)
+   const scale=1-.14*T.MathUtils.smoothstep(y,.8,.87)*(1-T.MathUtils.smoothstep(y,.95,1.04))
+   if(scale<1)v.setXYZ(i,v.getX(i)*scale,y,v.getZ(i)*scale)
+  }
+ }
  if(mat.transparent){
   mat.depthWrite=false
   mat.alphaTest=.045
@@ -40,9 +51,10 @@ function prepare(mesh,costume=false){
  }
  if(!/Eye|Brow/.test(mat.name))mat.onBeforeCompile=toon
  mesh.castShadow=!mat.transparent
- // Skinned mesh bounds in Three otherwise freeze at the first animated pose.
- // Players outside the camera range are already culled by the view.
- mesh.frustumCulled=false
+ // All baked body parts use the same model-space origin at the soles.
+ // Bound the full stride, including outstretched arms. Otherwise Three
+ // freezes the bounds at the first pose or draws every offscreen player.
+ if(mesh.isSkinnedMesh)mesh.boundingSphere=new T.Sphere(new T.Vector3(0,.94,0),1.34)
 }
 
 // The source hoodie uses an inverted outline. Reuse the merged head
@@ -75,10 +87,48 @@ async function loadAvatar(loader,{slug}){
  return {model,bones,faces,tail,relaxed,sharpen,rest:bones.hips.position.clone()}
 }
 
+// The full cast holds 138 MiB of decoded WebP pixels before GPU mipmaps.
+// Decode directly to phone size, preserving each UV atlas's aspect ratio.
+// Some WebViews reject ImageBitmap options. Retry the same embedded blob
+// via an image element before GLTFLoader silently drops that material's map.
+function phoneTextures(parser){
+ const limit=256,bitmaps=parser.textureLoader
+ const fallback=new T.ImageLoader(parser.options.manager)
+ if(bitmaps.isImageBitmapLoader){
+  bitmaps.setOptions({premultiplyAlpha:'none',resizeWidth:limit,resizeQuality:'high'})
+ }
+ parser.textureLoader={
+  load(url,done,progress,fail){
+   function accept(image){
+    if(image.width>limit){
+     // Safari versions without bitmap resizing use the same size cap.
+     const canvas=document.createElement('canvas')
+     canvas.width=limit;canvas.height=Math.round(limit*image.height/image.width)
+     const ctx=canvas.getContext('2d')
+     if(ctx){
+      ctx.drawImage(image,0,0,limit,canvas.height)
+      image.close?.()
+      image=canvas
+     }
+    }
+    const texture=new T.Texture(image)
+    texture.needsUpdate=true
+    done(texture)
+   }
+   const retry=()=>fallback.load(url,accept,progress,fail)
+   if(bitmaps.isImageBitmapLoader)bitmaps.load(url,accept,progress,retry)
+   else retry()
+  }
+ }
+ return {name:'SeoulPhoneTextures'}
+}
+
 // Seats are unique on the server. Keep a single instance per character per
 // scene, including across rematches and AI swaps. Bound parallel decodes.
 export async function loadHoods(){
  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+ const mobile=matchMedia('(pointer:coarse)').matches
+ if(mobile)loader.register(phoneTextures)
  const cast=[]
  let cursor=0
  async function load(){
@@ -87,7 +137,7 @@ export async function loadHoods(){
    cast[n]=await loadAvatar(loader,avatars[n])
   }
  }
- await Promise.all([load(),load(),load()])
+ await Promise.all(Array.from({length:mobile?2:3},load))
  return cast
 }
 
@@ -110,7 +160,7 @@ export function makeHoodGirl(slot,cast){
   move(dt,p)
   time+=dt
   const blink=Math.max(0,1-Math.abs(time%(3.4+slot*.17)-.093)/.093)
-  const exertion=Math.min(1,(p.speed||0)/6.4)
+  const exertion=Math.min(1,(p.speed||0)/SPEED.run)
   if(active.tail){
    active.tail.rotation.y=(.077+.05*exertion)*Math.sin(time*2.6)+.045*exertion*Math.sin(time*10)
    active.tail.rotation.x=.032*Math.sin(time*4.8)

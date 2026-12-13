@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {makeRelic} from './relics.js'
 import {clamp} from './drive.mjs'
+import {SPEED} from './arena.mjs'
 
 // Hold the same prop in all views. Its grip supplies wrist targets to the
 // animated skeleton and the moving tip anchors the corresponding particles.
@@ -30,13 +31,13 @@ export function createGrip(human){
   for(const e of data.effects||[])if(e.type===p.gear&&e.slot===p.slot)lastCast=Math.max(lastCast,e.time)
   const age=Math.max(0,data.time-lastCast)
   const flash=Math.exp(-age*10)
-  const ready=clamp(1-(age-.34)*2.4,0,1)
+  const ready=p.aim?1:clamp(1-(age-.34)*2.4,0,1)
   weight=cut?ready:weight+(ready-weight)*(1-Math.exp(-dt*24))
-  const fast=clamp(p.speed/6.4,0,1)*(1-weight)
+  const fast=clamp(p.speed/SPEED.run,0,1)*(1-weight)
   const sway=Math.sin(t*(2.55+fast*7))*.007
   const two=!!relic.offhand
-  pivot.position.set((two?-.104:-.269)+sway,(1.19+.112*weight-.115*fast+sway*1.3)*k,
-   (two?.199:.374)+.067*weight-.045*flash)
+  pivot.position.set((two?-.104:-.269)+sway,(1.205+.103*weight-.091*fast+sway*1.3)*k,
+   (two?.199:.358)+.063*weight-.045*flash-.028*fast)
   pivot.rotation.set(.13+.28*fast-.19*weight-.105*flash,(two?.31:.09)-.06*weight,-.11+.076*weight+sway)
   relic.update(t,flash)
   return relic.root.localToWorld(tip.copy(relic.tip))
@@ -108,9 +109,13 @@ export function createFirstPerson(){
   spark:{size:.57,x:.122,y:-.25,pitch:.099,yaw:.67,roll:.06},
   prism:{size:.54,x:.124,y:-.276,pitch:.076,yaw:.48,roll:.14},
   pulse:{size:.58,x:.166,y:-.282,pitch:.15,yaw:.438,roll:-.08},
-  frost:{size:.51,x:.172,y:-.302,pitch:.232,yaw:.168,roll:.18}
+  frost:{size:.51,x:.172,y:-.316,pitch:.232,yaw:.168,roll:.18},
+  arc:{size:.51,x:.151,y:-.29,pitch:.17,yaw:.28,roll:.08},
+  gravity:{size:.61,x:.167,y:-.300,pitch:.159,yaw:.366,roll:-.13},
+  star:{size:.56,x:.169,y:-.304,pitch:.13,yaw:.278,roll:.11},
+  bloom:{size:.58,x:.164,y:-.324,pitch:.146,yaw:.283,roll:.04}
  }
- let current,relic
+ let current,relic,focus=0,lastTime
  const tip=new T.Vector3()
  function pose(p,packet,t,c){
   if(p.gear!==current){
@@ -125,11 +130,18 @@ export function createFirstPerson(){
   if(!relic)return
   let strength=0
   for(const event of packet.effects)if(event.slot===p.slot&&event.type===current)strength=Math.max(strength,Math.exp(-10*Math.max(0,packet.time-event.time)))
-  const moving=clamp(p.speed/6.4,0,1),sway=Math.sin(t*10)*moving
+  const dt=lastTime===undefined?.5:Math.max(0,t-lastTime)
+  lastTime=t
+  focus+=((p.aim?1:0)-focus)*(1-Math.exp(-dt*20))
+  const moving=clamp(p.speed/SPEED.run,0,1),sway=Math.sin(t*10)*moving*(1-.8*focus)
   const cfg=poses[current],fit=clamp(c.aspect/2,.6,1)
   grip.scale.setScalar(cfg.size*fit)
-  grip.position.set(cfg.x*fit-.315*(1-fit)+.007*sway,cfg.y+.089*(1-fit)-.01*sway+.012*strength+.004*Math.sin(3*t),-.518+.021*strength)
-  grip.rotation.set(cfg.pitch-.032*strength,Math.PI+cfg.yaw,cfg.roll+.03*sway,'YXZ')
+  grip.position.set(
+   cfg.x*fit-.133*(1-fit)+.007*sway-.068*focus*fit,
+   cfg.y+.089*(1-fit)-.01*sway+.004*Math.sin(3*t)-.035*focus,
+   -.518+.021*strength-.04*focus
+  )
+  grip.rotation.set(cfg.pitch-.032*strength,Math.PI+cfg.yaw*(1-.52*focus),cfg.roll*(1-.67*focus)+.03*sway,'YXZ')
   relic.update(t,strength)
   camera.aspect=c.aspect;camera.updateProjectionMatrix()
   relic.root.localToWorld(tip.copy(relic.tip))

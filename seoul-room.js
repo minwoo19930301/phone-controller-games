@@ -7,13 +7,19 @@ const warmup = 3;
 const avatarCount = 14;
 function arenaRoom(room, io, onPhase) {
   let sim, interval, keyboard = false, bots = false, round = 0, staticMap, frame, lootKey, startTime, stepped;
-  const loaded = new Set(), inputs = new Map();
+  const loaded = new Set(), ready = new Set(), inputs = new Map();
   // Keep one choice per seat across reconnects and rematches, including AI seats.
   const avatars = Array.from({length:10}, (_, i) => i);
   const all = () => io.to(room.code + ':display').to(room.code + ':controllers');
   const seats = () => [...room.slots.values()].filter(e => e.connected).map(e => e.slot).sort((a,b)=>a-b);
-  function status(out = all()) {
-    out.emit('arena:roster', { seats:seats(), loaded:[...loaded], bots, keyboard, round, phase:room.lastState.phase });
+  function status() {
+    const present = seats(), confirmed = present.filter(slot => ready.has(slot));
+    const phase = room.lastState.phase;
+    all().emit('arena:roster', { seats:present, loaded:[...loaded], ready:confirmed, bots, keyboard, round, phase });
+    // Phones only see their own preview. The display sees confirmed picks.
+    if (phase === 'lobby' && room.displayId) {
+      io.to(room.displayId).emit('arena:lineup', confirmed.map(slot => ({slot, avatar:avatars[slot-1]})));
+    }
   }
   function stop() {
     clearInterval(interval);
@@ -43,7 +49,7 @@ function arenaRoom(room, io, onPhase) {
     if (now < startTime) return publish();
     for (const [slot, input] of inputs) if (now - input.at > 460) {
       inputs.delete(slot);
-      sim.input(slot, {x:0, y:0, turn:0, run:false, brake:false, fire:false});
+      sim.input(slot, {x:0, y:0, turn:0, run:false, brake:false, aim:false, fire:false});
     }
     // Two simulation steps per packet in steady state. Cap catch-up after a long stall.
     stepped = Math.max(stepped, now - 220);
@@ -57,19 +63,24 @@ function arenaRoom(room, io, onPhase) {
     stop();
     sim = frame = staticMap = null;
     keyboard = false;
+    ready.clear();
     onPhase('lobby');
     status();
   }
   function start(socket) {
-    if (room.lastState.phase === 'playing' || room.closed || room.closeAt) return;
+    if (room.lastState.phase !== 'lobby' || room.closed || room.closeAt) return;
     const present = seats();
     if (!room.displayId || !loaded.has(0) || !present.every(n => loaded.has(n))) {
       return socket.emit('arena:notice', '모두 서울을 불러온 뒤 시작할 수 있어요.');
+    }
+    if (!present.every(n => ready.has(n))) {
+      return socket.emit('arena:notice', '모든 참가자가 휴대폰에서 준비를 눌러야 시작할 수 있어요.');
     }
     const {createArena} = require('./public/seoul/arena.mjs');
     keyboard = !present.length;
     sim = createArena(plan, keyboard ? [1] : present, { bots, seed:Math.floor(Math.random()*2147483647) });
     round++;
+    ready.clear();
     onPhase('playing');
     status();
     stepped = startTime = performance.now() + warmup*1000;
@@ -86,6 +97,7 @@ function arenaRoom(room, io, onPhase) {
   function join(socket) {
     const slot = socket.data.slot || 0;
     loaded.delete(slot);
+    ready.delete(slot);
     status();
     if (frame) {
       socket.emit('arena:map', staticMap);
@@ -94,9 +106,10 @@ function arenaRoom(room, io, onPhase) {
   }
   function leave(slot) {
     loaded.delete(slot);
+    ready.delete(slot);
     if (sim && slot && !keyboard && frame?.players.some(p => p.slot === slot && !p.bot)) {
       inputs.delete(slot);
-      sim.input(slot,{x:0,y:0,turn:0,fire:false,brake:false,run:false});
+      sim.input(slot,{x:0,y:0,turn:0,fire:false,brake:false,run:false,aim:false});
     }
     status();
   }
@@ -114,8 +127,15 @@ function arenaRoom(room, io, onPhase) {
       return;
     }
     if (!loaded.has(seat)) return;
+    if (data.type === 'ready') {
+      if (display || room.lastState.phase !== 'lobby' || typeof data.enabled !== 'boolean') return;
+      if (data.enabled) ready.add(seat);
+      else ready.delete(seat);
+      status();
+      return;
+    }
     if (data.type === 'avatar') {
-      if (display || room.lastState.phase !== 'lobby') return;
+      if (display || room.lastState.phase !== 'lobby' || ready.has(seat)) return;
       const index = seat - 1;
       let {avatar,direction} = data;
       // Resolve each tap here, even if the phone has not received the last
@@ -137,10 +157,10 @@ function arenaRoom(room, io, onPhase) {
       socket.emit('arena:avatar', avatar);
       return;
     }
-    if (display || seat === seats()[0]) {
+    if (display) {
       if (data.type === 'start') return start(socket);
-      if (data.type === 'lobby' && (display || room.lastState.phase === 'over' || (!keyboard && frame?.players.length === 1))) return lobby();
-      if (data.type === 'bots' && room.lastState.phase !== 'playing') { bots = !!data.enabled; status(); return; }
+      if (data.type === 'lobby' && room.lastState.phase !== 'lobby') return lobby();
+      if (data.type === 'bots' && room.lastState.phase === 'lobby') { bots = !!data.enabled; status(); return; }
     }
     if (!sim || display !== keyboard || room.lastState.phase !== 'playing' || performance.now() < startTime) return;
     const slot = keyboard ? 1 : seat;
@@ -153,7 +173,7 @@ function arenaRoom(room, io, onPhase) {
       sim.input(slot, {
         x:axis(data.x), y:axis(data.y), turn:axis(data.turn), yaw:Number.isFinite(data.yaw)?data.yaw:undefined,
         pitch:Number.isFinite(data.pitch)?data.pitch:0, pan:Number.isFinite(data.pan)?data.pan:0,
-        walk:!!data.walk, brake:!!data.brake, run:!!data.run, fire:!!data.fire
+        walk:!!data.walk, brake:!!data.brake, run:!!data.run, aim:!!data.aim, fire:!!data.fire
       });
     } else if (actions.has(data.type)) {
       sim.action(slot,data.type);

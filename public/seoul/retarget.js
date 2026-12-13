@@ -182,6 +182,9 @@ export function createRetarget(human,model,bones){
   const blend=rest===undefined?1:1-Math.exp(-19*dt)
   rest=rest===undefined?idle:rest+(idle-rest)*blend
   hip.copy(src.hips.position).sub(rig.BIND.hips).add(hipRest)
+  // The source solver lowers its pelvis to fit its own shorter legs.
+  // Start at the authored gait height and fit the avatar's legs once.
+  hip.y=hipRest.y+human.params.hy
   left.plant(human.params)
   right.plant(human.params)
   b.hips.position.copy(hip).applyQuaternion(yaw).divideScalar(scale)

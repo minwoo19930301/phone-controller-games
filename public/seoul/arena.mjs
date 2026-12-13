@@ -4,11 +4,16 @@ import { district, Driver, clamp, dist, wrap } from './drive.mjs'
 import { makeCover } from './ruin-layout.mjs'
 
 export const BOUNDS = Object.freeze({ minX:-70, maxX:78, minZ:36, maxZ:640 })
+export const SPEED = Object.freeze({ walk:2.45, jog:4.95, run:8.35 })
 export const GEAR = Object.freeze({
   spark: { name:'불꽃 분사기', range:18, power:9, delay:.14, arc:.86, count:3 },
   prism: { name:'빛의 석궁', range:80, power:39, delay:.99, arc:.31, count:1 },
   pulse: { name:'파동구', range:41, power:23, delay:.46, arc:.52, count:1 },
-  frost: { name:'서리 고리', range:27, power:19, delay:.65, arc:Math.PI, count:10 }
+  frost: { name:'서리 고리', range:27, power:19, delay:.65, arc:Math.PI, count:10 },
+  arc: { name:'번개 부채', range:36, power:26, delay:.62, arc:.47, count:3, jump:12 },
+  gravity: { name:'중력 구슬', range:46, power:32, delay:.89, arc:.41, count:10, radius:6.5 },
+  star: { name:'별빛 왕관', range:29, power:20, delay:.54, arc:.72, count:5 },
+  bloom: { name:'생명 연꽃', range:25, power:15, delay:.39, arc:.61, count:1 }
 })
 const { sin, cos, hypot, abs, min, max, round, PI } = Math
 const maps = new WeakMap()
@@ -87,21 +92,22 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
   const practice=players.length<2
   const get=slot=>players.find(p=>p.slot===slot)
   const alive=()=>players.filter(p=>p.alive)
-  const emit=(type,p,to=p,c)=>effects.push({
+  const emit=(type,p,to=p,c,extra)=>effects.push({
     id:nextId++,type,time:cents(time),slot:p.slot,target:to.slot||null,
-    x:cents(p.x),z:cents(p.z),tx:cents(to.x),tz:cents(to.z),...(c?{car:c.id}:{})
+    x:cents(p.x),z:cents(p.z),tx:cents(to.x),tz:cents(to.z),...(c?{car:c.id}:{}),...extra
   })
   const currentInput=p=>time-p.inputAt<.45
+  const aiming=p=>!!(p.alive&&p.gear&&!p.car&&currentInput(p)&&p.control.aim)
   function input(slot,m) {
     const p=get(slot)
     if(!p?.alive || p.bot || phase!=='playing' || !m)return
     // A quick tap can begin and end between two simulation ticks.
     if(m.fire&&!p.control.fire&&p.gear&&!p.car)p.tap=true
     if(!p.car&&Number.isFinite(m.yaw))p.a=wrap(m.yaw)
-    // Camera-only offsets never steer the participant or vehicle.
+    // Pitch selects targets in focus mode. Neither offset steers movement.
     p.pitch=Number.isFinite(m.pitch)?clamp(m.pitch,-.68,.56):0
     p.pan=p.car&&Number.isFinite(m.pan)?clamp(m.pan,-PI,PI):0
-    p.control={walk:!!m.walk,x:steering(m.x),y:steering(m.y),turn:steering(m.turn),run:!!m.run,fire:!!m.fire,brake:!!m.brake}
+    p.control={aim:!!m.aim&&!!p.gear&&!p.car,walk:!!m.walk,x:steering(m.x),y:steering(m.y),turn:steering(m.turn),run:!!m.run,fire:!!m.fire,brake:!!m.brake}
     p.inputAt=time
   }
   function clear(from,to) {
@@ -125,7 +131,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
   function drop(p) {
     if(!p.gear||p.car)return
     p.ignore=place(p.gear,p.x,p.z).id
-    p.gear=null
+    p.gear=null;p.control.aim=false
   }
   function take(p,manual=false){
     if(p.car)return
@@ -186,6 +192,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     if(!c)return
     if(c.driver!==null&&!leave(get(c.driver)))return
     c.driver=p.slot;c.speed=0;c.lock=time+2
+    p.control.aim=false;p.pull=null
     p.driver=new Driver(p.slot,traffic)
     Object.assign(p.driver,{x:c.x,z:c.z,a:c.a,vehicle:c})
     Object.assign(p,{x:c.x,z:c.z,a:c.a,face:c.a,car:c.id,speed:0,pitch:0,pan:0})
@@ -258,42 +265,91 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
     if(!skill||time<p.readyAt||p.car)return
     p.readyAt=time+skill.delay*(p.bot ? 2.25 : 1)
     p.alertAt=time
+    const type=p.gear,focus=aiming(p)&&type!=='frost'
+    const range=skill.range*(focus?1.2:1),arc=skill.arc*(focus?.38:1)
+    const available=q=>q!==p&&q.alive&&(!p.bot||q.bot||q.alertAt<=time)
     const candidates=[]
-    for(const q of players) {
-      if(q===p||!q.alive||p.bot&&!q.bot&&q.alertAt>time||!within(p,q,skill.range))continue
-      const diff=abs(wrap(bearing(p,q)-p.a))
-      if(diff>skill.arc||!clear(p,q))continue
-      candidates.push({q,c:q.car?cars[q.car-1]:null,weight:diff+dist(p,q)/skill.range*.25})
+    function consider(q,c){
+      const target=q||c
+      if(!within(p,target,range))return
+      const d=dist(p,target),angle=wrap(bearing(p,target)-p.a),diff=abs(angle)
+      // Hip fire assists across the full fan. Focus favours screen centre
+      // and still allows for the size of a nearby character in the reticle.
+      if(diff>arc||focus&&abs(p.pitch)>.13+Math.atan2(.9,d))return
+      if(!q&&type!=='frost'&&diff>Math.atan2(1.12,d))return
+      if(!clear(p,q||{x:c.x,z:c.z,car:c.id}))return
+      const weight=(q?0:5)+diff+d/range*(focus?.025:.25)
+      candidates.push({q,c,angle,weight})
     }
-    // Occupied cars already have a single candidate above. An empty car
-    // can receive a direct hit but never steals aim assist from a player.
-    for(const c of cars){
-      if(!c.hp||c.driver!==null||!within(p,c,skill.range))continue
-      const diff=abs(wrap(bearing(p,c)-p.a))
-      if(p.gear!=='frost'&&diff>min(skill.arc,Math.atan2(1.12,dist(p,c))))continue
-      if(!clear(p,{x:c.x,z:c.z,car:c.id}))continue
-      candidates.push({c,weight:5+diff+dist(p,c)/skill.range*.25})
-    }
+    for(const q of players)if(available(q))consider(q,q.car?cars[q.car-1]:null)
+    // A parked car never steals assist from a player. Occupied cars are
+    // already represented by the driver's candidate.
+    for(const c of cars)if(c.hp&&c.driver===null)consider(null,c)
+    const fan=type==='star'?{yaw:cents(p.a),arc:cents(arc)}:undefined
     if(!candidates.length){
       // A miss still leaves a short-lived effect, ending at the scenery.
-      let x=p.x,z=p.z
-      for(let s=.6;s<=skill.range;s+=.6) {
+      let x=p.x,z=p.z,ty=1.38
+      for(let s=.6;s<=range;s+=.6) {
         x=p.x+s*sin(p.a);z=p.z-s*cos(p.a)
-        if(solid(x,z,.15)||cars.some(c=>carBody(x,z,c,0)))break
+        if(focus)ty=max(.09,1.38+s*Math.tan(p.pitch))
+        if(ty<=.09||solid(x,z,.15)||cars.some(c=>carBody(x,z,c,0)))break
       }
-      emit(p.gear,p,{x,z})
+      emit(type,p,{x,z},null,focus?{...fan,ty:cents(ty)}:fan)
       return
     }
     candidates.sort((a,b)=>a.weight-b.weight)
-    const amount=round(skill.power*(p.bot ? .56 : 1))
-    for(const {q,c} of candidates.slice(0,skill.count)) {
-      emit(p.gear,p,c||q,c)
+    const power=skill.power*(p.bot ? .56 : 1)
+    function hit({q,c},scale=1,extra){
+      const amount=round(power*scale)
+      // Only actual vitality lost can return to the owner.
+      if(!c&&type==='bloom'&&p.hp<100){
+        const loss=min(q.hp,max(0,amount-q.shield))
+        const healed=min(100-p.hp,Math.floor(loss*.5))
+        if(healed>0){p.hp+=healed;extra={healed:cents(healed)}}
+      }
+      emit(type,p,c||q,c,extra)
       if(c)dent(c,amount,p)
       else{
-        if(p.gear==='frost')q.slowUntil=time+.85
+        if(type==='frost')q.slowUntil=time+.85
         loseHP(q,amount,p)
       }
     }
+    const first=candidates[0]
+    if(first.c&&(type==='arc'||type==='gravity'))hit(first)
+    else if(type==='arc'){
+      hit(first)
+      const seen=new Set([first.q])
+      let from=first.q
+      for(let hop=1;hop<skill.count;hop++){
+        let nearest,d=skill.jump
+        for(const q of players){
+          if(!available(q)||q.car||seen.has(q)||!within(from,q,d)||!clear(from,q))continue
+          nearest=q;d=dist(from,q)
+        }
+        if(!nearest)break
+        seen.add(nearest)
+        hit({q:nearest},.8**hop,{hop,x:cents(from.x),z:cents(from.z)})
+        from=nearest
+      }
+    }else if(type==='gravity'){
+      const q=first.q,k=min(.5,2.8/max(.01,dist(p,q)))
+      const center={x:q.x+(p.x-q.x)*k,z:q.z+(p.z-q.z)*k}
+      const well={cx:cents(center.x),cz:cents(center.z)}
+      for(const other of players){
+        if(!available(other)||other.car||!within(center,other,skill.radius)||!clear(center,other))continue
+        other.pull={...center,until:time+.38}
+        hit({q:other},q===other?1:.62,well)
+      }
+    }else if(type==='star'){
+      // One tag per spoke, with the brightest central star worth more.
+      const used=new Set()
+      for(const target of candidates){
+        const spoke=clamp(round(target.angle*skill.count/(2*arc)),-2,2)
+        if(used.has(spoke))continue
+        used.add(spoke)
+        hit(target,spoke===0?1.35:1,fan)
+      }
+    }else for(const target of candidates.slice(0,skill.count))hit(target)
   }
 
   function move(p,dt,m) {
@@ -307,16 +363,22 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
       return
     }
     p.a=wrap(p.a+dt*(m.turn||0)*2.7)
-    const target=(m.walk?1.7:m.run?6.4:3.65)*(time<p.slowUntil ? .48 : 1)
+    const target=(m.walk||aiming(p)?SPEED.walk:m.run?SPEED.run:SPEED.jog)*(time<p.slowUntil ? .48 : 1)
     const rate=min(target,p.speed+dt*24)
     const x=m.x||0,y=m.y||0,scale=rate*dt/max(1,hypot(x,y))
-    const dx=(x*cos(p.a)+y*sin(p.a))*scale,dz=(x*sin(p.a)-y*cos(p.a))*scale
+    let dx=(x*cos(p.a)+y*sin(p.a))*scale,dz=(x*sin(p.a)-y*cos(p.a))*scale
+    if(p.pull&&time<p.pull.until){
+      // Apply the pull through ordinary movement checks, never teleport.
+      const k=min(1,dt*SPEED.run/max(.01,dist(p,p.pull)))
+      dx=.35*dx+(p.pull.x-p.x)*k
+      dz=.35*dz+(p.pull.z-p.z)*k
+    }
     const ox=p.x,oz=p.z
     const open=(u,v)=>floor(u,v)&&!players.some(q=>q!==p&&q.alive&&!q.car&&within(q,{x:u,z:v},.68))
     if(dx&&open(ox+dx,oz))p.x+=dx
     if(dz&&open(p.x,oz+dz))p.z+=dz
     p.speed=hypot(p.x-ox,p.z-oz)/dt
-    p.face=p.speed>.1&&!m.fire?Math.atan2(dx,-dz):p.a
+    p.face=p.speed>.1&&!m.fire&&!aiming(p)?Math.atan2(dx,-dz):p.a
     if(p.ignore && !loot.some(item=>item.id===p.ignore&&within(item,p,3.5)))p.ignore=0
     take(p)
   }
@@ -419,7 +481,7 @@ export function createArena(plan, slots, {bots=true, seed=1}={}) {
       phase,time:cents(time),winner,
       players:players.map(p=>({
         slot:p.slot,bot:p.bot,x:cents(p.x),z:cents(p.z),a:cents(p.a),face:cents(p.face),
-        pitch:p.alive&&currentInput(p)?cents(p.pitch):0,pan:p.alive&&currentInput(p)?cents(p.pan):0,
+        aim:aiming(p),pitch:p.alive&&currentInput(p)?cents(p.pitch):0,pan:p.alive&&currentInput(p)?cents(p.pan):0,
         hp:Math.ceil(p.hp),shield:p.shield,kills:p.kills,gear:p.gear,heals:p.heals,
         car:p.car,alive:p.alive,rank:p.rank,speed:cents(p.speed)
       })),

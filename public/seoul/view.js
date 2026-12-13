@@ -14,14 +14,8 @@ import {loadRelics} from './relics.js'
 import {createGrip,createFirstPerson} from './grip.js'
 import {createStride} from './stride.js'
 import {colors,$} from './shell.js'
+import {lobbyStage,opening} from './lineup.js'
 
-// Only a phone gets a character preview. The host camera travels over
-// the empty square until the room starts, even for keyboard practice.
-const opening={x:21.13,z:88.55,a:3}
-const preview=(slot=0,avatar=null)=>({
- players:slot&&avatar!==null?[{...opening,slot,avatar,face:3,speed:0,alive:true}]:[],
- cars:[],time:0,round:-1
-})
 function runner(w,n,cast){
  const color=colors[n-1]
  const human=makeHoodGirl(n,cast)
@@ -48,7 +42,7 @@ function runner(w,n,cast){
 }
 export async function createView(progress){
  const [w,,cast]=await Promise.all([init($('city'),progress),loadRelics(),loadHoods()])
- let lobby=preview()
+ const stage=lobbyStage(),lobby=stage.scene
  const origins=new Map(),hands=createFirstPerson(),feedHands=[]
  const {renderer:r,camera:c,scene}=w
  const world=district(w.plan),objects=props(scene)
@@ -72,26 +66,14 @@ export async function createView(progress){
  }
  changeLight(0,false)
  function resize(count=1){
-  const dpr=Math.min(mobile?1.3:1.65,devicePixelRatio,Math.sqrt((mobile?910000:count>=5?1570000:2220000)/viewport.width/viewport.height))
+  const dpr=Math.min(mobile?1.85:1.65,devicePixelRatio,Math.sqrt((mobile?1260000:count>=5?1570000:2220000)/viewport.width/viewport.height))
   if(ratio!==dpr){ratio=dpr;r.setPixelRatio(dpr)}
   r.setSize(viewport.width,viewport.height,false);rows=count
  }
- function position(p,kind,view,offset,pitch){
+ function position(p,kind,view,offset,pitch,aiming){
   const tiny=c.aspect<1,car=p?.car
-  if(kind==='lobby'){
-   const delta=Math.sin(elapsed*.21)
-   if(lobby.players.length){
-    c.fov=37
-    c.position.set(21.5+.24*delta,1.38+.035*Math.sin(elapsed*.25),91.29+delta*.07)
-    c.lookAt(opening.x,1.22,opening.z)
-    c.rotateY(Math.atan(Math.min(.56,c.aspect*.28)*Math.tan(c.fov*Math.PI/360)))
-   }else{
-    c.fov=tiny?66:39
-    c.position.set(21.85+1.3*delta,2.4+.22*Math.sin(elapsed*.19),92.2+.83*delta)
-    c.lookAt(0,tiny?13:5,0)
-    if(!tiny)c.rotateY(Math.atan(Math.min(.53,c.aspect*.26)*Math.tan(c.fov*Math.PI/360)))
-   }
-  }else if(kind==='drone'){
+  if(kind==='lobby')return stage.frame(c,elapsed)
+  if(kind==='drone'){
    const v=p.zone
    const reach=clamp(v.r+25,66,342)
    const horizontal=c.aspect>1
@@ -102,18 +84,19 @@ export async function createView(progress){
   }else{
    const close=view===1,wide=view===2
    const yaw=p.a+(car?offset:0),sn=Math.sin(yaw),cs=Math.cos(yaw)
-   const angle=pitch-(car?.114:close?.024:wide?.255:.14)
-   const orbit=wide?6.65:4.19
+   const angle=pitch-(car?.114:aiming?0:close?.024:wide?.255:.14)
+   const orbit=wide?6.65:mobile?3.54:4.02
+   const pivot=mobile&&!wide?1.01:1.34
    const range=car?(close?2.48:wide?11:7.4):(close?.12:orbit*Math.cos(angle))
-   const y=car?(close?1.45:wide?5.8:2.85):(close?1.6:Math.max(.28,1.34-orbit*Math.sin(angle)))
-   const shift=car||close?0:.71
+   const y=car?(close?1.45:wide?5.8:2.85):(close?aiming?1.38:1.6:Math.max(.28,pivot-orbit*Math.sin(angle)))
+   const shift=car||close?0:mobile?.94:.71
    const back=car&&close?-range:range
    const dx=-back*sn+shift*cs,dz=back*cs+shift*sn
    let slide=1
    if(!close){
     for(let f=.11;f<=1;f+=.09){
      const u=p.x+dx*f,v=p.z+dz*f
-     if(world.hit(u,v,.1)||cover.some(b=>Math.abs(u-b.x)<b.w*.5+.18&&Math.abs(v-b.z)<b.d*.5+.18&&1.34+(y-1.34)*f<b.h+.34)){
+     if(world.hit(u,v,.1)||cover.some(b=>Math.abs(u-b.x)<b.w*.5+.18&&Math.abs(v-b.z)<b.d*.5+.18&&pivot+(y-pivot)*f<b.h+.34)){
       slide=Math.max(.07,f-.11);break
      }
     }
@@ -121,13 +104,13 @@ export async function createView(progress){
    c.position.set(p.x+dx*slide,y,p.z+dz*slide)
    const lean=Math.tan(angle)
    c.lookAt(c.position.x+12*sn,c.position.y+12*lean,c.position.z-12*cs)
-   c.fov=(close?69:car?56:54)+(tiny?13:0)+(car?Math.min(11,Math.abs(p.speed)*.34):0)
+   c.fov=(aiming?40:close?69:car?56:mobile?51:54)+(tiny?13:0)+(car?Math.min(11,Math.abs(p.speed)*.34):0)
   }
   c.updateProjectionMatrix()
  }
  let cover=[]
  function setMap(data){cover=data.cover;objects.setMap(data)}
- function draw(packet,cells,mode,dt,view,pan,tilt,heading){
+ function draw(packet,cells,mode,dt,view,pan,tilt,heading,localAim=false){
   origins.clear()
   const data=packet||lobby,cut=lastRound!==data.round
   const multiple=cells.length>1,live=mode==='broadcast'&&!!packet
@@ -177,10 +160,13 @@ export async function createView(progress){
   function paint({x,y,width,height,slot},entry){
    const high=live&&!entry,overhead=mode==='drone'
    const eye=roaming?c.position:high?studio:packet?people.get(slot)||first:first
-   const pov=entry?1:multiple||high||roaming?0:view
+   const aiming=!!(packet&&!high&&!roaming&&!overhead&&!eye.car&&eye.gear&&eye.alive&&
+    (mode==='solo'?localAim:eye.aim))
+   const pov=entry||aiming?1:multiple||high||roaming?0:view
    if(!high&&!roaming){
     c.aspect=width/height
-    position(overhead?data:eye,mode,pov,entry?(eye.pan||0):pan,entry?(eye.pitch||0):tilt)
+    position(overhead?data:eye,mode,pov,entry?(eye.pan||0):pan,entry||aiming&&mode!=='solo'?(eye.pitch||0):tilt,aiming)
+    if(!packet)stage.label(c,people)
    }
    // Remember the main lens before the small first-person feeds reuse it.
    if(!entry&&(!multiple||slot===cells[0].slot))mainPose.copy(c,false)
@@ -238,5 +224,5 @@ export async function createView(progress){
    broadcast.composite(paint)
   }
  }
- return {draw,setMap,resize,preview:(slot,avatar)=>{lobby=preview(slot,avatar)},light:()=>changeLight(phase+1),plan:w.plan}
+ return {draw,setMap,resize,preview:stage.preview,lineup:stage.lineup,light:()=>changeLight(phase+1),plan:w.plan}
 }

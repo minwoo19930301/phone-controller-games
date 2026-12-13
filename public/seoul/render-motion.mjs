@@ -9,8 +9,13 @@ export function smooth(previous,raw,dt,cut,time){
  const interval=time-previous.stamp
  if(raw.slot&&!raw.car&&raw.alive&&raw.speed>.05){
   if(interval>0&&interval<=.22){
+   // Snapshots round the server's 30 Hz clock to hundredths. Keep the
+   // fraction of the frame after a packet arrived, even on a 20/24 Hz
+   // display where a packet spans alternating one and two frames.
+   const elapsed=Math.round(interval*30)/30||interval
+   next.age=Math.min(1/15,Math.max(0,previous.age+dt-elapsed))
    const dx=raw.x-previous.sample.x,dz=raw.z-previous.sample.z
-   const scale=Math.min(raw.speed/Math.max(.001,Math.hypot(dx,dz)),1/interval)
+   const scale=Math.min(raw.speed/Math.max(.001,Math.hypot(dx,dz)),1/elapsed)
    next.vx=dx*scale;next.vz=dz*scale
   }else if(interval===0){
    next.age=Math.min(1/15,previous.age+dt)

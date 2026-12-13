@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {makeRelic} from './relics.js'
 import {gear} from './shell.js'
+import {GEAR} from './arena.mjs'
 
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
 const unit=new T.Object3D()
@@ -164,7 +165,7 @@ const TAU=PI*2
 const white=new T.Color(0xfffdf2),gold=new T.Color(0xffdc53),ember=new T.Color(0xff4015)
 const lilac=new T.Color(0x924cff),aqua=new T.Color(0x0dceff),snow=new T.Color(0xd6fbff)
 const colors=Object.fromEntries(Object.entries(gear).map(([type,meta])=>[type,new T.Color(meta[1])]))
-const duration={spark:.35,prism:.37,pulse:.5,frost:.65,down:.81,heal:1,shield:.84,guard:.37,car:.43,take:.47,bump:.48,wreck:1.34}
+const duration={spark:.35,prism:.37,pulse:.5,frost:.65,arc:.38,gravity:.68,star:.49,bloom:.57,down:.81,heal:1,shield:.84,guard:.37,car:.43,take:.47,bump:.48,wreck:1.34}
 const frac=x=>x-Math.floor(x)
 function animate(scene){
  const fx=particles(scene)
@@ -172,9 +173,9 @@ function animate(scene){
  const events=new Map(),protection=new Map()
  let round
  const forward=vec(0,0,0)
- function arc(e,t,col){
+ function arc(e,t,col,owner){
   const {ox:x,oy:y,oz:z,tx,tz,id}=e
-  const vx=tx-x,vy=1.08-y,vz=tz-z
+  const vx=tx-x,vy=(e.ty??1.08)-y,vz=tz-z
   forward.set(vx,vy,vz)
   const len=forward.length()
   if(len<.01)return
@@ -231,6 +232,81 @@ function animate(scene){
     glow(x+k*vx,y+k*vy,z+k*vz,.98,col,fade*.46)
    }
    hoop(tx,.15,tz,.25+t*2.4,col,fade)
+  }else if(e.type==='arc'){
+   // Each jump starts at the last hit, with a brief travelling delay.
+   const onset=Math.min(1,t*9),flash=fade*(.79+.21*cos(43*t))
+   let ax=x,ay=y,az=z
+   const count=Math.min(21,Math.max(6,Math.ceil(len*1.5)))
+   for(let i=1;i<=count;i++){
+    const k=i/count,w=Math.min(.36,len*.055)*sin(PI*k)*fade
+    const a=i*2.81+id+Math.floor(t*6)*.91
+    const bx=x+k*vx+nx*w*sin(a),by=y+k*vy+w*cos(a*1.27),bz=z+k*vz+nz*w*sin(a)
+    beam(ax,ay,az,bx,by,bz,.058,col,.61*flash)
+    beam(ax,ay,az,bx,by,bz,.022,white,flash)
+    if(i%3===1){
+     glow(bx,by,bz,1.19,col,flash*.73)
+     beam(bx,by,bz,bx+w*3*nx,by+.49*sin(a),bz+w*3*nz,.018,col,flash)
+    }
+    ax=bx;ay=by;az=bz
+    if(k>=onset)break
+   }
+  }else if(e.type==='gravity'){
+   const cx=e.cx??tx,cz=e.cz??tz,cy=e.ty??1.08
+   const s=Math.min(1,6*t),u=x+(cx-x)*s,v=z+(cz-z)*s,h=y+(cy-y)*s
+   if(e.first){
+    const size=.23+.74*sin(Math.PI*t)
+    fx.shell(matrix(u,h,v,size,size,size),lilac,fade)
+    hoop(u,h,v,size*1.05,col,fade,forward)
+    glow(u,h,v,size*2.74,lilac,.58*fade)
+    for(let i=0;i<22;i++){
+     const a=i*2.4+t*6,q=frac(i*.743+t),r=.32+3.26*(1-q)**2
+     const px=u+r*cos(a),pz=v+r*sin(a),py=h+.52*sin(a*1.7)
+     beam(px,py,pz,u+r*cos(a+.32),py+.06,v+r*sin(a+.32),.035,i%3?col:white,fade)
+     shard(px,py,pz,.059,.144,a,i%2?col:lilac,fade)
+    }
+    for(let i=0;i<3;i++)hoop(cx,.18+.23*i,cz,.11+6.4*fade**(2+i),i?col:lilac,fade)
+   }
+   if(e.target)beam(tx,1.1,tz,cx,cy,cz,.083,col,fade*.76)
+  }else if(e.type==='star'){
+   if(e.first){
+    for(let i=-2;i<=2;i++){
+     const a=e.yaw+i*e.arc*.4,r=Math.min(7,len)*q
+     const u=x+sin(a)*r,v=z-cos(a)*r,h=y+r*forward.y+.34*sin(q*PI)
+     beam(x,y,z,u,h,v,.024,col,fade)
+     shard(u,h,v,.071,.175,a,white,fade)
+     glow(u,h,v,.87,col,fade)
+    }
+   }
+   // Trace a faceted five-pointed star in the travelling wavefront.
+   const r=(.22+.41*t)*Math.sqrt(fade)
+   let ax=hx,ay=hy+r,az=hz
+   for(let i=1;i<=10;i++){
+    const a=i*PI/5,d=i%2?r*.43:r
+    const bx=hx+nx*sin(a)*d,by=hy+cos(a)*d,bz=hz+nz*sin(a)*d
+    beam(ax,ay,az,bx,by,bz,.042,i%2?white:col,fade)
+    ax=bx;ay=by;az=bz
+   }
+   glow(hx,hy,hz,2.3,col,fade)
+  }else if(e.type==='bloom'){
+   // A flowering vine grows outwards. Only confirmed healing returns.
+   let ax=x,ay=y,az=z
+   for(let i=1;i<=17;i++){
+    const k=i/17,a=k*10+t*3,w=.21*sin(k*PI)
+    const bx=x+vx*k+nx*w*cos(a),by=y+vy*k+w*sin(a),bz=z+vz*k+nz*w*cos(a)
+    beam(ax,ay,az,bx,by,bz,.038,col,fade)
+    if(i%2===1)shard(bx,by,bz,.07,.183,a,i%3?col:gold,fade)
+    ax=bx;ay=by;az=bz
+    if(k>=q)break
+   }
+   if(e.healed&&owner?.alive&&t>.19){
+    const k=(t-.19)/.81
+    for(let i=0;i<4;i++){
+     const f=Math.max(0,Math.min(1,1.5*k-i*.15)),a=2*PI*f+i*PI*.5
+     const u=tx+(owner.x-tx)*f+.26*cos(a),v=tz+(owner.z-tz)*f+.26*sin(a),h=.98+.69*sin(PI*f)+.19*sin(a)
+     glow(u,h,v,1.09,col,.82)
+     fx.cross(matrix(u,h,v,.12,.12,1),i%2?white:col,Math.min(1,fade*6))
+    }
+   }
   }else{
    // Frozen constellations spread out on the ground at the avatar's feet.
    if(e.first){
@@ -347,7 +423,7 @@ function animate(scene){
   for(const e of packet.effects){
    if(!Object.hasOwn(duration,e.type)||events.has(e.id))continue
    const origin=origins?.get(e.slot)
-   const valid=origin&&Math.hypot(origin.x-e.x,origin.z-e.z)<3
+   const valid=!e.hop&&origin&&Math.hypot(origin.x-e.x,origin.z-e.z)<3
    const token=e.slot+'-'+e.time
    events.set(e.id,{...e,start:age-Math.min(.19,Math.max(0,packet.time-e.time)),first:!first.has(token),
     ox:valid?origin.x:e.x,oy:valid?origin.y:1.2,oz:valid?origin.z:e.z})
@@ -363,8 +439,10 @@ function animate(scene){
     if(packet.time-e.time>.42)events.delete(id)
     continue
    }
-   if(e.type==='spark'||e.type==='prism'||e.type==='pulse'||e.type==='frost')arc(e,t,colors[e.type])
-   else special(e,t,packet.players.find(p=>p.slot===(e.type==='down'?e.target:e.slot)))
+   if(GEAR[e.type]){
+    const delay=(e.hop||0)*.13
+    if(t>=delay)arc(e,(t-delay)/(1-delay),colors[e.type],e.healed&&packet.players.find(p=>p.slot===e.slot))
+   }else special(e,t,packet.players.find(p=>p.slot===(e.type==='down'?e.target:e.slot)))
   }
   for(const c of packet.cars){
    if(c.hp>32||c.hp===undefined)continue

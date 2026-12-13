@@ -7,7 +7,7 @@ import { district, dist, wrap } from '../public/seoul/drive.mjs'
 
 const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json',import.meta.url)))
 const city=district(plan)
-const make=(slots=[1,2],seed=456)=>createArena(plan,slots,{bots:false,seed})
+const make=(slots=[1,2],seed=1)=>createArena(plan,slots,{bots:false,seed})
 const all=Array.from({length:10},(_,i)=>i+1)
 const get=(a,slot=1)=>a.snapshot().players.find(p=>p.slot===slot)
 function advance(a,slot,m,ticks){
@@ -53,7 +53,7 @@ test('모든 참가자는 빈손으로 시작하고, 앞으로 이동하면 각�
   const ready=a.snapshot()
   assert.ok(ready.players.every(p=>GEAR[p.gear]))
   assert.equal(ready.loot.length,s.loot.length-10)
-  assert.equal(new Set(ready.players.map(p=>p.gear)).size,4)
+  assert.deepEqual(new Set(ready.players.map(p=>p.gear)),new Set(Object.keys(GEAR)))
   assert.equal(s.players[0].gear,null)
   a.action(1,'drop')
   a.step(.25)
@@ -145,7 +145,7 @@ test('태그의 시야와 장애물, 빠른 탭, 탈락 순위, 획득물, 종�
   a.step(.05)
   assert.ok(a.snapshot().effects.some(e=>e.type==='prism'&&e.target===null))
   assert.equal(get(a,2).hp,100) // Parked coupe blocks the tag.
-  walk(a,2,24,111)
+  walk(a,2,26,111)
   face(a,1,2)
   assert.ok(gear)
   advance(a,1,{fire:true},90)
@@ -238,7 +238,7 @@ test('빈 화면 시점 변경은 이동과 독립이고 걷기, 조깅, 질주 
   assert.equal(dist(get(a),before),0)
   advance(a,1,{yaw:NaN},2)
   assert.equal(get(a).a,.6)
-  for(const [m,speed] of [[{walk:true},1.7],[{},3.65],[{run:true},6.4]]){
+  for(const [m,speed] of [[{walk:true},2.45],[{},4.95],[{run:true},8.35]]){
     advance(a,1,{...m,x:1,y:1},7)
     assert.equal(get(a).speed,speed)
   }
@@ -374,4 +374,133 @@ test('AI 경기도 각 차량의 HP와 운전자 상태를 유지한다',()=>{
     if(s.phase==='over')break
   }
   assert.equal(a.snapshot().phase,'over')
+})
+
+// Route four players into the open lane. Each seed gives the first slot a
+// different pickup, and every effect still has to pass the normal server checks.
+function cluster(seed){
+  const a=make([1,2,9,10],seed)
+  walk(a,1,36,126)
+  walk(a,1,28,126)
+  walk(a,1,28,114)
+  walk(a,2,17.56,94.42)
+  walk(a,2,28,100)
+  walk(a,9,48,106)
+  walk(a,9,32,100)
+  walk(a,10,-5,95)
+  walk(a,10,24,100)
+  face(a,1,2)
+  return a
+}
+
+test('번개 부채는 한 번 맞힌 상대를 건너뛰고 가까운 두 명에게 차례로 이어진다',()=>{
+  const a=cluster(701)
+  advance(a,1,{fire:true,aim:true},1)
+  const tags=a.snapshot().effects.filter(e=>e.type==='arc')
+  assert.deepEqual(tags.map(e=>e.hop||0),[0,1,2])
+  assert.deepEqual(new Set(tags.map(e=>e.target)),new Set([2,9,10]))
+  assert.deepEqual(tags.map(e=>get(a,e.target).hp),[74,79,83])
+  for(let i=1;i<3;i++){
+    assert.equal(tags[i].slot,1)
+    assert.deepEqual([tags[i].x,tags[i].z],[tags[i-1].tx,tags[i-1].tz])
+  }
+})
+
+test('중력 구슬은 같은 중심으로 주위 참가자를 당겼다가 놓아준다',()=>{
+  const a=cluster(1101)
+  advance(a,1,{fire:true},1)
+  const tags=a.snapshot().effects.filter(e=>e.type==='gravity')
+  assert.equal(tags.length,3)
+  const center={x:tags[0].cx,z:tags[0].cz}
+  assert.deepEqual([1,2,9,10].map(slot=>get(a,slot).hp),[100,68,80,80])
+  a.step(.5)
+  for(const {target,tx,tz,cx,cz} of tags){
+    assert.deepEqual({x:cx,z:cz},center)
+    assert.ok(dist(get(a,target),center)+2<dist({x:tx,z:tz},center))
+    assert.equal(get(a,target).speed,0)
+  }
+})
+
+test('별빛 왕관은 부채꼴 중앙에서 더 강하고 조준할 때 범위가 좁아진다',()=>{
+  const a=cluster(1401)
+  const hp=()=>[2,9,10].map(slot=>get(a,slot).hp)
+  advance(a,1,{fire:true},1)
+  assert.deepEqual(hp(),[73,80,80])
+  a.step(.55)
+  advance(a,1,{fire:true,aim:true},1)
+  assert.deepEqual(hp(),[46,80,80])
+})
+
+test('생명 연꽃은 보호막을 제외한 피해만 흡수하고 체력 한도를 넘지 않는다',()=>{
+  const a=make([1,2],1701)
+  walk(a,1,36,126)
+  walk(a,2,17.56,94.42)
+  walk(a,2,26,132)
+  walk(a,2,20,145)
+  walk(a,2,26,132)
+  face(a,2,1)
+  advance(a,2,{fire:true},2)
+  assert.equal(get(a).hp,91)
+  face(a,1,2)
+  for(const [shield,hp,healed] of [[35,91,0],[20,91,0],[5,91,0],[0,96,5],[0,100,4]]){
+    advance(a,1,{fire:true},1)
+    const hit=a.snapshot().effects.find(e=>e.type==='bloom')
+    assert.equal(hit.target,2)
+    assert.deepEqual([get(a,2).shield,get(a).hp,hit.healed||0],[shield,hp,healed])
+    a.step(.45)
+  }
+})
+
+test('조준은 장비가 있을 때만 켜지고 옆으로 움직여도 시선을 유지한다',()=>{
+  const a=make([1])
+  a.input(1,{aim:true})
+  assert.equal(get(a).aim,false)
+  walk(a,1,36,126)
+  for(let i=0;i<5;i++){
+    a.input(1,{x:1,aim:true,run:true,yaw:0})
+    a.step(.05)
+  }
+  assert.deepEqual([get(a).aim,get(a).speed,get(a).face],[true,2.45,0])
+  a.step(.5)
+  assert.equal(get(a).aim,false)
+  walk(a,1,36,123)
+  a.input(1,{aim:true})
+  a.action(1,'car')
+  assert.equal(get(a).car,1)
+  a.input(1,{aim:true})
+  assert.equal(get(a).aim,false)
+  a.action(1,'car')
+  assert.equal(get(a).aim,false)
+  a.input(1,{aim:true})
+  a.action(1,'drop')
+  assert.equal(get(a).aim,false)
+})
+
+test('조준 중 위로 빗나가면 지상 상대를 태그하지 않고 기본 시점의 조준 보정은 유지한다',()=>{
+  const a=make()
+  walk(a,1,36,126)
+  walk(a,2,26,132)
+  face(a,1,2)
+  advance(a,1,{fire:true,aim:true,pitch:.4},1)
+  assert.equal(get(a,2).hp,100)
+  assert.ok(a.snapshot().effects.find(e=>e.type==='prism').ty>2)
+  a.step(1)
+  advance(a,1,{fire:true,pitch:.4},1)
+  assert.equal(get(a,2).hp,61)
+})
+
+test('정면을 조준하면 기본 사거리보다 먼 상대에게 닿는다',()=>{
+  const a=make([1,2],1701)
+  walk(a,1,36,126)
+  walk(a,1,28,128)
+  walk(a,2,17.56,94.42)
+  walk(a,2,28,100)
+  face(a,1,2)
+  const d=dist(get(a),get(a,2))
+  assert.ok(d>GEAR.bloom.range&&d<GEAR.bloom.range*1.2)
+  advance(a,1,{fire:true},1)
+  assert.equal(get(a,2).hp,100)
+  a.step(GEAR.bloom.delay)
+  advance(a,1,{aim:true,fire:true},1)
+  assert.equal(get(a,2).hp,85)
 })

@@ -2,12 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Object3D,Vector3} from 'three'
+import {SPEED,GEAR} from '../public/seoul/arena.mjs'
 
 const V=(x,y,z)=>new Vector3(x,y,z)
 function browser(file){
  const url=new URL('../public/'+file,import.meta.url)
  const three=new URL('../node_modules/three/build/three.module.js',import.meta.url)
  const src=readFileSync(url,'utf8').replaceAll("from 'three'","from '"+three.href+"'")
+  .replaceAll("from './arena.mjs'","from '"+new URL('../public/seoul/arena.mjs',import.meta.url).href+"'")
   .replaceAll("from './relics.js'",()=>"from '"+browser('seoul/relics.js')+"'")
   .replaceAll("from './drive.mjs'","from '"+new URL('./drive.mjs',url).href+"'")
  return 'data:text/javascript;base64,'+Buffer.from(src).toString('base64')
@@ -63,7 +65,7 @@ function setup(t,slug='bear'){
 const sides=[['left','L',1],['right','R',-1]]
 test('Hood avatar plants both feet, runs, and keeps sleeves clear of the torso',t=>{
  const {step,h,bones}=setup(t)
- for(const speed of [0,1.7,3.65,6.4]){
+ for(const speed of [0,1.7,3.65,6.4,...Object.values(SPEED)]){
   for(let i=0;i<90;i++)step(speed)
   const prev={},samples={L:0,R:0}
   for(let i=0;i<180;i++){
@@ -89,14 +91,30 @@ test('Hood avatar plants both feet, runs, and keeps sleeves clear of the torso',
   assert.ok(samples.L>0&&samples.R>0,'each foot should make stationary contact at '+speed)
  }
 })
+test('Support leg stays tall and the hood moves smoothly through each step',t=>{
+ const {step,bones}=setup(t)
+ for(const speed of [SPEED.walk,SPEED.jog,SPEED.run]){
+  for(let i=0;i<60;i++)step(speed)
+  let y=bones.hips.getWorldPosition(V()).y
+  for(let i=0;i<120;i++){
+   step(speed)
+   const hip=bones.hips.getWorldPosition(V()),neck=bones.neck.getWorldPosition(V())
+   assert.ok(hip.y>(speed===SPEED.walk?.90:.88),'hip dropped too low')
+   assert.ok(Math.abs(hip.y-y)<.022,'abrupt rise or drop on contact')
+   assert.ok(neck.sub(hip).angleTo(V(0,1,0))<.19,'torso hunched')
+   y=hip.y
+  }
+ }
+})
+
 test('Hands follow each prop grip when standing or sprinting',t=>{
  const {step,h,bones}=setup(t)
- for(const gear of ['spark','prism','pulse','frost']){
-  for(const speed of [0,1.7,6.4]){
+ for(const gear of Object.keys(GEAR)){
+  for(const speed of [0,1.7,6.4,...Object.values(SPEED)]){
    for(let i=0;i<180;i++){
     step(speed,gear,i*Math.PI/90,i===80)
     assert.ok(h.grips.R)
-    assert.equal(Boolean(h.grips.L),gear==='prism'||gear==='pulse')
+    assert.equal(Boolean(h.grips.L),['prism','pulse','gravity'].includes(gear))
     for(const [side,sd,s] of sides){
      const grip=h.grips[sd]
      if(!grip)continue

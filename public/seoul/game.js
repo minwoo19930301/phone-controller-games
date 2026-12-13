@@ -15,7 +15,7 @@ const srv=/^\d+$/.test(query.get('srv'))?query.get('srv'):null
 const roomKey=srv===null?'seoul-room':'seoul-room-'+srv
 const socket=io({query:srv===null?{}:{srv},autoConnect:false,transports:['websocket','polling'],tryAllTransports:true})
 let seat=0,code=(query.get('room')||'').toUpperCase().trim()
-let roster={seats:[],loaded:[],bots:false,phase:'lobby',round:0}
+let roster={seats:[],loaded:[],ready:[],bots:false,phase:'lobby',round:0}
 let world,drawMap,ready=false,joined=false,loadPromise,latest=null,arena=null,inputs
 let focus=1,mode='lobby',camera=0,cells=[],key='',pending=false,solo=false,choiceAt=0
 let warningTimer,clock=0,audio,output,misses=0,afterMatch=0
@@ -23,7 +23,6 @@ const me=()=>latest?.players.find(p=>p.slot===(phone?seat:1)&&!p.bot)
 const actor=()=>latest?.players.find(p=>p.slot===focus)
 const interactive=()=>phone?!latest?.keyboard:!!latest?.keyboard&&(mode==='solo'||mode==='broadcast')
 const canPlay=()=>!!(ready&&joined&&latest?.phase==='playing'&&!latest.wait&&interactive()&&me()?.alive&&$('manual').hidden&&!$('confirm').open)
-const manager=()=>!phone||roster.seats[0]===seat
 function fitScreen(){
  if(syncViewport(hasTouch&&(phone?!!seat:solo))){
   inputs?.reset()
@@ -43,7 +42,7 @@ function dispatch(data,volatile=false){
   if(!p.heals||p.hp>=100)toast(!p.heals?'힐팩이 없어요':'HP가 가득 찼어요')
  }
  if(data.type==='car'&&me()&&Math.abs(me().speed)>3&&me().car)toast('감속한 뒤 내리세요')
- if(data.type==='move'&&data.fire&&!me()?.gear)toast('먼저 빛나는 장비를 주우세요',850)
+ if(data.type==='move'&&data.fire&&!me()?.gear)toast('먼저 장비를 주워 주세요',850)
  ;(volatile?socket.volatile:socket).emit('arena',data)
 }
 function enableAudio(){
@@ -53,7 +52,7 @@ function enableAudio(){
 }
 function tagTone(type){
  if(!soundEnabled()||!output||audio.state!=='running')return
- const hz={heal:630,shield:810,car:194,take:920,down:105,wreck:76,bump:145,wait:490,prism:830,pulse:343,spark:210,frost:1190}[type]
+ const hz={heal:630,shield:810,car:194,take:920,down:105,wreck:76,bump:145,wait:490,prism:830,pulse:343,spark:210,frost:1190,arc:1040,gravity:118,star:1370,bloom:600}[type]
  if(!hz)return
  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime
  o.type=type==='spark'?'triangle':'sine'
@@ -116,7 +115,7 @@ for(const [event,label] of Object.entries({no_room:'방을 찾을 수 없어요'
 socket.on('room_closing',()=>notice('방 이용 시간이 곧 끝납니다.'))
 socket.on('display_status',m=>{if(!m.connected)notice('중계 화면이 다시 연결될 때까지 기다리고 있어요.')})
 socket.on('arena:notice',notice)
-let personalAvatar=null
+let personalAvatar=null,lineup=[]
 if(phone){
  $('prevHood').onclick=()=>dispatch({type:'avatar',direction:-1})
  $('nextHood').onclick=()=>dispatch({type:'avatar',direction:1})
@@ -124,29 +123,49 @@ if(phone){
   personalAvatar=avatar
   refreshLobby()
  })
+ $('ready').onclick=()=>{
+  if(roster.phase==='lobby')dispatch({type:'ready',enabled:!(roster.ready||[]).includes(seat)})
+ }
+}else{
+ socket.on('arena:lineup',players=>{
+  lineup=players
+  if(ready&&roster.phase==='lobby')world.lineup(players)
+ })
+ $('bots').onclick=()=>dispatch({type:'bots',enabled:!roster.bots})
+ $('start').onclick=()=>dispatch({type:'start'})
+ $('leave').onclick=$('exit').onclick=()=>dispatch({type:'lobby'})
 }
 function refreshLobby(){
- const {seats,loaded,bots}=roster
- const connected=seats.filter(n=>loaded.includes(n)).length
- const waiting=connected!==seats.length||!loaded.includes(0)
- $('joinLine').hidden=!ready;$('load').hidden=ready;$('choice').hidden=!ready||!manager()
- $('start').disabled=$('again').disabled=waiting||!joined
+ const {seats,loaded,bots,ready:confirmed=[]}=roster
+ const loadedAll=ready&&loaded.includes(0)&&seats.every(n=>loaded.includes(n))
+ const finished=loadedAll&&seats.every(n=>confirmed.includes(n))
+ $('joinLine').hidden=!ready;$('load').hidden=ready;$('choice').hidden=!ready
  const selected=personalAvatar??seat-1
  if(phone){
+  const locked=confirmed.includes(seat)
   if(ready&&roster.phase==='lobby')world.preview(seat,personalAvatar)
   $('cast').hidden=!ready||!seat||personalAvatar===null
+  $('cast').classList.toggle('locked',locked)
+  $('prevHood').disabled=$('nextHood').disabled=locked
+  $('ready').disabled=!joined||personalAvatar===null||!loaded.includes(seat)
+  $('ready').setAttribute('aria-pressed',String(locked))
+  say($('ready'),locked?'준비 취소':'준비하기')
   say($('hoodName'),hoodNames[selected])
-  say($('hoodIndex'),'내 캐릭터  '+String(selected+1).padStart(2,'0')+' / '+hoodNames.length)
+  say($('hoodIndex'),locked?'✓  준비 완료':'내 캐릭터  '+String(selected+1).padStart(2,'0')+' / '+hoodNames.length)
+  say($('joinInfo'),locked?'메인 화면에서 경기를 시작하면 입장해요.':'준비하면 메인 화면에 내 캐릭터가 나타나요.')
+ }else{
+  $('start').disabled=!finished||!joined
+  $('bots').setAttribute('aria-pressed',String(bots));say($('bots'),bots?'AI 채우기 켜짐':'AI 채우기 꺼짐')
+  $('start').innerHTML=(!bots&&seats.length<2?'연습 시작':'경기 시작')+' <span>↗</span>'
+  say($('joinInfo'),!ready?'':!seats.length?'키보드·터치로 바로 플레이':finished?'모두 준비됐어요. 경기를 시작하세요.':'참가자 모두 휴대폰에서 준비를 눌러 주세요.')
  }
  say($('count'),phone?seat+'P '+hoodNames[selected]+'   ·   '+code:'참가 '+seats.length+' / 10')
- say($('wait'),waiting?'접속 준비 중':seats.length?'준비 완료  '+connected+'명':'혼자서도 시작 가능')
- $('runners').innerHTML=Array.from({length:10},(_,i)=>'<b style="--p:'+colors[i]+'" class="'+(seats.includes(i+1)?loaded.includes(i+1)?'in':'loading':'')+'">'+(i+1)+'</b>').join('')
- $('bots').setAttribute('aria-pressed',String(bots));say($('bots'),bots?'AI 채우기 켜짐':'AI 채우기 꺼짐')
- $('start').innerHTML=(!bots&&seats.length<2?'연습 시작':'경기 시작')+' <span>↗</span>'
- say($('joinInfo'),!ready?'':phone&&!manager()?'중계 화면이나 첫 참가자가 경기를 시작합니다.':
-  seats.length===0?'키보드·터치로 바로 플레이':'큰 화면의 말풍선으로 각 참가자의 시점을 볼 수 있어요.')
- $('again').hidden=$('leave').hidden=!manager()
- say($('after'),manager()?'':'다음 경기 시작을 기다리고 있습니다.')
+ say($('wait'),!seats.length?'혼자서도 시작 가능':'준비 '+confirmed.length+' / '+seats.length)
+ $('runners').innerHTML=Array.from({length:10},(_,i)=>{
+  const n=i+1,state=!seats.includes(n)?'':confirmed.includes(n)?'in ready':loaded.includes(n)?'in':'loading'
+  return '<b style="--p:'+colors[i]+'" class="'+state+'">'+n+'</b>'
+ }).join('')
+ say($('after'),phone?'메인 화면에서 대기실로 돌아갈 때까지 기다려 주세요.':'')
 }
 socket.on('arena:roster',r=>{
  roster=r
@@ -199,7 +218,7 @@ function startFrame(s){
  $('hud').classList.remove('first')
  $('lobby').hidden=$('end').hidden=$('manual').hidden=true
  $('hud').hidden=false
- $('home').hidden=phone&&!(manager()&&s.players.length===1&&!s.keyboard)
+ $('home').hidden=phone
  $('switch').hidden=phone||solo&&hasTouch
  $('solo').hidden=!solo
  for(const id of ['grid','director'])$(id).hidden=solo
@@ -263,7 +282,7 @@ function loop(now){
    pending=false
   }
  }else setLayout()
- if(latest?.phase!=='over'||afterMatch++<2)world.draw(latest,cells,mode,dt,camera,inputs.offset,inputs.tilt,inputs.heading)
+ if(latest?.phase!=='over'||afterMatch++<2)world.draw(latest,cells,mode,dt,camera,inputs.offset,inputs.tilt,inputs.heading,inputs.aiming)
  requestAnimationFrame(loop)
 }
 const clampStep=dt=>Math.max(.001,Math.min(.1,dt))
@@ -273,6 +292,7 @@ function boot(){
   drawMap=radar(world.plan)
   if(arena)world.setMap(arena)
   ready=true;refreshLobby()
+  if(!phone&&roster.phase==='lobby')world.lineup(lineup)
   if(latest){
    startFrame(latest)
    if(latest.phase==='over'){
@@ -290,13 +310,10 @@ const view=()=>{
  camera=(camera+1)%3
  $('hud').classList.toggle('first',camera===1)
 }
-inputs=controls({dispatch,view,actor,canPlay,select:choose,mode:setMode,light})
+inputs=controls({dispatch,view,actor,canPlay,select:choose,mode:setMode,light,toast})
 for(const n of ['broadcast','solo','director','grid','drone','free'])$(n).onclick=()=>setMode(n)
 $('cycle').onclick=cycle
 $('day').onclick=light
-$('bots').onclick=()=>dispatch({type:'bots',enabled:!roster.bots})
-$('start').onclick=$('again').onclick=()=>dispatch({type:'start'})
-$('leave').onclick=$('exit').onclick=()=>dispatch({type:'lobby'})
 $('home').onclick=()=>{inputs.reset();$('confirm').showModal()}
 $('stay').onclick=()=>$('confirm').close()
 $('tutorial').onclick=$('help').onclick=()=>{inputs.reset();$('manual').hidden=false}
