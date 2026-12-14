@@ -53,10 +53,12 @@ export function resolution(width,height,deviceRatio,level,views=1){
 export function frameBudget(start=-1){
  let auto=start,level=start,mode='auto',safe=false
  let previous,deadline,span=0,frames=0,slow=0,stable=0
+ let pace=30,windowMs=0,ticks=0,retryAt=0
  const ceiling=start>0?Math.min(3,start+1):start
  const high=start===0?1:start===1?2:4
  function reset(){
   previous=deadline=undefined
+  pace=30;windowMs=ticks=retryAt=0
   span=frames=slow=stable=0
  }
  function select(next){
@@ -82,16 +84,34 @@ export function frameBudget(start=-1){
    slow=stable=0
   }
  }
+ // 45 fps on a 60 Hz screen alternates 16 and 33 ms steps. For the
+ // player's chase camera, start at an even 30 and only increase when RAF
+ // sustains a full second of headroom. Leave memory and pixel caps intact.
+ function soloRate(now,delta){
+  windowMs+=delta;ticks++
+  if(windowMs>=1000){
+   const hz=1000*ticks/windowMs
+   windowMs=ticks=0
+   const target=hz>=86&&hz<=94?45:hz>=57?60:30
+   if(target===30&&pace>30)retryAt=now+10000
+   if(now>=retryAt)pace=target
+   else pace=30
+  }
+  return pace
+ }
  function draw(now,playing,view){
   if(level<0&&(!view||playing&&view!=='grid'&&view!=='broadcast'))return true
   const delta=now-previous
   previous=now
   if(!(delta>0)||delta>1200){
-   deadline=now;span=frames=slow=stable=0
+   reset();previous=deadline=now
   }else if(playing&&mode==='auto'&&ceiling>0)sample(delta)
   else span=frames=slow=stable=0
+  let rate=playing?(profiles[level]?.fps??45):20
+  if(playing&&view==='solo'&&level>=3&&delta>0&&delta<=1200)rate=soloRate(now,delta)
+  else {windowMs=ticks=0;pace=30}
   if(now+.65<deadline)return false
-  const interval=1000/(playing?(profiles[level]?.fps??45):20)
+  const interval=1000/rate
   deadline=Math.max(now-interval*.83,deadline)+interval
   return true
  }

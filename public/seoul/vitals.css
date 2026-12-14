@@ -279,7 +279,7 @@ body:not(.touch) #identity{flex-wrap:wrap;row-gap:.24em}
 #stage[data-index="3"]{color:#ff9d77}
 @media(max-width:1280px){#score #field{display:none}}
 
-/* A single animal skill, joined by a jump only during the moon event. */
+/* Keyboard shortcuts share a row. On touch, leave the space between actions open for camera drags. */
 #abilities{
  position:absolute;right:max(66px,var(--gap));bottom:var(--lower);
  display:flex;align-items:flex-end;gap:.6em;
@@ -308,14 +308,20 @@ body:not(.touch) #identity{flex-wrap:wrap;row-gap:.24em}
 #abilities kbd{position:absolute;left:.45em;top:.25em;font:800 1em race;color:#c9d4da}
 #abilities button:disabled:not(.cooling):not(.running){opacity:.6}
 .touch #abilities{
- --u:var(--pad-unit);
- bottom:calc(max(18px,calc(var(--sh)*.057),var(--safe-b)) + 3.74*var(--u));
- right:calc(max(18px,var(--safe-r)) + max(34px,var(--u)*.51));
- font-size:clamp(10px,calc(var(--u)*.2),15px);gap:calc(var(--u)*.17);
+ inset:0;display:block;pointer-events:none;
+ font-size:clamp(10px,calc(var(--unit)*.2),15px);
 }
-.touch #abilities button{width:calc(var(--u)*1.67);height:calc(var(--u)*1.06);min-height:41px}
+.touch #abilities button{position:absolute}
+.touch #skill{
+ right:var(--skill-right);bottom:var(--skill-bottom);
+ width:calc(var(--unit)*1.67);height:calc(var(--unit)*1.06);min-height:41px
+}
+.touch #abilities #jump{
+ right:var(--edge);bottom:var(--base);width:var(--unit);height:var(--unit);
+ border-radius:50%;padding:0;gap:.1em;box-shadow:0 0 0 3px #b1c6ff38,0 2px 7px #0612176b
+}
 .touch #abilities kbd{display:none}
-.touch #abilities i{height:calc(var(--u)*.42)}
+.touch #abilities i{height:calc(var(--unit)*.42)}
 .touch #abilities span{letter-spacing:-.045em}
 @media(max-width:620px) and (max-height:375px),(max-height:620px) and (max-width:375px){
  .phone #lobby #skillPreview{font-size:10.8px;gap:.16em .42em;padding:.4em .52em}
@@ -337,7 +343,6 @@ body:not(.touch) #identity{flex-wrap:wrap;row-gap:.24em}
  font-size:clamp(10px,calc(var(--sh)*.026),14px);padding:.4em .55em;word-break:keep-all
 }
 .touch #hud:has(#cityEvent:not([hidden])) :is(#toast,#hint){max-width:40%;text-align:center;top:21%;font-size:clamp(10px,calc(var(--sh)*.03),16px);word-break:keep-all}
-.touch #hud:has(#jump:not([hidden])) #jump{width:calc(var(--pad-unit)*1.18)}
 @media(max-width:1130px){
  body:not(.touch) #cityEvent{top:105px;font-size:11px;max-width:29%}
  body:not(.touch) #hud:has(#cityEvent:not([hidden])) #feed{top:165px}

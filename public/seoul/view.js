@@ -200,12 +200,30 @@ export async function createView(progress,initialAvatar){
    // and the extended neck visible together. Low ceilings limit p.neck.
    const lift=!car&&!close&&skill?.id==='giraffe'&&p.skillLeft>0?
     (Number.isFinite(p.neck)?clamp(p.neck/4.6,0,1):T.MathUtils.smoothstep(Math.min(p.skillLeft,skill.duration-p.skillLeft),0,.42)):0
+   // A gentle lateral rise reveals the shoulders on a run. Each runner
+   // keeps its own damping history, even in a split-screen broadcast.
+   const runner=drivers[p.slot]
+   let chase=0
+   if(runner&&!close&&!wide&&!car&&!aiming){
+    if(!runner.chase||elapsed-runner.chase.at>.4||runner.chase.round!==lastRound)
+     runner.chase={at:elapsed,amount:0,landing:0,round:lastRound}
+    const lens=runner.chase,dt=Math.min(.1,elapsed-lens.at)
+    // Jump height is already interpolated with the avatar. Hold the
+    // shoulder offset until the first stride has blended in on landing.
+    if(p.air==='jump')lens.landing=elapsed+.24
+    if(elapsed>=lens.landing){
+     const forward=runner.human.params?.runLean||0
+     lens.amount+=(forward-lens.amount)*(1-Math.exp(-dt*8))
+    }
+    lens.at=elapsed
+    chase=lens.amount
+   }
    const angle=clamp(pitch-(car?.114:aiming?0:close?.024:wide?.255:.14)-lift*.13,-1.28,1.28)
    const orbit=((wide?6.65:mobile?3.54:4.02)+lift*6.45)*Math.max(.51,stature)*(p.disguise==='car'?1.64:p.disguise==='tree'?1.7:p.carry?1.62:1)
-   const pivot=car?height*.77:(mobile&&!wide?1.01:1.34)*stature+neck*.94+(p.disguise==='tree'?1.56:p.carry?(mobile?.82:.58):0)
+   const pivot=car?height*.77:((mobile&&!wide?1.01:1.34)+.085*chase)*stature+neck*.94+(p.disguise==='tree'?1.56:p.carry?(mobile?.82:.58):0)
    const range=car?(close?.19:wide?11:5.15+spec.length):(close?.12:orbit*Math.cos(angle))
    const y=car?(close?clamp(height*.79,1.4,1.85):wide?5.8:height+1.47):(close?(aiming?1.38:1.6)*stature+neck:Math.max(.28,pivot-orbit*Math.sin(angle)))
-   const shift=car||close?0:((mobile?.94:.71)+1.48*lift)*stature
+   const shift=car||close?0:((mobile?.94:.71)+1.48*lift+.39*chase)*stature
    const back=car&&close?-range:range
    const dx=-back*sn+shift*cs,dz=back*cs+shift*sn
    let slide=1
@@ -306,7 +324,7 @@ export async function createView(progress,initialAvatar){
   const occupiedSkins=new Set()
   for(const raw of data.players){
    const id=raw.slot
-   const p=smooth(people.get(id),raw,dt,cut,data.time)
+   const p=smooth(people.get(id),raw,dt,cut,data.time,mode==='solo'&&id===cells[0]?.slot)
    if(p.car&&cars.has(p.car)){
     // A seat has one transform. The avatar, wheels and camera must not each
     // interpolate their own previous walking/parking coordinates.

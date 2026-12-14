@@ -100,8 +100,8 @@ test('Forward lean builds with speed, eases out on a reversal and resets on a cu
   p.gear=gear
   let tilt
   for(const [speed,angle,lo,hi] of [
-   [SPEED.walk,0,3,6],[SPEED.jog,0,11,15],[SPEED.run,0,20,22],
-   [SPEED.run,Math.PI,3,6],[SPEED.run,Math.PI/2,3,6],[SPEED.run,0,20,22]
+   [SPEED.walk,0,3,6],[SPEED.jog,0,21,24],[SPEED.run,0,35,37],
+   [SPEED.run,Math.PI,3,6],[SPEED.run,Math.PI/2,3,6],[SPEED.run,0,35,37],[0,0,1,5]
   ]){
    for(let i=0;i<90;i++){
     const next=step(speed,angle).tilt

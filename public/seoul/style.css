@@ -69,6 +69,17 @@ a{color:inherit}#credit a{text-decoration:none}
 #feed{position:absolute;top:65px;left:var(--gap);font-size:13px}#feed div{background:#061119c7;padding:6px 12px;margin:4px 0;border-radius:4px;width:max-content}
 #cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:22px;height:22px;border:1.5px solid #fffe;border-radius:50%;box-shadow:0 1px 3px #0007}
 #cross i{display:block;border-radius:50%;background:white;position:absolute;width:4px;height:4px;inset:calc(50% - 2px);box-shadow:0 1px 2px black}
+/* Keep the third-person centre visible on both sunlit paving and dark interiors. */
+#hud:not(.first,.aiming) #cross:not(.hit){
+ width:clamp(28px,calc(var(--sh)*.068),34px);height:auto;aspect-ratio:1;
+ border:0;box-shadow:none;
+}
+#hud:not(.first,.aiming) #cross:not(.hit)::before{
+ content:'';position:absolute;inset:0;filter:drop-shadow(0 0 1px #071019) drop-shadow(0 1px 1px #071019);
+ background:linear-gradient(90deg,#fff 25%,transparent 25% 75%,#fff 75%) center / 100% 2px no-repeat,
+  linear-gradient(#fff 25%,transparent 25% 75%,#fff 75%) center / 2px 100% no-repeat;
+}
+#hud:not(.first,.aiming) #cross i{box-shadow:0 0 0 1.5px #06131de6,0 0 4px #06131d}
 #cross.hit{border:3px solid var(--lime);transform:translate(-50%,-50%) scale(1.32)}
 #toast,#notice,#hint,#watch,#clock,#warning{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:92%;padding:9px 16px;border-radius:5px;background:var(--panel);text-align:center;font-size:clamp(12px,1.02vw,20px)}
 #toast,#notice{top:20%;color:white}#notice{z-index:15;position:fixed;color:var(--lime)}

@@ -65,7 +65,10 @@ function arenaRoom(room, io, onPhase) {
     if (done) for (const slot of seats()) {
       if (!playing(slot)) io.to(room.code + ':slot:' + slot).emit('arena:map', staticMap);
     }
-    const channel = done ? all() : full || newcomer ? live() : live().volatile;
+    // A preceding reliable map or roster write can make the transport busy
+    // for the rest of this tick. Keep its matching state in order, while
+    // ordinary motion frames remain droppable on a slow connection.
+    const channel = done ? all() : changed || updateRoster ? live() : live().volatile;
     channel.emit('arena:state', frame);
   }
   function tick() {

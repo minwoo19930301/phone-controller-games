@@ -41,21 +41,24 @@ export function createStride(human){
   P.feet={}
   P.arms={}
   P.gaitPh=phase
-  P.hip=dx*dz*35*moving-(7+4*jog+2*run)*swing-9*turn-5*load
+  P.runLean=drive
+  P.hip=dx*dz*35*moving-(7+4*jog+2*run-4*drive)*swing-9*turn-5*load
   P.sh=-P.hip+(6+6*jog+2*run)*swing*(1-.77*load)+5*load
   P.hx=w*(weight*(.029-.016*jog)*moving+.013*still*sin(t*1.39))
-  P.hz=w*(-.006-.022*load+.014*moving*dz)
+  P.hz=w*(-.006-.022*load+.014*moving*dz-.038*drive)
   // Pass over a long support leg when walking. On a run, compress on
   // landing, then drive the hips up between contacts.
-  P.hy=k*(-.014-.012*load-.018*moving-.017*jog+.006*run
+  P.hy=k*(-.014-.012*load-.018*moving-.017*jog+.006*run-.039*drive
    +(.025-.052*jog-.007*run)*(2*weight*weight-1)*moving+.003*breath*still)
   P.pside=(2.4+1.4*jog)*weight*moving
-  // Lead with the whole torso on a forward sprint. These are absolute
-  // angles: the rig blends them along the spine and keeps the gaze level.
-  P.ptilt=3+(2+front)*jog+5*drive
-  P.tilt=2+2*load+(1.5+4*jog*front+(13.5-1.5*load)*drive)*moving
+  // The chase lens sees the hood and shoulders, not the chest angle
+  // alone. Hinge from the hips and lower into the stride as speed builds.
+  // Keep the eyes ahead of the torso instead of looking at the ground.
+  P.ptilt=3+(2+front)*jog+16*drive
+  P.tilt=2+2*load+(1.5+4*jog*front+(28.5-1.5*load)*drive)*moving
   P.side=-(3+6*jog)*dx*moving-1.9*weight*moving+1.1*still*sin(t*1.39+.5)
   P.breath=breath*(.56+.64*jog)
+  P.headPitch=8*drive
   P.lookDir=[.08*dx*moving+.019*still*sin(t*.88),-.008+.012*breath,1]
 
   for(const [sd,s] of sides){
@@ -86,10 +89,10 @@ export function createStride(human){
 
    // Counter-swing with a bending elbow and a small delay at the wrist.
    const pump=-s*swing,up=moving*(.12+.46*jog+.19*run)
-   // The arm targets are chest-relative. Bring the leading wrist back up
-   // as the chest tips down without pulling the trailing elbow forward.
+   // The arm targets are chest-relative. Rotate both swings partly back
+   // to world vertical so the trailing elbow stays below the shoulder.
    const leadArm=drive*Math.max(0,pump)
-   const upper=-.135-.165*up+(.35+.25*jog+.12*run)*pump+.17*leadArm
+   const upper=-.135-.165*up+(.35+.25*jog+.12*run)*pump+.25*drive+.13*leadArm
    const fore=upper+.39+1.5*up+.13*pump+.072*s*moving*sin(beat)
    // The grip layer takes the free arm via IK only for two-handed props.
    const carry=load*(s<0?1:.12)
@@ -100,7 +103,7 @@ export function createStride(human){
    P.arms[sd]={
     wrist:[mix(x,-s*.09,carry),mix(y,-.54,carry),mix(z,s>0?.78:.59,carry)],
     fingers:[s*.04,mix(-cos(fore),0,carry),mix(sin(fore),1,carry)],
-    dorsal:[s,0,.41],pole:[s*(.37+.24*carry+.16*leadArm),-.38,-1]
+    dorsal:[s,0,.41],pole:[s*(.37+.24*carry+.29*leadArm),-.38,-1]
    }
   }
   if(jog>.3)P.hands={L:'fist',R:'fist'}
@@ -144,8 +147,8 @@ export function createStride(human){
    const target=Math.max(0,Math.min(SPEED.run,p.speed??dist/dt,dist/dt*2.4))
    speed+=Math.max(-dt*34,Math.min(dt*28,(target-speed)*follow))
    // Ease the lean as the runner accelerates or turns into a shuffle.
-   const forward=smooth(SPEED.walk,SPEED.run,speed)*Math.max(0,dz)
-   drive=mix(drive,forward,1-exp(-dt*12))
+   const forward=smooth(SPEED.walk,2*SPEED.jog-SPEED.walk,speed)*Math.max(0,dz)
+   drive=mix(drive,forward,1-exp(-dt*10))
    const cadence=(.66+.37*Math.min(SPEED.walk,speed)+.102*Math.max(0,speed-SPEED.walk)
     +.25*abs(dx)+.13*Math.max(0,-dz))/Math.sqrt(human.rig.S.legS)
    travel=speed/cadence

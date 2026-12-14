@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Object3D,Vector3} from 'three'
-import {SPEED,GEAR} from '../public/seoul/arena.mjs'
+import {createArena,SPEED,GEAR} from '../public/seoul/arena.mjs'
+import {smooth} from '../public/seoul/render-motion.mjs'
+import {thumb,footHeading} from '../public/play/seoul/motion.mjs'
 
 const V=(x,y,z)=>new Vector3(x,y,z)
 function browser(file){
@@ -52,17 +54,19 @@ function setup(t,slug='bear'){
   p.gear=gear
   p.x+=Math.sin(p.a-angle)*dt*speed
   p.z-=Math.cos(p.a-angle)*dt*speed
-  h.root.position.set(p.x,0,p.z)
-  const facing=follow?p.a-angle:p.a
+  return render(p,dt,follow?p.a-angle:p.a,{time,effects:fire?[{time,slot:1,type:gear}]:[]})
+ }
+ function render(p,dt,facing,state){
+  h.root.position.set(p.x,p.y||0,p.z)
   h.root.rotation.y=Math.PI-facing
-  hold(p,dt,time,{time,effects:fire?[{time,slot:1,type:gear}]:[]})
+  hold(p,dt,state.time,state)
   stride(p,dt,{facing})
   pose(dt,p)
   h.root.updateMatrixWorld(true)
   return h.params
  }
  step()
- return {step,h,bones,model}
+ return {step,h,bones,model,render}
 }
 const sides=[['left','L',1],['right','R',-1]]
 test('Hood avatar plants both feet, runs, and keeps sleeves clear of the torso',t=>{
@@ -115,7 +119,7 @@ test('Knees and ankles travel forward under the hips, including angled runs carr
  }
 })
 
-test('Support leg stays tall and the hood moves smoothly through each step',t=>{
+test('Hips absorb foot contact smoothly as the whole back leans forward with speed',t=>{
  const {step,bones}=setup(t)
  for(const speed of [SPEED.walk,SPEED.jog,SPEED.run]){
   for(let i=0;i<60;i++)step(speed)
@@ -123,17 +127,18 @@ test('Support leg stays tall and the hood moves smoothly through each step',t=>{
   for(let i=0;i<120;i++){
    step(speed)
    const hip=bones.hips.getWorldPosition(V()),neck=bones.neck.getWorldPosition(V())
-   assert.ok(hip.y>(speed===SPEED.walk?.90:.88),'hip dropped too low')
+   assert.ok(hip.y>(speed===SPEED.walk?.90:speed===SPEED.jog?.86:.84),'hip dropped too low')
    assert.ok(Math.abs(hip.y-y)<.022,'abrupt rise or drop on contact')
    const lean=neck.sub(hip).angleTo(V(0,1,0))
-   if(speed===SPEED.run)assert.ok(lean>.21&&lean<.31,'expected forward sprint posture')
-   else assert.ok(lean<.19,'torso hunched at low speed')
+   if(speed===SPEED.run)assert.ok(lean>.45&&lean<.56,'sprint spine angle')
+   else if(speed===SPEED.jog)assert.ok(lean>.23&&lean<.34,'jog spine angle')
+   else assert.ok(lean<.10,'torso hunched at low speed')
    y=hip.y
   }
  }
 })
 
-test('Retargeted sprint drives the shoulders forward from the hips while the hood stays level',t=>{
+test('Retargeted sprint drives the shoulders from the hips while the eyes stay ahead',t=>{
  const {h,bones,step}=setup(t)
  // Use the actual hood rig in the character's forward frame. Pelvis and
  // chest rotations are not additive and each gait includes breathing.
@@ -148,10 +153,38 @@ test('Retargeted sprint drives the shoulders forward from the hips while the hoo
    step(SPEED.run,gear)
    chest+=pitch('upperChest')
    pelvis+=pitch('hips')
-   assert.ok(Math.abs(pitch('head'))<4,'runner looking down')
+   assert.ok(Math.abs(pitch('head'))<12,'runner looking down')
   }
-  assert.ok(chest/180>20&&chest/180<22,'chest should lean forward about 21 degrees')
-  assert.ok(pelvis/180>10&&pelvis/180<12,'hips should support the lean')
+  assert.ok(chest/180>34&&chest/180<38,'chest should lean forward about 36 degrees')
+  assert.ok(pelvis/180>20&&pelvis/180<24,'hips should support the lean')
+ }
+})
+
+test('Phone stick through room snapshots moves the hood visibly ahead of the hips with empty and occupied hands',t=>{
+ const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json',import.meta.url)))
+ for(const gear of [null,'pulse'])for(const radius of [.25,.53,1]){
+  const sim=createArena(plan,[1],{bots:false,seed:25,starts:[[36,132,Math.PI]],pickups:gear?[{type:gear,x:36,z:132}]:[]})
+  const {h,bones,render}=setup(t)
+  const stick=thumb(0,radius)
+  let p
+  // Two rendered frames per room packet. Use the phone's camera heading.
+  for(let tick=0;tick<23;tick++){
+   sim.input(1,{x:stick.x,y:stick.y,walk:stick.pace===1,run:stick.pace===3,yaw:Math.PI})
+   sim.step(1/15)
+   const state=sim.snapshot({includeCover:false}),raw=state.players[0]
+   for(let i=0;i<2;i++){
+    p=smooth(p,raw,1/30,!p,state.time)
+    render(p,1/30,footHeading(raw,Math.PI),state)
+    if(tick<13)continue
+    assert.equal(p.gear,gear)
+    assert.equal(p.speed,[0,SPEED.walk,SPEED.jog,SPEED.run][stick.pace])
+    const local=b=>h.root.worldToLocal(b.getWorldPosition(V()))
+    const offset=local(bones.head).sub(local(bones.hips))
+    if(stick.pace===1)assert.ok(offset.z<.05&&offset.y>.48)
+    if(stick.pace===2)assert.ok(offset.z>.12&&offset.z<.19&&offset.y<.49)
+    if(stick.pace===3)assert.ok(offset.z>.22&&offset.z<.29&&offset.y<.46)
+   }
+  }
  }
 })
 

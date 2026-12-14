@@ -184,3 +184,34 @@ test('중계 화면의 갱신 빈도는 제한하되 개인 화면은 유지하�
  assert.equal(budget.level,2)
  assert.ok(budget.safe)
 })
+
+test('개인 시점은 안정적인 60·90·120Hz에서 일정한 간격으로 그린다',()=>{
+ for(const [hz,fps] of [[60,60],[90,45],[120,60]]){
+  const b=frameBudget(3),samples=[]
+  for(let i=0;i<hz*5;i++)if(b.draw(i*1000/hz,true,'solo')&&i>=hz*2)samples.push(i)
+  assert.equal(samples.length,fps*3)
+  assert.ok(samples.slice(1).every((i,k)=>i-samples[k]===hz/fps))
+  assert.equal(b.level,3)
+ }
+})
+
+test('개인 시점이 밀리면 먼저 프레임을 안정시키고 절약 설정과 복구 모드를 지킨다',()=>{
+ const b=frameBudget(3)
+ let now=0
+ const count=(hz,n)=>{
+  let frames=0
+  for(let i=0;i<n;i++)if(b.draw(now+=1000/hz,true,'solo'))frames++
+  return frames
+ }
+ count(60,132)
+ assert.equal(count(60,60),60)
+ count(40,85)
+ assert.equal(b.level,3)
+ assert.ok(Math.abs(count(60,120)-60)<=1)
+ count(60,660)
+ assert.equal(count(60,60),60)
+ b.select('saving')
+ assert.ok(Math.abs(count(60,180)-72)<=1)
+ b.lower()
+ assert.ok(Math.abs(count(60,180)-72)<=1)
+})

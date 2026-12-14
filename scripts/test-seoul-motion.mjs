@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Driver,wrap,vehicleSpec,vehicleKind,vehicleBody} from '../public/seoul/drive.mjs'
+import {smooth} from '../public/seoul/render-motion.mjs'
 import {createArena} from '../public/seoul/arena.mjs'
 import {thumb,easePan,footHeading,viewYaw} from '../public/play/seoul/motion.mjs'
 
@@ -88,5 +89,39 @@ test('걷기와 운전에서 전후진 손떨림을 펴고 경계를 지나면 �
   assert.ok(side*read(.10).x>0)
   near(read(.14999).x,read(.15001).x,.00004)
   near(read(.31).x/read(.31).y,side*Math.sign(y)*.31)
+ }
+})
+
+test('직진하는 내 캐릭터만 한 번의 수신 누락을 메우고 회전·정지·충돌 시 즉시 해제한다',()=>{
+ const runner={slot:1,a:0,x:0,y:0,z:0,speed:7.5,alive:true}
+ for(const own of [false,true]){
+  let p
+  for(let i=0;i<=12;i++){
+   const step=Math.floor(i/4)
+   p=smooth(p,{...runner,z:-step*.5},1/60,!p,step/15,own)
+  }
+  const last=p
+  for(let i=0;i<30;i++)p=smooth(p,last.sample,1/60,false,last.stamp,own)
+  near(p.age,(own?2:1)/15)
+  assert.ok(p.z>=last.sample.z-(own?1:.5))
+  for(const change of [{speed:0},{x:.5},{z:-1.52},{jumping:true}]){
+   const next=smooth(last,{...last.sample,...change},1/60,false,4/15,own)
+   assert.ok(!next.steady)
+  }
+ }
+})
+
+test('일반 점프 높이는 프레임마다 이어지고 착지·장면 전환 뒤에는 바닥에 고정된다',()=>{
+ const floor={slot:1,x:0,z:0,a:0,y:0,alive:true,level:'street'}
+ const up={...floor,y:.4,air:'jump',jumping:true}
+ let p=smooth(null,floor,1/60,true,0)
+ for(let i=1;i<=4;i++){
+  p=smooth(p,up,1/60,false,1/15)
+  near(p.y,.1*i)
+ }
+ near(smooth(p,floor,1/60,true,0).y,0)
+ for(let i=1;i<=6;i++){
+  p=smooth(p,floor,1/60,false,2/15)
+  near(p.y,Math.max(0,.4-.1*i))
  }
 })

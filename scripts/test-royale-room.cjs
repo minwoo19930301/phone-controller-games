@@ -296,6 +296,15 @@ test('광화문 14인 서버 경기에서 준비, 독립 조작, 보급품 획�
     assert.equal(seat(frame,2).pitch,0);
     assert.equal(seat(frame,1).a,seat(first,1).a);
   }
+  // Compare the tick sent with each pickup to the first state the phone
+  // actually receives after it, independent of wall-clock jitter on CI.
+  const sending = t.mock.method(io.of('/').adapter,'broadcast');
+  const received = [];
+  const watch = (event,data) => {
+    if (event==='arena:map') received.push(['map',data.loot.length]);
+    if (event==='arena:state') received.push(['state',data.time]);
+  };
+  phones[4].onAny(watch);
   const changes = until(screen,'arena:map',m=>m.loot.length<=map.loot.length-2);
   const collecting = until(phones[4],'arena:state',f=>seat(f,1).heals && seat(f,10).heals);
   // Controllers drive their own slots only. An extra slot field is ignored.
@@ -311,10 +320,25 @@ test('광화문 14인 서버 경기에서 준비, 독립 조작, 보급품 획�
     frame = await collecting;
   } finally {
     clearInterval(moving);
+    phones[4].offAny(watch);
+    sending.mock.restore();
     arena(phones[0],'move',{y:0});
     arena(phones[9],'move',{y:0});
   }
   const after = await changes;
+  const sent = sending.mock.calls.map(call=>call.arguments);
+  assert.ok(sent.some(([packet,options])=>packet.data[0]==='arena:state'&&options.flags.volatile));
+  const pickups = sent.flatMap(([packet],i)=>packet.data[0]==='arena:map'?[i]:[]);
+  assert.ok(pickups.length);
+  for (const i of pickups) {
+    const mapSize = sent[i][0].data[1].loot.length;
+    const [packet,options] = sent[i+1];
+    assert.equal(packet.data[0],'arena:state');
+    const index = received.findIndex(([kind,n])=>kind==='map'&&n===mapSize);
+    assert.ok(index>=0);
+    assert.deepEqual(received[index+1],['state',packet.data[1].time]);
+    assert.ok(!options.flags.volatile);
+  }
   assert.equal('cover' in after,false); // Static scenery only travels on the initial map and reconnect.
   for (const i of seats) {
     const before = seat(first,i), now = seat(frame,i);
