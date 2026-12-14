@@ -159,6 +159,15 @@ function phoneCast(loader){
    discard(cast[i]);delete cast[i];recent.delete(i)
   }
  }
+ function withNeighbors(indices){
+  const n=avatars.length
+  const primary=[...new Set(indices)].filter(i=>avatars[i])
+  if(!primary.length)return []
+  const c=primary[0]
+  const out=[...primary]
+  for(const nb of [(c+1)%n,(c-1+n)%n])if(!out.includes(nb))out.push(nb)
+  return out
+ }
  async function read(i){
   pending.add(i)
   try{
@@ -172,12 +181,14 @@ function phoneCast(loader){
    retry.set(i,performance.now()+3500)
   }finally{
    pending.delete(i);trim()
+   const next=wanted.find(j=>!cast[j]&&!pending.has(j)&&!(retry.get(j)>performance.now()))
+   if(next!=null&&pending.size<(lean?1:2))read(next)
   }
  }
  // Start at most one new decode per displayed frame. Decoding each GLB
  // already expands up to 17 separate images in parallel.
  cast.request=indices=>{
-  wanted=[...new Set(indices)].filter(i=>avatars[i])
+  wanted=withNeighbors(indices)
   for(const i of wanted)if(cast[i])remember(i)
   trim()
   if(pending.size>=(lean?1:2))return
@@ -185,8 +196,9 @@ function phoneCast(loader){
   if(next!=null)read(next)
  }
  cast.first=async i=>{
-  wanted=[avatars[i]?i:0]
-  await read(wanted[0])
+  const primary=avatars[i]?i:0
+  wanted=withNeighbors([primary])
+  await read(primary)
  }
  return cast
 }
