@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {hoodPreview} from '../public/seoul/hood-preview.mjs'
 import {frameBudget,initialLevel,limitedDevice,resolution} from '../public/seoul/quality.mjs'
 
 test('메모리를 모르는 기기는 텍스처만 절약하고 해상도는 중간 이상으로 시작한다',()=>{
@@ -104,4 +105,53 @@ test('휴대폰 전용 경량 모델의 압축 스트림, 재질과 움직이는
    assert.ok(lod.materials.some(o=>o.name==='Paint'))
   }else assert.equal(lod.images[0].mimeType,'image/webp')
  }
+})
+
+test('원본 모델이 준비될 때까지 이전 캐릭터를 표시하고 연속 선택의 마지막 응답만 반영한다',()=>{
+ const preview=hoodPreview(),loaded=new Set([0,1,3]),seen=[]
+ const present=index=>{seen.push(index);return loaded.has(index)}
+ assert.ok(preview.waiting)
+ assert.equal(preview.update(present),false)
+ preview.acknowledge(0)
+ assert.ok(preview.update(present))
+ assert.equal(preview.shown,0)
+ assert.ok(!preview.waiting)
+ preview.step();preview.step();preview.step()
+ assert.ok(preview.waiting)
+ preview.acknowledge(1)
+ assert.equal(preview.update(present),false)
+ preview.acknowledge(3)
+ assert.equal(preview.update(present),false)
+ preview.acknowledge(5)
+ assert.equal(preview.update(present),false)
+ assert.ok(preview.waiting)
+ assert.equal(preview.shown,0)
+ loaded.add(5)
+ assert.ok(preview.update(present))
+ assert.equal(preview.shown,5)
+ assert.ok(!preview.waiting)
+ assert.deepEqual(seen,[0,5,5])
+})
+
+test('되돌리기와 재접속 뒤에 늦게 도착한 모델을 표시하지 않는다',()=>{
+ const preview=hoodPreview(),loaded=new Set([0])
+ const present=index=>loaded.has(index)
+ preview.acknowledge(0);preview.update(present)
+ preview.step();preview.acknowledge(1)
+ assert.equal(preview.update(present),false)
+ preview.step();preview.acknowledge(0)
+ assert.ok(preview.update(present))
+ loaded.add(1)
+ assert.equal(preview.update(present),false)
+ assert.equal(preview.shown,0)
+ preview.leave()
+ assert.ok(preview.waiting)
+ assert.ok(preview.update(present))
+ preview.step();preview.reset()
+ assert.equal(preview.shown,null)
+ assert.equal(preview.update(present),false)
+ preview.acknowledge(1)
+ assert.ok(preview.update(present))
+ assert.equal(preview.shown,1)
+ assert.ok(!preview.waiting)
 })

@@ -187,8 +187,11 @@ function phoneCast(loader){
  }
  // Start at most one new decode per displayed frame. Decoding each GLB
  // already expands up to 17 separate images in parallel.
- cast.request=indices=>{
-  wanted=withNeighbors(indices)
+ cast.request=(indices,retain)=>{
+  // A pending carousel swap owns two slots, regardless of how many taps
+  // arrived. Never evict its visible mesh to make room for a neighbour.
+  wanted=retain!=null&&cast[retain]&&!cast[indices[0]]
+   ?[indices[0],retain]:withNeighbors(indices)
   for(const i of wanted)if(cast[i])remember(i)
   trim()
   if(pending.size>=(lean?1:2))return

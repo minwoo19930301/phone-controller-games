@@ -18,7 +18,7 @@ import {createPowerVisuals} from './power-visuals.js'
 import {animalMotion,echoCast,hasForm,heightOf,lensSwarm} from './animal-motion.js'
 import {SKILLS,canSpot} from './powers.mjs'
 import {smooth} from './render-motion.mjs'
-import {mobile,budget,resolution} from './quality.mjs'
+import {mobile,phone,budget,resolution} from './quality.mjs'
 import {viewport} from './viewport.js'
 import {loadRelics} from './relics.js'
 import {createGrip,createFirstPerson} from './grip.js'
@@ -99,6 +99,16 @@ export async function createView(progress,initialAvatar){
  tasks.stage(.3)
  await paint()
  const stage=lobbyStage(),lobby=stage.scene
+ // Only complete originals are admitted to the private carousel. Keep
+ // animating the previous choice while its replacement is being decoded.
+ function preview(slot,index){
+  const previous=lobby.players[0]
+  if(previous&&(previous.slot!==slot||!cast[previous.avatar]))stage.preview(slot,null)
+  cast.request?.([index],lobby.players[0]?.avatar)
+  if(!cast[index])return false
+  stage.preview(slot,index)
+  return true
+ }
  const origins=new Map(),hands=createFirstPerson(),feedHands=[]
  const {renderer:r,camera:c,scene}=w
  const world=district(w.plan),objects=props(scene)
@@ -275,16 +285,16 @@ export async function createView(progress,initialAvatar){
      a.dispose();drivers[a.slot]=null;people.delete(a.slot)
     }
    }
-   const wanted=[]
-   for(const a of [data.players,data.decoys||[]])for(const p of a){
-    if(p.alive===false||!near(p,182))continue
-    const distance=focus.reduce((n,q)=>Math.min(n,dist(q,p)),Infinity)
-    wanted.push({index:p.avatar??p.slot-1,distance})
-   }
-   cast.request(wanted.sort((a,b)=>a.distance-b.distance).map(a=>a.index))
-   if(!packet&&$('hoodIndex')){
-    const pending=lobby.players.some(p=>!cast[p.avatar])
-    if($('hoodIndex').classList.contains('waiting')!==pending)$('hoodIndex').classList.toggle('waiting',pending)
+   // The phone carousel manages its own demand, including the retained
+   // original. The visible pose alone would cancel the pending request.
+   if(packet||!phone){
+    const wanted=[]
+    for(const a of [data.players,data.decoys||[]])for(const p of a){
+     if(p.alive===false||!near(p,182))continue
+     const distance=focus.reduce((n,q)=>Math.min(n,dist(q,p)),Infinity)
+     wanted.push({index:p.avatar??p.slot-1,distance})
+    }
+    cast.request(wanted.sort((a,b)=>a.distance-b.distance).map(a=>a.index))
    }
   }
   for(const raw of data.players){
@@ -299,6 +309,8 @@ export async function createView(progress,initialAvatar){
     p.face=footHeading(raw,heading);p.a=heading
    }
    people.set(id,p)
+   // Stand-ins are for live opponents only, never for the lobby lineup.
+   if(!packet&&!cast[p.avatar])continue
    if(p.alive&&near(p,142)){
     const a=drivers[id]??=runner(w,id,cast)
     const tip=a.update(p,dt,elapsed,data,cut,vehicles[p.car])
@@ -380,7 +392,7 @@ export async function createView(progress,initialAvatar){
    const projection=active&&!aiming?height*.86*c.projectionMatrix.elements[5]:Infinity
    for(const a of data.players){
     const p=people.get(a.slot),d=dist(eye,p),obj=drivers[a.slot]
-    if(!obj)continue
+    if(!obj||!packet&&!cast[p.avatar])continue
     const own=a.slot===slot&&!overhead&&!high&&!roaming&&active
     const featured=high&&studio.visible.has(a.slot)
     obj.root.scale.setScalar(featured?studio.scales.get(a.slot):1)
@@ -437,5 +449,5 @@ export async function createView(progress,initialAvatar){
    broadcast.composite(paint)
   }
  }
- return {draw,setMap,setFreeLook,resize,preview:stage.preview,lineup:stage.lineup,light:()=>changeLight(phase+1),plan:w.plan}
+ return {draw,setMap,setFreeLook,resize,preview,lineup:stage.lineup,light:()=>changeLight(phase+1),plan:w.plan}
 }

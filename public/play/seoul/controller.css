@@ -95,5 +95,6 @@ button#cam{right:calc(var(--edge) + var(--unit)*.32);bottom:var(--base);width:ca
  .phone #score #live{display:none}
 }
 
-.phone #hoodIndex.waiting{font-size:0}
-.phone #hoodIndex.waiting::before{content:'불러오는 중…';font-size:11px}
+/* Keep both arrow hit targets fixed even as the loading label changes. */
+.phone #cast div{width:max(104px,6.5em)}
+.phone #cast[aria-busy=true] #hoodIndex{font-size:11px;white-space:nowrap}

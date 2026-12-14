@@ -2,6 +2,7 @@ import {budget,rememberLoss,setQuality,mobile} from './quality.mjs'
 import {MAX_HP} from './arena.mjs'
 import {viewport,syncViewport} from './viewport.js'
 import {hoodNames} from './hoods.js'
+import {hoodPreview} from './hood-preview.mjs'
 import {mount,$,colors} from './shell.js'
 import {createView} from './view.js'
 import {showSkill,teamLobby,tint,createPlayerOverlay,layout,say,radar,update,scoreboard,name,toast} from './hud.js'
@@ -92,7 +93,7 @@ socket.on('room',async r=>{
 })
 socket.on('assigned',p=>{
  if(p.game!=='seoul'){socket.disconnect();connection('다른 게임의 방이에요','광화문 중계 화면의 방 코드를 입력하세요.',true);return}
- misses=0;personalAvatar=null;seat=p.slot;joined=true;$('connect').hidden=!graphicsLost
+ misses=0;preview.reset();seat=p.slot;joined=true;$('connect').hidden=!graphicsLost
  fitScreen()
  loading.resume()
  if(ready)dispatch({type:'loaded'})
@@ -113,16 +114,24 @@ for(const [event,label] of Object.entries({no_room:'방을 찾을 수 없어요'
 socket.on('room_closing',()=>notice('방 이용 시간이 곧 끝납니다.'))
 socket.on('display_status',m=>{if(!m.connected)notice('중계 화면이 다시 연결될 때까지 기다리고 있어요.')})
 socket.on('arena:notice',notice)
-let personalAvatar=null,lineup=[]
+const preview=hoodPreview()
+let lineup=[]
 if(phone){
- $('prevHood').onclick=()=>dispatch({type:'avatar',direction:-1})
- $('nextHood').onclick=()=>dispatch({type:'avatar',direction:1})
+ function step(direction){
+  if(!joined||!socket.connected||roster.phase!=='lobby'||roster.ready.includes(seat))return
+  preview.step()
+  refreshLobby()
+  dispatch({type:'avatar',direction})
+ }
+ $('prevHood').onclick=()=>step(-1)
+ $('nextHood').onclick=()=>step(1)
  socket.on('arena:avatar',avatar=>{
-  personalAvatar=avatar
+  preview.acknowledge(avatar)
   refreshLobby()
  })
  $('ready').onclick=()=>{
-  if(roster.phase==='lobby')dispatch({type:'ready',enabled:!(roster.ready||[]).includes(seat)})
+  const locked=roster.ready.includes(seat)
+  if(roster.phase==='lobby'&&(locked||!preview.waiting))dispatch({type:'ready',enabled:!locked})
  }
 }else{
  socket.on('arena:lineup',players=>{
@@ -139,19 +148,21 @@ function refreshLobby(){
  const loadedAll=ready&&loaded.includes(0)&&seats.every(n=>loaded.includes(n))
  const finished=loadedAll&&seats.every(n=>confirmed.includes(n))
  $('joinLine').hidden=!ready;$('load').hidden=ready;$('choice').hidden=!ready
- const selected=personalAvatar??seat-1
+ const selected=preview.shown??preview.requested??seat-1
  if(phone){
   const locked=confirmed.includes(seat)
-  if(ready&&roster.phase==='lobby')world.preview(seat,personalAvatar)
-  $('cast').hidden=!ready||!seat||personalAvatar===null
+  const waiting=preview.waiting&&!locked
+  $('cast').setAttribute('aria-busy',String(waiting))
+  $('cast').hidden=!ready||!seat||preview.requested===null
   $('cast').classList.toggle('locked',locked)
   $('prevHood').disabled=$('nextHood').disabled=locked
-  $('ready').disabled=!joined||personalAvatar===null||!loaded.includes(seat)
+  $('ready').disabled=!joined||waiting||preview.requested===null||!loaded.includes(seat)
   $('ready').setAttribute('aria-pressed',String(locked))
-  say($('ready'),locked?'준비 취소':'준비하기')
+  say($('ready'),locked?'준비 취소':waiting?'불러오는 중…':'준비하기')
   say($('hoodName'),hoodNames[selected])
-  if(ready&&seat&&personalAvatar!==null)showSkill(selected)
-  say($('hoodIndex'),locked?'✓  준비 완료':'내 캐릭터  '+String(selected+1).padStart(2,'0')+' / '+hoodNames.length)
+  if(ready&&seat&&preview.requested!==null)showSkill(selected)
+  const status=preview.choosing||preview.requested===null?'선택 중…':hoodNames[preview.requested]+' 로딩 중…'
+  say($('hoodIndex'),locked?'✓  준비 완료':waiting?status:'내 캐릭터  '+String(selected+1).padStart(2,'0')+' / '+hoodNames.length)
   say($('joinInfo'),locked?'메인 화면에서 경기를 시작하면 입장해요.':'준비하면 메인 화면에 내 캐릭터가 나타나요.')
  }else{
   $('teams').setAttribute('aria-pressed',String(!!roster.teams))
@@ -171,6 +182,7 @@ function refreshLobby(){
 }
 socket.on('arena:roster',r=>{
  roster=r
+ if(phone&&(r.phase!=='lobby'||r.ready.includes(seat)&&preview.choosing))preview.leave()
  if(r.phase==='lobby'||(latest&&latest.round!==r.round)){
   sound.lobby()
   latest=null;arena=null;pending=false
@@ -304,17 +316,19 @@ function loop(now){
    pending=false
   }
  }else setLayout()
+ if(phone&&!latest&&roster.phase==='lobby'&&preview.waiting&&
+    preview.update(index=>world.preview(seat,index)))refreshLobby()
  if(latest?.phase!=='over'||afterMatch++<2)world.draw(latest,cells,mode,dt,camera,inputs.offset,inputs.tilt,inputs.heading,inputs.aiming)
  // Wait for both the server's private avatar and the first rendered frame.
  if(loading.active&&joined&&roster.loaded.includes(seat)&&
-    (roster.phase==='lobby'?personalAvatar!==null:latest))loading.finish()
+    (roster.phase==='lobby'?!preview.waiting:latest))loading.finish()
 }
 const clampStep=dt=>Math.max(.001,Math.min(.1,dt))
 function boot(){
  return loadPromise??=(async()=>{
   loading.progress(10,'경기장 불러오는 중',phone?code+'  ·  '+seat+'P 연결 완료':'')
   await paint()
-  world=await createView(loading.progress,()=>personalAvatar??Math.max(0,seat-1))
+  world=await createView(loading.progress,()=>preview.requested??Math.max(0,seat-1))
   loading.progress(98,'화면 준비 중',latest?'경기 상황을 확인하고 있어요.':'내 캐릭터를 확인하고 있어요.')
   await paint()
   drawMap=radar(world.plan)
