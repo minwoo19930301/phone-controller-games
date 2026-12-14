@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#07101a"><link rel="icon" href="data:,"><title>카트 게임</title>
 <script src="/common/i18n-wait.js"></script>
 <link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="garage.css">
 <script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js","three/addons/":"/vendor/three-addons/"}}</script>
 </head>
 <body>
@@ -16,13 +16,15 @@
   <div class="intro">
     <div class="brand"><i></i> GRAND PRIX</div>
     <h1>카트 게임</h1>
-    <div class="meta"><i></i> AUSTRIA &nbsp; / &nbsp; 4.318 KM &nbsp; / &nbsp; 10 TURNS</div>
+    <div class="meta"><i></i><span id="distance"></span></div>
+    <div class="courses" id="courses" role="group" aria-label="트랙 선택"></div>
     <p>폰을 가로로 들고 기울이면서 브레이크를 누르면 드리프트해요.</p>
     <div class="entry"><div id="ticket"><img id="qr" alt="QR"><b id="code">----</b></div>
      <div class="options"><div id="slots"></div><div id="setBox"></div><div id="tutBox"></div></div>
     </div>
     <div id="url"></div>
     <div id="hint">폰에서 준비하고 큰 화면에서 시작해요</div>
+    <div id="garage" class="garage"></div>
     <div id="buttons"><button id="keyboard">키보드로 시작</button><button id="demo">시범 주행</button></div>
     <div class="keytips"><b>WASD</b> <span>주행</span> <b>Space + ← →</b> <span>드리프트</span> <b>X</b> <span>아이템</span> <b>C</b> <span>시점 전환</span></div>
   </div>

@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { makeHuman } from '/common/human.js';
 
+import { cottageFactory, courtyard, campfire } from './village.js';
+
 const TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t;
 const C = (h) => new THREE.Color(h);
@@ -13,12 +15,12 @@ const OUTFITS = ['tshirt', 'hoodie', 'polo', 'jersey', 'shirt'];
 
 // 낮과 밤의 조명표(0 = 밤, 1 = 낮)
 const NIGHT = {
-  sky: C('#0a1033'), fog: C('#101a45'), hemiSky: C('#5a74c8'), hemiGround: C('#1a1f3a'), hemiI: 0.9,
-  dir: C('#9db6ff'), dirI: 1.5, ground: C('#a2b6b3'), exposure: 1.05
+  sky: C('#0f2640'), fog: C('#153c4e'), hemiSky: C('#a6d4ff'), hemiGround: C('#4e4868'), hemiI: 1.2,
+  dir: C('#a2d9ff'), dirI: 1.75, ground: C('#6a99ae'), exposure: 1.05
 };
 const DAY = {
   sky: C('#8fc6f2'), fog: C('#cfe6f7'), hemiSky: C('#cfe6ff'), hemiGround: C('#8a7a52'), hemiI: 1.05,
-  dir: C('#fff1d2'), dirI: 3.1, ground: C('#e8e3c9'), exposure: 0.95
+  dir: C('#ffe8b9'), dirI: 2.5, ground: C('#bad8c6'), exposure: 0.95
 };
 
 function seeded(seed) {
@@ -81,18 +83,18 @@ export function createScene(canvas, { low = false } = {}) {
     map.anisotropy = 4;
     return {map, bumpMap:map, bumpScale:bump};
   }
-  const meadow = surface('/golf/nature/leafy_grass.webp', 16, .04);
+  const meadow = surface('/golf/nature/leafy_grass.webp', 24, .04);
   const gravel = surface('/kart/textures/Gravel.jpg', 4, .033);
   const oak = surface('/orchestra/oak.jpg', 1);
   const plaster = surface('/kart/textures/Concrete.jpg', 1);
   // ---------- 땅 ----------
   const groundMat = new THREE.MeshStandardMaterial({ color: 0x2c4a45, roughness: 1, ...meadow });
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(24, 64), groundMat);
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(36, 64), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
   const outerMat = new THREE.MeshStandardMaterial({ color: 0x1b2a3a, roughness: 1 });
-  const outer = new THREE.Mesh(new THREE.RingGeometry(23.9, 90, 64), outerMat);
+  const outer = new THREE.Mesh(new THREE.RingGeometry(35.9, 90, 64), outerMat);
   outer.rotation.x = -Math.PI / 2;
   outer.position.y = -0.05;
   scene.add(outer);
@@ -130,14 +132,11 @@ export function createScene(canvas, { low = false } = {}) {
     st.castShadow = true;
     fire.add(st);
   }
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.92 });
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.5, 9), flameMat);
-  flame.position.y = 1.0;
-  const flame2 = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.0, 8), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.95 }));
-  flame2.position.y = 0.8;
-  fire.add(flame, flame2);
+  const lanterns = courtyard(scene, plaster, oak);
+  const flame = campfire();
+  fire.add(flame);
   const fireGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,160,60,0.9)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  fireGlow.scale.set(3.7, 3.7, 1);
+  fireGlow.scale.set(2.4, 2.4, 1);
   fireGlow.position.y = 1.2;
   fire.add(fireGlow);
   scene.add(fire);
@@ -146,9 +145,9 @@ export function createScene(canvas, { low = false } = {}) {
   const moon = new THREE.Group();
   const moonBody = new THREE.Mesh(new THREE.SphereGeometry(3.2, 32, 24), new THREE.MeshBasicMaterial({ color: 0xfff6d6, fog: false }));
   const moonGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,244,200,0.8)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-  moonGlow.scale.set(26, 26, 1);
+  moonGlow.scale.set(19, 19, 1);
   moon.add(moonGlow, moonBody);
-  moon.position.set(-30, 30, -60);
+  moon.position.set(-8, 13, -60);
   scene.add(moon);
   const sunBody = new THREE.Group();
   const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(3.6, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff0a0, fog: false }));
@@ -233,17 +232,24 @@ export function createScene(canvas, { low = false } = {}) {
   fire.add(embers);
 
   // ---------- 집·사람 ----------
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0xffead0, roughness: 0.95, ...plaster });
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0x97643c, roughness: 0.9, ...oak });
+  const cottage = cottageFactory(oak, plaster);
+  const lobbyVillage = new THREE.Group();
+  const lobbyRoofs = ['#285067','#a14f41','#284656','#ad6339','#345464','#844654','#597477'];
+  lobbyRoofs.forEach((color,i) => {
+    const a = (i-3)*.55;
+    const root = new THREE.Group();
+    root.position.set(8.15*Math.sin(a),0,-8.15*Math.cos(a));
+    root.rotation.y = -a;
+    cottage(root, color);
+    lobbyVillage.add(root);
+  });
+  scene.add(lobbyVillage);
   const stoneGeo = new THREE.BoxGeometry(0.9, 1.0, 0.22);
   const stoneTop = new THREE.CylinderGeometry(0.45, 0.45, 0.22, 14, 1, false, 0, Math.PI);
   const graveMat = new THREE.MeshStandardMaterial({ color: 0xb4bbc2, roughness: 1, ...plaster });
-  const winGeo = new THREE.PlaneGeometry(0.62, 0.62);
   const houseGroup = new THREE.Group();
   scene.add(houseGroup);
   const houses = new Map(); // slot -> { root, fig, winMats, label, grave, alive, pos }
-  let list = [];
-  const disposables = [];
 
   function labelTexture(name, color, sub, dead) {
     const c = document.createElement('canvas');
@@ -262,7 +268,7 @@ export function createScene(canvas, { low = false } = {}) {
     g.font = '800 56px "Pretendard Variable", Pretendard, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(name, 192, 48);
+    g.fillText(name, 192, 48, 208);
     if (sub) {
       g.globalAlpha = 1;
       g.font = '800 44px "Pretendard Variable", Pretendard, sans-serif';
@@ -271,7 +277,7 @@ export function createScene(canvas, { low = false } = {}) {
       g.fillStyle = 'rgba(8,10,24,.88)';
       g.fill();
       g.fillStyle = '#fff';
-      g.fillText(sub, 192, 126);
+      g.fillText(sub, 192, 126, 336);
     }
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
@@ -286,45 +292,7 @@ export function createScene(canvas, { low = false } = {}) {
     const z = Math.sin(a) * RING_R;
     root.position.set(x, 0, z);
     root.rotation.y = Math.atan2(-x, -z); // 문이 가운데(+Z 쪽)를 봄
-    const body = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.1, 2.6), wallMat);
-    body.position.y = 1.05;
-    body.castShadow = body.receiveShadow = true;
-    const roofMat = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.7, ...plaster });
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(2.35, 1.5, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.set(1.18, 1, 1.02);
-    roof.position.y = 2.1 + 0.75;
-    roof.castShadow = true;
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.3, 0.1), doorMat);
-    door.position.set(0, 0.65, 1.31);
-    const winMats = [];
-    for (const sx of [-0.95, 0.95]) {
-      const wm = new THREE.MeshStandardMaterial({ color: 0x223, emissive: 0xffc860, emissiveIntensity: 1.2, roughness: 0.4 });
-      const w = new THREE.Mesh(winGeo, wm);
-      w.position.set(sx, 1.25, 1.31);
-      root.add(w);
-      winMats.push(wm);
-    }
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1, 0.4), new THREE.MeshStandardMaterial({ color: 0x8a6a52, roughness: 1, ...plaster }));
-    chimney.position.set(0.8, 3.1, -0.3);
-    chimney.castShadow = true;
-    root.add(body, roof, door, chimney);
-    const timber = (x,y,z,w,h,d) => {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),doorMat);
-      beam.position.set(x,y,z);
-      beam.castShadow = true;
-      root.add(beam);
-    };
-    timber(0,2.06,0,3.25,.15,2.84);
-    timber(0,.11,0,3.12,.22,2.7);
-    for (const x of [-.95,.95]) {
-      timber(x,1.25,1.34,.042,.68,.055);
-      timber(x,1.25,1.34,.68,.042,.055);
-      timber(x,.91,1.38,.82,.09,.2);
-      timber(1.52*x,1.06,1.28,.12,2.08,.15);
-    }
-    timber(.8,3.59,-.3,.53,.1,.53);
-    timber(0,.065,1.59,1,.13,.48);
+    const { roofMat, winMats } = cottage(root,p.color);
     // 묘비(죽으면 보임)
     const grave = new THREE.Group();
     const gb = new THREE.Mesh(stoneGeo, graveMat);
@@ -341,8 +309,8 @@ export function createScene(canvas, { low = false } = {}) {
     root.add(grave);
     const labelMat = new THREE.SpriteMaterial({ map: labelTexture(p.name, p.color, '', false), transparent: true, depthWrite: false, fog: false });
     const label = new THREE.Sprite(labelMat);
-    label.scale.set(4.2, 1.75, 1);
-    label.position.set(0, 5.1, 0);
+    label.scale.set(3.72, 1.55, 1);
+    label.position.set(0, 4.35, 0);
     root.add(label);
     houseGroup.add(root);
     // 사람
@@ -355,7 +323,7 @@ export function createScene(canvas, { low = false } = {}) {
     const fa = a;
     fig.root.position.set(Math.cos(fa) * FIG_R, 0, Math.sin(fa) * FIG_R);
     fig.root.rotation.y = Math.atan2(-Math.cos(fa), -Math.sin(fa));
-    fig.root.scale.setScalar(1.18);
+    fig.root.scale.setScalar(1.24);
     fig.root.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) { o.castShadow = !low; o.frustumCulled = false; } });
     scene.add(fig.root);
     const phase = rand() * 5;
@@ -366,6 +334,7 @@ export function createScene(canvas, { low = false } = {}) {
   function clearHouses() {
     for (const h of houses.values()) {
       houseGroup.remove(h.root);
+      h.root.traverse((mesh) => { if (mesh.isInstancedMesh) mesh.dispose(); });
       h.fig.dispose();
       scene.remove(h.fig.root);
       h.labelMat.map.dispose();
@@ -378,9 +347,9 @@ export function createScene(canvas, { low = false } = {}) {
 
   // 참가자 목록으로 집을 다시 짓습니다. list: [{ slot, name, color }]
   function setPlayers(players) {
-    list = players.slice();
+    lobbyVillage.visible = players.length === 0;
     clearHouses();
-    list.forEach((p, i) => houses.set(p.slot, buildHouse(p, i, list.length)));
+    players.forEach((p, i) => houses.set(p.slot, buildHouse(p, i, players.length)));
     applyFigVisibility();
   }
 
@@ -476,8 +445,8 @@ export function createScene(canvas, { low = false } = {}) {
     // 조명
     mixColor(scene.background, NIGHT.sky, DAY.sky, k);
     mixColor(scene.fog.color, NIGHT.fog, DAY.fog, k);
-    scene.fog.near = lerp(26, 45, k);
-    scene.fog.far = lerp(80, 140, k);
+    scene.fog.near = lobbyVillage.visible ? 14 : lerp(27, 41, k);
+    scene.fog.far = lobbyVillage.visible ? 47 : lerp(70, 108, k);
     hemi.color.copy(mixColor(tmpC, NIGHT.hemiSky, DAY.hemiSky, k));
     hemi.groundColor.copy(mixColor(tmpC, NIGHT.hemiGround, DAY.hemiGround, k));
     hemi.intensity = lerp(NIGHT.hemiI, DAY.hemiI, k);
@@ -488,7 +457,7 @@ export function createScene(canvas, { low = false } = {}) {
     dir.position.set(Math.cos(ang) * 22 * (k > 0.5 ? 1 : -1), 26, 12);
     dir.target.position.set(0, 0, 0);
     mixColor(groundMat.color, NIGHT.ground, DAY.ground, k);
-    outerMat.color.set(0x1b2a3a).lerp(C('#4f8f4a'), k);
+    outerMat.color.set(0x1b2a3a).lerp(C('#879460'), k);
     renderer.toneMappingExposure = lerp(NIGHT.exposure, DAY.exposure, k);
     moon.visible = k < 0.85;
     moonBody.material.opacity = 1;
@@ -501,7 +470,7 @@ export function createScene(canvas, { low = false } = {}) {
     flies.visible = flies.material.opacity > 0.01;
     // 모닥불은 밤에 더 밝게
     const flick = 1 + Math.sin(t * 17) * 0.08 + Math.sin(t * 9.3) * 0.06;
-    fireLight.intensity = lerp(49, 15, k) * flick;
+    fireLight.intensity = lerp(33, 8, k) * flick;
     for (let i=0;i<sparkN;i++) {
       const u = (t*(.35+(i%8)*.07)+i*.618)%1;
       const a = 5*u+2.4*i, r=.14+.31*u;
@@ -509,12 +478,12 @@ export function createScene(canvas, { low = false } = {}) {
     }
     trail.needsUpdate = true;
     embers.material.opacity = lerp(.97,.35,k);
-    flame.scale.set(1 + Math.sin(t * 11) * 0.08, 1 + Math.sin(t * 13 + 1) * 0.14, 1 + Math.cos(t * 12) * 0.08);
-    flame2.scale.set(1, 1 + Math.sin(t * 15) * 0.18, 1);
-    fireGlow.material.opacity = lerp(1, 0.45, k);
+    flame.material.uniforms.time.value = t;
+    lanterns.emissiveIntensity = lerp(2.8, .16, k);
+    fireGlow.material.opacity = lerp(.73, .3, k);
     // 집 창: 살아 있으면 밤에 따뜻하게, 죽으면 꺼짐
     for (const h of houses.values()) {
-      const on = h.alive ? lerp(1.5, 0.12, k) : 0;
+      const on = h.alive ? lerp(2.5, 0.08, k) : 0;
       for (const m of h.winMats) m.emissiveIntensity = on;
     }
     // 반딧불
@@ -544,10 +513,21 @@ export function createScene(canvas, { low = false } = {}) {
     } else camTarget = Math.sin(t * 0.07) * 0.6 + Math.PI * 0.5;
     const dA = ((camTarget - camAngle + Math.PI * 3) % TAU) - Math.PI;
     camAngle += dA * Math.min(1, dt * (focusSlot != null ? 0.9 : 0.25));
-    const R = camera.aspect < 1.5 ? 25 : 20;
-    camera.position.set(Math.cos(camAngle) * R, 18 + Math.sin(t * 0.21) * 0.5, Math.sin(camAngle) * R);
-    lookAt.set(0, 0.2, 0);
+    if (lobbyVillage.visible) {
+      camera.position.set(.85+1.85*Math.sin(t*.08), 3.35+.22*Math.sin(t*.2), 11.6);
+      lookAt.set(-2.75,1.94,0);
+    } else {
+      const R = camera.aspect < 1.5 ? 23 : 22.5;
+      camera.position.set(Math.cos(camAngle)*R, 21+.42*Math.sin(t*.21), Math.sin(camAngle)*R);
+      lookAt.set(0, .76, 0);
+    }
+    // Pull near-side nameplates down the roof, clear of people in the square.
+    for (const h of houses.values()) {
+      const near = THREE.MathUtils.smoothstep(Math.cos(h.a - camAngle), .42, 1);
+      h.label.position.set(0, 4.35-.73*near, -.63*near);
+    }
     camera.lookAt(lookAt);
+    flame.quaternion.copy(camera.quaternion);
     renderer.render(scene, camera);
   }
 

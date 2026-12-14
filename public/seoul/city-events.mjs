@@ -4,11 +4,9 @@ import {dist} from './drive.mjs'
 import {groundY,buildingAt} from './levels.mjs'
 
 export const EVENTS={
-  blackout:['서울 대정전','비상등을 따라 이동하세요'],
   rain:['폭우','시야가 짧아지고 차량이 미끄러워요'],
   flood:['지하도 침수','터널 양쪽 출구로 대피하세요'],
   bus:['폭주 버스','세종대로와 지하도 중앙을 피하세요'],
-  smog:['미세먼지 경보','짙은 황사로 멀리 보기 어려워요'],
   moon:['달의 중력','점프 버튼으로 높이 뛰어요'],
   festival:['풍선 축제','풍선을 따라 힐팩이 내려와요'],
   bounty:['현상금','선두의 위치가 지도에 공개돼요'],
@@ -53,7 +51,7 @@ export function cityEvents({maxHP=5,players,loot,cars,place,floor,loseHP,emit,se
       if(next==='festival')drop(at)
       if(next==='bus')victims.clear()
       // Leave forty seconds of normal play between effects. Keep the final
-      // district-wide waves free of competing weather and event warnings.
+      // waves free of competing weather and event warnings.
       at=at>=200?Infinity:at+60
       next=draw()
     }

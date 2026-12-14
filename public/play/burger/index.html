@@ -157,6 +157,7 @@
     background: radial-gradient(circle, color-mix(in srgb, var(--c) 22%, transparent), transparent 70%); display: flex; align-items: center; justify-content: center;
     color: rgba(255,255,255,.7); font: 800 15px/1.2 "Pretendard Variable", Pretendard, sans-serif; margin: 0 auto; }
 </style>
+<link rel="stylesheet" href="/burger/kitchen.css">
 <script type="module" src="/common/i18n-common.js"></script>
 </head>
 <body>
@@ -232,11 +233,14 @@
       </div>
     </div>
     <div class="hint" id="hint"><span id="hintT"></span><small id="hintS" class="hidden">끌면 다시 내가 움직여요</small></div>
-    <div class="zone" id="zone"></div>
+    <div class="zone" id="zone">
+      <div class="z-hint"><svg viewBox="0 0 80 80" fill="none" aria-hidden="true"><circle cx="40" cy="40" r="27" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="40" cy="40" r="11" fill="currentColor"/><path d="M33 8l7-5 7 5M33 72l7 5 7-5M8 33l-5 7 5 7M72 33l5 7-5 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>빈 곳을 끌어서 이동</span></div>
+    </div>
   </section>
 </main>
 <div class="cue" id="cue"></div>
 <div id="surface"></div>
+<section class="kitchen" id="kitchenPhone" data-i18n="off"></section>
 <div id="stick"><div class="base" id="stickBase"></div><div class="knob" id="stickKnob"></div></div>
 <div id="flash"></div>
 <div class="debug" id="debug"></div>

@@ -3,7 +3,7 @@ import * as T from 'three'
 import {surfaceMaps,cladding,shopAtlas,publicArt} from './facades/finish.js'
 import {weatherMask,weatherFloor} from './weathering.js'
 import {buildingAt,TUNNEL} from './levels.mjs'
-import {lobbyFace,LOBBY_CLEARANCE,OPENING} from './lobbies.mjs'
+import {LOBBIES,lobbyFace,LOBBY_CLEARANCE,OPENING} from './lobbies.mjs'
 import {addGrove} from '../golf/nature.js'
 import {mobile,lean} from './quality.mjs'
 import {drawing,signBatch,phoneWalls,phoneGrove} from './scene-budget.js'
@@ -169,7 +169,8 @@ export function buildCity(scene,plan) {
  const illuminated=new T.MeshStandardMaterial({roughness:.4,emissive:0xffdca1})
  glass.push(illuminated)
  const detailRand=seeded(1139)
- for(const [outline,h,name] of plan.buildings){
+ const roofSites=new Set(LOBBIES.map(l=>l.index))
+ for(const [index,[outline,h,name]] of plan.buildings.entries()){
   const area=outline.reduce((sum,[x,z],i)=>{
    const [u,v]=outline[(i+1)%outline.length]
    return sum+x*v-z*u
@@ -198,7 +199,8 @@ export function buildCity(scene,plan) {
     const half=OPENING/2,offset=half/len
     const left=lobby.x-half*lobby.tx,start=lobby.z-half*lobby.tz
     const right=lobby.x+half*lobby.tx,end=lobby.z+half*lobby.tz
-    const lo=bays*(.5-offset),hi=bays*(.5+offset)
+    const mid=.5+lobby.shift/len
+    const lo=bays*(mid-offset),hi=bays*(mid+offset)
     facade.wall(a,b,left,start,-.05,h+.05,tone,lo,count)
     facade.wall(left,start,right,end,LOBBY_CLEARANCE,h-LOBBY_CLEARANCE,tone,hi,count,lo,count*(LOBBY_CLEARANCE+.05)/(h+.05))
     facade.wall(right,end,u,v,-.05,h+.05,tone,bays,count,hi)
@@ -216,7 +218,7 @@ export function buildCity(scene,plan) {
    const pier=[0x738589,0xada592,0x51656e,0xa69983,0x7b7878,0x9c9279,0x643a32,0xd9d9d3][k]
    const span=k===2||k===7?1:2
    for(let f=0;f<=bays;f+=span){
-    const lift=lobby&&Math.abs(f*step-len*.5)<OPENING*.5+.24?level:0
+    const lift=lobby&&Math.abs(f*step-len*.5-lobby.shift)<OPENING*.5+.24?level:0
     part(f*step,(h+lift)*.5,.04,k===2?.17:.29,h-lift,k===7?.56:.33,pier)
     if(!lift)part(f*step,level/2,.15,.38,level,.38,0x625f58)
    }
@@ -245,7 +247,7 @@ export function buildCity(scene,plan) {
    }
   }
   roofs.patch(loop,[],h,C(pick([0x7b8480,0x999c97,0x9e9a91,0x63797a])),.1)
-  if(h>13&&ex>11&&ez>9){
+  if(!roofSites.has(index)&&h>13&&ex>11&&ez>9){
    box(x,h+1.4,z,ex*.34,2.8,ez*.32,0x868b87)
    if(near&&!mobile){
     box(x+1,h+4.9,z,.12,5,.12,0x697070,0,steel)

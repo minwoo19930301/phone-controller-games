@@ -81,7 +81,8 @@ export function updatePack(cars,dt){
  return events
 }
 export class Drive{
- constructor(road,assist=true){
+ constructor(road,assist=true,tuning={}){
+  this.tune=tuning
   Object.assign(this,{item:'',autoDelay:0,boost:0,shield:0,slow:0,effect:'',blocked:0,pulse:0,pickup:0,
    drifting:false,charge:0,slip:0,driftBoost:0,driftHold:0,
    catchup:0,bump:0,nudge:0,contacts:new Set()})
@@ -91,7 +92,7 @@ export class Drive{
   const f=this.road.at(this.d),v=this.speed,v2=v*v,assisted=this.assist||demo
   this.grass=Math.abs(this.offset)>f.w+.8
   this.kerb=!this.grass&&Math.abs(this.offset)>f.w-.82
-  const grip=(16.2+.0046*v2)*(this.grass?.52:this.kerb?.9:1)
+  const grip=(16.2+.0046*v2)*(this.tune.grip??1)*(this.grass?.52:this.kerb?.9:1)
   const fast=clamp((v-30)/48,0,1)
   if(demo){turn=0;gas=1;brake=0}
   // The pedal initiates oversteer only on a deliberate turn, never from automatic braking.
@@ -120,7 +121,7 @@ export class Drive{
   this.slip=mix(this.slip,this.drifting?driftTurn*(.29+.11*this.charge):0,1-Math.exp(-dt*(this.drifting?12:6)))
   const bonus=this.grass||this.slow?0:this.catchup
   const limit=this.road.at(this.d+v*(this.drifting?.28:.19)).target
-  const target=limit+bonus*clamp((limit-64)*.22,0,6)
+  const target=limit*(limit<65?Math.sqrt(this.tune.grip??1):1+((this.tune.top??1)-1)*clamp((limit-65)/28,0,1))+bonus*clamp((limit-64)*.22,0,6)
   const boosted=this.boost>0&&!brake&&!this.slow&&!this.grass
   if(boosted)gas=1
   if(assisted&&v>target-.5&&(gas||this.drifting)){
@@ -133,13 +134,14 @@ export class Drive{
   const drag=this.slow>0?Math.min(11,v*.53):0
   const slideAssist=this.drifting&&assisted
   const trailBrake=slideAssist?clamp((v-target-6)*.65,0,24):0
-  const engine=this.throttle*(1+.19*bonus)*Math.min(13.5,880/Math.max(v,30))*(this.shift>0?.22:1)
+  const power=mix(this.tune.power??1,(this.tune.top??1)**3,clamp((v-48)/34,0,1))
+  const engine=power*this.throttle*(1+.19*bonus)*Math.min(13.5,880/Math.max(v,30))*(this.shift>0?.22:1)
   // Rolling resistance on grass rises with speed. Leave enough traction
   // to steer back under power, even from well beyond the kerbs.
   const resistance=this.grass?4+.56*v+.004*v2:this.kerb?1.3:0
   const accel=surge-drag-trailBrake+engine-(.49+.00104*v2+(1-this.throttle)*2.6)
    -this.brake*(24+.00395*v2)-9.81*Math.sin(f.pitch)-resistance
-  this.speed=clamp(v+accel*dt,0,Math.max(boosted?103:95+6*bonus,v-6*dt))
+  this.speed=clamp(v+accel*dt,0,Math.max(boosted?103:95*(this.tune.top??1)+6*bonus,v-6*dt))
   this.stiffness+=((turn-this.steer)*240-29*this.stiffness)*dt;this.steer+=this.stiffness*dt
   // Help the tyres follow the bend only when the driver steers into it.
   // Keep extra grip out of the steering gain to avoid a sudden snap inside.

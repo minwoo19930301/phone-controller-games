@@ -1,6 +1,6 @@
 // Fictional, playable additions to the square. Coordinates are metres in plan.json's
 // local frame. The renderer and simulation read these same bounds and floor heights.
-import {lobbyAt,lobbyBlocked,LOBBY_CEILING} from './lobbies.mjs'
+import {lobbyAt,towerAt,lobbyBlocked,LOBBY_CEILING} from './lobbies.mjs'
 export const TUNNEL = Object.freeze({x:37.5, w:9.6, z0:294, z1:340, z2:400, z3:446, depth:6})
 const t = TUNNEL
 export const LOBBY_HEIGHT = 3.8
@@ -60,7 +60,7 @@ export function buildingAt(x,z,r=0){
   return null
 }
 export function liftAt(x,z,r=2){
-  const b=buildingAt(x,z)
+  const b=buildingAt(x,z)||lobbyAt(x,z)
   return b && Math.hypot(x-b.lift.x,z-b.lift.z)<=r ? b : null
 }
 export function inTunnel(x,z,r=0){
@@ -73,11 +73,14 @@ export function groundY(x,z){
 export function floorY(x,z,y=0){
   const b=buildingAt(x,z)
   if(b && y>=b.h-.45) return b.h
+  const roof=y>10&&towerAt(x,z)
+  if(roof&&y>=roof.h-.45)return roof.h
   if(z>=t.z1 && z<=t.z2 && y>=DECK_BOTTOM) return 0
   return groundY(x,z)
 }
 export function ceilingY(x,z,y=0,collapsed){
-  if(lobbyAt(x,z))return LOBBY_CEILING
+  const l=lobbyAt(x,z)
+  if(l&&y<l.h-.45)return LOBBY_CEILING
   const b=buildingAt(x,z)
   if(b && !collapsed?.has(b.id) && y<b.h-.45) return LOBBY_HEIGHT
   if(y<DECK_BOTTOM && inTunnel(x,z) && z>=t.z1 && z<=t.z2) return DECK_BOTTOM

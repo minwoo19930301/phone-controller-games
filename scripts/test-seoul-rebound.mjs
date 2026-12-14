@@ -1,6 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {Driver,vehicleSpec,wrap} from '../public/seoul/drive.mjs'
+import {readFileSync} from 'node:fs'
+import {Driver,vehicleSpec,wrap,district} from '../public/seoul/drive.mjs'
+import {createArena,BOUNDS} from '../public/seoul/arena.mjs'
 
 const {sin,cos,abs,PI}=Math
 const floor=(x,z,r)=>z<r
@@ -54,15 +56,54 @@ test('비스듬한 벽을 타고 미끄러지며 진행방향과 속도를 유�
   assert.ok(abs(wrap(d.a+phi-side*PI/2))<.025)
  }
 })
-test('가속을 누른 채 정차해도 저속 반동이 반복되지 않고 조향으로 빠져나온다',()=>{
- for(const side of [-1,1]){
-  const s=vehicleSpec('sedan')
-  const d=vehicle('sedan',18,0,s.axle+s.radius+.08)
-  for(let i=0;i<60;i++)advance(d,1/30,{y:1})
-  assert.equal(d.speed,0)
-  for(let i=0;i<60;i++)advance(d,1/30,{y:1,x:side})
-  assert.ok(d.x*side>5&&d.speed>8)
+test('가속한 정면 충돌은 한 번 튕기고 조향 쪽으로 흐르며 저속으로도 빠져나온다',()=>{
+ for(const kind of kinds)for(const hz of [15,30,60,120])for(const side of [-1,1])for(const speed of [0,18]){
+  const s=vehicleSpec(kind)
+  const d=vehicle(kind,speed,0,s.axle+s.radius+.08)
+  let contact=false
+  for(let i=0;i<2*hz;i++){
+   advance(d,1/hz,{y:1,x:contact?0:side})
+   if(!contact&&d.contact){
+    contact=true
+    if(speed)assert.ok(d.impactSpeed>15)
+   }
+  }
+  assert.ok(contact&&d.x*side>5&&d.speed>6,kind+' '+hz+' '+side+' '+speed)
  }
+})
+test('모서리와 짧은 엄폐물은 자동으로 열린 쪽을 찾고 가속하는 동안 벽을 통과하지 않는다',()=>{
+ for(const kind of kinds)for(const angle of [0,.22,-.4]){
+  const s=vehicleSpec(kind)
+  const corner=vehicle(kind,18,0,s.axle+s.radius+.08,angle,(x,z,r)=>z<r||x+r>2.5)
+  const block=vehicle(kind,18,0,s.axle+s.radius+.08,angle,(x,z,r)=>abs(x)<2+r&&abs(z+.45)<.45+r)
+  for(let i=0;i<90;i++){
+   advance(corner,1/30,{y:1})
+   advance(block,1/30,{y:1})
+  }
+  assert.ok(corner.x< -8&&corner.speed>8)
+  assert.ok(block.z< -8&&block.speed>8)
+ }
+})
+test('실제 경기에서 광화문 북쪽 경계와 월대가 만나는 모서리에 닿아도 차가 빠져나온다',()=>{
+ const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json',import.meta.url)))
+ const city=district(plan)
+ const game=createArena(plan,[1],{seed:1,bots:false,starts:[[36,123,0]],pickups:[]})
+ game.action(1,'car')
+ let corner=false,car
+ for(let i=0;i<300;i++){
+  game.input(1,{y:1})
+  game.step(1/30)
+  car=game.snapshot({includeCover:false}).cars[0]
+  assert.equal(car.driver,1)
+  const spec=vehicleSpec(car)
+  for(const d of [-spec.axle,0,spec.axle]){
+   const x=car.x+d*sin(car.a),z=car.z-d*cos(car.a)
+   // Round-trip positions are quantized to centimetres.
+   assert.ok(z>=BOUNDS.minZ+spec.radius-.01&&!city.hit(x,z,spec.radius-.01,true))
+  }
+  if(car.z<38&&car.x<20)corner=true
+ }
+ assert.ok(corner&&car.z>41&&car.speed>4)
 })
 test('후진 충돌은 앞으로 튕기고 고속 오토바이도 얇은 기둥을 통과하지 않는다',()=>{
  const s=vehicleSpec('sedan')

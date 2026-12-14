@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
 <link rel="stylesheet" href="/vendor/anton/index.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="kitchen.css">
 <script type="importmap">
 { "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
 </script>
@@ -24,6 +25,7 @@
 
 <!-- 영업 중 HUD -->
 <div id="hud" class="hud hidden">
+  <section class="kitchen" id="kitchenBoard" data-i18n="off"></section>
   <div class="wallet" id="wallet">
     <svg class="coin" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#e8b84a" stroke="#a8761d" stroke-width="3"/><circle cx="20" cy="20" r="11" fill="none" stroke="#f7dc8e" stroke-width="2.5"/><path d="M14 22c2 4 10 4 12 0M15 17h10" stroke="#a8761d" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>
     <b id="walletN" data-i18n="off">0</b>

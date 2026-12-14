@@ -9,6 +9,7 @@
 // - 받는 것: game_state(놀이 중 p[내 자리] = { k, n, c, h, auto }, wallet, t, len, closing), cue {text, vars, kind}, result, haptic.
 // - 진동은 큰 화면이 보내는 haptic 만 씁니다(집기·내리기 tick, 돈 good, 구매 success, 가득·잘못 warn). 폰이 따로 울리지 않습니다.
 // - 시험: ?debug 이면 아래쪽에 보낸 횟수·값이 보입니다. window.__burgerPhone 으로 상태를 볼 수 있습니다. ?tut=1 이면 튜토리얼이 저절로 뜹니다.
+import { mountKitchen } from '/burger/kitchen-ui.js';
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
@@ -297,9 +298,13 @@ function paintStack(k, n, c) {
   if (box.childElementCount !== c) { box.textContent = ''; for (let i = 0; i < c; i++) box.appendChild(document.createElement('i')); }
   [...box.children].forEach((el, i) => { el.className = i < n && k ? `f ${k}` : ''; });
 }
+const paintKitchen = mountKitchen($('kitchenPhone'), action => {
+  if (state.phase === 'playing' && me) send('kitchen', { action });
+});
 function renderPlay() {
   const s = state || {};
   const p = (s.p && me && (s.p[me.slot] || s.p[String(me.slot)])) || null;
+  paintKitchen(s.kitchen, p?.n || 0);
   // 지갑·시계
   rollWallet(Math.max(0, Math.round(Number(s.wallet) || 0)));
   const len = Number(s.len) || 0, tt = Number(s.t) || 0;

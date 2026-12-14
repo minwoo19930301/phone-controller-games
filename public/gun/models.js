@@ -872,6 +872,27 @@ function wetSignTexture() {
   }, true, false);
 }
 
+// Share the grain texture used by the pavement with the normal and
+// roughness passes. Wet patches can catch individual lamps as we move.
+function wornFloor(material, finish) {
+  surface(material,finish);
+  const patch = material.onBeforeCompile;
+  material.onBeforeCompile = function(program,renderer) {
+    patch.call(this,program,renderer);
+    program.fragmentShader = program.fragmentShader
+      .replace('#include <color_fragment>',`
+        float damp=0.;
+        vec2 grit=vec2(0.);
+        #include <color_fragment>`)
+      .replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        roughnessFactor=mix(roughnessFactor,.135,damp);`)
+      .replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        normal=normalize(normal+mat3(viewMatrix)*vec3(grit.x,0.,grit.y));`);
+  };
+}
+
 export function makeWorld() {
   R = seeded(20261207);
   const T = textures();
@@ -885,7 +906,7 @@ export function makeWorld() {
   const VC = { vertexColors: true };
   const M = {
     asphalt: new THREE.MeshStandardMaterial({ ...VC, map: T.asphalt, roughness: 0.9, metalness: 0 }),
-    puddle: new THREE.MeshPhysicalMaterial({ ...VC, roughness: 0.04, metalness: 0.6, envMapIntensity: 4, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
+    puddle: new THREE.MeshPhysicalMaterial({ ...VC, roughness: 0.15, metalness: 0.42, envMapIntensity: 1.1, transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
     bag: new THREE.MeshStandardMaterial({ ...VC, roughness: 0.48, metalness: 0.0 }),
     paving: new THREE.MeshStandardMaterial({ ...VC, map: T.paving, roughness: 0.85 }),
     concrete: new THREE.MeshStandardMaterial({ ...VC, map: T.concrete, roughness: 0.88 }),
@@ -918,22 +939,40 @@ export function makeWorld() {
   };
   // 물기가 밴 차도와 쇼핑몰 바닥의 입자, 보행로와 벽 아래쪽 먼지.
   M.asphalt.roughness = .63;
-  surface(M.asphalt, `
-    float aggregate = dot(grain,vec3(.36,.27,.15)) + dot(weather,vec3(.15,.13,.19));
-    float damp = smoothstep(.09,.35,grain.b*.38 + weather.g*.73 + weather.b*.5);
+  wornFloor(M.asphalt, `
+    float aggregate = dot(grain,vec3(.58,.45,.28)) + dot(weather,vec3(.15,.13,.19));
     float gutter = smoothstep(3.7,4.99,abs(p.x));
-    diffuseColor.rgb *= (1. + aggregate - damp*.35 - .23*gutter);
-    diffuseColor.rgb += vec3(.003,.006,.011)*damp;
+    damp = smoothstep(-.26,.3,grain.g*.36+grain.b*.46+weather.g*.73+weather.b*.5+.27*gutter);
+    grit = (grain.rg+.27*weather.rg)*mix(.2,.056,damp);
+    diffuseColor.rgb *= max(.12,1. + aggregate - damp*.43 - .23*gutter);
+    diffuseColor.rgb += vec3(.003,.009,.012)*damp;
+    // The broken centre lines follow the road grain, chipped along both sides.
+    vec2 line = abs(vec2(p.x, mod(p.y-8.+1.95,3.9)-1.95));
+    float edge=max(line.x-.08,line.y-.9)+grain.r*.019+grain.g*.024;
+    float stripe=1.-smoothstep(-.009,.003,edge);
+    float paint=smoothstep(-.38,.08,grain.r*.48+grain.g*.34+grain.b*.22+weather.r*.34);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.265,.061)*(1.+aggregate*.88),stripe*paint);
+    float grazing=1.-abs(normalize(cameraPosition-vVenueWorld).y);
+    totalEmissiveRadiance+=vec3(.028,.058,.067)*damp*grazing*grazing;
   `);
-  surface(M.tile, `
-    float wear = dot(grain,vec3(.17,.10,.08)) + dot(weather,vec3(.17,.14,.10));
+  wornFloor(M.tile, `
+    float wear = dot(grain,vec3(.21,.12,.09)) + dot(weather,vec3(.23,.18,.16));
     float edge = smoothstep(2.,8.,abs(p.x));
-    diffuseColor.rgb *= 1. + wear - .22*edge;
+    diffuseColor.rgb *= 1. + wear - .33*edge;
+    damp=.73*smoothstep(-.32,.19,wear+.22*weather.g);
+    grit=grain.rg*.042;
   `);
-  surface(M.concrete, `
-    float mottling = dot(grain,vec3(.30,.19,.13)) + dot(weather,vec3(.15,.12,.13));
-    float damp = 1. - smoothstep(.0,1.2,abs(vVenueWorld.y)+.35*grain.b);
-    diffuseColor.rgb *= 1. + mottling - .15*damp;
+  wornFloor(M.concrete, `
+    float mottling = dot(grain,vec3(.42,.24,.18)) + dot(weather,vec3(.18,.18,.20));
+    float floorMask=1.-smoothstep(.04,.42,abs(vVenueWorld.y));
+    damp=floorMask*smoothstep(-.12,.28,grain.g*.26+weather.g*.69+.22*grain.b);
+    diffuseColor.rgb *= max(.28,1.+mottling-.25*damp);
+    grit=grain.rg*floorMask*.095;
+  `);
+  surface(M.shutter, `
+    float foot=1.-smoothstep(.3,2.1,vVenueWorld.y+.58*weather.b);
+    diffuseColor.rgb*=1.+dot(grain,vec3(.25,.24,.17))-.37*foot;
+    diffuseColor.rgb+=vec3(.025,.011,.004)*foot*smoothstep(.18,.45,weather.g+grain.b*.44);
   `);
   M.blob.color.set('#ffffff');
   // 바닥 접촉 그림자(땅에 붙은 둥근 그늘)
@@ -1013,13 +1052,6 @@ export function makeWorld() {
       const r = Math.hypot(p.x - mx, p.z - mz);
       const ring = Math.abs(Math.sin(r * 40)) > 0.85 ? 0.6 : 1;
       c.setRGB(0.22 * ring, 0.21 * ring, 0.2 * ring);
-    });
-  }
-  // 차선(끊긴 노란 선, 닳은 칠)
-  for (let i = 0; i < 24; i++) {
-    B.add('plastic', rbox(0.16, 0.012, 1.8, 0.005, 1), mat4(0, 0.008, 8 - i * 3.9), (p, n, c) => {
-      const v = vnoise(p.x * 8, 0, p.z * 3);
-      c.set('#c9a432').multiplyScalar(0.55 + 0.45 * (v > 0.3 ? 1 : v / 0.3));
     });
   }
   for (const sx of [-1, 1]) {
@@ -1137,7 +1169,7 @@ export function makeWorld() {
     B.add('emit', new THREE.CircleGeometry(1, 20).rotateX(Math.PI / 2), mat4(x - sx * 1.45, 5.99, z, 0, 0, 0, 0.27, 1, 0.13), dead ? '#2a3138' : '#ffcf8a');
     B.add('metal', rbox(0.3, 0.5, 0.22, 0.03, 1), mat4(x + sx * 0.12, 1.2, z), metalC); // 분전함
     shadow(x, z, 0.8, 0.8);
-    if (!dead) lights.push({ x: x - sx * 1.4, y: 5.4, z, color: '#ffb872', intensity: 60, flicker: i === 2 || i === 5 ? 0.6 : 0.08 });
+    if (!dead) lights.push({ x: x - sx * 1.4, y: 5.4, z, color: '#ffcd8b', intensity: 84, flicker: i === 2 || i === 5 ? 0.6 : 0.08 });
   }
   // 전깃줄(가로등 사이로 처짐)
   for (const sx of [-1, 1]) {
@@ -1166,7 +1198,7 @@ export function makeWorld() {
       g.add(f);
       fireCones.push(f);
     }
-    lights.push({ x: bx, y: 1.8, z: bz, color: '#ff7a2a', intensity: 55, flicker: 0.5 });
+    lights.push({ x: bx, y: 1.8, z: bz, color: '#ff822f', intensity: 71, flicker: 0.5 });
   }
   // 버려진 차들
   [[-3.4, -4, 0.3], [3.8, -16, -0.4], [-4, -36, 0.1], [3.4, -42, 2.9], [-3.8, -58, -0.2], [4, -76, 0.5], [-3.2, -84, 3.0], [3.9, 2, 0.1]].forEach(([x, z, r], i) => car(x, z, r, carCols[i % carCols.length], i));

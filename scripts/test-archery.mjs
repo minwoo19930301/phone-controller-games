@@ -176,12 +176,12 @@ test('round 4: a lower gain shrinks hand tremor in meters', () => {
 import { matchRules, estimateMinutes, MAX_PLAYERS as ARCHERY_MAX, CROWD_FROM, SHOT_CLOCK } from '../public/archery/crowd.mjs';
 import { readFileSync } from 'node:fs';
 
-test('archery seats: server max matches the big screen (6)', () => {
+test('retired archery has no active room or game card', () => {
   assert.equal(ARCHERY_MAX, 6);
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  const m = src.match(/archery:\s*\{[^}]*?max:\s*(\d+)/);
-  assert.ok(m, 'GAMES.archery.max missing');
-  assert.equal(Number(m[1]), ARCHERY_MAX);
+  assert.doesNotMatch(src, /archery:\s*\{/);
+  const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(home, /href="\/archery\/"/);
 });
 
 test('1-4 players keep the chosen ends and the 40 s clock; 5-6 get 3 ends and 25 s', () => {

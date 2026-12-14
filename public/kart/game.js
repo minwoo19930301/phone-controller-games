@@ -1,6 +1,8 @@
 // Kart Game uses the existing kart room ID to preserve QR links and reconnections.
 import {Drive,Road,LEN,clamp,updatePack} from './drive.js'
 import {ITEMS,collect,activate,updatePatches,emblem} from './items.js'
+import {garage,selection,spec,KARTS} from './garage.mjs'
+import {COURSES,coursePoints,miniMap} from './routes.mjs'
 import {World} from './world.js'
 import {Motor} from './sound.js'
 import {splitCells} from './layout.js'
@@ -13,10 +15,15 @@ import './i18n.js'
 
 const $=id=>document.getElementById(id), query=new URLSearchParams(location.search)
 const time=ms=>Math.floor(ms/60000)+':'+((Math.floor(ms)%60000)/1000).toFixed(3).padStart(6,'0')
-const laps=clamp(parseInt(query.get('laps'),10)||1,1,9)
+const laps=clamp(parseInt(query.get('laps'),10)||3,1,9)
 const motor=new Motor(), keys=new Set()
 const socket=io({transports:['websocket','polling'],tryAllTransports:true})
 let roster=[],ready=new Set(),phase='lobby',sub='',demo=false,road,world,preview,people=[],cars=[],lastPush=0,waiting=false
+const choices=new Map(),tracks=new Map()
+const keyboardSetup=garage($('garage'),t,choice=>{if(preview)preview.kart=choice.kart})
+let preferred=query.get('course')
+try{preferred ||= sessionStorage.getItem('kart-course')}catch{}
+let circuit=COURSES.find(c=>c.id===preferred)||COURSES[0]
 let itemMode=false,packRace=false,patches=[]
 let clock=0,grid=0,lights=0,carry=0,deadline=Infinity,diff='easy',layout,local=false
 const settings=createSettings({game:'kart',keys:false,fields:[
@@ -68,6 +75,11 @@ socket.on('drive',data=>{
  const car=people.find(p=>p.slot===data?.slot)
  if(car)car.input={turn:clamp(Number(data.steer)||0,-1,1),gas:+!!data.gas,brake:+!!data.brake,ts:performance.now()}
 })
+socket.on('kart_setup',input=>{
+ if(phase==='playing'||!roster.some(p=>p.slot===input?.slot&&p.connected))return
+ choices.set(input.slot,selection(input))
+ slots();push()
+})
 socket.on('camera',({slot})=>{
  const car=people.find(p=>p.slot===slot)
  if(car){car.view=(car.view+1)%3;push()}
@@ -96,11 +108,12 @@ function slots(){
  for(const p of roster){
   const tag=document.createElement('span')
   tag.style.setProperty('--c',p.color);tag.classList.toggle('ready',ready.has(p.slot))
-  tag.textContent=p.name+(p.connected?(ready.has(p.slot)?' ✓':''):' …')
+  const choice=choices.get(p.slot)
+  tag.textContent=p.name+(choice?' · '+t(spec(choice.kart).name):'')+(p.connected?(ready.has(p.slot)?' ✓':''):' …')
   $('slots').append(tag)
  }
  const remote=roster.some(p=>p.connected)
- $('buttons').hidden=remote||!world?.ready
+ $('buttons').hidden=$('garage').hidden=remote||!world?.ready
  $('againBtn').hidden=remote;$('again').hidden=!remote
  $('hint').hidden=!remote
  $('join').hidden=local||phase!=='playing'||deadline!==Infinity||!cars.some(c=>c.cpu&&!c.done)
@@ -110,17 +123,21 @@ function order(){
 }
 function push(){
  const players={},sorted=order()
- for(const p of people)players[p.slot]={rank:sorted.indexOf(p)+1,n:cars.length,lap:Math.min(p.lap,laps),fin:p.done,late:p.late,time:p.finish,best:p.best,speed:Math.round(p.speed*3.6),view:p.view,
+ for(const p of people)players[p.slot]={rank:sorted.indexOf(p)+1,n:cars.length,lap:Math.min(p.lap,laps),fin:p.done,late:p.late,time:p.finish,best:p.best,speed:Math.round(p.speed*3.6),view:p.view,kart:p.kart,
   item:p.item,drifting:p.drifting,driftBoost:!!p.driftBoost,charge:Math.round(p.charge*100),boost:Math.ceil(p.boost*10)/10,
   bump:p.bump>0,grass:p.grass,catchup:p.catchup>.07,hitItem:p.feedbackUntil>clock?p.hitItem:'',hitSuccess:p.hitSuccess,
   shield:Math.ceil(p.shield),blocked:!!p.blocked,slow:p.slow?p.effect:''}
- send('game_state',{phase,sub,laps,players,itemMode,diff:phase==='playing'?diff:settings.difficulty(),settings:settings.forState({lite:phase==='playing'})})
+ send('game_state',{phase,sub,laps,course:circuit.id,players,itemMode,diff:phase==='playing'?diff:settings.difficulty(),settings:settings.forState({lite:phase==='playing'})})
  lastPush=performance.now()
 }
 const identity=p=>({slot:p.slot,name:p.name||p.slot+'P',color:p.color||PLAYER_COLORS[p.slot]})
+function useSetup(slot){
+ return local&&slot===1?keyboardSetup.value:selection(choices.get(slot))
+}
 function entrant(p,i,cpu=false){
- const car=new Drive(road,cpu||diff!=='hard')
- return Object.assign(car,identity(p),{cpu,view:0,d:-11-8*i,offset:(i%2?-1:1)*3.94,
+ const choice=cpu?{kart:KARTS[i%KARTS.length].id,view:0}:useSetup(p.slot)
+ const car=new Drive(road,cpu||diff!=='hard',spec(choice.kart))
+ return Object.assign(car,identity(p),choice,{cpu,d:-11-8*i,offset:(i%2?-1:1)*3.94,
   finish:0,best:0,late:false,done:false,bot:!!p.bot,pace:cpu? .83+.04*(i%3):1})
 }
 function start(useKeyboard=false,watch=false){
@@ -231,8 +248,40 @@ function advance(dt,now){
   }
  }
 }
-const route=new Path2D()
-const xy=f=>[228-((f.y-90)*.315+(f.x-435)*.061),151-((f.x-435)*.239-(f.y-90)*.046)]
+let route,xy
+function changeCourse(course){
+ if(phase==='playing')return
+ circuit=course
+ try{sessionStorage.setItem('kart-course',course.id)}catch{}
+ const track=tracks.get(course.id)
+ road=track.road;route=track.route;xy=track.xy
+ preview=new Drive(road);preview.kart=keyboardSetup.value.kart
+ if(world?.ready)world.setTrack(course.id,road)
+ for(const b of $('courses').children)b.setAttribute('aria-pressed',String(b.dataset.course===course.id))
+ $('distance').textContent=course.title+'   /   4.318 KM   /   '+laps+' LAPS'
+ $('distance').parentElement.style.setProperty('--course',course.color)
+ push()
+}
+function buildCourses(original){
+ for(const course of COURSES){
+  const r=new Road(course.id==='alpine'?original:coursePoints(course.id,LEN))
+  const convert=miniMap(r.p),path=new Path2D(),outline=[]
+  r.p.forEach((p,i)=>{
+   if(i%5)return
+   const [x,y]=convert(p)
+   path.lineTo(x,y)
+   if(i%20===0)outline.push(Math.round(x)+','+Math.round(y))
+  })
+  path.closePath()
+  tracks.set(course.id,{road:r,xy:convert,route:path})
+  const b=document.createElement('button')
+  b.type='button';b.dataset.course=course.id;b.style.setProperty('--theme',course.color)
+  b.innerHTML='<svg viewBox="0 0 440 300" aria-hidden="true"><polygon points="'+outline.join(' ')+'" fill="none" stroke="currentColor" stroke-width="21" stroke-linejoin="round"/></svg>'
+  b.append(t(course.name));b.onclick=()=>changeCourse(course);b.disabled=true
+  $('courses').append(b)
+ }
+ changeCourse(circuit)
+}
 function arrange(){
  if(!people.length)return
  layout=splitCells(people.length,innerWidth,innerHeight)
@@ -358,10 +407,11 @@ window.addEventListener('blur',()=>keys.clear())
 window.addEventListener('resize',()=>{world?.resize();if(phase==='playing')arrange()})
 async function init(){
  slots()
- road=new Road((await (await fetch('./line.json')).json()).points)
- road.p.forEach((p,i)=>{if(i%6===0)route.lineTo(...xy(p))});route.closePath()
- world=new World($('cv'),road);preview=new Drive(road)
+ buildCourses((await (await fetch('./line.json')).json()).points)
+ world=new World($('cv'),tracks.get('alpine').road)
  await world.load(v=>{$('pct').textContent=Math.round(v*100)+'%';$('loading').querySelector('progress').value=v})
+ changeCourse(circuit)
+ for(const b of $('courses').children)b.disabled=false
  $('loading').hidden=true;slots()
  if(waiting)start()
  else if(query.has('autostart'))start(true,true)

@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {WARNING_SECONDS} from './skyfall.mjs'
 
 // A seamless tile shared by flame, dust and ground marks. Baking six octaves
 // once keeps the close-up mobile fragment shaders inexpensive.
@@ -83,8 +85,67 @@ const fragment=/* glsl */`
   #include <colorspace_fragment>
  }`
 
+// One shared aircraft for all cameras. Bake the livery and lights into the
+// vertices so an entire pass adds just one opaque draw, even on a phone.
+function airliner(){
+ const parts=[]
+ const white=0xe8edf2,navy=0x1f3951,coral=0xff512c
+ function paint(shape,tint){
+  const p=shape.getAttribute('position'),rgb=new Float32Array(3*p.count)
+  const c=new T.Color()
+  for(let i=0;i<p.count;i++){
+   c.set(typeof tint==='function'?tint(p.getY(i),p.getZ(i)):tint).toArray(rgb,i*3)
+  }
+  shape.setAttribute('color',new T.BufferAttribute(rgb,3))
+  parts.push(shape)
+ }
+ // Local nose is -Z. Radius profiles keep a rounded nose and a slender tail.
+ function hull(profile,color,x=0,y=0,z=0){
+  const points=profile.map(([r,u])=>new T.Vector2(r,u))
+  paint(new T.LatheGeometry(points,12).rotateX(Math.PI/2).translate(x,y,z),color)
+ }
+ hull([[0,-24],[1.9,-23],[3.2,-20],[3.5,-16],[3.5,10],[2.75,15],[.8,22],[0,23]],
+  (y,z)=>y<-.5?navy:y<.45?coral:z>15?navy:white)
+ paint(new T.SphereGeometry(1,12,6).scale(2.75,1.55,2.4).translate(0,1.35,-20),0x142639)
+ // Shear a closed slab to taper the wing from root to tip.
+ function foil(side,span,z0,z1,root,tip,rise,y,color){
+  const g=new T.BoxGeometry(1,1,1),p=g.getAttribute('position')
+  for(let i=0;i<p.count;i++){
+   const f=p.getX(i)+.5
+   p.setXYZ(i,span*f,y+rise*f+p.getY(i)*(1.5-f),z0+(z1-z0)*f+p.getZ(i)*(root+(tip-root)*f))
+  }
+  if(!side)g.rotateZ(Math.PI/2)
+  if(side===-1)g.rotateZ(Math.PI).translate(0,2*y,0)
+  g.computeVertexNormals()
+  paint(g,color)
+ }
+ for(const side of [-1,1]){
+  foil(side,27,-1,11,11,3,0,.7,0xa3b5c8)
+  foil(side,10,17,21,6,2,0,1,coral)
+  const x=side*11
+  paint(new T.BoxGeometry(1.2,3,4).translate(x,-.7,2),navy)
+  hull([[0,-4],[2.15,-4],[2.24,-3],[1.95,2],[1.28,4],[0,4]],(_,z)=>z< -2?navy:coral,x,-2.15)
+  paint(new T.SphereGeometry(.73,6,4).translate(side*27,.7,11),
+   side<0?new T.Color(8,.12,.02):new T.Color(.06,6,4))
+ }
+ foil(0,10,16,21,10,4,0,0,coral)
+ const plane=new T.Mesh(mergeGeometries(parts),new T.MeshLambertMaterial({vertexColors:true,fog:false}))
+ plane.name='Skyfall · airliner';plane.visible=false
+ // A banked figure eight clears the towers, sweeps past the gate, and
+ // crosses the avenue. Its shared clock never depends on the viewer's yaw.
+ return {plane,fly(t){
+  const a=(t-4)*Math.PI*2/45,s=Math.sin(a),c=Math.cos(a)
+  const dx=406*Math.cos(2*a),dz=462*s
+  plane.position.set(14+406*s*c,118-30*c,338-462*c)
+  plane.rotation.set(Math.atan2(30*s,Math.hypot(dx,dz)),Math.atan2(-dx,-dz),-.54*c,'YXZ')
+  plane.visible=true
+ }}
+}
+
 export function aerial(scene){
- const max=96,small=globalThis.matchMedia?.('(pointer:coarse)').matches
+ const {plane,fly}=airliner()
+ scene.add(plane)
+ const max=8,small=globalThis.matchMedia?.('(pointer:coarse)').matches
  const sites=new Float32Array(max*4),times=new Float32Array(max*2)
  const uniforms={clock:{value:0},grain:{value:turbulence()}}
  const batches=[]
@@ -100,7 +161,7 @@ export function aerial(scene){
    transparent:true,depthWrite:false,toneMapped:false,uniforms,
    side:shape===quad?T.DoubleSide:T.FrontSide,forceSinglePass:true,
    blending:add?T.AdditiveBlending:T.NormalBlending,
-   defines:{COPIES:copies,FAR_COUNT:far+'.0'},
+   defines:{COPIES:copies,FAR_COUNT:far+'.0',WARNING:WARNING_SECONDS.toFixed(2)},
    vertexShader:vertex.replace('// BODY',vert),fragmentShader:fragment.replace('// BODY',frag)
   })
   const mesh=new T.Mesh(geometry,material)
@@ -118,14 +179,14 @@ export function aerial(scene){
   if(d>1.09)discard;
   float n=noiseAt(p*.86+info.y);
   if(t<0.){
-   float u=clamp(1.+t/4.5,0.,1.);
+   float u=clamp(1.+t/WARNING,0.,1.);
    float beat=.5+.5*cos(6.283*(u*3.+u*u*4.));
    float a=atan(p.y,p.x);
    float bands=smoothstep(.24,.47,abs(fract(a*1.91+.5)-.5));
    float rim=ring(d,.99,.014)+.84*ring(d,.911,.009)*bands;
    float wave=ring(d,1.-u,.013)*(.72+.28*beat);
    float spokes=ring(d,.77+.19*abs(fract(a*1.91)-.5),.019)*(1.-bands);
-   vec2 offset=vec2(cos(info.y),sin(info.y))*(-.59*t/4.5);
+   vec2 offset=vec2(cos(info.y),sin(info.y))*(-.59*t/WARNING);
    float shadow=1.-smoothstep(.018,.46-u*.24,length(p-offset)+(n-.5)*.04);
    float glow=1.-smoothstep(.0,.16,abs(d-.96));
    float light=clamp(rim+wave+spokes,0.,1.);
@@ -230,19 +291,23 @@ export function aerial(scene){
  `,true)
 
  let lastPacket=-1,lastFrame=0,previous
- function hide(){
+ function clearStrikes(){
   for(const {mesh} of batches)mesh.visible=false
-  lastPacket=-1;previous=null
+  previous=null
+ }
+ function hide(){
+  plane.visible=false;lastPacket=-1;clearStrikes()
  }
  function update(packet,elapsed){
   const {time,strikes}=packet
-  if(!strikes?.length){if(previous)hide();return}
   // Extrapolate between snapshots, but never rewind the falling core when
   // packets jitter or replay an impact when a delayed packet catches up.
   if(lastPacket<0||time<lastPacket)uniforms.clock.value=time
   if(time!==lastPacket){lastPacket=time;lastFrame=elapsed}
   const estimate=time+Math.min(.1,Math.max(0,elapsed-lastFrame))
   uniforms.clock.value=Math.max(uniforms.clock.value,estimate)
+  fly(uniforms.clock.value)
+  if(!strikes?.length){if(previous)clearStrikes();return}
   if(previous===strikes)return
   previous=strikes
   const count=Math.min(max,strikes.length)

@@ -2,8 +2,8 @@ import {mobile} from './quality.mjs'
 import {EVENTS} from './city-events.mjs'
 import {incoming,screenHit} from './incoming.mjs'
 import {GEAR,MAX_HP,PUNCH_DELAY,BOUNDS} from './arena.mjs'
-import {LOBBIES,lobbyAt,lobbyPoint} from './lobbies.mjs'
-import {BUILDINGS,buildingAt} from './levels.mjs'
+import {LOBBIES,lobbyAt,lobbyPoint,towerAt} from './lobbies.mjs'
+import {BUILDINGS,buildingAt,liftAt} from './levels.mjs'
 import {accessible,streetDoors,destination,liftTitle} from './entrances.mjs'
 import {WARNING_SECONDS} from './skyfall.mjs'
 import {viewport} from './viewport.js'
@@ -181,7 +181,7 @@ function strikeNotice(s,p,broadcast){
  }
  if(banner.dataset.level!==level)banner.dataset.level=level
  // Impacts in one wave are staggered. Avoid two conflicting countdowns.
- say(timer,!clock?'폭격 종료':text||left<=0?'폭격 경보':'폭격 '+clock)
+ say(timer,!clock?'종료 '+time(Math.max(0,Math.ceil(300-s.time))):text||left<=0?'폭격 경보':'폭격 '+clock)
  say(banner,text)
 }
 
@@ -235,15 +235,21 @@ export function radar(plan){
    ctx.strokeStyle='#caff80';ctx.lineWidth=3/d
    ctx.strokeRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d)
   }
+  const roof=p.y>1?towerAt(p.x,p.z):null
   for(const l of LOBBIES){
    if(dist(l,p)*d>190)continue
    ctx.beginPath()
-   for(const [u,v] of [[-l.w/2,0],[l.w/2,0],[l.w/2,l.d],[-l.w/2,l.d]]){
+   if(roof===l){
+    for(const [x,z] of l.polygon)ctx.lineTo(x,z)
+   }else for(const [u,v] of [[-l.w/2,0],[l.w/2,0],[l.w/2,l.d],[-l.w/2,l.d]]){
     const q=lobbyPoint(l,u,v)
     ctx.lineTo(q.x,q.z)
    }
    ctx.closePath()
    ctx.fillStyle='#a7fd6f66';ctx.fill();ctx.strokeStyle='#caff80';ctx.lineWidth=3/d;ctx.stroke()
+   if(roof===l||lobbyAt(p.x,p.z)===l){
+    ctx.fillStyle='#75edff';ctx.fillRect(l.lift.x-6/d,l.lift.z-6/d,12/d,12/d)
+   }
   }
   ctx.strokeStyle='#ff4b4f';ctx.lineWidth=4/d
   ctx.strokeRect(BOUNDS.minX,BOUNDS.minZ,BOUNDS.maxX-BOUNDS.minX,BOUNDS.maxZ-BOUNDS.minZ)
@@ -371,12 +377,14 @@ export function scoreboard(s){
  const winner=sorted.find(p=>p.slot===s.winner)
  const heading=$('champ')
  heading.style.color=sides[s.winnerTeam]||''
- say(heading,s.teams?(s.winnerTeam?s.winnerTeam+'팀 승리':'무승부'):winner?name(winner)+'  최후의 생존자':'경기 종료')
+ say(heading,s.teams?(s.winnerTeam?s.winnerTeam+'팀 승리':'무승부'):winner?name(winner)+(s.time>=300?'  판정승':'  최후의 생존자'):s.time>=300?'무승부':'경기 종료')
  $('ranking').innerHTML=sorted.map(p=>'<div><b>'+(p.team?p.team+'팀':'#'+p.rank)+'</b><strong style="color:'+tint(p)+'">'+(p.bot?'AI '+p.slot:p.slot+'P')+'</strong><span>'+p.kills+' KO</span><span>'+p.hp+' HP</span></div>').join('')
 }
 export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,owner}){
  const now=performance.now()
  const hide=mode==='grid'||mode==='drone'||mode==='free'||mode==='broadcast'
+ const ride=playing&&!hide&&p?.riding>0?(p.liftTo===0?'↓  1층':'↑  옥상')+'  ·  '+p.riding.toFixed(1)+'초':''
+ if($('hud').dataset.lift!==ride)$('hud').dataset.lift=ride
  // The watched player can change while the local participant is waiting.
  const waiting=returning(owner)&&s.phase==='playing'
  $('returning').hidden=!waiting
@@ -455,7 +463,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ow
    $('reload').classList.toggle('near',!charging&&canRefill&&p.ammo<=Math.ceil(p.capacity*.25))
    say($('reload').querySelector('span'),charging?p.reload.toFixed(1)+'초':'충전')
   }
-  const available=(p.lift||p.riding>0)&&accessible(buildingAt(p.x,p.z),s)
+  const available=(p.lift||p.riding>0)&&accessible(liftAt(p.x,p.z,2.04),s)
   $('lift').hidden=!!car||!available
   $('lift').disabled=p.riding>0
   say($('lift').querySelector('span'),p.riding>0?p.riding.toFixed(1)+'초':destination(p))
@@ -492,7 +500,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ow
   else if(p.car)instruction=Math.abs(p.speed)<3?'정차 중  ·  '+(hasTouch?'하차':'F  내리기'):''
   else if(p.riding>0)instruction='엘리베이터  ·  '+p.riding.toFixed(1)+'초'
   else if(p.reload>0)instruction='충전 중  ·  '+p.reload.toFixed(1)+'초'
-  else if(p.lift&&accessible(buildingAt(p.x,p.z),s))instruction=(hasTouch?'':'V  ·  ')+liftTitle(p)
+  else if(p.lift&&accessible(liftAt(p.x,p.z,2.04),s))instruction=(hasTouch?'':'V  ·  ')+liftTitle(p)
   else if(d<3.5)instruction=(hasTouch?'줍기':'E')+'  ·  '+gear[item.type][0]
   else if(ready)instruction=(hasTouch?'':'F  ·  ')+vehicleSpec(car).label+(car.driver?' 빼앗기':' 탑승')
   else if(!p.gear||p.capacity&&!p.ammo&&!p.reserve){

@@ -73,3 +73,12 @@ button{font:750 14px "Pretendard Variable",sans-serif;color:#fff;background:#0e1
 #buttons[hidden] ~ .keytips{display:none}
 @container(max-width:460px){.pickup,.effect,.drift{font-size:10px}.pickup{gap:.36em;padding-right:.55em}.pickup i,.pickup svg{width:1.39em;height:1.39em}.drift{bottom:24cqh}.cell:has(.drift:not([hidden])) .warn{top:51%}}
 @media(max-width:1050px){#setBox .pcgs-pill{padding:7px 8px;font-size:12px}}
+.courses{display:flex;gap:7px;margin-top:1.8vh;max-width:435px}
+.courses button{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;color:#cdd8e2;background:#07121ddd;border:1px solid #ffffff40;padding:8px 4px;font-size:13px;white-space:nowrap}
+.courses svg{width:36px;height:26px;color:var(--theme)}
+.courses button[aria-pressed=true]{background:color-mix(in srgb,var(--theme) 19%,#07121d);color:white;border-color:var(--theme)}
+#garage{margin:12px 0}
+.meta i{background:var(--course)}
+.meta span{white-space:pre}
+@media(max-height:850px){.intro{padding:2vh 0}#lobby h1{font-size:min(7vw,8vh);margin:1.3vh 0}.intro>p{margin:1.4vh 0}.entry{margin-block:1.2vh}#garage button{padding:4px 0;min-height:32px}}
+@media(max-width:460px){.courses button{font-size:12px;gap:3px}.courses svg{width:26px}}

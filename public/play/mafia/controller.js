@@ -48,7 +48,10 @@ let holding = false;
 let seenSent = false;
 const chatLog = [];
 
-function show(id) { for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id); }
+function show(id) {
+  if (id !== 'vPlay' && holding) holdOff();
+  for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id);
+}
 function message(t, b, btn) {
   mode = 'msg';
   $('msgT').textContent = t;
@@ -138,16 +141,29 @@ function paintRoleCard() {
 }
 function holdOn(e) {
   e.preventDefault();
-  if (!you || !you.role) return;
+  if (mode !== 'play' || !you || !you.role || holding) return;
   holding = true;
-  try { rc.setPointerCapture(e.pointerId); } catch (x) { /* 무시 */ }
+  if (e.pointerId != null) {
+    try { rc.setPointerCapture(e.pointerId); } catch (x) { /* 무시 */ }
+  }
   paintRoleCard();
   if (!seenSent) { seenSent = true; send('seen', {}); }
   haptics.tick();
 }
-function holdOff() { holding = false; paintRoleCard(); }
+function holdOff() { if (holding) { holding = false; paintRoleCard(); } }
 rc.addEventListener('pointerdown', holdOn);
-for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) rc.addEventListener(ev, holdOff);
+rc.addEventListener('lostpointercapture', holdOff);
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, holdOff, true);
+rc.addEventListener('keydown', (e) => {
+  if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) holdOn(e);
+});
+rc.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' || e.code === 'Enter') holdOff();
+});
+rc.addEventListener('blur', holdOff);
+window.addEventListener('blur', holdOff);
+window.addEventListener('pagehide', holdOff);
+document.addEventListener('visibilitychange', () => { if (document.hidden) holdOff(); });
 rc.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- 화면 ----------
@@ -175,9 +191,9 @@ function panelHtml() {
     const rows = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn">${q.slot}P</span><span class="rl" data-r="${roles[q.slot] || ''}">${roles[q.slot] ? esc(roleName(roles[q.slot])) : '?'}</span></div>`).join('');
     return `<div class="tip"><b>${T('유령이 되었어요')}</b><br>${T('끝까지 지켜보고 유령끼리 이야기해요')}</div><div class="rolesum">${rows}</div>`;
   }
-  if (st === 'roles') return `<div class="tip"><b>${T('역할 카드를 꾹 눌러서 확인하세요')}</b><br>${T('옆 사람이 보지 않게 가려요')}</div>`;
+  if (st === 'roles') return '';
   if (st === 'night') {
-    if (role === 'citizen') return `<div class="zz">💤</div><div class="tip"><b>${T('눈을 감고 기다려요')}</b><br>${T('밤이 끝나면 토론이 시작돼요')}</div>`;
+    if (role === 'citizen') return `<div class="zz" aria-hidden="true"></div><div class="tip"><b>${T('눈을 감고 기다려요')}</b><br>${T('밤이 끝나면 토론이 시작돼요')}</div>`;
     const mates = new Set(you.mates || []);
     const mp = you.picks || {};
     const title = role === 'mafia' ? '오늘 밤 누구를 없앨까요?' : role === 'doctor' ? '오늘 밤 누구를 지킬까요?' : '오늘 밤 누구를 조사할까요?';
@@ -229,6 +245,8 @@ function showPlay() {
   mode = 'play';
   const key = `${state.day}:${state.stage}`;
   if (key !== stageKey) {
+    holdOff();
+    $('vPlay').dataset.stage = state.stage;
     stageKey = key;
     if (you.alive && (state.stage === 'vote' || (state.stage === 'verdict' && state.candidate !== me.slot))) {
       haptics.play('great', 1, { noFlash: true, silent: true });

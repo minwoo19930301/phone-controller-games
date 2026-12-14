@@ -109,15 +109,6 @@ function effects(scene){
     line(0xfff6b0,u,h,v,.128,.54,.127,0,a)
    }
   }
-  if(clock(s,'blackout')){
-   for(let i=0;i<26;i++)for(const side of [-1,1]){
-    const z=52+i*23,x=26+.027*z+side*13.8
-    const hot=sin(t*5+side+i)>.16,c=hot?0xff4526:0x933826
-    line(c,x,.27,z,.136,.538,.136)
-    bulb(c,x,.625,z,.235,.235,.235)
-    mist(c,x,.063,z,hot?1.8:.78,.041,hot?1.8:.78)
-   }
-  }
   for(const m of pools){
    m.visible=m.count>0
    if(!m.visible)continue
@@ -231,24 +222,24 @@ export function festival(scene,renderer,sky,city){
   if(active)sky.set(sky.mode)
   active=id;mode=sky.mode
   if(!id)return
-  const black=id==='blackout',night=black||id==='moon',mist=id==='smog'
+  const night=id==='moon'
   sky.sun.intensity=night?.037:.48
-  hemi.intensity=black?.32:night?.76:1.1
+  hemi.intensity=night?.76:1.1
   hemi.color.set(night?0x88a4f2:0xb6d6df)
-  fog.color.set(black?0x091023:night?0x243465:mist?0xb69f86:0x6d8393)
-  fog.density=black?.034:mist?.055:night?.006:.013
+  fog.color.set(night?0x243465:0x6d8393)
+  fog.density=night?.006:.013
   dome.horizon.value.copy(fog.color)
   dome.day.value=night?0:.16
   scene.environmentIntensity=night?.11:.28
-  renderer.toneMappingExposure=black?.77:night?1.16:.93
-  city.night.value=black?.05:night?1:0
-  for(const m of city.glass)m.emissiveIntensity=black?.003:night?.92:.01
+  renderer.toneMappingExposure=night?1.16:.93
+  city.night.value=night?1:0
+  for(const m of city.glass)m.emissiveIntensity=night?.92:.01
  }
  let previous,seen
  function update(s,t){
   const e=s?.event
   fields(s,t)
-  light(['blackout','rain','smog','moon'].includes(e?.id)?e.id:null)
+  light(['rain','moon'].includes(e?.id)?e.id:null)
   raining=e?.id==='rain';lunar=e?.id==='moon'
   rain.visible=raining;moon.visible=lunar;water.visible=e?.id==='flood'
   rain.material.uniforms.time.value=water.material.uniforms.time.value=t

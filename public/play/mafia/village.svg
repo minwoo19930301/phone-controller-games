@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="185" viewBox="0 0 300 185">
+  <defs>
+    <radialGradient id="mist">
+      <stop stop-color="#55909b"/><stop offset=".67" stop-color="#235364"/><stop offset="1" stop-color="#143040"/>
+    </radialGradient>
+    <linearGradient id="land" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#122731"/><stop offset="1" stop-color="#081822"/>
+    </linearGradient>
+    <path id="pine" d="M0 0l-8 21 4-2-10 21 6-4-10 21 16-4v12h4V53l16 4-10-21 6 4L4 19l4 2Z"/>
+    <g id="cottage" stroke="#edc999" stroke-linejoin="round">
+      <path d="M-26 0v-28L0-49l26 21V0Z" fill="#1a3641"/>
+      <path d="M-32-25 0-51l32 26M-26-25h52M-24-37v-9h6v5M-7 0v-21H7V0" fill="#122731" stroke-width="2"/>
+      <path d="M-21-19h9v11h-9Zm33 0h9v11h-9ZM0-40l4 4-4 4-4-4Z" fill="#ffd48a"/>
+      <path d="M-16.5-19v11m33 0v-11" stroke="#734932"/>
+    </g>
+  </defs>
+  <circle cx="150" cy="104" r="98" fill="url(#mist)"/>
+  <circle cx="150" cy="104" r="103" fill="none" stroke="#d8ad74" stroke-dasharray="1 5" stroke-width="1.5"/>
+  <g fill="#ffe0a1">
+    <path d="M143 23a26 26 0 1 0 29 33 22 22 0 0 1-29-33Z"/>
+    <path d="m106 47 1 5 5 1-5 1-1 5-1-5-5-1 5-1Zm75-16 1 6 5 1-5 1-1 6-1-6-5-1 5-1Zm-61 42 1 4 4 1-4 1-1 4-1-4-4-1 4-1Z"/>
+    <circle cx="207" cy="63" r="1.8"/><circle cx="92" cy="78" r="1"/><circle cx="159" cy="41" r="1.3"/>
+  </g>
+  <g fill="#163640">
+    <use href="#pine" x="79" y="62"/><use href="#pine" x="69" y="85"/>
+    <use href="#pine" x="195" y="55"/><use href="#pine" x="212" y="72"/>
+  </g>
+  <path fill="url(#land)" d="M53 114q48-24 97 0 52-35 97-8l-23 47H77Z"/>
+  <g fill="#091c27">
+    <use href="#pine" transform="translate(49 64) scale(1.4)"/><use href="#pine" x="258" y="87"/>
+    <use href="#pine" x="28" y="85"/><use href="#pine" transform="translate(236 52) scale(1.5)"/>
+  </g>
+  <use href="#cottage" transform="translate(92 148) scale(.87)"/>
+  <use href="#cottage" transform="translate(206 148) scale(.8)"/>
+  <use href="#cottage" transform="translate(151 151) scale(1.32)"/>
+  <path d="M0 152h300v33H0z" fill="#081822"/>
+  <path d="M21 152h258M70 160h160m-127 8h94" fill="none" stroke="#d9ad72"/>
+</svg>

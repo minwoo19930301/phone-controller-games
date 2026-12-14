@@ -2,6 +2,7 @@
 // Durations are seconds. Distance is horizontal travel at full stick in metres.
 import {BUILDINGS,buildingAt,ceilingY,floorY} from './levels.mjs'
 import {clamp,dist} from './drive.mjs'
+import {towerAt,outsideRoof} from './lobbies.mjs'
 
 const {sin,cos,atan2,abs,hypot,max,min}=Math
 const profiles={
@@ -137,11 +138,14 @@ export function flight({floor,players,collapsed=new Map(),event=()=>null}){
         // Clear the same narrow lip as walking off the roof, without
         // dropping into the facade or a parked vehicle.
         const b=buildingAt(h.start.x,h.start.z)
-        if(b){
+        const roof=towerAt(h.start.x,h.start.z)
+        if(roof){
+          ;({x,z}=outsideRoof(roof,x,z))
+        }else if(b){
           if(abs(x-b.x)>=b.w/2)x=b.x+Math.sign(x-b.x)*(b.w/2+.66)
           if(abs(z-b.z)>=b.d/2)z=b.z+Math.sign(z-b.z)*(b.d/2+.66)
         }
-        if(!b||!safe(p,x,z,ground)){
+        if((!b&&!roof)||!safe(p,x,z,ground)){
           speed=0;p.y=y
           continue
         }

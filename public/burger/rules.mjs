@@ -30,16 +30,16 @@ export const CFG = {
   HEAT_MUL: [1, 0.75, 0.54], // 센 불 단계별 간격 배율
   ASM: 1.8, // 조립 간격
   IN_CAP: 12,
-  OUT_CAP: 12,
+  OUT_CAP: 24,
   ASM_MUL: [1, 0.72, 0.5],
-  RACK_CAP: 14,
+  RACK_CAP: 24,
   SERVE: 0.3, // 계산대에서 버거 하나 건네는 시간
-  SHELF_CAP: 8, // 드라이브 스루 선반
+  SHELF_CAP: 16, // 드라이브 스루 선반
   OPEN_PATTIES: 6, // 개점 재고: 그릴 쟁반 패티
   OPEN_BURGERS: 2, // 개점 재고: 조립대 버거
   // 손님
-  BASE_BURGERS_PER_MIN: 12.5, // N=1 기본 수요(버거/분). 명세 10.7(손님 6.5명 × 1.65개)에서 균형 보고로 올림
-  MAX_LIVE: 24, // 가게 안 손님 최대 수
+  BASE_BURGERS_PER_MIN: 15, // 단체 주문과 평판에 따른 추가 수요는 별도
+  MAX_LIVE: 28,
   QUEUE_LEN: 5,
   OVERFLOW: 6, // 넘침 대기 자리(layout.OVERFLOW 와 같은 수)
   OVERFLOW_PATIENCE: 1.5, // 넘침 자리에서는 인내가 이 배로 빨리 줄어듦(붐비면 눈에 띄게 언짢아지다 화내고 나감)
@@ -60,13 +60,14 @@ export const CFG = {
   DRAIN_TIME: 1.6, DRAIN_MIN: 30, // 초당 max(가격/1.6, 30) 씩 빠짐
   RISE: 1.2, // 다음 발판이 올라오는 시간
   // 드라이브 스루
-  CAR_GAP: 34, // 평균 도착 간격(초) / (1 + 0.3 (N - 1))
+  CAR_GAP: 29,
   CAR_SPEED: 4, CAR_EASE: 0.6,
   CAR_TAKE: 0.25, CAR_BONUS: 1.25, CAR_ORDER_MIN: 3, CAR_ORDER_MAX: 6,
   // 하루
   CLOSE_GRACE: 15, // 문 닫은 뒤 줄 선 손님을 받는 시간
-  STAR_K: 90, // 목표 매출 = K × 분 × dem(N평균) × 난이도 × 가게 수준. 1~2명 K = 90
-  STAR_K_BIG: 96, // 5명 이상 K(3·4명은 그 사이). 100 이면 8폰 초보 넷·숙련 넷이 쉬움(기본)에서도 별 1개(0.64)라 96
+  // 목표에 새 사이드 매출과 점심 도우미가 늘리는 처리량을 반영합니다.
+  STAR_K: 126,
+  STAR_K_BIG: 130,
   TURNAWAY_W: 0.5, // 문에서 돌아간 손님은 화난 손님 상한에 반만 셈
   STARS: [0.35, 0.65, 1.0],
   ANGRY_CAP: 0.35, // 화난 손님 비율이 이보다 크면 별 2개까지

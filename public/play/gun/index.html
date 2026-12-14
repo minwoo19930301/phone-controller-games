@@ -10,8 +10,9 @@
 <script src="/common/i18n-wait.js"></script>
 <link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
 <link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="/gun/identity.css">
 <style>
-  :root { --c: #ff5a5f; --bg: #06070f; --fg: #f3f4f9; --dim: #9aa6bf; --line: rgba(255,255,255,.12); }
+  :root { --c: #ff5a5f; --bg: #071013; --fg: var(--ash); --dim: #b5c5bf; --line: rgba(255,255,255,.12); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
     font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
@@ -182,6 +183,84 @@
   .gt-rld { width: min(100%, 300px); padding: 15px; border-radius: 18px; background: rgba(255,255,255,.08); border: 1.5px solid var(--c); color: var(--c);
     font: 900 20px/1 "Pretendard Variable", Pretendard, sans-serif; touch-action: none; cursor: pointer; }
   .gt-rld:active { background: rgba(255,255,255,.2); }
+  /* The street is a still of this game's opening scene. No WebGL, video or
+     motion sensing is needed to display the controller background. */
+  body {
+    background:
+      linear-gradient(#071114b8,#07111432 32%,#05090a0d 43%,#0a1011e6 65%,#070c0eff 90%),
+      center 52% / cover no-repeat url("/gun/street.webp"),var(--bg);
+  }
+  body:has(#vWait.on,#vCal.on,#vMsg.on,#vPlay.on)::before {
+    content:""; position:fixed; inset:0; background:linear-gradient(#061012a6,#081011f0 47%,#070c0df5); pointer-events:none;
+  }
+  header { border-bottom:1px solid var(--rule); padding-bottom:7px; height:50px; }
+  .room { color:var(--ash); font-weight:700; font-variant-numeric:tabular-nums; }
+  .me { height:34px; min-width:45px; display:grid; place-items:center; padding:0 9px; font-size:21px; color:var(--c);
+    border-left:3px solid var(--c); background:var(--film); border-radius:1px; }
+  body:has(#vStart.on) .me { display:none; }
+  #vStart { justify-content:flex-end; padding:0 0 clamp(16px,4.6vh,51px); gap:12px; }
+  #vStart .langbox { position:fixed; top:calc(env(safe-area-inset-top) + 16px); right:16px; }
+  .phone-logo { font-size:clamp(41px,11.6vw,63px); margin:0 auto 0 0; text-align:left; }
+  #vStart h1 { font-size:21px; letter-spacing:-.025em; margin:0 auto 0 0; }
+  #vStart p { color:#ced7d0; align-self:stretch; text-align:left; margin-top:-8px; font-size:15px; }
+  #vStart .note { color:var(--bronze); }
+  #vStart .art { display:none; }
+  #torchBox .pcgh-toggle { background:#0b1214c9; border:1px solid var(--rule); border-radius:2px; }
+  #torchBox .pcgh-ico { background:transparent; color:var(--bronze); }
+  #torchBox .pcgh-txt span { color:var(--dim); white-space:normal; line-height:1.4; }
+  .primary, .ghost, .recal { border-radius:2px; box-shadow:none; font-weight:800; }
+  .primary { background:var(--bronze); color:#101713; }
+  .primary:active { filter:brightness(1.13); }
+  .ghost,.recal { background:#121a1caa; border:1px solid var(--rule); }
+  .primary.go.ready { background:#203129; border:1px solid #99b594; color:#dbecda; }
+  .primary.go small { color:inherit; }
+  .wait .big { font-size:clamp(26px,4.7vh,42px); line-height:1.12; font-weight:850; }
+  .wait .big::before { content:""; display:block; width:42px; height:8px; margin:0 auto 10px; background:var(--stripe); }
+  #waitB { font-size:15px; color:#d7ded6; }
+  .chip { padding:3px 9px; color:var(--bronze); background:none; border-radius:0; font-size:14px; font-weight:650; }
+  .wait #setBox { border-block:1px solid var(--rule); padding:11px 0; }
+  #setBox .pcgp-label { color:var(--ash); font-size:15px; }
+  #setBox .pcgp-row { grid-template-columns: minmax(48px,auto) minmax(0,1fr); row-gap:6px; }
+  #setBox .pcgp-pill { font-size:14px; }
+  .readyrow .rr-h { font-size:14px; color:#d6ddd6; }
+  .readyrow .rr { border-radius:2px; box-shadow:none; background:#141b1c; border-bottom:2px solid var(--pc); }
+  .readyrow .rr.on { background:color-mix(in srgb,var(--pc) 20%,#0c1517); color:var(--fg); }
+  .readyrow .rr.mine { outline:none; }
+  .banner,.hudrow,.hpbar,.hpbar i,.toast,.down-ov { border-radius:2px; }
+  .hudrow { background:var(--film); border:1px solid var(--rule); border-left:3px solid var(--c); }
+  .hpbar i { box-shadow:none; }
+  .sc .dtag { border-radius:2px; font-weight:800; background:#adc2c1; }
+  .sc .dtag[data-d="easy"] { background:#a7c5b0; }
+  .sc .dtag[data-d="hard"] { background:#e1926f; }
+  .status { color:var(--ash); }
+  #vStart,#vCal,#vMsg,#vWait { overflow-y:auto; touch-action:pan-y; scrollbar-width:none; }
+  #vStart > *, #vCal > *, #vMsg > * { flex:none; }
+  #vCal, #vMsg { justify-content:safe center; }
+  #vStart { justify-content:safe flex-end; }
+  @media (max-height:710px) {
+    .wait { gap:7px; }
+    .wait .big::before { display:none; }
+    .wait #setBox { padding:7px 0; }
+    .primary.go { padding:10px; min-height:55px; }
+    .wait .ghost { padding:10px; }
+    #vStart { gap:9px; }
+  }
+  @media (orientation:landscape) and (max-height:560px) {
+    body { padding-block:calc(env(safe-area-inset-top) + 3px) calc(env(safe-area-inset-bottom) + 5px); }
+    header { height:38px; padding-bottom:3px; }
+    #vStart { padding:10px 0 6px; align-items:flex-start; }
+    #vStart .langbox { top:calc(env(safe-area-inset-top) + 5px); }
+    #vStart .phone-logo { font-size:34px; }
+    #vStart .primary,#vStart .torchbox { max-width:460px; }
+    #vStart .primary { padding:11px; }
+    .wait { justify-content:flex-start; }
+    #waitT { margin-top:0; }
+    #vStart #torchBox .pcgh-toggle { padding:5px 10px; }
+  }
+  @media (max-width:365px) {
+    #setBox .pcgp-lv { display:none; }
+    #setBox .pcgp-pill { font-size:13px; }
+  }
 </style>
 </head>
 <body>
@@ -201,6 +280,7 @@
       <path d="M60 2v10M60 48v10M32 30h10M78 30h10"/>
       <path d="M60 70V52" style="stroke:#fff;stroke-dasharray:3 5"/>
     </svg>
+    <div class="phone-logo title-print" translate="no">ZOMBIE GUN</div>
     <h1>폰이 총이 됩니다</h1>
     <p>폰을 화면에 겨누고 큰 버튼을 눌러요.</p>
     <p class="note hidden" id="httpNote">https 아니면 버튼으로 해요.</p>

@@ -149,8 +149,7 @@ export function mount(phone){
  </nav>
  <section class="modal" id="end" hidden>
   <article><div class="kicker">FINAL &nbsp; / &nbsp; GWANGHWAMUN</div>
-  <h2 id="champ"></h2><div id="ranking"></div>
-  ${phone?'':'<button id="leave" class="primary">대기실로 돌아가기</button>'}<p id="after"></p></article>
+  ${phone?'<h2>경기 종료</h2>':'<h2 id="champ"></h2><div id="ranking"></div><button id="leave" class="primary">대기실로 돌아가기</button>'}<p id="after"></p></article>
  </section>
  <section class="modal" id="manual" hidden>
   <article><button id="close" aria-label="닫기">${icon('close')}</button>
@@ -167,7 +166,7 @@ export function mount(phone){
    <div class="gear-guide">${['spark','prism','pulse','frost','arc','gravity','star','bloom','aurora'].map((id,i)=>`<span style="color:${gear[id][1]}">${icon(id)} ${gear[id][0]} <small>${['연속 불꽃','긴 사거리','에너지 파동','주변 감속','연쇄 번개','주변을 한곳으로','부채꼴 별빛','체력 흡수','4배 확대'][i]}</small></span>`).join('')}</div>
    <p>미니맵의 삼각형은 위층이나 아래층에 있는 대상을 가리켜요. 장비 옆 숫자는 지금 쓸 수 있는 횟수와 예비 횟수예요. 다 쓰면 예비분으로 자동 충전해요. 예비분까지 다 쓰면 새 장비를 찾아보세요. 입구 표시를 따라 건물에 들어가면 엘리베이터에서 옥상과 1층을 오갈 수 있어요.</p>
    <p>출발 지점 근처와 건물 1층, 옥상 등 30곳에 장비가 있어요. 20초마다 최대 3개씩 보충돼요. 첫 장비 중 하나는 극광 저격기예요. 누군가 처음 주우면 35초 뒤 다른 곳에 한 번 더 나타나요. 조준하면 4배로 확대돼요.</p>
-   <p><b>첫 폭격은 경기 시작 100초 뒤예요.</b> 4.5초 전부터 미니맵에 빨간 원이 나타나요. 원 안에 있다면 화살표를 따라 밖으로 이동하세요. 건물 붕괴 경보가 뜨면 즉시 건물에서 나오세요. 시간이 지날수록 폭격 간격이 짧아져요.</p>
+   <p><b>첫 폭격은 경기 시작 100초 뒤예요.</b> 6초 전부터 미니맵에 빨간 원이 나타나요. 원 안에 있다면 화살표를 따라 밖으로 이동하세요. 건물 붕괴 경보가 뜨면 즉시 건물에서 나오세요. 5분이 되면 생존 인원, KO 수, 남은 체력 순으로 승부를 가려요. 모두 같으면 무승부예요.</p>
    <p>체력은 5칸이고 힐팩 하나로 한 칸을 회복해요. 붉은 테두리와 화살표가 피해를 받은 방향을 알려 줘요. 위는 앞, 아래는 뒤예요.</p>
    <p><b>부활 기회는 한 번이에요.</b> 쓰러지면 5초 뒤 맨손으로 체력 5칸을 채워 돌아오고 3초간 보호받아요. 기회를 다 쓰고 쓰러지면 다른 선수를 관전해요. AI는 부활하지 않아요.</p>
    <p>선수가 쓰러진 자리에도 장비나 힐팩이 남아요.</p>

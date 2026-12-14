@@ -304,3 +304,29 @@ test('아홉 대가 아이템을 연속 사용해도 전원 정상 완주한다'
   }
   assert.ok(cars.every(c=>c.done && !c.wasInvalid && c.used === gates.length));
 });
+
+test('세 트랙은 다른 길을 따르며 네 가지 카트 모두 도움 주행으로 3바퀴를 완주한다', async () => {
+  const { COURSES,coursePoints,miniMap }=await import('../public/kart/routes.mjs');
+  const { KARTS,selection }=await import('../public/kart/garage.mjs');
+  assert.deepEqual(selection({kart:'random',view:9}), {kart:'vector',view:0});
+  const configs = new Set();
+  for (const {id} of COURSES) {
+    const r=id==='alpine'?road:new Road(coursePoints(id,LEN));
+    const project=miniMap(r.p);
+    configs.add(JSON.stringify(r.at(LEN/2)));
+    for(const p of r.p){
+      const [x,y]=project(p);
+      assert.ok(x>12 && x<428 && y>12 && y<288);
+    }
+    const times=[];
+    for (const kart of KARTS) {
+      const car=new Drive(r,true,kart);
+      for(let i=0;i<120*360 && car.lap<=3;i++)car.step(tick,1,0,0,true);
+      assert.equal(car.lap,4,id+' / '+kart.id);
+      assert.ok(car.last>45 && car.last<110);
+      times.push(car.last);
+    }
+    assert.equal(new Set(times).size,4);
+  }
+  assert.equal(configs.size,3);
+});

@@ -1,5 +1,5 @@
 // 버거 크루 큰 화면: 1~8명이 폰 엄지로 일꾼을 끌어 움직이며 함께 버거 가게를 꾸립니다(협동, 순위 없음).
-// 폰 → 화면: move{x,y}(volatile, 20 Hz), stop{hidden?}, calibrate, start_game(모두 준비 표).
+// 폰 → 화면: move{x,y}(volatile, 20 Hz), stop{hidden?}, kitchen{action}, calibrate, start_game(모두 준비 표).
 // 화면 → 폰: game_state(놀이 중 250 ms 마다), cue{text, vars, kind}, result{...}, haptic(sendHaptic).
 // 규칙은 전부 sim.mjs(순수, 30 Hz 고정 걸음). 이 파일은 연결·자리·설정·흐름·HUD·떠 있는 표·결과·진동만 맡고, 그림은 scene.js 에 넘깁니다.
 // 시험: ?bots=N&autostart (폰이 없을 때만), &fast=K(걸음 K배), &daysec=초, &seed=S, &difficulty=hard, &clumsy, &cam=x,y,z,lx,ly,lz[,fov], window.__burger.
@@ -13,6 +13,9 @@ import { createSettings, fields, PLAYER_COLORS } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { sendHaptic } from '/common/haptics.js';
 import { t, mountSwitcher, lang } from '/common/i18n.js';
+
+import { kitchenView } from './kitchen.mjs';
+import { mountKitchen, ticketSides } from './kitchen-ui.js';
 
 const $ = (id) => document.getElementById(id);
 // 사전이 있는 언어(en·ja·zh)는 사전이 다 옮기므로 Google 번역 위젯이 사전 번역을 다시 옮기지 않게 이 페이지를 건너뛰게 합니다(폰 controller.js 와 같은 방법).
@@ -112,13 +115,22 @@ socket.on('start_game', () => startGame());
 socket.on('calibrate', (d) => { const s = Number(d && d.slot); if (s) { calibrated.add(s); renderLobby(); } });
 socket.on('move', (d) => onMove(d));
 socket.on('stop', (d) => onStop(d));
+const paintKitchen = mountKitchen($('kitchenBoard'));
+let kitchenAt = 0;
+socket.on('kitchen', d => {
+  if (game.phase !== 'playing' || !sim || !d || !Number.isInteger(d.slot)) return;
+  if (!roster.get(d.slot)?.connected || !isHuman(d.slot)) return;
+  if (!['fries', 'drink', 'discard'].includes(d.action) || !sim.kitchen(d.slot, d.action)) return;
+  if (d.action === 'discard') send('cue', { text: '쟁반을 비웠어요', kind: 'info' }, d.slot);
+  pushState(true);
+});
 
 // ---------- 설정(난이도·영업 시간·이어서 영업) ----------
 const settings = createSettings({
   game: 'burger',
   keys: true,
   fields: [
-    fields.difficulty({ hints: { easy: '손님이 느긋해요', normal: '손님이 적당히 기다려요', hard: '손님이 금방 떠나요' } }),
+    fields.difficulty({ default: 'normal', hints: { easy: '손님이 느긋해요', normal: '손님이 적당히 기다려요', hard: '손님이 금방 떠나요' } }),
     fields.choice('day', '영업 시간', [{ value: '2', label: '짧게 2분' }, { value: '4', label: '보통 4분' }, { value: '6', label: '길게 6분' }], { default: '4', hotkey: 't' }),
     fields.choice('cont', '이어서 영업', [{ value: '1', label: '켜기', hint: '산 것을 다음 날로 가져가요' }, { value: '0', label: '끄기', hint: '매일 새 가게로 시작해요' }], { default: '1', hotkey: 'c' })
   ],
@@ -403,8 +415,8 @@ function showResults() {
 
   $('overTitle').textContent = game.day > 1 ? t('{d}일째 영업 끝!', { d: game.day }) : t('영업 끝!');
   $('oSales').textContent = t('매출 {sales}', { sales: s.sales });
-  $('oSold').textContent = t('버거 {n}개 팔았어요', { n: s.served });
-  $('oCust').textContent = t('손님 {a}명 · 놓친 손님 {b}명', { a: s.servedCustomers, b: s.lost });
+  $('oSold').textContent = t('버거 {n} · 감자튀김 {f} · 콜라 {d}', { n: s.served, f: S.kitchen.fries.sold, d: S.kitchen.drink.sold });
+  $('oCust').textContent = t('손님 {a}명 · 놓친 손님 {b}명 · 평판 {r}', { a: s.servedCustomers, b: s.lost, r: S.reputation });
   $('oRec').textContent = rec;
   const stars = [...$('oStars').children];
   stars.forEach((i) => i.classList.remove('on'));
@@ -522,6 +534,7 @@ function handleEvents(evts) {
         if (e.which === 'lunch') { cueAll('점심 손님이 몰려와요', null, 'info'); toast(t('점심 손님이 몰려와요')); }
         else { cueAll('저녁 손님이 와요', null, 'info'); toast(t('저녁 손님이 와요')); }
         break;
+      case 'helper': toast(t('배달 도우미가 합류했어요')); break;
       case 'last30': cueAll('30초 남았어요', null, 'warn'); toast(t('30초 남았어요'), 'warn'); break;
       case 'closing': cueAll('곧 문을 닫아요', null, 'warn'); toast(t('곧 문을 닫아요'), 'warn'); pushState(true); break;
       case 'staff': break;
@@ -560,6 +573,7 @@ const hud = (() => {
       const wt = String(Math.floor(shownWallet + 1e-6));
       if (wt !== lastWalletTxt) { $('walletN').textContent = wt; lastWalletTxt = wt; }
       const now = performance.now();
+      if (now - kitchenAt >= 100) { kitchenAt = now; paintKitchen(kitchenView(S)); }
       // 돈 뭉치를 한 번에 줍는 동안에는 숫자 하나가 계속 올라감(+6, +12, +18). 0.7초 동안 새로 안 들어오면 떠오르며 사라짐
       if (floatAcc > 0 && now - floatAt > 90) {
         floatAt = now;
@@ -686,26 +700,27 @@ const labels = (() => {
         place(L, pp, 0, 0.6 + 0.4 * rise);
         if (pp && pp.visible && L.w) padBoxes.push({ x0: pp.x - L.w / 2, x1: pp.x + L.w / 2, y0: pp.y - L.h, y1: pp.y });
       }
-      // 손님 말풍선: 남은 개수와 인내 고리. 줄 맨 앞 두 명만 숫자를 보이고(겹치면 뒤 사람은 점), 그 뒤·넘침 자리 손님은 인내 고리 점만(리뷰 1)
+      // 손님 말풍선: 남은 개수와 인내 고리. 줄 맨 앞 두 명과 단체 손님만 숫자를 보이고(겹치면 뒤 사람은 점), 그 뒤·넘침 자리 손님은 인내 고리 점만(리뷰 1)
       const bubs = [];
       for (const c of S.customers) {
         if (c.state !== 'queue' && c.state !== 'overflow') continue;
         const L = get(`c:${c.id}`, () => {
-          const e = el('div', 'lbl-bub', `<span class="ring"><i>${ICON.burger}</i></span><b data-i18n="off"></b>`);
+          const e = el('div', 'lbl-bub', `<span class="ring"><i>${ICON.burger}</i></span><b data-i18n="off"></b>${ticketSides(c)}`);
+          e.classList.toggle('party', !!c.party);
           return { e, ring: e.querySelector('.ring'), b: e.querySelector('b') };
         });
         setText(L.b, `x${c.order - c.got}`, L, 'nT');
         const pr = c.tut && !S.firstSale ? 1 : clamp(c.patience / c.patienceMax, 0, 1);
         const pq = Math.round(pr * 50) / 50;
         if (L.pq !== pq) { L.pq = pq; L.ring.style.setProperty('--p', pq); L.e.classList.toggle('warn', pq < 0.4 && pq >= 0.2); L.e.classList.toggle('mad', pq < 0.2); }
-        const head = c.state === 'queue' && c.qi <= 1 && !c.path.length;
-        bubs.push({ L, p: view.headOf(`c${c.id}`), rank: head ? c.qi : 9 });
+        const head = c.state === 'queue' && (c.qi <= 1 || c.party) && !c.path.length;
+        bubs.push({ L, p: view.headOf(`c${c.id}`), rank: head ? Math.min(1, c.qi) : 9 });
       }
       bubs.sort((a, b) => a.rank - b.rank);
       const taken = [];
       for (const B of bubs) {
         let dot = B.rank > 1 || !B.p;
-        if (!dot) for (const r of taken) if (Math.abs(r.x - B.p.x) < 58 && Math.abs(r.y - B.p.y) < 30) { dot = true; break; }
+        if (!dot) for (const r of taken) if (Math.abs(r.x - B.p.x) < 118 && Math.abs(r.y - B.p.y) < 30) { dot = true; break; }
         if (B.L.dot !== dot) { B.L.dot = dot; B.L.e.classList.toggle('bdot', dot); B.L.w = 0; B.L.h = 0; }
         if (!dot) taken.push(B.p);
         place(B.L, B.p, -2, dot ? 1 : 0.92);
@@ -713,7 +728,8 @@ const labels = (() => {
       for (const c of S.drive.cars) {
         if (c.state !== 'drive' && c.state !== 'wait') continue;
         const L = get(`car:${c.id}`, () => {
-          const e = el('div', 'lbl-bub car', `<span class="ring"><i>${ICON.burger}</i></span><b data-i18n="off"></b>`);
+          const e = el('div', 'lbl-bub car', `<span class="ring"><i>${ICON.burger}</i></span><b data-i18n="off"></b>${ticketSides(c)}`);
+          e.classList.toggle('party', !!c.party);
           return { e, ring: e.querySelector('.ring'), b: e.querySelector('b') };
         });
         setText(L.b, `x${c.order - c.got}`, L, 'nT');
@@ -833,7 +849,7 @@ function renderLobby() {
 // 폰에 상태 보내기
 // ================================================================
 function buildState() {
-  // 놀이 중에는 players 를 빼서 8명이어도 1 KB 아래로(폰은 자리 목록을 server 의 players 사건으로 받음)
+  // 놀이 중에는 중복되는 players 목록을 빼고 주방 재고를 공유합니다(폰은 자리 목록을 server 의 players 사건으로 받음)
   const base = game.phase === 'playing' ? { phase: game.phase, code: roomCode } : { phase: game.phase, code: roomCode, players: lobbyList().filter((p) => !p.bot).map((p) => ({ slot: p.slot, name: p.name, color: p.color, connected: p.connected })) };
   if (game.phase === 'over') return Object.assign(base, { results: game.results, day: game.day, settings: settings.forState() });
   if (game.phase !== 'playing' || !sim) return Object.assign(base, { settings: settings.forState() });
@@ -846,7 +862,7 @@ function buildState() {
   }
   return Object.assign(base, {
     closing: S.phase !== 'open', t: +S.t.toFixed(1), len: S.dayLength, wallet: Math.floor(S.wallet), sales: S.sales, served: S.servedBurgers,
-    stars: +(target > 0 ? S.sales / target : 0).toFixed(2), day: S.day, p, settings: settings.forState({ lite: true })
+    stars: +(target > 0 ? S.sales / target : 0).toFixed(2), day: S.day, p, kitchen: kitchenView(S), settings: settings.forState({ lite: true })
   });
 }
 let lastPush = 0, pushTimer = null;

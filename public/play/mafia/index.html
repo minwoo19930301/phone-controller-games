@@ -6,22 +6,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link rel="stylesheet" href="/common/touch.css">
 <script defer src="/common/touch-guard.js"></script>
-<meta name="theme-color" content="#0a1033">
+<meta name="theme-color" content="#081822">
 <link rel="icon" href="data:,">
 <title>마피아 게임 컨트롤러</title>
 <link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
 <link rel="stylesheet" href="/vendor/anton/index.css">
 <style>
-  :root { --c: #ffe9a8; --slot: #fff; --bg: #0a1033; --fg: #f2f5ff; --dim: #9eacd6; --line: rgba(190,205,255,.2); --red: #ff5a5f; --moon: #ffe9a8; }
+  :root { --c: #ffd797; --slot: #fff; --bg: #081822; --fg: #fff9ed; --dim: #b2c9cf; --line: rgba(212,222,204,.21); --red: #ff5a5f; --moon: #ffd797; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; overscroll-behavior: none;
     font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
   body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 10px);
     background: radial-gradient(120% 50% at 50% 0%, rgba(110,130,230,.3), transparent 70%), var(--bg); user-select: none; -webkit-user-select: none; }
-  body[data-night="1"] { background: radial-gradient(120% 50% at 50% 0%, rgba(110,130,230,.38), transparent 70%), #070b22; }
-  body[data-night="0"] { background: radial-gradient(120% 50% at 50% 0%, rgba(255,205,110,.3), transparent 70%), #1a2250; }
+  body[data-night="1"] { background:radial-gradient(120% 58% at 50% 0,#17455590,transparent 80%),var(--bg); }
+  body[data-night="0"] { background:radial-gradient(120% 54% at 50% 0,#8c623760,transparent 80%),#12242a; }
+  body:has(#vStart.on), body:has(#vWait.on) { background:var(--bg); }
+  body:has(#vStart.on) header { visibility:hidden; }
+  #vStart .village, #vWait .village { width:min(83vw,42vh,340px); height:auto; flex:none; }
+  #vStart h1 { font-weight:900; color:#fff1d0; font-size:clamp(30px,9vw,48px); letter-spacing:-.05em; }
+  #vStart p, #vWait p { text-wrap:balance; word-break:keep-all; }
+  #vWait .village { margin-top:auto; width:min(58vw,31vh,248px); }
+  #vWait .big { margin-top:0; }
+  #vWait .readyrow { gap:10px; margin:0 auto 8px; }
+  #vWait .readyrow .rr-h { font-size:15px; font-weight:650; color:var(--fg); }
+  #vWait .readyrow .rr { border-radius:7px; }
+  #vWait #btnGo, #vStart #btnStart { border-radius:13px; color:#0b1f29; }
+  #vWait #btnGo.ready { color:#d5ffea; }
   header { display: flex; align-items: center; gap: 8px; height: 40px; flex: none; }
-  .me { font-family: Anton, Impact, sans-serif; font-size: 22px; padding: 2px 13px; border-radius: 999px; background: var(--slot); color: #0b0f17; }
+  .me { font-family: Anton, Impact, sans-serif; font-size: 22px; padding: 2px 13px; border-radius: 9px; background: var(--slot); color: #0b0f17; }
   .room { flex: 1; color: var(--dim); font-size: 12px; letter-spacing: .1em; text-align: right; }
   .hidden { display: none !important; }
   .banner { margin: 4px 0 0; padding: 8px 12px; border-radius: 12px; background: rgba(255,90,95,.14); color: #ffb3b5; font-size: 13px; text-align: center; flex: none; }
@@ -69,24 +81,41 @@
   .stagehead b { font-size: 19px; font-weight: 900; }
   .stagehead .tt { margin-left: auto; font-family: Anton, Impact, sans-serif; font-size: 30px; line-height: 1; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
   .stagehead .tt.low { color: var(--red); }
-  .narr { flex: none; min-height: 40px; font-size: 15px; line-height: 1.4; font-weight: 700; color: #dfe6ff; padding: 0 4px; }
+  .narr { flex: none; min-height: 40px; font-size: 15px; line-height: 1.4; font-weight: 700; color: var(--fg); padding: 0 4px; word-break:keep-all; }
   .narr span { display: block; color: var(--moon); font-size: 14px; }
-  .rolecard { flex: none; position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 56px; border-radius: 18px; border: 2px dashed rgba(255,233,168,.55); background: rgba(255,233,168,.08);
-    font-size: 16px; font-weight: 800; color: var(--moon); touch-action: none; -webkit-touch-callout: none; transition: min-height .2s; }
-  .rolecard.big { min-height: 150px; font-size: 20px; }
-  .rolecard.show { border-style: solid; color: #0b0f17; }
-  .rolecard.show[data-r="mafia"] { background: #ff6b6f; }
-  .rolecard.show[data-r="doctor"] { background: #7ae0a2; }
-  .rolecard.show[data-r="police"] { background: #7ab6ff; }
-  .rolecard.show[data-r="citizen"] { background: #ffe9a8; }
-  .rolecard .rc-name { font-size: 40px; font-weight: 900; letter-spacing: -.03em; }
-  .rolecard:not(.big) .rc-name { font-size: 22px; margin-right: 8px; }
-  .rolecard:not(.big) .rc-sub { display: inline; }
-  .rolecard .rc-sub { display: block; font-size: 13px; font-weight: 800; opacity: .8; }
+  .rolecard { --foil:var(--moon); --wash:#204656; position:relative; flex:none; display:flex; align-items:center; justify-content:center; gap:12px; min-height:64px; padding:10px 16px; border-radius:12px; border:1px solid var(--foil); color:var(--foil); background:linear-gradient(122deg,var(--wash),#091f29); touch-action:none; -webkit-touch-callout:none; cursor:pointer; }
+  .rolecard:focus-visible { outline:2px solid #fff; outline-offset:-4px; }
+  .rolecard.big { flex-direction:column; text-align:center; min-height:clamp(178px,34vh,328px); border-radius:18px; padding:22px; background:radial-gradient(ellipse at 50% 30%,var(--wash),transparent 76%),repeating-linear-gradient(45deg,#ffffff04 0 1px,transparent 1px 9px),#0a202c; box-shadow:0 10px 24px #0003; }
+  .rolecard.big::before { content:""; position:absolute; inset:7px; border-radius:12px; border:1px solid currentColor; opacity:.35; pointer-events:none; }
+  .rolecard.big::after { content:""; position:absolute; left:50%; bottom:5px; transform:rotate(45deg); width:7px; aspect-ratio:1; background:var(--foil); }
+  .rolecard.show[data-r="mafia"] { --wash:#702935; --foil:#ffada0; }
+  .rolecard.show[data-r="doctor"] { --wash:#145247; --foil:#93f6c8; }
+  .rolecard.show[data-r="police"] { --wash:#1e4483; --foil:#a4d4ff; }
+  .rolecard.show[data-r="citizen"] { --wash:#625138; --foil:#ffe3b1; }
+  .seal { flex:none; width:42px; height:42px; }
+  .big .seal { width:clamp(72px,13vh,122px); height:auto; }
+  .seal g { display:none; }
+  [data-r=""] .seal .back, [data-r="mafia"] .seal .mask, [data-r="police"] .seal .badge,
+  [data-r="doctor"] .seal .cross, [data-r="citizen"] .seal .home { display:inline; }
+  .rolecard .rc-name { display:block; font-size:19px; font-weight:850; letter-spacing:-.035em; }
+  .rolecard.big .rc-name { font-size:clamp(30px,4.8vh,46px); }
+  .rolecard .rc-sub { display:block; font-size:13px; line-height:1.4; font-weight:600; color:#ecefe7; word-break:keep-all; }
+  .rolecard.big .rc-sub { margin-top:5px; font-size:16px; }
+  #vPlay[data-stage="roles"] .panel { min-height:0; }
+  #vPlay[data-stage="roles"] .narr { text-align:center; margin:1.5vh 0 .75vh; font-size:17px; }
+  #vPlay[data-stage="roles"] .narr span { margin-top:3px; }
+  #vPlay[data-stage="night"] .chatlog:empty, #vPlay[data-stage="vote"] .chatlog:empty { height:clamp(44px,8vh,78px); }
+  #vPlay .panel > * { flex:none; }
+  #vPlay .panel .tip b { font-size:17px; }
+  #vPlay .pick { border-radius:12px; background:#173440; border:1px solid var(--line); }
+  #vPlay .pick.sel { border:2px solid var(--moon); background:#433828; }
+  #vPlay .pick .pn { border-radius:8px; }
+  #vPlay .stagehead { background:#07171f9c; border-radius:10px; }
+  #vPlay .stagehead .tt:not(.low) { color:var(--moon); }
   .panel { flex: 1; min-height: 120px; overflow-y: auto; touch-action: pan-y; display: flex; flex-direction: column; gap: 8px; }
   .panel .tip { font-size: 15px; line-height: 1.5; color: var(--dim); text-align: center; padding: 6px 4px; }
   .panel .tip b { color: var(--fg); }
-  .panel .zz { font-size: 44px; text-align: center; margin-top: 6px; }
+  .panel .zz { width:min(62vw,30vh,240px); aspect-ratio:300/185; margin:3vh auto 0; background:center / contain no-repeat url("village.svg"); mask-image:linear-gradient(black 80%,transparent); }
   .picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .pick { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 6px 10px 6px 6px; border-radius: 16px; background: rgba(255,255,255,.08); border: 2px solid transparent; text-align: left; font-size: 15px; font-weight: 800; position: relative; }
   .pick .pn { display: grid; place-items: center; min-width: 44px; height: 30px; border-radius: 999px; background: var(--pc); color: #0b0f17; font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 17px; }
@@ -113,6 +142,34 @@
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; background: radial-gradient(circle, transparent 40%, var(--c)); }
   #flash.go { animation: flash .4s ease-out; }
   @keyframes flash { from { opacity: .8; } to { opacity: 0; } }
+  #vWait:has(#roleSum:not(.hidden)) .village { display:none; }
+  #vWait:has(#roleSum:not(.hidden)) .big { margin-top:auto; }
+  #roleSum { grid-template-columns:1fr 1fr; }
+  #roleSum .rs { gap:4px; padding:5px; border-radius:9px; }
+  #roleSum .rl { padding:4px 6px; }
+  #roleSum .pn { min-width:34px; border-radius:6px; }
+  @media(max-height:740px) {
+    #vPlay[data-stage="vote"] .chatlog:empty, #vPlay[data-stage="night"] .chatlog:empty { display:none; }
+    .picks { gap:6px; }
+    #vPlay .pick { min-height:44px; padding:4px 6px; }
+    #vPlay .panel { gap:4px; }
+    #vPlay .panel .tip { padding:2px; }
+  }
+  @media(max-height:680px) {
+    .rolecard.big { min-height:150px; padding:14px 18px; gap:4px; }
+    .big .seal { width:62px; }
+    .rolecard.big .rc-sub { font-size:14px; margin-top:1px; }
+    #vPlay { gap:5px; overflow-y:auto; touch-action:pan-y; }
+    #vPlay .chatlog { height:16vh; }
+    #vPlay .stagehead { padding:5px 11px; }
+    .rolecard:not(.big) { min-height:50px; padding:6px 14px; }
+  }
+  @media(max-height:530px) {
+    #vStart .village, #vWait .village { display:none; }
+    #vPlay .panel { min-height:165px; }
+    #vPlay[data-stage="roles"] .panel { display:none; }
+    #vPlay .chatlog:empty { display:none; }
+  }
 </style>
 <script type="module" src="/common/i18n-common.js"></script>
 </head>
@@ -124,13 +181,7 @@
 <div class="banner hidden" id="banner"></div>
 <main>
   <section class="view center on" id="vStart">
-    <svg width="150" height="130" viewBox="0 0 150 130" aria-hidden="true">
-      <circle cx="104" cy="34" r="22" fill="#ffe9a8"/><circle cx="114" cy="28" r="20" fill="#0a1033"/>
-      <g fill="#ffe9a8"><circle cx="30" cy="22" r="2"/><circle cx="60" cy="12" r="1.6"/><circle cx="130" cy="70" r="1.6"/><circle cx="20" cy="60" r="1.4"/></g>
-      <rect x="22" y="82" width="46" height="34" fill="#e9dcc0"/><path d="M14 84L45 58l31 26z" fill="#ff5a5f"/><rect x="40" y="96" width="10" height="20" fill="#4a2f1c"/>
-      <rect x="84" y="92" width="38" height="24" fill="#e9dcc0"/><path d="M78 94l25-22 25 22z" fill="#3ab4ff"/><rect x="97" y="102" width="9" height="14" fill="#4a2f1c"/>
-      <path d="M0 116h150" stroke="#2c4a45" stroke-width="8"/>
-    </svg>
+    <img class="village" src="village.svg" alt="">
     <h1>마피아 게임</h1>
     <p>몰래 역할을 받고, 말하거나 채팅해서 마피아를 찾아요</p>
     <button class="primary" id="btnStart">참가하기</button>
@@ -140,6 +191,7 @@
   <section class="view center" id="vMsg"><h1 id="msgT"></h1><p id="msgB"></p><button class="ghost hidden" id="btnMsg" style="max-width:280px"></button></section>
 
   <section class="view center wait" id="vWait">
+    <img class="village" src="village.svg" alt="">
     <div class="big" id="waitT">대기실</div>
     <p id="waitB"></p>
     <div class="chips" id="waitChips"></div>
@@ -152,7 +204,32 @@
   <section class="view" id="vPlay">
     <div class="stagehead"><b id="stName">밤 1</b><span class="tt" id="stTime">--</span></div>
     <div class="narr" id="narr"></div>
-    <div class="rolecard big" id="roleCard" data-r=""><div><span class="rc-name" id="rcName">내 역할</span><span class="rc-sub" id="rcSub">꾹 누르고 있는 동안만 보여요</span></div></div>
+    <div class="rolecard big" id="roleCard" data-r="" role="button" tabindex="0">
+      <svg class="seal" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="50" cy="50" r="47" stroke-width="1" stroke-dasharray="1 5"/>
+        <circle cx="50" cy="50" r="41" stroke-width="1.25"/>
+        <g class="back">
+          <path d="M19 50q31-37 62 0-31 37-62 0Z M50 17v7m23 2-5 6m-41-6 5 6M50 77v6m-23-9 5-6m41 6-5-6"/>
+          <path d="M52 39a12 12 0 1 0 10 13A11 11 0 0 1 52 39Z" fill="currentColor"/>
+        </g>
+        <g class="mask">
+          <path d="M20 36q14-10 30 2 16-12 30-2l-3 18q-5 18-22 7l-5 5-5-5Q28 72 23 54Zm30-15v7m-8 42 8 8 8-8"/>
+          <path d="M29 45q11-4 15 7-11 3-15-7Zm42 0q-11-4-15 7 11 3 15-7Z" fill="currentColor"/>
+        </g>
+        <g class="badge">
+          <path d="M50 21 74 31v16q-1 19-24 32-23-13-24-32V31Z"/>
+          <path d="m50 34 4 9 10 1-8 7 3 10-9-6-9 6 3-10-8-7 10-1Z" fill="currentColor"/>
+        </g>
+        <g class="cross">
+          <path d="M43 27h14v16h16v14H57v16H43V57H27V43h16Z" fill="currentColor" fill-opacity=".38"/>
+          <path d="M21 50h15l5-6 6 12 6-14 5 8h21"/>
+        </g>
+        <g class="home">
+          <path d="m22 48 28-23 28 23m-49-5v26h42V43M44 69V52h12v17M60 32v-6h8v13M24 74h52"/>
+          <path d="m50 35 5 5-5 5-5-5Z" fill="currentColor"/>
+        </g>
+      </svg>
+      <div><span class="rc-name" id="rcName">내 역할</span><span class="rc-sub" id="rcSub">꾹 누르고 있는 동안만 보여요</span></div></div>
     <div class="panel" id="panel"></div>
     <div class="chatlog" id="chatLog" data-empty=""></div>
     <div class="chatbox" id="chatBox"></div>

@@ -67,12 +67,18 @@ test('같은 평면 위의 좁은 오토바이와 큰 밴을 구분하고 지하
  const van={kind:'van',x:0,z:-7,a:0,y:0,speed:0}
  assert.equal(vehicleBody(.84,-7,van),true)
  assert.equal(vehicleBody(.84,-7,{...van,kind:'bike'}),false)
- const d=advance(drive('bike',true,[van]),95,{y:1})
- near(d.speed,0)
- assert.ok(d.z>van.z)
+ const d=drive('bike',true,[van])
+ let touched=false
+ for(let i=0;i<95;i++){
+  d.step(1/60,{y:1})
+  if(d.contact===van)touched=true
+  assert.ok(!vehicleBody(d.x,d.z,van))
+ }
+ assert.ok(touched&&d.speed>0&&Math.abs(d.x)>vehicleSpec(van).width&&d.z<van.z)
  const under=drive('bike',true,[van])
  under.vehicle.y=-6
  advance(under,95,{y:1})
+ near(under.x,0)
  assert.ok(under.z<van.z&&under.speed>0)
 })
 

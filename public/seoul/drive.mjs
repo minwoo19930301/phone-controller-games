@@ -33,7 +33,7 @@ function touches(x,z,loop,r){
 }
 const key=(x,z)=>Math.floor(x/36)+1000*Math.floor(z/36)
 export function district(plan){
- const walls=new Map(),streets=new Map()
+ const walls=new Map(),posts=new Map(),streets=new Map()
  function index(store,poly,entry){
   const xx=poly.map(p=>p[0]),zz=poly.map(p=>p[1])
   for(let i=Math.floor((Math.min(...xx)-12)/36);i<=Math.floor((Math.max(...xx)+12)/36);i++)
@@ -43,9 +43,11 @@ export function district(plan){
     store.get(id).push(entry)
    }
  }
- const wall=p=>index(walls,p,p)
- for(const [poly] of plan.buildings)wall(poly)
- function block(x,z,w,h){wall([[x-w,z-h],[x+w,z-h],[x+w,z+h],[x-w,z+h]])}
+ for(const [poly] of plan.buildings)index(walls,poly,poly)
+ function block(x,z,w,h,store=walls){
+  const poly=[[x-w,z-h],[x+w,z-h],[x+w,z+h],[x-w,z+h]]
+  index(store,poly,poly)
+ }
  block(0,-61,141,64);block(1,30,15.55,26.7)
  block(8.61,336.5,6.75,7);block(12,554.5,4.61,4.8)
  for(const x of [5,9,13])block(x,350.5,1.16,1.16)
@@ -53,8 +55,10 @@ export function district(plan){
  // Above-ground structures at metro exits, shelters and avenue lamps.
  for(const [x,z] of [[53.04,382.94],[66.42,519.5]])block(x,z+2.77,1.19,2.9)
  block(52.79,404.55,.2,3.48);block(53.48,430.52,.29,.31)
- for(let z=98;z<639;z+=33.5)for(const side of [-1,1])block(26+.027*z+14.6*side,z,.15,.15)
- for(const z of [104,198,369,479,605])block(26+.027*z+13.7,z,.16,.16)
+ // Slender street props and the square's bollards yield to vehicles. Keep
+ // them in the walking and camera queries, separate from structural walls.
+ for(let z=98;z<639;z+=33.5)for(const side of [-1,1])block(26+.027*z+14.6*side,z,.15,.15,posts)
+ for(const z of [104,198,369,479,605])block(26+.027*z+13.7,z,.16,.16,posts)
  for(const [a,w,,,n] of plan.roads){
   for(let i=1;i<a.length;i++)index(streets,[a[i-1],a[i]],[...a[i-1],...a[i],w/2,n])
  }
@@ -68,10 +72,12 @@ export function district(plan){
   if(z<64&&abs(x)<77)name='광화문 월대'
   return {road:closest<.8,name}
  }
- function hit(x,z,r=.29){
+ function hit(x,z,r=.29,vehicle=false){
   if(abs(x)>504||z< -106||z>899)return true
-  // Bollards on the perimeter of the pedestrian square allow people to pass.
-  if(r>=1 && x> -35-r && z>112-r && z<602+r && x<12.9+.027*z-Math.max(0,z-490)*.061+r)return true
+  if(!vehicle){
+   if(r>=1 && x> -35-r && z>112-r && z<602+r && x<12.9+.027*z-Math.max(0,z-490)*.061+r)return true
+   for(const loop of posts.get(key(x,z))||[])if(touches(x,z,loop,r))return true
+  }
   for(const loop of walls.get(key(x,z))||[])if(touches(x,z,loop,r))return true
   return false
  }
@@ -163,7 +169,8 @@ function driveStep(driver,spec,dt,turn,throttle){
   driver.x=x;driver.z=z;driver.a=wrap(a)
   return true
  }
- if(inward>.82||!normal){
+ const powered=throttle*dir>0&&!target.slot
+ if(!powered&&(inward>.82||!normal)){
   // Rebound once. Suppress tiny repeated bounces when holding the throttle.
   const follow=clamp(dir*along,0,abs(speed))
   const kick=approach>2.4?Math.min(6,.3*approach):0
@@ -179,14 +186,45 @@ function driveStep(driver,spec,dt,turn,throttle){
  }
  // Project onto the tangent only on entry. Re-projecting every simulation tick
  // would drain all momentum before the wheels can straighten out.
- if(!driver.scrape||nx*driver.scrape.nx+nz*driver.scrape.nz<.94)driver.speed*=abs(tangent)
- driver.scrape={nx,nz,ttl:.12}
- const side=Math.sign(tangent),distance=driver.speed*dt*(1-lo)
- const x=driver.x+distance*side*nz,z=driver.z-distance*side*nx
- const yaw=Math.atan2(side*nz,side*nx)
- const a=driver.a+clamp(wrap(yaw-driver.a),-dt*2,dt*2)
- if(attempt(x,z,a)||attempt(x,z,driver.a))driver.rotation+=distance/spec.wheel
- else if(!attempt(driver.x,driver.z,a))driver.speed=0
+ const entering=!driver.scrape||nx*driver.scrape.nx+nz*driver.scrape.nz<.94
+ if(entering)driver.speed*=Math.max(powered?.54:0,abs(tangent))
+ const distance=driver.speed*dt*(1-lo)
+ let side=entering||!powered?Math.sign(tangent)||1:driver.scrape.side
+ if(powered&&entering&&abs(tangent)<.72){
+  // On a square hit, favour the stick or the existing drift. Check the
+  // whole chassis on that side so a nearby corner redirects us outward.
+  if(abs(driver.steer)>.04)side=Math.sign(driver.steer)
+  const room=s=>!collision(driver,spec,driver.x+dir*s*nz*spec.length,driver.z-dir*s*nx*spec.length,driver.a)
+  if(!room(side)&&room(-side))side=-side
+ }
+ // Keep the bounce separate from the signed wheel speed. A held throttle
+ // can now carry the chassis sideways even when forward travel is blocked.
+ const kick=powered&&entering&&approach>2.4?Math.min(.24*spec.radius,.009*approach):0
+ const limit=dt*(powered?3:2)
+ function slide(s){
+  const yaw=Math.atan2(s*nz,s*nx)
+  const a=driver.a+clamp(wrap(yaw-driver.a),-limit,limit)
+  const x=driver.x+distance*s*nz,z=driver.z-distance*s*nx
+  if((kick&&attempt(x+kick*nx,z+kick*nz,a))||attempt(x,z,a)||attempt(x,z,driver.a)){
+   driver.rotation+=distance/spec.wheel
+   return true
+  }
+  return !powered&&attempt(driver.x,driver.z,a)
+ }
+ if(!slide(side)){
+  if(powered&&slide(-side))side=-side
+  else if(powered){
+   // At an inside corner the measured normal bisects both walls, leaving
+   // neither tangent open. Back the chassis out and turn into free space.
+   const gap=Math.max(abs(distance),dt*.55)
+   const outward=Math.atan2(dir*nx,-dir*nz)
+   const turn=Math.min(limit,gap*.5/spec.axle)
+   const a=driver.a+clamp(wrap(outward-driver.a),-turn,turn)
+   const x=driver.x+gap*nx,z=driver.z+gap*nz
+   if(!attempt(x,z,a)&&!attempt(x,z,driver.a))driver.speed=0
+  }else driver.speed=0
+ }
+ driver.scrape={nx,nz,side,ttl:.12}
 }
 export class Driver{
  constructor(slot,city){
@@ -235,7 +273,7 @@ export class Driver{
    this.look+=clamp(+input.look||0,-1,1)*dt*2.5
    const drag=.54+spec.drag*v*v+(road?0:abs(v)*spec.rough)
    const force=(input.brake?spec.braking:y*v<0?spec.braking*2/3:drag)*(input.wet?.53:1)
-   const coast=Math.sign(v)*Math.max(0,abs(v)-dt*force)
+   const coast=Math.sign(v)*Math.max(0,abs(v)-dt*force)||0
    this.speed=input.brake||y*v<0?coast:clamp(coast+y*dt*(y>0?spec.power:5.9),-spec.reverse,spec.limit)
    this.steer=mix(this.steer,x,1-Math.exp(-dt*spec.response*(input.wet?.22:1)))
    const turn=this.steer*dt*spec.turn*clamp(this.speed/(4.5+.55*abs(v)+.027*v*v),-1.35,1.35)

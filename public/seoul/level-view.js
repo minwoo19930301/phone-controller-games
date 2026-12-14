@@ -364,7 +364,33 @@ export function buildLevels(scene,city){
   const face=Math.atan2(l.nx,l.nz),first=BUILDINGS[0]
   const left=lobbyPoint(l,1.49,-.99),right=lobbyPoint(l,-1,-.99)
   banners.panel('↓ 입구 '+first.id+' '+first.label,color,left.x,3.51,left.z,1.98,.77,face,0,.385)
-  banners.panel('↓   1F   로비',color,right.x,3.51,right.z,3,.77,face,.358,.818)
+  banners.panel('↑   RF   옥상',color,right.x,3.51,right.z,3,.77,face,.2,.867)
+
+  // The two panels line up with the same walkable lift landing. Keep the
+  // car against the rear wall to leave the approach clear in small shops.
+  for(const floor of [0,l.h]){
+   const front=floor?d-.59:d-.34
+   if(floor)part(0,floor+1.625,d-.28,3.14,3.25,.62,dark)
+   part(0,floor+1.47,front,2.75,2.94,.08,dark,metal)
+   for(const side of [-1,1]){
+    part(side*.57,floor+1.32,front-.053,1.11,2.6,.055,alum,metal)
+    part(side*1.22,floor+1.34,front-.058,.053,2.68,.09,ice,lamp)
+    part(side*1.03,floor+.135,d-1.69,.058,.025,1.89,ice,lamp)
+   }
+   const sign=lobbyPoint(l,0,front-.109)
+   part(0,floor+.118,d-1.69,2.13,.014,1.94,0x275961)
+   part(0,floor+.135,d-2.63,2.11,.027,.06,ice,lamp)
+   banners.panel(floor?'↓   1F   로비':'↑   RF   옥상',color,sign.x,floor+2.93,sign.z,2.96,.49,face)
+  }
+  // The guard openings are also used by the room's collision checks.
+  for(const r of l.rails){
+   const rotation=Math.atan2(-r.tz,r.tx)
+   box(r.x,l.h+.25,r.z,r.w,.5,.19,0x828b8e,stone,0,rotation)
+   box(r.x,l.h+.54,r.z,r.w,.08,.21,amber,metal,0,rotation)
+  }
+  for(let run=0;run<d-3;run+=1.1){
+   for(const s of [-1,1])part(.77*s,l.h+.026,d-3.1-run,.085,.022,.66,0xd8c293)
+  }
  }
  const boundary=buildBoundary(root)
  const visible=[],lighting=[banners.finish()]

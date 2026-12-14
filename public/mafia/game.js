@@ -147,7 +147,6 @@ let serverPlayers = [];
 let roomCode = '';
 let hadRoom = false;
 let readyNow = new Set();
-let rosterKey = '';
 
 const aliveList = () => game.order.filter((s) => game.players[s] && game.players[s].alive);
 const roleOf = (s) => game.roles[s];
@@ -201,15 +200,6 @@ function syncRoster() {
   for (const sp of serverPlayers) {
     const p = game.players[sp.slot];
     if (p && !p.bot) { p.connected = sp.connected !== false; p.name = sp.name || p.name; }
-  }
-  if (game.phase === 'lobby' || game.phase === 'over') {
-    const key = serverPlayers.map((p) => p.slot).sort((a, b) => a - b).join(',');
-    if (key !== rosterKey && game.phase === 'lobby') {
-      rosterKey = key;
-      view.setPlayers(serverPlayers.map((p) => ({ slot: p.slot, name: p.name, color: p.color || PLAYER_COLORS[p.slot] })));
-      view.setPhase('night', { instant: true });
-      view.setFiguresOut(true);
-    }
   }
 }
 
@@ -293,7 +283,9 @@ function backToLobby(why) {
   $('lobby').classList.remove('hidden');
   game.players = {};
   game.order = [];
-  rosterKey = '';
+  view.setPlayers([]);
+  view.setPhase('night', { instant: true });
+  view.focus(null);
   syncRoster();
   if (why) toast(why, 5000);
   renderLobby();
@@ -305,6 +297,8 @@ function setStage(name, dur) {
   game.stage = name;
   game.t = 0;
   game.dur = dur;
+  lastSecond = -1;
+  $('stageBar').style.setProperty('--remaining', 1);
   game.botQ = [];
   const al = aliveList();
   const night = name === 'night' || name === 'roles';
@@ -627,7 +621,7 @@ function renderPlist() {
   const cnt = game.stage === 'tally' && game.tally ? game.tally.counts : {};
   el.innerHTML = game.order.map((s) => {
     const p = game.players[s];
-    const role = revealed(p) ? `<span class="pr">${t(ROLE_KO[roleOf(s)])}</span>` : p.bot ? '<span class="pr bot">BOT</span>' : '';
+    const role = revealed(p) ? `<span class="pr">${t(ROLE_KO[roleOf(s)])}</span>` : p.bot ? '<span class="pr bot">BOT</span>' : `<span class="pr">${t(p.connected ? '연결됨' : '자리 비움')}</span>`;
     const v = cnt[s] ? `<span class="pv">${cnt[s]}</span>` : '';
     return `<div class="prow${p.alive ? '' : ' dead'}${game.candidate === s && ['tally', 'defense', 'verdict'].includes(game.stage) ? ' cand' : ''}" style="--pc:${p.color}"><span class="pn">${s}P</span>${role}${v}</div>`;
   }).join('');
@@ -672,7 +666,9 @@ function finish(winner) {
   $('ovTime').innerHTML = `<h3>${t('이야기')}</h3>${rows.join('')}`;
   $('ovTime').classList.toggle('hidden', !rows.length);
   $('hud').classList.add('hidden');
+  $('join').classList.add('hidden');
   $('over').classList.remove('hidden');
+  $('ovTime').scrollTop = $('ovTime').scrollHeight;
   renderLobby();
   for (const s of humanSlots()) {
     const win = winRoles(roleOf(s));
@@ -714,6 +710,7 @@ function step(dt) {
   const left = Math.max(0, Math.ceil(game.dur - game.t));
   if (left !== lastSecond) {
     lastSecond = left;
+    $('stageBar').style.setProperty('--remaining', Math.min(1, left / game.dur));
     $('stageTime').textContent = String(left);
     $('stageTime').classList.toggle('low', left <= 5 && game.dur > 8);
     if (left <= 5 && left > 0 && game.dur > 8 && ['vote', 'night', 'verdict'].includes(game.stage)) sfx.tick();

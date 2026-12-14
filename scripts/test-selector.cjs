@@ -190,7 +190,12 @@ test('each game has a still and a looping gameplay preview for the selector', ()
   const base = require('node:path').join(__dirname, '..', 'public');
   const page = fs.readFileSync(base + '/index.html', 'utf8');
   const games = [...page.matchAll(/<a class="card (\w+)"[^>]*>(.*?)<\/a>/gs)];
-  assert.ok(games.length > 0);
+  const order=games.map(m=>m[1]);
+  assert.ok(!order.includes('archery'));
+  assert.ok(order.includes('baseball'));
+  for (const id of ['orchestra','pingpong','fishing']) {
+    assert.ok(order.includes(id) && order.indexOf(id)<order.indexOf('baseball'));
+  }
   for (const [,game,html] of games) {
     assert.ok(html.includes('src="/previews/' + game + '.jpg"'), game);
     assert.ok(html.includes('data-clip="/previews/' + game + '.gif"'), game);

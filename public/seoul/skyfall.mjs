@@ -1,6 +1,6 @@
 import {BUILDINGS,buildingAt,floorY} from './levels.mjs'
 
-export const WARNING_SECONDS=4.5
+export const WARNING_SECONDS=6
 export const FIRST_IMPACT=100
 const round=n=>Math.round(n*100)/100
 
@@ -11,7 +11,7 @@ export function createSkyfall(seed,bounds){
   const rand=()=> (state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296
   const take=list=>list.splice(Math.floor(rand()*list.length),1)[0]
   const buildings=BUILDINGS.slice()
-  const times=[FIRST_IMPACT,125,145,163,181,198,214,229,243,260,280,300]
+  const times=[FIRST_IMPACT,125,145,163,181,198,214,229,243,260,280]
   const forecast=[]
   function schedule(x,z,r,at,b){
     const y=b?b.h:floorY(x,z)
@@ -22,29 +22,23 @@ export function createSkyfall(seed,bounds){
   const {minX,minZ,maxX,maxZ}=bounds
   const w=maxX-minX,d=maxZ-minZ
   for(const [i,time] of times.entries()){
-    if(time<260){
-      const n=4+i
-      // Reserve collapses for alternate waves. An outdoor impact cannot
-      // accidentally demolish another landmark in the same volley.
-      if(!(i%2)&&buildings.length){
-        const b=take(buildings)
-        schedule(b.x,b.z,Math.hypot(b.w,b.d)*.5+1,time,b)
-      }
-      const bands=Array.from({length:n},(_,k)=>k)
-      for(let j=0;j<n;j++){
-        const x=minX+6+rand()*(w-12),z=minZ+(take(bands)+.1+.8*rand())*d/n
-        const r=7+i*.65+rand()*3
-        if(!buildingAt(x,z,r))schedule(x,z,r,time+3*j/n)
-      }
-    }else{
-      // Late volleys wash over every district in a different order. For
-      // the last waves the whole field resolves within one simulation tick.
-      const cells=Array.from({length:36},(_,j)=>j)
-      const span=time<280?3:0
-      for(let j=0;j<36;j++){
-        const k=take(cells)
-        schedule(minX+(k%3+.5)*w/3+rand()*3-1.5,
-          minZ+(Math.floor(k/3)+.5)*d/12+rand()*3-1.5,39,time+span*j/36)
+    // A late wave still leaves most of the map untouched. Space the
+    // four landings apart in both time and distance, including collapses.
+    const count=i<3?3:4
+    const bands=Array.from({length:count},(_,k)=>k)
+    if(!(i%2)&&buildings.length){
+      const b=take(buildings)
+      schedule(b.x,b.z,Math.hypot(b.w,b.d)*.5+1,time,b)
+      bands.splice(Math.floor((b.z-minZ)*count/d),1)
+    }
+    while(bands.length){
+      const j=count-bands.length,band=take(bands)
+      for(let tries=0;tries<12;tries++){
+        const x=minX+12+rand()*(w-24),z=minZ+(band+.2+.6*rand())*d/count
+        const r=7+rand()*3
+        if(buildingAt(x,z,r))continue
+        schedule(x,z,r,time+2.5*j)
+        break
       }
     }
   }

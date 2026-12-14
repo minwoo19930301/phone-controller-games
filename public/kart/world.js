@@ -1,5 +1,7 @@
 const asset = name => new URL(name, import.meta.url).href
 import * as T from 'three'
+import {spec} from './garage.mjs'
+import {landscape} from './landscapes.js'
 import {raceEffects} from './effects.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
@@ -106,6 +108,9 @@ export class World{
   sky.mapping=T.EquirectangularReflectionMapping
   const s=this.scene;s.background=sky;s.environment=sky;s.backgroundIntensity=.89;s.environmentIntensity=.68
   s.backgroundRotation.y=1.13;s.environmentRotation.y=1.13
+  this.textures=tx
+  this.tracks=new Map([['alpine',track]])
+  this.stands=[]
   s.add(track,buildings,car)
   const memo=new Map()
   track.traverse(o=>{
@@ -133,7 +138,7 @@ export class World{
      copy.getObjectByName('Skybox')?.removeFromParent()
      copy.position.copy(loc(f,off,-.12));copy.quaternion.copy(rot(f.yaw,f.pitch))
      if(i>0){copy.scale.set(.83,.76,.76);copy.position.y-=2}
-     buildings.add(copy)
+     buildings.add(copy);this.stands.push(copy)
     }
    }
   }
@@ -166,7 +171,8 @@ export class World{
    const t=contact(.82,1.15,.93);t.position.copy(w.position);t.position.y=.016;car.add(t)
   }
   const sun=this.sun=new T.DirectionalLight(0xffe5c6,3.19)
-  s.add(sun,sun.target,new T.HemisphereLight(0xdfeeff,0x937a64,.62))
+  this.skyLight=new T.HemisphereLight(0xdfeeff,0x937a64,.62)
+  s.add(sun,sun.target,this.skyLight)
   sun.castShadow=true;const sh=sun.shadow
   sh.mapSize.set(3072,3072)
   Object.assign(sh.camera,{left:-39,right:39,top:39,bottom:-39,near:1,far:230})
@@ -186,8 +192,27 @@ export class World{
   for(const m of this.paint)this.basePaint.set(m,m.color.clone())
   this.probe=probe.texture
   this.pitEnv=false
-  this.effects=raceEffects(s,this.road,loc,rot)
+  this.effects=raceEffects(s,{at:d=>this.road.at(d)},loc,rot)
   this.ready=true
+ }
+ setTrack(id,road){
+  if(this.course===id)return
+  this.course=id;this.road=road
+  if(!this.tracks.has(id)){
+   const track=landscape(id,road,this.textures)
+   this.tracks.set(id,track)
+   this.scene.add(track)
+  }
+  for(const [name,track] of this.tracks)track.visible=id===name
+  for(const obj of this.stands)obj.visible=id==='alpine'
+  const night=id==='harbor',ridge=id==='ridge'
+  this.scene.fog.color.set(night?0x193056:ridge?0xbbafa1:0x8e9fac)
+  this.scene.fog.density=night?.00138:ridge?.00071:.00083
+  this.scene.backgroundIntensity=night?.032:ridge?.71:.89
+  this.scene.environmentIntensity=night?.36:.68
+  this.skyLight.color.set(night?0x8ebdff:0xdfeeff)
+  this.sun.color.set(night?0x7babff:ridge?0xffc38b:0xffe5c6)
+  this.sunVector.set(-62,ridge?33:64,night?34:-39)
  }
  // Other entrants share geometry. The player's car remains the high detail cockpit rig.
  opponents(racers,own){
@@ -204,7 +229,7 @@ export class World{
     obj.userData.paint=[]
     obj.traverse(o=>{
      if(!o.isMesh)return
-     if(o.material.name==='APX_Petrol'||o.material.name==='APX_Verdigris'){
+     if(['APX_Petrol','APX_Verdigris','APX_Vermilion'].includes(o.material.name)){
       o.material=o.material.clone();o.material.envMap=null
       obj.userData.paint.push(o.material)
      }
@@ -212,7 +237,7 @@ export class World{
     this.scene.add(obj);this.rivals.push(obj)
    }
    obj.visible=true
-   for(const m of obj.userData.paint)m.color.set(p.color).multiplyScalar(.65)
+   for(const m of obj.userData.paint)m.color.set(m.name==='APX_Vermilion'?spec(p.kart).accent:p.color).multiplyScalar(.72)
    obj.getObjectByName('Driver').visible=true
    obj.getObjectByName('Pillar').visible=true
    const f=this.road.at(p.d)
@@ -242,13 +267,14 @@ export class World{
   c.font='bold 83px Arial';c.fillText(d.speed<.1?'N':d.gear,128,96)
   c.font='bold 27px monospace';c.fillText(Math.round(d.speed*3.6).toString().padStart(3,'0'),42,71)
   c.fillStyle='#00e4cb';c.font='bold 16px monospace';c.fillText('KM/H',43,90);c.fillText('LAP',208,55)
-  c.fillStyle='#fff';c.font='bold 31px monospace';c.fillText(d.lap,210,88)
+  c.fillStyle='#fff';c.font='bold 31px monospace';c.fillText(d.done?d.lap-1:d.lap,210,88)
   for(let i=0;i<16;i++){c.fillStyle=i>(d.rpm-3100)*.00148?'#233330':i<7?'#60e953':i<13?'#ff5316':'#59aaff';c.fillRect(8+15*i,5,12,10)}
   this.screen.needsUpdate=true
  }
  draw(d,view,mode,t,dt,lights){
   const {cam,road,car,sun}=this,menu=mode==='menu',cock=view===2&&!menu
-  const atPit=menu||d.d<125||d.d>4110
+  for(const m of this.paint)if(m.name==='APX_Vermilion')m.color.set(spec(d.kart).accent)
+  const atPit=this.course==='alpine'&&(menu||d.d<125||d.d>4110)
   if(atPit!==this.pitEnv){
    this.pitEnv=atPit
    for(const m of this.paint){m.envMap=atPit?this.probe:null;m.envMapIntensity=atPit?1.42:1.1;m.needsUpdate=true}
@@ -292,7 +318,7 @@ export class World{
    fov+=d.surgeFov
   }
   if(Math.abs(cam.fov-fov)>.012){cam.fov=fov;cam.updateProjectionMatrix()}
-  sun.intensity=menu?3.7:3.19;sun.target.position.copy(menu?car.position:local(0,0,-12));sun.position.copy(sun.target.position).add(this.sunVector)
+  sun.intensity=this.course==='harbor'?1.6:menu?3.7:3.19;sun.target.position.copy(menu?car.position:local(0,0,-12));sun.position.copy(sun.target.position).add(this.sunVector)
   if(menu)sun.position.set(-30,56,-70)
   for(const m of this.mirrors)m.visible=cock&&!this.multi
   if(cock&&!this.multi&&this.frame%(this.high?2:4)===0){

@@ -87,6 +87,14 @@ const STOPS = [
   { z: -196, x: 0, stage: 2, boss: true, wave: { walker: 4 } }
 ];
 const START_POS = { x: 0, z: 4 };
+const progress = $('waveProgress');
+const steps = STOPS.map(() => progress.appendChild(document.createElement('i')));
+function waveProgress(index) {
+  if (progress.dataset.wave === String(index)) return;
+  progress.dataset.wave = String(index);
+  $('waveName').textContent = `WAVE ${index + 1}/${steps.length}`;
+  steps.forEach((step, i) => { step.className = i < index ? 'past' : i === index ? 'current' : ''; });
+}
 
 // 글꼴을 기다린 뒤(캔버스 글자) 장면을 만듭니다.
 await Promise.race([
@@ -561,6 +569,7 @@ function renderLobby() {
     }
   }
   const list = lobbyList();
+  $('playerCount').textContent = list.length + ' / ' + MAX_N;
   for (let s = 1; s <= MAX_N; s++) {
     const { d, sm } = slotEls[s - 1];
     const P = list.find((p) => p.slot === s);
@@ -1557,7 +1566,7 @@ function tick() {
       updateCards();
       const st = STOPS[Math.max(0, game.stopIdx)];
       $('stageName').textContent = `${st.stage + 1} · ${tr(STAGE_NAMES[st.stage])}`;
-      $('waveName').textContent = `WAVE ${Math.max(1, game.stopIdx + 1)}/${STOPS.length}`;
+      waveProgress(Math.max(0, game.stopIdx));
       const left = game.zombies.filter(hostile).length + (game.wave ? game.wave.queue.length : 0);
       $('foeLeft').textContent = String(left);
     }

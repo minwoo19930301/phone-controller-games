@@ -51,7 +51,7 @@ test('cover, smoke, disguise, decoys, camera changes and round changes forget th
   ({rival})=>{rival.alive=false},
   ({frame})=>{frame.visible.delete(2)},
   ({frame,rival})=>{frame.scoped=true;rival.x=4},
-  ({rival,packet})=>{packet.event={id:'smog'};rival.z=200},
+  ({rival,packet})=>{packet.event={id:'rain'};rival.z=180},
   ({viewer})=>{viewer.alive=false},
   ({packet})=>{packet.round++},
   ({packet})=>{packet.wait=true},
@@ -84,18 +84,22 @@ test('actual city geometry and a playable lobby wall suppress the badge',()=>{
  }
 })
 
-test('allies have private distance labels in vehicles and edge arrows even behind the camera',()=>{
+test('only visible allies get a single small marker without ranges or edge arrows',()=>{
  const {frame,friend,viewer,labels,packet}=fixture()
  const car={kind:'van',id:1,x:3,z:220,y:0,a:0}
  packet.cars.push(car);frame.cars.set(1,car);friend.car=1
- friend.cloaked=true
  const [mark]=labels(frame)
- assert.equal(mark.text,'아군 10m')
- assert.equal(mark.arrow,'')
+ assert.ok(mark.ally&&!mark.text&&!mark.arrow)
  friend.z=270
- const [edge]=labels(frame)
- assert.ok(edge.arrow&&edge.x>frame.width/2)
- assert.equal(edge.text,'아군 40m')
+ assert.deepEqual(labels(frame),[])
+ friend.z=220
+ frame.cover=[{x:1.5,z:225,w:3,d:1,h:4}]
+ assert.deepEqual(labels(frame),[])
+ frame.cover=[];frame.visible.delete(3)
+ assert.deepEqual(labels(frame),[])
+ frame.visible.add(3);friend.x=20
+ assert.deepEqual(labels(frame),[])
+ friend.x=3
  viewer.team=friend.team=null
  assert.deepEqual(labels(frame),[])
 })
@@ -129,7 +133,8 @@ test('the ten entrance labels point to actual gaps on both sides of all five bui
    assert.ok(Math.abs(label.x-400)<1)
    assert.equal(buildingLabel({...frame,aiming:true}),undefined)
    camera.lookAt(viewer.x+d.nx,1.5,viewer.z+d.nz);camera.updateMatrixWorld()
-   assert.equal(buildingLabel(frame),undefined)
+   // Turning away can now reveal a different tower on the other side.
+   assert.notEqual(buildingLabel(frame)?.site,b.id)
   }
  }
 })

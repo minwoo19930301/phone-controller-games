@@ -129,7 +129,7 @@ async function main() {
     d.close();
   }
   // All other shared lobbies require a new host action.
-  for (const game of ['baseball','golf','putting','tennis','saber','pingpong','airhockey','kart','gun','rhythm','orchestra','photobooth','bowling','archery','burger','mafia','draw','soccer']) {
+  for (const game of ['baseball','golf','putting','tennis','saber','pingpong','airhockey','kart','gun','rhythm','orchestra','photobooth','bowling','burger','mafia','draw','soccer']) {
     const { d, code, room } = await display(game);
     assert.equal(room.game, game);
     const p = await phone(code, game + '-player-test');

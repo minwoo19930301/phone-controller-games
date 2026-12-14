@@ -7,10 +7,10 @@ import {cityEvents} from './city-events.mjs'
 import {SKILLS,isItem,inSmoke} from './powers.mjs'
 import {actions,active,hidden,reveal,status} from './animal-actions.mjs'
 import {createSkyfall} from './skyfall.mjs'
-import {lobbyAt} from './lobbies.mjs'
+import {lobbyAt,towerAt,lobbyPoint,outsideRoof} from './lobbies.mjs'
 import { BUILDINGS, buildingAt, liftAt, groundY, floorY, levelHit, sightBlocked } from './levels.mjs'
 
-export const BOUNDS = Object.freeze({ minX:-70, maxX:78, minZ:36, maxZ:640 })
+export const BOUNDS = Object.freeze({ minX:-70, maxX:95, minZ:36, maxZ:640 })
 export const MAX_PLAYERS=14
 export const joinHealth=time=>Math.max(2,MAX_HP-Math.floor((time+1e-7)/60))
 export const MAX_HP=5
@@ -102,7 +102,7 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
     return cover.some(hit)||fields.some(f=>f.type==='wall'&&hit(f))
   }
   const solid=(x,z,r,y=0,vehicle=false)=>outside(x,z,r)||
-    (levelHit(x,z,r,y,vehicle,collapsed)??map.hit(x,z,r))||covered(x,z,r,y)
+    (levelHit(x,z,r,y,vehicle,collapsed)??map.hit(x,z,r,vehicle))||covered(x,z,r,y)
   const floor=(x,z,r=.4,y=0)=>!solid(x,z,r,y)&&!(y>1&&collapsed.has(buildingAt(x,z)?.id))&&!cars.some(c=>abs(c.y-y)<1.65&&carBody(x,z,c,r))
   const traffic={area:map.area,hit:(x,z,r,c)=>solid(x,z,r,c?.y||0,true),actors:[]}
   // Only explicitly scripted encounters can opt in to the legacy inventory.
@@ -232,7 +232,7 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
     x:cents(p.x),z:cents(p.z),y:cents(p.y||0),tx:cents(to.x),tz:cents(to.z),ty:cents((to.y||0)+1.18),...(c?{car:c.id}:{}),...extra
   })
   const city=cityEvents({maxHP:MAX_HP,players,loot,cars,place,floor,loseHP,emit,seed})
-  const visible=(p,q)=>dist(p,q)<=({rain:44,smog:26,blackout:32}[city.current?.id]??Infinity)
+  const visible=(p,q)=>dist(p,q)<=(city.current?.id==='rain'?44:Infinity)
   const shared={players,smokes,emit,clear,floor,take,loseHP,sameTeam,maxHP:MAX_HP,cars,cover,fields,addField,
     collapsed,changedCover,loot,event:()=>city.current}
   const talent=actions({...shared,visible,decoy:(p,t)=>items.copies(p,t,[0],4)})
@@ -623,7 +623,7 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
     const b=liftAt(p.x,p.z)
     if(!b||collapsed.has(b.id)||p.car||p.ride||p.fall)return
     const to=p.y>1?0:b.h
-    p.ride={from:p.y,to,until:time+1.8}
+    p.ride={from:p.y,to,until:time+1.8,tower:b.polygon?b:null}
     p.pull=null;p.control={};p.tap=false;p.speed=0
   }
   function beginFall(p){
@@ -647,6 +647,17 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
       if(u>=1){
         p.y=r.to;p.ride=null
         // A second rider can arrive at almost the same time.
+        if(r.tower){
+          // Use a clear landing on the correct floor even when riders enter
+          // together from opposite sides of the lift.
+          const b=r.tower
+          landing:for(let row=0;row<b.d-1.9;row+=.88)for(const lane of [0,-1,1,-2,2]){
+            const q=lobbyPoint(b,lane*.8,b.d-1.58-row)
+            if(!floor(q.x,q.z,.4,p.y)||Math.abs(floorY(q.x,q.z,p.y)-p.y)>.1)continue
+            if(players.some(o=>o!==p&&o.alive&&!o.ride&&closeHeight(o,p)&&within(o,q,.72)))continue
+            p.x=q.x;p.z=q.z;break landing
+          }
+        }
         const b=buildingAt(p.x,p.z)
         if(b)for(const gap of [0,.95,1.9,2.85,3.8]){
           const x=p.x+b.side*gap
@@ -713,12 +724,20 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
       if(players.some(q=>q!==p&&q.alive&&!q.car&&!q.ride&&abs(q.y-y)<1.3&&within(q,{x:u,z:v},.68)))return false
       if(y-p.y>.45)return false
       if(size>1){
-        if(buildingAt(u,v)&&y<1)return false
+        if((buildingAt(u,v)||lobbyAt(u,v))&&y<1)return false
         items.push(p,u,v,u-p.x,v-p.z)
       }
       if(size<1?!items.tinyStep(p,u,v,time):!floor(u,v,size>1?.9:.4,p.y))return false
       if(p.y-y>1){
         // Clear the ledge and require a free landing before leaving a roof.
+        const roof=towerAt(p.x,p.z)
+        if(roof&&p.y>=roof.h-.1){
+          const {x,z}=outsideRoof(roof,u,v)
+          const to=floorY(x,z,p.y)
+          if(to>=p.y-1||!floor(x,z,.4,to))return false
+          p.fall={from:p.y,to,v:0,x,z}
+          return true
+        }
         const b=buildingAt(p.x,p.z)
         if(!b||p.y<b.h-.1)return false
         const x=abs(u-b.x)>=b.w/2?b.x+Math.sign(u-b.x)*(b.w/2+.66):u
@@ -972,15 +991,38 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
     return phase!=='over'
   }
 
+  // Resolve the last standings without a map-wide elimination. Team KOs
+  // include eliminated teammates. Only living players contribute health.
+  function timeLimit(){
+    const groups=new Map()
+    for(const p of players){
+      const key=p.team||p.slot
+      if(!groups.has(key))groups.set(key,{members:[],alive:0,kills:0,hp:0})
+      const g=groups.get(key)
+      g.members.push(p)
+      g.kills+=p.kills
+      if(p.alive){g.alive++;g.hp+=p.hp}
+    }
+    const compare=(a,b)=>b.alive-a.alive||b.kills-a.kills||b.hp-a.hp
+    const left=[...groups.values()].filter(g=>g.members.some(p=>p.alive||p.respawnAt)).sort(compare)
+    let rank=1
+    for(const [i,g] of left.entries()){
+      if(i&&compare(g,left[i-1]))rank=i+1
+      for(const p of g.members)p.rank=rank
+    }
+    const top=left[0],won=top?.alive&&(!left[1]||compare(top,left[1]))
+    finish(won?top.members.find(p=>p.alive):null)
+  }
+
   function finish(p) {
     phase='over'
     if(p){
       winner=p.slot;winnerTeam=p.team
       for(const q of players){
         if(q===p||sameTeam(q,p))q.rank=1
-        q.speed=0
       }
     }
+    for(const q of players)q.speed=0
     for(const c of cars)c.speed=0
   }
   function advance(dt) {
@@ -1025,7 +1067,7 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
     if(firing.length>1)firing.push(...firing.splice(0,Math.floor(rand()*firing.length)))
     talent.tick(time,dt)
     for(const p of firing)if(p.alive)tag(p)
-    result()
+    if(!result()&&time>=300-1e-7)timeLimit()
   }
   function step(dt) {
     if(!Number.isFinite(dt)||dt<=0||phase==='over')return
@@ -1045,6 +1087,7 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
         ...(p.alive&&!p.gear&&!p.car&&!p.hop&&time<p.punchUntil?{punch:punchReach(p)}:{}),
         jumping:!!p.hop,level:p.hop?'street':p.fall?'fall':p.y<-.15?'tunnel':p.y>1?'roof':(buildingAt(p.x,p.z)||lobbyAt(p.x,p.z))?'inside':'street',
         lift:!!(p.alive&&!p.car&&!p.ride&&!p.fall&&liftAt(p.x,p.z)),riding:p.ride?cents(p.ride.until-time):0,
+        ...(p.ride?{liftTo:p.ride.to}:{}),
         ammo:p.ammo,reserve:p.reserve,capacity:capacity(p),reload:cents(max(0,p.refill-time)),
         aim:aiming(p),pitch:p.alive&&currentInput(p)?cents(p.pitch):0,pan:p.alive&&currentInput(p)?cents(p.pan):0,
         respawns:p.respawns,respawnAt:cents(p.respawnAt),protected:cents(max(0,p.protectedUntil-time)),

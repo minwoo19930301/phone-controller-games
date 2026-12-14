@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {Group,PerspectiveCamera} from 'three'
 import {district} from '../public/seoul/drive.mjs'
 import {BOUNDS,createArena} from '../public/seoul/arena.mjs'
-import {LOBBIES,lobbyAt,lobbyFace,lobbyPoint,LOBBY_CEILING,OPENING} from '../public/seoul/lobbies.mjs'
+import {LOBBIES,lobbyAt,towerAt,lobbyFace,lobbyPoint,LOBBY_CEILING,OPENING} from '../public/seoul/lobbies.mjs'
 import {buildBoundary,WALL_RANGE} from '../public/seoul/boundary.mjs'
 import {streetDoors,buildingLabel} from '../public/seoul/entrances.mjs'
 import {makeCover} from '../public/seoul/ruin-layout.mjs'
@@ -81,20 +81,23 @@ test('광장의 추가 엄폐물은 출발 통로와 입구를 가리지 않는�
   }
 })
 
-test('고층 건물 네 곳의 실제 외벽을 열고 보행·차량·카메라·시야를 같은 로비 치수로 판정한다',()=>{
-  assert.equal(LOBBIES.length,4)
-  assert.equal(streetDoors.filter(d=>d.groundOnly).length,4)
+test('고층 건물 아홉 곳의 실제 외벽을 열고 보행·차량·카메라·시야를 같은 로비 치수로 판정한다',()=>{
+  assert.equal(LOBBIES.length,9)
+  assert.equal(streetDoors.filter(d=>d.tower).length,9)
   for(const l of LOBBIES){
     const footprint=plan.buildings.find(([polygon])=>polygon.some(([x,z],i)=>{
       const [u,v]=polygon[(i+1)%polygon.length]
       return lobbyFace(x,z,u,v)===l||lobbyFace(u,v,x,z)===l
     }))
-    assert.ok(footprint&&footprint[1]>16,l.label)
+    assert.equal(footprint,plan.buildings[l.index],l.label)
+    assert.equal(footprint[1],l.h)
+    assert.equal(l.polygon.length,footprint[0].length)
+    assert.ok(l.polygon.every(([x,z])=>footprint[0].some(q=>q[0]===x&&q[1]===z)))
     const inside=lobbyPoint(l,0,3)
     assert.ok(map.hit(inside.x,inside.z,0))
     assert.equal(lobbyAt(inside.x,inside.z),l)
     assert.equal(buildingAt(inside.x,inside.z),null)
-    assert.equal(liftAt(inside.x,inside.z),null)
+    assert.equal(liftAt(l.lift.x,l.lift.z),l)
     assert.equal(ceilingY(inside.x,inside.z),LOBBY_CEILING)
     assert.ok(hitWall(inside.x,inside.z,LOBBY_CEILING))
     for(let depth=-7;depth<l.d-.7;depth+=.05){
@@ -114,30 +117,73 @@ test('고층 건물 네 곳의 실제 외벽을 열고 보행·차량·카메라
   }
 })
 
-test('실제 방에서 네 로비에 걸어 들어갔다가 같은 문을 통해 다시 나올 수 있다',()=>{
+test('실제 방에서 아홉 로비를 거쳐 옥상까지 왕복하고 같은 문으로 나온다',()=>{
   for(const l of LOBBIES){
-    const start=lobbyPoint(l,0,-3),yaw=Math.atan2(-l.nx,l.nz)
-    const game=createArena(plan,[1],{bots:false,starts:[[start.x,start.z,yaw]],pickups:[]})
+    const start=lobbyPoint(l,0,-5),yaw=Math.atan2(-l.nx,l.nz)
+    const game=createArena(plan,[1],{bots:false,starts:[[start.x,start.z,yaw]],pickups:[],seed:24})
     const camera=new PerspectiveCamera(51,2,.12,7200)
     const view=viewer=>{
-      camera.position.set(viewer.x+3*l.nx,1.55,viewer.z+3*l.nz)
-      camera.lookAt(l.x,1.2,l.z);camera.updateMatrixWorld()
+      camera.position.set(viewer.x+3*l.nx,viewer.y+1.55,viewer.z+3*l.nz)
+      camera.lookAt(l.lift.x,viewer.y+1.2,l.lift.z);camera.updateMatrixWorld()
       return buildingLabel({viewer,packet:{},camera,width:820,height:398})
     }
-    const move=direction=>{
-      for(let i=0;i<14;i++){
+    const current=()=>game.snapshot().players[0]
+    const ticks=Math.round((5+l.d-1.58)/4.95*20)+1
+    const move=(direction,n=ticks)=>{
+      for(let i=0;i<n;i++){
         game.input(1,{x:0,y:direction,yaw})
-        game.step(.1)
+        game.step(.05)
       }
-      return game.snapshot().players[0]
+      return current()
     }
-    assert.match(view({...lobbyPoint(l,0,-13),y:0}).text,/1층 입구/)
+    const entry=view({...lobbyPoint(l,0,-9),y:0})
+    assert.equal(entry.site,l.id,l.label)
+    assert.match(entry.text,/옥상.*입구/)
     const indoor=move(1)
-    assert.equal(indoor.level,'inside')
-    assert.equal(indoor.lift,false)
-    assert.match(view(indoor).text,/출구/)
+    assert.equal(indoor.level,'inside',l.label)
+    assert.equal(indoor.lift,true,l.label)
+    game.action(1,'lift');game.step(.9)
+    assert.equal(current().liftTo,l.h)
+    assert.ok(current().riding>0)
+    game.step(1)
+    const roof=current()
+    assert.equal(roof.level,'roof')
+    assert.equal(roof.y,l.h)
+    assert.equal(roof.lift,true)
+    assert.equal(towerAt(roof.x,roof.z),l)
+    assert.equal(ceilingY(roof.x,roof.z,l.h),Infinity)
+    assert.equal(floorY(roof.x,roof.z,l.h),l.h)
+    assert.equal(levelHit(roof.x,roof.z,.4,l.h),false)
+    assert.ok(roof.x<BOUNDS.maxX&&roof.x>BOUNDS.minX)
+    game.action(1,'lift');game.step(1.9)
+    assert.equal(current().level,'inside')
     assert.equal(move(-1).level,'street')
   }
+})
+
+test('옥상 난간·승강기와 머리 위 공간은 서로 다른 높이에서 판정된다',()=>{
+ for(const l of LOBBIES){
+  const band=l.rails[0]
+  assert.equal(levelHit(band.x,band.z,.2,l.h),true)
+  assert.equal(sightBlocked(band.x,band.z,l.h+1.5),false)
+  const shaft=lobbyPoint(l,0,l.d-.28)
+  assert.ok(hitWall(shaft.x,shaft.z,l.h+1.5))
+  assert.equal(sightBlocked(shaft.x,shaft.z,l.h+4),false)
+  const centre=lobbyPoint(l,0,1.2)
+  assert.equal(sightBlocked(centre.x,centre.z,l.h+1.5),false)
+  assert.equal(sightBlocked(centre.x,centre.z,l.h-2),true)
+ }
+})
+
+test('두 사람이 동시에 옥상으로 올라가도 출구에서 겹치지 않는다',()=>{
+ const b=LOBBIES.find(l=>l.id==='kyobo')
+ const starts=[-.65,.65].map(u=>{const q=lobbyPoint(b,u,b.d-1.58);return [q.x,q.z,0]})
+ const g=createArena(plan,[1,2],{bots:false,starts,pickups:[]})
+ for(const slot of [1,2])g.action(slot,'lift')
+ g.step(2)
+ const [a,c]=g.snapshot().players
+ assert.ok(a.level==='roof'&&c.level==='roof')
+ assert.ok(Math.hypot(a.x-c.x,a.z-c.z)>.71)
 })
 
 test('반투명 경계 벽 네 면은 방의 이동 한계와 같고 가까운 참가자 시점에서만 보인다',()=>{
@@ -160,4 +206,17 @@ test('반투명 경계 벽 네 면은 방의 이동 한계와 같고 가까운 �
   assert.equal(mesh.visible,false)
   update(null)
   assert.equal(mesh.visible,false)
+})
+
+
+test('새 옥상마다 광장 쪽 가장자리로 접근하고 열린 틈으로 나가면 낙하가 시작된다',()=>{
+ for(const b of LOBBIES){
+  const start=lobbyPoint(b,0,1.35),a=Math.atan2(b.nx,-b.nz)
+  const g=createArena(plan,[1],{bots:false,starts:[[start.x,start.z,a,b.h]],pickups:[]})
+  for(let i=0;i<10;i++){
+   g.input(1,{x:0,y:1,yaw:a})
+   g.step(.05)
+  }
+  assert.equal(g.snapshot().players[0].level,'fall',b.id)
+ }
 })

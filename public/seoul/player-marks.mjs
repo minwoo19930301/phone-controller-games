@@ -4,9 +4,9 @@ import {clamp,dist,vehicleBody,vehicleSpec} from './drive.mjs'
 import {sightBlocked} from './levels.mjs'
 import {canSpot,inSmoke} from './powers.mjs'
 
-const visibility={rain:44,smog:26,blackout:32}
+const visibility={rain:44}
 
-// Test only a reticle candidate or a still-recent badge. Use the actual camera
+// Test on-screen teammates, reticle candidates and recent badges. Use the actual camera
 // and the same floors, street outline and moving obstacles as the rendered view.
 function unobstructed({camera,cover,packet,cars,viewer,world,collapsed},point,player){
  const from=camera.position
@@ -56,55 +56,39 @@ export function playerLabels(heightOf){
    const ally=!!viewer.team&&viewer.team===other.team
    const distance=dist(viewer,other)
    const car=cars.get(other.car)
-   if(!ally){
-    if(!aiming&&!(recent.get(p.slot)>now))continue
-    if(distance>=Math.min(car?164:140,visibility[packet.event?.id]??Infinity)||
-       !visible.has(p.slot)||other.disguise||!canSpot(viewer,other,packet.smokes)||
-       packet.decoys?.some(d=>d.slot===p.slot))continue
-   }
+   if(!ally&&!aiming&&!(recent.get(p.slot)>now))continue
+   if(distance>=Math.min(car?164:140,visibility[packet.event?.id]??Infinity)||
+      !visible.has(p.slot)||other.disguise||!canSpot(viewer,other,packet.smokes)||
+      packet.decoys?.some(d=>d.slot===p.slot))continue
    const top=car?Math.max(heightOf(other),vehicleSpec(car).height):heightOf(other)
    point.set(other.x,(other.y||0)+top*.65,other.z)
    screen.copy(point).applyMatrix4(camera.matrixWorldInverse)
-   const behind=screen.z>=0,right=screen.x>=0
+   const behind=screen.z>=0
    screen.applyMatrix4(camera.projectionMatrix)
    const dx=screen.x*cx,dy=-screen.y*cy
    const inside=!behind&&screen.z>=-1&&screen.z<=1&&Math.abs(dx)<cx&&Math.abs(dy)<cy&&
     (!scoped||Math.hypot(dx,dy)<Math.min(height*.47,width*.46))
-   let x=cx+dx,y=cy+dy,arrow=''
-   if(!inside){
-    if(!ally)continue
-    // Keep direction signs clear of the map, stick and action buttons.
-    x=right?width*.75:width*.21
-    y=height*.42
-    arrow=behind?(right?'↘':'↙'):Math.abs(screen.y)>Math.abs(screen.x)?(dy<0?'↑':'↓'):(right?'→':'←')
-   }else{
-    head.set(other.x,(other.y||0)+top,other.z).project(camera)
-    const headY=cy-head.y*cy
-    if(!ally){
-     // Require the local aim control and the centre of the display on
-     // the projected figure. Merely facing a rival never creates a badge.
-     const scale=Math.max(0,y-headY)
-     const centred=aiming&&Math.abs(dx)<=Math.max(5,scale*(car?1.45:.55))&&
-       headY<=cy+5&&y+1.7*scale>=cy-5
-     if(!centred&&!(recent.get(p.slot)>now))continue
-     if(!unobstructed(frame,point,other))continue
-     if(centred)recent.set(p.slot,now+3000)
-    }
-    x=clamp(x,40,width-40)
-    y=clamp(headY-20,41,height*.76)
+   if(!inside)continue
+   const x=cx+dx,y=cy+dy
+   head.set(other.x,(other.y||0)+top,other.z).project(camera)
+   const headY=cy-head.y*cy
+   if(ally){
+    // No edge arrows, distance banners or through-wall tracking. Overlapping
+    // markers share a single chevron instead of climbing up the screen.
+    if(headY<17||!unobstructed(frame,point,other))continue
+    if(labels.some(q=>q.ally&&Math.abs(q.x-x)<12&&Math.abs(q.y-headY+10)<10))continue
+    labels.push({slot:p.slot,x,y:headY-10,ally:true,text:''})
+    continue
    }
-   labels.push({slot:p.slot,x,y,arrow,ally,text:ally?'아군 '+Math.round(distance)+'m':'적군'})
+   const scale=Math.max(0,y-headY)
+   const centred=aiming&&Math.abs(dx)<=Math.max(5,scale*(car?1.45:.55))&&
+     headY<=cy+5&&y+1.7*scale>=cy-5
+   if(!centred&&!(recent.get(p.slot)>now))continue
+   if(!unobstructed(frame,point,other))continue
+   if(centred)recent.set(p.slot,now+3000)
+   labels.push({slot:p.slot,x:clamp(x,40,width-40),y:clamp(headY-20,41,height*.76),ally:false,text:'적군'})
   }
   for(const slot of recent.keys())if(!labels.some(a=>!a.ally&&a.slot===slot))recent.delete(slot)
-  // Stack coincident allies rather than hiding a second teammate behind the first.
-  const placed=[]
-  for(const label of labels){
-   if(label.ally){
-    const start=label.y,sign=start<cy?1:-1
-    while(placed.some(q=>Math.abs(label.x-q.x)<76&&Math.abs(label.y-q.y)<25))label.y+=sign*26
-   }
-   placed.push(label)
-  }
   return labels
  }
 }

@@ -195,7 +195,7 @@ function refreshLobby(){
   const n=i+1,state=!seats.includes(n)?'':confirmed.includes(n)?'in ready':loaded.includes(n)?'in':'loading'
   return '<b style="--p:'+colors[i]+'" class="'+state+'">'+n+'</b>'
  }).join('')
- say($('after'),phone?'메인 화면에서 대기실로 돌아갈 때까지 기다려 주세요.':'')
+ say($('after'),phone?'결과는 큰 화면에서 확인하세요.':'')
  teamLobby(roster,phone?seat:0)
 }
 socket.on('arena:roster',r=>{
@@ -292,7 +292,8 @@ socket.on('arena:state',s=>{
  sound.frame(s,phone?me():null)
  if(s.phase==='over'){
   afterMatch=0
-  scoreboard(s);$('end').hidden=false;$('hud').hidden=true
+  if(!phone)scoreboard(s)
+  $('end').hidden=false;$('hud').hidden=true
   $('home').hidden=true;$('confirm').close()
  }
  pending=true
@@ -365,7 +366,8 @@ function boot(){
   if(latest){
    startFrame(latest)
    if(latest.phase==='over'){
-    scoreboard(latest);$('end').hidden=false;$('hud').hidden=true;$('home').hidden=true
+    if(!phone)scoreboard(latest)
+    $('end').hidden=false;$('hud').hidden=true;$('home').hidden=true
    }
    pending=true
   }

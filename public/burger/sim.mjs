@@ -12,6 +12,7 @@ import {
   openAtStart, ownedAtStart, priceOf, shownAfter, starTarget, starsFor, shopLevelOf, STRIP_MAX
 } from './rules.mjs';
 import { aiInput, botBuyChoice } from './ai.mjs';
+import { newKitchen, orderMenu, sidePrice, canPack, pack, startBatch, tickKitchen, trafficFor } from './kitchen.mjs';
 
 export { DT };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -122,6 +123,13 @@ export function pushOut(workers, layout, want) {
       const pen = [w.x - x0, x1 - w.x, w.z - z0, z1 - w.z];
       let k = 0;
       for (let q = 1; q < 4; q++) if (pen[q] < pen[k]) k = q;
+      // The gaps between grills are narrower than a runner. Eject toward
+      // the aisle if pushing sideways would move them into the next grill.
+      if (k <= 1 && z0 < zone.z0 && z1 > zone.z0) {
+        const x = k === 0 ? x0 : x1;
+        if (layout.boxes.some(b => b !== bx && x > b[0] - R && x < b[1] + R &&
+            w.z > b[2] - R && w.z < b[3] + R)) k = 3;
+      }
       if (k === 0) { w.x = x0; if (w.vx > 0) w.vx = 0; }
       else if (k === 1) { w.x = x1; if (w.vx < 0) w.vx = 0; }
       else if (k === 2) { w.z = z0; if (w.vz > 0) w.vz = 0; }
@@ -167,8 +175,8 @@ export function conservation(S) {
   const C = S.count;
   const table = S.cash.C1.amount + S.cash.C2.amount;
   return {
-    patty: { in: C.openPatties + C.cooked, out: trays + pHands + bins + C.made },
-    burger: { in: C.openBurgers + C.made, out: outs + bHands + racks + shelf + custHeld + C.sold },
+    patty: { in: C.openPatties + C.cooked, out: trays + pHands + bins + C.made + C.discardedPatty },
+    burger: { in: C.openBurgers + C.made, out: outs + bHands + racks + shelf + custHeld + C.sold + C.discardedBurger },
     money: { in: S.startWallet + S.sales, out: S.wallet + table + S.drained },
     spent: { workers: S.workers.reduce((s, w) => s + w.stats.spent, 0) + S.spentGone, drained: S.drained }
   };
@@ -198,6 +206,7 @@ export function createSim(opts = {}) {
     wallet: carry && carry.wallet ? carry.wallet : 0, startWallet: 0,
     sales: 0, servedBurgers: 0, servedCustomers: 0, angry: 0, lost: 0, turnedAway: 0, pop: CFG.POP_START, purchases: 0, price: CFG.PRICE,
     drained: 0, spentGone: 0,
+    kitchen: newKitchen(), reputation: carry?.reputation ?? 60, review: 0, reviewUntil: 0, helpers: 0,
     nAvgAcc: 0,
     workers: [],
     cashiers: [],
@@ -219,7 +228,7 @@ export function createSim(opts = {}) {
     rush: { lunch: false, evening: false, last30: false },
     tutorial: { step: 0, done: false },
     firstSale: false,
-    count: { openPatties: 0, cooked: 0, openBurgers: 0, made: 0, sold: 0 },
+    count: { openPatties: 0, cooked: 0, openBurgers: 0, made: 0, sold: 0, discardedPatty: 0, discardedBurger: 0 },
     crowd: {}, crowdMax: {},
     bn: { cur: { register: 0, grill: 0, island: 0, labour: 0 }, hist: [], acc: 0, none: 0, pick: null, tot: { register: 0, grill: 0, island: 0, labour: 0 } },
     arr: { acc: 0, next: 0 }, // 도착 일정(쌓인 λ·dt 와 다음 문턱)
@@ -305,7 +314,7 @@ export function createSim(opts = {}) {
     return best || [want[0] + 0.1 * slot, want[1]];
   }
   function addRunner(n) {
-    const w = makeWorker({ id: `runner${n}`, kind: 'runner' }, RUNNER_SPAWN[0] + (n - 1) * 0.8, RUNNER_SPAWN[1]);
+    const w = makeWorker({ id: `runner${n}`, kind: 'runner' }, RUNNER_SPAWN[0] + [0, 0.8, -0.8, -1.6][n - 1], RUNNER_SPAWN[1]);
     S.workers.push(w);
     emit('staff', { role: 'runner', id: w.id });
   }
@@ -394,14 +403,35 @@ export function createSim(opts = {}) {
   function newCustomer(order, tut) {
     const look = Math.floor(rnd(S.rng, 'look') * 1e9);
     const id = ++S.ids.customer;
-    const pat = D.patience;
+    const menu = tut ? { order, fries: 0, drink: 0, party: false } : orderMenu(id, order, look);
+    const pat = D.patience + (menu.party ? 12 : 0);
     return {
-      id, look, tut: !!tut, state: 'enter', reg: null, qi: -1, spot: -1, seat: -1, order, got: 0, gotOwners: [],
+      id, look, tut: !!tut, state: 'enter', reg: null, qi: -1, spot: -1, seat: -1, ...menu, got: 0, gotOwners: [],
       patience: pat, patienceMax: pat, x: DOOR[0], z: DOOR[1], tx: DOOR[0], tz: DOOR[1], path: [],
       speed: CFG.WALK_MIN + (CFG.WALK_MAX - CFG.WALK_MIN) * ((look % 1000) / 1000), eatT: 0, takeT: 0
     };
   }
 
+  function review(change) {
+    const previous = S.reputation;
+    S.reputation = Math.max(0, Math.min(100, previous + change));
+    S.review = Math.sign(S.reputation - previous);
+    S.reviewUntil = S.t + 3;
+  }
+  function kitchen(slot, action) {
+    const w = workerBySlot(slot);
+    if (!w || w.kind !== 'player' || S.phase === 'done') return false;
+    if (action !== 'discard') return startBatch(S, action);
+    const n = w.carry.owners.length;
+    if (!n) return false;
+    if (w.carry.kind === 'patty') S.count.discardedPatty += n;
+    else S.count.discardedBurger += n;
+    w.carry.kind = null;
+    w.carry.owners.length = 0;
+    // Do not immediately refill the emptied tray until the player leaves.
+    w.skipRing = w.auto ? null : ringAt(w.x, w.z, openRings);
+    return true;
+  }
   // ===== 한 걸음 =====
   function step(inputs = {}) {
     if (S.phase === 'done') return [];
@@ -432,6 +462,7 @@ export function createSim(opts = {}) {
 
     // 5) 그릴·조립
     stepStations();
+    tickKitchen(S, DT);
 
     // 6) 계산대
     stepRegisters();
@@ -441,6 +472,15 @@ export function createSim(opts = {}) {
 
     // 8) 손님
     stepCustomers(N, u);
+    // Add two shifts as sales grow. Small crews need more equipment or
+    // enough sales to keep extra couriers busy. Large crews start with it.
+    const firstShift = N >= 5 ? 5 : S.owned.grill2 ? 6 : 28;
+    const secondShift = N >= 5 ? 18 : S.owned.drive ? 28 : Infinity;
+    if ((S.helpers === 0 && S.t >= 25 && S.servedCustomers >= firstShift) ||
+        (S.helpers === 1 && S.t >= 85 && S.servedCustomers >= secondShift)) {
+      addRunner(3 + S.helpers++);
+      emit('helper', { n: S.helpers });
+    }
 
     // 병목 기록(봇 구매용)
     stepBottleneck();
@@ -492,12 +532,13 @@ export function createSim(opts = {}) {
   function stepRings() {
     for (const w of S.workers) {
       const r = ringAt(w.x, w.z, openRings);
+      if (w.skipRing && w.skipRing !== r) w.skipRing = null;
       if (r !== w.ring) {
         w.ring = r; w.ringStep = S.steps; w.wrongShown = false; w.xferT = 0; w.xferNext = CFG.XFER_FIRST; w.visitCash = 0;
       } else if (r) w.xferT += DT;
       if (r) w.stats.ringT += DT;
     }
-    const isReady = (w) => w.ring && w.xferT + EPS >= w.xferNext;
+    const isReady = (w) => w.ring && w.skipRing !== w.ring && w.xferT + EPS >= w.xferNext;
     const moved = new Set();
     const byRing = {};
     for (const w of S.workers) if (w.ring) (byRing[w.ring] || (byRing[w.ring] = [])).push(w);
@@ -702,7 +743,7 @@ export function createSim(opts = {}) {
       r.staffed = S.cashiers.some((c) => c.reg === r.id) || inRing.length > 0;
       const head = r.queue.length ? S.customers.find((c) => c.id === r.queue[0]) : null;
       const atHead = head && head.state === 'queue' && head.qi === 0 && head.path.length === 0;
-      if (!(r.staffed && atHead && r.rack.length && head.got < head.order)) { r.serveT = 0; continue; }
+      if (!(r.staffed && atHead && r.rack.length && head.got < head.order && canPack(S, head))) { r.serveT = 0; continue; }
       r.serveT += DT;
       while (r.serveT >= CFG.SERVE - EPS && r.rack.length && head.got < head.order) {
         r.serveT -= CFG.SERVE;
@@ -724,13 +765,16 @@ export function createSim(opts = {}) {
     if (ow) ow.stats.firstSale = true;
   }
   function payCustomer(r, c, inRing) {
-    const amount = c.order * S.price;
+    const amount = c.order * S.price + sidePrice(c);
+    pack(S, c);
+    review(c.party ? 4 : c.patience >= .45 * c.patienceMax ? 2 : 1);
     S.sales += amount;
     S.count.sold += c.gotOwners.length;
     creditFirstSale(c.gotOwners);
     c.gotOwners = [];
     const bundles = [];
     for (let i = 0; i < c.order; i++) bundles.push(S.price);
+    if (sidePrice(c)) bundles.push(sidePrice(c));
     S.cash.C1.bundles.push(...bundles); S.cash.C1.amount += amount;
     S.servedCustomers++;
     for (const w of inRing) w.stats.counter++;
@@ -767,13 +811,14 @@ export function createSim(opts = {}) {
     if (!Dr.open) return;
     // 도착(문 닫기 전까지, 차선에 3대까지)
     const lane = Dr.cars.filter((c) => c.state === 'drive' || c.state === 'wait');
-    const pCar = ((1 + 0.3 * (nAvg() - 1)) / CFG.CAR_GAP) * DT;
+    const pCar = ((1 + 0.3 * (nAvg() - 1)) / CFG.CAR_GAP) * trafficFor(S.reputation) * DT;
     const draw = rnd(S.rng, 'car');
     if (S.phase === 'open' && draw < pCar && lane.length < 3) {
       const order = CFG.CAR_ORDER_MIN + Math.floor(rnd(S.rng, 'car') * (CFG.CAR_ORDER_MAX - CFG.CAR_ORDER_MIN + 1));
       const pat = D.carPatience;
       const car = { id: ++S.ids.car, look: Math.floor(rnd(S.rng, 'car') * 1e9), stop: lane.length, order, got: 0, gotOwners: [], patience: pat, patienceMax: pat,
         x: CAR_SPAWN[0], z: CAR_SPAWN[1], v: 0, state: 'drive', takeT: 0 };
+      Object.assign(car, orderMenu(car.id, order, car.look, true));
       Dr.cars.push(car); lane.push(car);
       emit('car_in', { car: car.id });
     }
@@ -793,12 +838,13 @@ export function createSim(opts = {}) {
         if (c.patience <= 0) {
           c.state = 'angry';
           giveBack(c, Dr.shelf);
-          S.angry++; S.lost++; S.pop = Math.max(CFG.POP_FLOOR, S.pop - CFG.POP_ANGRY);
+          S.angry++; S.lost++; review(-6); S.pop = Math.max(CFG.POP_FLOOR, S.pop - CFG.POP_ANGRY);
           emit('car_angry', { car: c.id });
           continue;
         }
       }
       if (c.state === 'wait' && c.stop === 0) {
+        if (!canPack(S,c)) { c.takeT = 0; continue; }
         c.takeT += DT;
         while (c.takeT >= CFG.CAR_TAKE - EPS && Dr.shelf.length && c.got < c.order) {
           c.takeT -= CFG.CAR_TAKE;
@@ -812,7 +858,9 @@ export function createSim(opts = {}) {
         }
         if (!Dr.shelf.length) c.takeT = Math.min(c.takeT, CFG.CAR_TAKE);
         if (c.got >= c.order) {
-          const amount = Math.ceil(c.order * S.price * CFG.CAR_BONUS);
+          const amount = Math.ceil((c.order * S.price + sidePrice(c)) * CFG.CAR_BONUS);
+          pack(S, c);
+          review(c.party ? 4 : 2);
           S.sales += amount; S.count.sold += c.gotOwners.length; creditFirstSale(c.gotOwners); c.gotOwners = [];
           const base = Math.floor(amount / c.order);
           let extra = amount - base * c.order;
@@ -850,7 +898,7 @@ export function createSim(opts = {}) {
   function stepCustomers(N, u) {
     // 도착: 걸음마다 arrive 줄에서 한 번 뽑음(문 열려 있을 때)
     if (S.phase === 'open') {
-      const lam = lambdaAt(u, nAvg(), N, diff, S.pop);
+      const lam = lambdaAt(u, nAvg(), N, diff, S.pop * trafficFor(S.reputation));
       // 첫 일반 손님은 4초에 반드시, 그 뒤는 흔들린 일정(rules.arrivalTick: λ 적분이 0.65~1.35 문턱을 넘을 때마다)
       let come = false;
       if (!S.firstForced) { if (S.t + EPS >= CFG.FIRST_ARRIVAL) { S.firstForced = true; come = true; } }
@@ -858,7 +906,7 @@ export function createSim(opts = {}) {
       if (come) {
         const order = drawOrder(rnd(S.rng, 'order'), N);
         if (S.customers.length >= CFG.MAX_LIVE) {
-          S.lost++; S.turnedAway++; S.ids.customer++;
+          S.lost++; S.turnedAway++; S.ids.customer++; review(-1);
           emit('cust_turnaway', { customer: S.ids.customer, full: true });
         } else {
           const c = newCustomer(order, false);
@@ -872,7 +920,7 @@ export function createSim(opts = {}) {
             c.path = [DOOR_IN, [AISLE_X, p[1]], p];
             emit('cust_in', { customer: c.id });
           } else {
-            S.lost++; S.turnedAway++;
+            S.lost++; S.turnedAway++; review(-1);
             emit('cust_turnaway', { customer: c.id });
           }
         }
@@ -895,7 +943,7 @@ export function createSim(opts = {}) {
       c.patience -= c.state === 'overflow' ? DT * CFG.OVERFLOW_PATIENCE : DT;
       if (c.patience > 0) continue;
       // 화나서 나감: 받은 버거는 진열대로(상한을 넘어도)
-      S.angry++; S.lost++; S.pop = Math.max(CFG.POP_FLOOR, S.pop - CFG.POP_ANGRY);
+      S.angry++; S.lost++; review(-6); S.pop = Math.max(CFG.POP_FLOOR, S.pop - CFG.POP_ANGRY);
       if (c.state === 'queue') {
         const r = S.registers.find((x) => x.id === c.reg);
         giveBack(c, r.rack);
@@ -1002,6 +1050,7 @@ export function createSim(opts = {}) {
   function setAuto(id, on) {
     const w = S.workers.find((x) => x.id === String(id));
     if (!w || w.kind === 'runner') return;
+    if (on) w.skipRing = null;
     if (w.auto !== !!on) { w.auto = !!on; w.task = null; w.ai = {}; w.path = null; }
   }
   function takeOver(slot, id) {
@@ -1025,13 +1074,13 @@ export function createSim(opts = {}) {
     const cap = unownedLeft().reduce((m, id) => Math.max(m, S.prices[id]), 0);
     const have = S.wallet + S.cash.C1.amount + S.cash.C2.amount;
     // dropped: 상한 때문에 넘어가지 않는 돈(결과 화면이 한 줄로 알림). createSim 은 이 칸을 안 씀
-    return { day: S.day + 1, owned: Object.keys(S.owned), wallet: Math.min(cap, have) + refund, dropped: Math.max(0, have - cap) };
+    return { day: S.day + 1, owned: Object.keys(S.owned), reputation: S.reputation, wallet: Math.min(cap, have) + refund, dropped: Math.max(0, have - cap) };
   }
   const shopComplete = () => unownedLeft().length === 0;
 
   return {
     state: S,
-    step,
+    step, kitchen,
     addWorker, removeWorker, setAuto, takeOver,
     hash, summary, carryOut, shopComplete,
     get nav() { return nav; },

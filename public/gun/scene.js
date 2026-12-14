@@ -10,9 +10,9 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 // 구역별 분위기(구역 이름 순서: 거리, 쇼핑몰, 주차장)
 const MOODS = [
-  { fog: '#0a1124', dens: 0.034, hemiSky: '#5a78b8', hemiGround: '#12161e', hemi: 0.55, moon: 0.45, spot: 7.5, exp: 1.0, env: 0.16 },
-  { fog: '#0c1518', dens: 0.044, hemiSky: '#5f8088', hemiGround: '#1a1812', hemi: 0.5, moon: 0.0, spot: 8, exp: 1.05, env: 0.22 },
-  { fog: '#17100a', dens: 0.046, hemiSky: '#8a6a4a', hemiGround: '#1a120c', hemi: 0.5, moon: 0.0, spot: 8, exp: 1.05, env: 0.18 }
+  { fog: '#354c54', dens: 0.029, hemiSky: '#a6c8d8', hemiGround: '#393127', hemi: 0.65, moon: 0.85, spot: 5.7, exp: 1.12, env: 0.14 },
+  { fog: '#263935', dens: 0.036, hemiSky: '#9fc4bd', hemiGround: '#382f29', hemi: 0.49, moon: 0.0, spot: 6.5, exp: 1.09, env: 0.19 },
+  { fog: '#453831', dens: 0.037, hemiSky: '#9daeb7', hemiGround: '#352519', hemi: 0.45, moon: 0.0, spot: 6.5, exp: 1.05, env: 0.14 }
 ];
 const _c1 = new THREE.Color();
 const _c2 = new THREE.Color();
@@ -124,6 +124,149 @@ function makeParticles(max, additive) {
   };
 }
 
+// Beyond the mall entrance a single painted layer carries the distant
+// rooftops. It fades out before the camera gets close to the buildings.
+function skyline() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1536;
+  canvas.height = 768;
+  const ctx=canvas.getContext('2d');
+  let seed=47301;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+  const sky=ctx.createLinearGradient(0,0,0,canvas.height);
+  sky.addColorStop(0,'#102330');
+  sky.addColorStop(.58,'#36505a');
+  sky.addColorStop(1,'#6d7a79');
+  ctx.fillStyle=sky;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.save();
+  ctx.scale(1,.39);
+  for (let i=0;i<160;i++) {
+    const x=random()*canvas.width, y=random()*canvas.height*2, r=36+random()*236;
+    const cloud=ctx.createRadialGradient(x,y,0,x,y,r);
+    cloud.addColorStop(0,i%2?'#0b111a2b':'#b6c0b316');
+    cloud.addColorStop(1,'#222b3100');
+    ctx.fillStyle=cloud;
+    ctx.fillRect(x-r,y-r,2*r,2*r);
+  }
+  ctx.restore();
+  for (let layer=0;layer<2;layer++) {
+    for (let x=-20; x<canvas.width;) {
+      const w=42+random()*113,top=canvas.height-107-random()*(layer?150:295);
+      ctx.fillStyle=layer?'#263941':'#344950';
+      ctx.fillRect(x,top,w,canvas.height-top);
+      ctx.fillRect(x+.15*w,top-12,.42*w,13);
+      ctx.fillRect(x+.24*w,top-38,2,40);
+      ctx.fillStyle='#ea9474';
+      ctx.fillRect(x+.24*w,top-40,3,3);
+      for (let row=top+10;row<canvas.height;row+=13) {
+        for (let col=x+4;col<x+w-8;col+=9) {
+          ctx.fillStyle=random()<.096?'#e5c28d81':'#11263775';
+          ctx.fillRect(col,row,6,6);
+        }
+      }
+      x+=w+random()*33;
+    }
+  }
+  const haze=ctx.createLinearGradient(0,325,0,610);
+  haze.addColorStop(0,'#354c5400');haze.addColorStop(1,MOODS[0].fog);
+  ctx.fillStyle=haze;ctx.fillRect(0,0,canvas.width,canvas.height);
+  const map=new THREE.CanvasTexture(canvas);
+  map.colorSpace=THREE.SRGBColorSpace;
+  const backdrop=new THREE.Mesh(new THREE.PlaneGeometry(172,86),
+    new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false,fog:false}));
+  backdrop.position.set(0,43,STAGE_Z[1]-4);
+  backdrop.renderOrder=-1;
+  return backdrop;
+}
+
+// One camera-facing quad batch for the lamps. Keep their glow behind the
+// scenery and attenuate it with distance, without a full-screen bloom pass.
+function streetGlow(sources) {
+  const vertices = [], uv = [], colors = [], angles = [], indices = [];
+  for (const light of sources) {
+    const street = light.z > STAGE_Z[1] + 6;
+    const fire = light.y < 2;
+    const width = fire ? 2.6 : street ? 3.8 : 4.1;
+    const height = fire ? 2.9 : street ? 5.2 : 2.1;
+    const base = vertices.length / 3;
+    const col = new THREE.Color(light.color);
+    for (const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
+      vertices.push(light.x, fire ? 1.28 : light.y + .51, light.z);
+      uv.push(u,v);
+      colors.push(col.r,col.g,col.b);
+      angles.push(width,height,fire ? .26 : .19,light.flicker);
+    }
+    indices.push(base,base+1,base+2,base,base+2,base+3);
+  }
+  const geo = new THREE.BufferGeometry();
+  for (const [name,data,n] of [['position',vertices,3],['uv',uv,2],['tint',colors,3],['scale',angles,4]]) {
+    geo.setAttribute(name,new THREE.Float32BufferAttribute(data,n));
+  }
+  geo.setIndex(indices);
+  const material = new THREE.ShaderMaterial({
+    transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,
+    uniforms:{time:{value:0}},
+    vertexShader:`
+      attribute vec3 tint; attribute vec4 scale; uniform float time;
+      varying vec3 light; varying vec2 pt;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        float dim=(1.-smoothstep(10.,42.,-p.z))*smoothstep(1.,4.,-p.z);
+        float shimmer=1.+scale.w*.4*sin(14.*time+position.z);
+        light=tint*dim*shimmer*scale.z;
+        pt=uv; p.xy+=uv*scale.xy;
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`
+      varying vec3 light; varying vec2 pt;
+      void main(){
+        float d=length(pt);
+        float cone=1.-smoothstep(.01,.14+.34*max(0.,-pt.y),abs(pt.x));
+        float fog=cone*smoothstep(.0,.12,-pt.y)*(1.-smoothstep(.0,.94,-pt.y));
+        float glare=exp(-5.*d)+1.7*exp(-22.*d);
+        gl_FragColor=vec4(light*(glare+.23*fog),1.);
+      }`
+  });
+  return new THREE.Mesh(geo,material);
+}
+
+// Fine streaks stay in world space as the camera travels along the street.
+// The loop runs on the GPU and ends at the mall entrance.
+function drizzle() {
+  const geometry = new THREE.BufferGeometry();
+  const lines = [];
+  for (let i=0;i<1450;i++) {
+    const x=Math.random()*15-7.5, y=Math.random()*11, z=Math.random()*24;
+    lines.push(x,y,z,x,y,z);
+  }
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(lines,3));
+  const material = new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms:{time:{value:0},entrance:{value:STAGE_Z[1]}},
+    vertexShader:`
+      uniform float time,entrance;
+      varying float opacity;
+      void main(){
+        vec3 p=position;
+        float tip=float(gl_VertexID%2);
+        p.z=cameraPosition.z-mod(cameraPosition.z-p.z,24.);
+        p.y=mod(p.y-time*(8.+.85*fract(p.x)),11.);
+        p.x+=.12*p.y;
+        p.xy+=vec2(.019,.16)*tip;
+        vec4 v=modelViewMatrix*vec4(p,1.);
+        opacity=(.026+.12*tip)*smoothstep(1.,4.,-v.z)*(1.-smoothstep(9.,22.,-v.z));
+        opacity*=smoothstep(entrance,entrance+2.,p.z);
+        gl_Position=projectionMatrix*v;
+      }`,
+    fragmentShader:`
+      varying float opacity;
+      void main(){gl_FragColor=vec4(.74,.82,.88,opacity);}`
+  });
+  const rain = new THREE.LineSegments(geometry,material);
+  rain.frustumCulled = false;
+  return rain;
+}
+
 export function createScene(cv) {
   const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   // 화질: ?q=low 면 픽셀 배율 1. 그 밖에는 느린 프레임이 3초 넘게 이어지면 스스로 1 로 내립니다(update 참고).
@@ -150,8 +293,8 @@ export function createScene(cv) {
   // ---------- 조명 ----------
   const hemi = new THREE.HemisphereLight(MOODS[0].hemiSky, MOODS[0].hemiGround, MOODS[0].hemi);
   scene.add(hemi);
-  const moon = new THREE.DirectionalLight('#7f9cff', MOODS[0].moon);
-  moon.position.set(-8, 20, 6);
+  const moon = new THREE.DirectionalLight('#c0e0ee', MOODS[0].moon);
+  moon.position.set(-8, 20, -14);
   scene.add(moon);
   // 카메라에 붙은 손전등: 정면의 좀비가 어둠 속에서도 보이게
   // 손전등. 감쇠를 0.7 로 낮춰 코앞(물기 거리 1.7m)의 좀비가 하얗게 타지 않게 하고, 8m 앞 밝기는 예전(감쇠 1, 세기 14)과 같게 맞췄습니다.
@@ -165,7 +308,11 @@ export function createScene(cv) {
   camera.add(muzzle);
 
   const world = makeWorld();
-  scene.add(world.group);
+  const backdrop = skyline();
+  const halos = streetGlow(world.lights);
+  const rain = lowQ ? null : drizzle();
+  if (rain) scene.add(rain);
+  scene.add(world.group, halos, backdrop);
   // 길가 조명은 점광원 몇 개를 돌려 씁니다(셰이더가 다시 만들어지지 않게 개수를 고정).
   const POOL = 6;
   const lightPool = [];
@@ -278,6 +425,13 @@ export function createScene(cv) {
       slowT = 0;
     }
     applyMood(camZ);
+    backdrop.material.opacity = THREE.MathUtils.smoothstep(camZ,-52,-21);
+    backdrop.visible = backdrop.material.opacity > 0;
+    halos.material.uniforms.time.value = clock;
+    if (rain) {
+      rain.visible = camZ > STAGE_Z[1];
+      rain.material.uniforms.time.value = clock;
+    }
     // 길가 조명 배정
     for (const s of srcs) {
       const inRange = s.z < camZ + 8 && s.z > camZ - 46;

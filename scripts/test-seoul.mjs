@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Driver, district, dist, stages } from '../public/seoul/drive.mjs';
+import { Driver, district, dist, stages, vehicleSpec } from '../public/seoul/drive.mjs';
 import { seoulNow, sunDirection } from '../public/seoul/sun.mjs';
 
 import { sceneProgress } from '../public/seoul/loading.mjs';
@@ -34,6 +34,8 @@ test('광화문 지도와 지형, 임무의 기준점이 배포 데이터와 일
   }
   assert.ok(city.hit(22, 399.5))  // 가로등
   assert.ok(!city.hit(0,240) && city.hit(0,240,1.045)) // 보행자 광장
+  assert.ok(!city.hit(22,399.5,1.045,true) && !city.hit(0,240,1.045,true))
+  assert.ok(city.hit(8.61,336.5,1.045,true)) // 차량도 동상은 넘지 못한다.
   assert.ok(city.hit(...plan.refs['월대']));
   assert.ok(!finish.foot && !city.hit(finish.x, finish.z, 2));
   assert.deepEqual(city.area(finish.x, finish.z), { road: true, name: '세종대로' });
@@ -72,7 +74,9 @@ test('네 운전자는 서로 다른 자리에서 출발하고 이동, 시점, �
 
 test('차량과 보행자가 궁벽을 통과하지 않고 후진해 빠져나온다', () => {
   const d = new Driver(1, city);
-  for (let i = 0; i < 15 * 60; ++i) d.step(dt, { y: 1 });
+  for (let i = 0; i < 15 * 60 && !d.contact; ++i) d.step(dt, { y: 1 });
+  assert.equal(d.contact,'wall');
+  for (let i = 0; i < 60; ++i) d.step(dt, { brake:true });
   assert.equal(d.speed, 0);
   assert.ok(d.z > 5 && d.z < 6 && !city.hit(d.x, d.z));
   const stop = d.z;
@@ -147,21 +151,23 @@ test('서울 시각의 날짜 경계와 광화문 일조 방향, 계절별 남�
   }
 });
 
-test('버스 또는 다른 운전자 앞에서 멈추고 후진하거나 옆 차로로 지나갈 수 있다', () => {
+test('같은 차로에 버스나 정차한 차량이 있어도 가속하면 옆으로 흘러 지나간다', () => {
   const bus = { x: 36, z: 105, a: 0, radius: 1.36, half: 4.34 };
-  const p = new Driver(1, { ...city, actors: [bus] });
-  for (let i = 0; i < 4 * 60; ++i) p.step(dt, { y: 1 });
-  assert.ok(p.z > bus.z + 7.8 && p.z < bus.z + 8.6);
-  assert.equal(p.speed, 0);
-  for (let i = 0; i < 60; ++i) p.step(dt, { y: -1 });
-  assert.ok(p.speed < -2);
-  const q = new Driver(3, { ...city, actors: [p.vehicle] });
-  for (let i = 0; i < 3 * 60; ++i) q.step(dt, { y: 1 });
-  assert.ok(dist(p, q) > 4.6 && dist(p, q) < 5.25);
-  assert.equal(q.speed, 0);
-  bus.x += 4;
-  for (let i = 0; i < 3 * 60; ++i) p.step(dt, { y: 1 });
-  assert.ok(p.z < bus.z);
+  for(const other of [bus,{x:36,z:105,a:0,kind:'sedan'}]){
+    const p = new Driver(1, { ...city, actors: [other] });
+    const spec=vehicleSpec(p.vehicle),radius=other.radius??vehicleSpec(other).radius;
+    const half=other.half??vehicleSpec(other).axle;
+    let touched=false;
+    for (let i = 0; i < 4 * 60; ++i) {
+      p.step(dt, { y: 1 });
+      if(p.contact===other)touched=true;
+      for(const axle of [-spec.axle,0,spec.axle]){
+        const dx=p.x+axle*Math.sin(p.a)-other.x,dz=p.z-axle*Math.cos(p.a)-other.z;
+        assert.ok(Math.hypot(dx,Math.max(0,Math.abs(dz)-half))>=spec.radius+radius+.0399);
+      }
+    }
+    assert.ok(touched && p.z<other.z-10 && p.speed>8);
+  }
 });
 
 test('광장과 캐릭터를 어느 순서로 불러와도 첫 화면 전에는 완료를 표시하지 않는다', () => {

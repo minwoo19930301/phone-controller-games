@@ -163,6 +163,7 @@ test('럭키박스는 서로 양립하는 두 효과를 주며 같은 시드는 
   assert.ok(sets.size>10)
 })
 test('도시 이벤트는 60초마다 한 번씩 20초간 진행되고 마지막 폭격 때는 멎는다',()=>{
+  assert.deepEqual(Object.keys(EVENTS).sort(),['blessing','bounty','bus','festival','flood','moon','rain'])
   const draw=drawDeck(Object.keys(EVENTS),1)
   assert.deepEqual(Object.keys(EVENTS).map(draw).sort(),Object.keys(EVENTS).sort())
   const city=cityEvents({players:[],starts:[],seed:1}),seen=[]
@@ -181,7 +182,7 @@ test('도시 이벤트는 60초마다 한 번씩 20초간 진행되고 마지막
   }
 })
 test('풍선 보급·달 점프·현상금·침수·폭주 버스에 실제 경기 상태가 반응한다',()=>{
-  const seeds={festival:0,moon:72,bounty:256,flood:1536,bus:1792}
+  const seeds={festival:0,moon:3584,bounty:256,flood:1280,bus:1536}
   for(const [id,seed] of Object.entries(seeds)){
     const first=id==='flood'?[37.5,370,0]:id==='bus'?[30,108,0]:[36,132,0]
     const g=match(null,[],{seed,starts:[first,[36,125,0]]})

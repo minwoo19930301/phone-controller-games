@@ -7,6 +7,7 @@ import { createSim, stepMovement, conservation, mulberry32, DT } from '../public
 import { CFG, DIFF, curve, arrivalStep, arrivalTick, priceOf, starTarget, starsFor, openAtStart, pm, sup } from '../public/burger/rules.mjs';
 import { RING, ZONE, OBSTACLES, PADS, SPAWNS, staticLayout, findPath, navFree } from '../public/burger/layout.mjs';
 import { createArrow, hintFor } from '../public/burger/guide.mjs';
+import { kitchenView, MENU, orderMenu } from '../public/burger/kitchen.mjs';
 
 const bots = (n, profile = 'normal') => Array.from({ length: n }, (_, i) => ({ id: `b${i + 1}`, slot: i + 1, kind: 'bot', profile }));
 const players = (n) => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, slot: i + 1, kind: 'player' }));
@@ -802,7 +803,7 @@ test('드라이브 스루 하루(N=4 봇, 처음부터 열어 둠): 차가 사 �
         const added = S.cash.C2.bundles.slice(-e.bundles); // 결제는 그 걸음에서 C2 를 마지막으로 건드림(줍기가 먼저)
         assert.equal(added.reduce((a, b) => a + b, 0), e.amount, '뭉치 합 = 결제액');
         const car = S.drive.cars.find((c) => c.id === e.car);
-        assert.equal(e.amount, Math.ceil(car.order * S.price * CFG.CAR_BONUS));
+        assert.equal(e.amount, Math.ceil((car.order * S.price + car.fries * 2 + car.drink) * CFG.CAR_BONUS));
       }
       if (e.type === 'collect' && e.table === 'C2') collected++;
     }
@@ -912,4 +913,116 @@ test('2분·6분 하루도 마감 15초 안에 끝남', () => {
     assert.equal(sim.state.phase, 'done');
     assert.ok(sim.state.closingT <= CFG.CLOSE_GRACE + 1e-6);
   }
+});
+
+test('감자튀김과 콜라는 동시에 만들 수 있고 같은 주문 중복·가득 찬 보관함·없는 플레이어를 거절한다', () => {
+  const sim = createSim({ seed: 2, workers: players(2) });
+  const S = sim.state;
+  assert.equal(sim.kitchen(3, 'drink'), false);
+  assert.equal(sim.kitchen(1, 'toString'), false);
+  for (const k of ['fries', 'drink']) {
+    assert.equal(sim.kitchen(1, k), true);
+    assert.equal(sim.kitchen(2, k), false);
+  }
+  run(sim, 3);
+  assert.equal(S.kitchen.drink.stock, 2 + MENU.drink.batch);
+  assert.equal(S.kitchen.fries.stock, 2);
+  run(sim, 2);
+  assert.equal(S.kitchen.fries.stock, 2 + MENU.fries.batch);
+  for (let i = 0; i < 2; i++) {
+    for (const k of ['fries', 'drink']) sim.kitchen(2, k);
+    run(sim, 5);
+  }
+  for (const k of ['fries', 'drink']) {
+    assert.equal(S.kitchen[k].stock, MENU[k].cap);
+    assert.equal(sim.kitchen(1, k), false);
+  }
+  assertConserved(sim);
+});
+
+test('단체 주문은 햄버거 6~10개와 사이드를 기다렸다가 한 번에 결제하고 평판을 올린다', () => {
+  const sim = createSim({ seed: 3, workers: players(1) });
+  const S = sim.state, c = S.customers[0], r = S.registers[0];
+  Object.assign(c, orderMenu(5, 1, 2));
+  assert.deepEqual([c.party, c.order, c.fries, c.drink], [true, 8, 4, 8]);
+  assert.equal(orderMenu(3, 2, 4, true).order, 10);
+  r.rack.push(...Array(c.order).fill(0));
+  S.count.openBurgers += c.order;
+  place(W(sim, 'p1'), RING.R1.x, RING.R1.z);
+  run(sim, 1);
+  assert.equal(S.sales, 0);
+  assert.equal(r.rack.length, 8);
+  assert.equal(kitchenView(S).parties, 1);
+  sim.kitchen(1, 'fries');
+  sim.kitchen(1, 'drink');
+  run(sim, 7.2);
+  assert.equal(S.sales, 8 * S.price + 4 * 2 + 8);
+  assert.equal(S.kitchen.fries.sold, 4);
+  assert.equal(S.kitchen.drink.sold, 8);
+  assert.equal(S.reputation, 64);
+  assert.equal(kitchenView(S).trend, 1);
+  assert.equal(kitchenView(S).parties, 0);
+  assertConserved(sim);
+});
+
+test('패티와 버거는 자기 쟁반만 비우고 제자리에서 다시 담지 않는다. 자리를 비워 자동으로 전환해도 다시 일한다', () => {
+  const sim = createSim({ seed: 5, workers: players(2) });
+  const S = sim.state, a = W(sim, 'p1'), b = W(sim, 'p2');
+  place(a, RING.G1.x, RING.G1.z);
+  place(b, RING.A1out.x, RING.A1out.z);
+  run(sim, 2);
+  assert.equal(sim.kitchen(1, 'discard'), true);
+  assert.equal(sim.kitchen(1, 'discard'), false);
+  assert.equal(b.carry.owners.length, CFG.OPEN_BURGERS);
+  assert.equal(sim.kitchen(2, 'discard'), true);
+  run(sim, 2);
+  assert.equal(a.carry.kind, null);
+  assert.equal(b.carry.kind, null);
+  assert.equal(S.count.discardedPatty, CFG.CARRY_LEVELS[0]);
+  assert.equal(S.count.discardedBurger, CFG.OPEN_BURGERS);
+  place(a, 0, 0);
+  run(sim, 0.2);
+  place(a, RING.G1.x, RING.G1.z);
+  run(sim, 2);
+  assert.ok(a.carry.owners.length);
+  sim.kitchen(1, 'discard');
+  sim.setAuto(a.id, true);
+  run(sim, 36);
+  assert.ok(S.sales > 0);
+  assertConserved(sim);
+});
+
+test('높은 평판 가게에 손님이 더 많이 온다. 화난 손님은 평판과 유입률을 낮추며 다음 날로 이어진다', () => {
+  const shop = reputation => {
+    const sim = createSim({ seed: 4, difficulty: 'normal', workers: players(1), carry: { owned: [], reputation, day: 2, wallet: 0 } });
+    run(sim, 39);
+    return sim;
+  };
+  const hi = shop(100), lo = shop(0);
+  assert.ok(hi.state.ids.customer > lo.state.ids.customer);
+  const S = hi.state, traffic = kitchenView(S).traffic;
+  S.customers[1].patience = 0;
+  run(hi, 0.1);
+  assert.equal(S.reputation, 94);
+  assert.equal(kitchenView(S).trend, -1);
+  assert.ok(kitchenView(S).traffic < traffic);
+  const next = createSim({ seed: 8, workers: players(1), carry: hi.carryOut() });
+  assert.equal(next.state.reputation, S.reputation);
+});
+
+test('바쁜 가게에 추가 배달 도우미가 두 명 합류하고 사이드 재고는 매출과 일치한다', () => {
+  const sim = createSim({ seed: 1, difficulty: 'normal', dayLength: 240, workers: bots(8) });
+  const S = sim.state;
+  const events = run(sim, 260);
+  assert.equal(events.filter(e => e.type === 'helper').length, 2);
+  assert.equal(S.helpers, 2);
+  assert.ok(kitchenView(S).helpers >= 2);
+  assert.ok(S.registers[0].rackCap >= 24 && S.islands[0].outCap >= 24 && CFG.SHELF_CAP >= 16);
+  for (const k of ['fries', 'drink']) {
+    const tray = S.kitchen[k];
+    assert.ok(tray.sold > 0);
+    assert.equal(tray.sold + tray.stock, 2 + tray.cooked);
+    assert.equal(sim.kitchen(1, k), false);
+  }
+  assertConserved(sim);
 });

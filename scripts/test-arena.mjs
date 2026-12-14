@@ -225,18 +225,98 @@ test('인원 충원과 폭격, 남은 한 명의 우승, 새 경기 상태를 �
   a.step(64)
   assert.deepEqual(a.snapshot().strikes,[])
   assert.equal(a.snapshot().nextWave,100)
-  a.step(235)
-  assert.ok([1,4].includes(a.snapshot().winner))
+  a.step(236)
+  assert.equal(a.snapshot().phase,'over')
+  assert.ok(a.snapshot().time<=300)
   const b=createArena(plan,[1],{bots:true,seed:3})
   b.step(9)
   assert.equal(b.snapshot().players.filter(p=>p.bot).length,13)
   assert.ok(b.snapshot().players.some(p=>p.bot&&p.gear))
   b.step(300)
   const over=b.snapshot()
-  assert.equal(over.players.filter(p=>p.alive).length,1)
-  assert.equal(over.winner,over.players.find(p=>p.alive).slot)
-  assert.deepEqual(over.players.map(p=>p.rank).sort((x,y)=>x-y),all)
+  assert.equal(over.phase,'over')
+  const leaders=over.players.filter(p=>p.rank===1)
+  assert.ok(leaders.length&&leaders.every(p=>p.alive))
+  assert.equal(over.winner,leaders.length===1?leaders[0].slot:null)
+  assert.ok(over.players.every(p=>all.includes(p.rank)))
   assert.deepEqual(make([1,4]).snapshot(),s)
+})
+
+// Script only the starting positions and normal controller inputs. Let the
+// server clock run the actual city events, collapses and final standings.
+const pair=[[36,132,0],[36,130.6,Math.PI]]
+const apart=[[36,126,0],[38,129,0]]
+const timed=(teams=false,starts=[...pair,...apart])=>createArena(plan,all.slice(0,starts.length),
+  {seed:155,bots:false,teams,starts,respawns:0,pickups:[]})
+function atLimit(a){
+  a.step(299.95-a.snapshot().time)
+  const before=a.snapshot()
+  assert.equal(before.time,299.95)
+  assert.equal(before.phase,'playing')
+  assert.equal(before.winner,null)
+  assert.ok(before.players.filter(p=>p.alive).length>1)
+  a.step(.05)
+  const end=a.snapshot()
+  assert.equal(end.time,300)
+  assert.equal(end.phase,'over')
+  assert.deepEqual(end.players.map(p=>p.alive),before.players.map(p=>p.alive))
+  a.step(.5)
+  assert.deepEqual(a.snapshot(),end)
+  return end
+}
+
+test('300초에 KO·체력이 같으면 모두 생존한 채 공동 1위로 무승부가 된다',()=>{
+  for(const teams of [false,true]){
+    const s=atLimit(timed(teams))
+    assert.equal(s.winner,null)
+    assert.equal(s.winnerTeam,null)
+    assert.equal(s.players.length,4)
+    assert.ok(s.players.every(p=>p.alive&&p.kills===0&&p.hp===5&&p.rank===1))
+  }
+})
+
+test('개인전 300초 판정은 체력보다 KO를 우선하고 나머지 동점자는 순위를 공유한다',()=>{
+  const a=timed()
+  a.step(296.15)
+  advance(a,2,{fire:true},1)
+  advance(a,1,{fire:true},75)
+  const end=atLimit(a)
+  assert.equal(end.winner,1)
+  assert.equal(end.winnerTeam,null)
+  assert.deepEqual(end.players.map(p=>[p.alive,p.kills,p.hp,p.rank]),[
+    [true,1,4,1],[false,0,0,4],[true,0,5,2],[true,0,5,2]
+  ])
+})
+
+test('팀전 300초 판정은 생존 인원이 많은 팀이 상대의 KO가 더 많아도 이긴다',()=>{
+  // Two members of A stay inside different buildings until they collapse.
+  const a=timed(true,[...pair,[-52,155,0],apart[0],[-45,305,0],apart[1]])
+  advance(a,1,{fire:true},75)
+  const end=atLimit(a)
+  const living=end.players.filter(p=>p.alive)
+  assert.deepEqual(living.map(p=>[p.team,p.kills]),[['A',1],['B',0],['B',0]])
+  assert.equal(end.winnerTeam,'B')
+  assert.ok(living.some(p=>p.team==='B'&&p.slot===end.winner))
+  assert.ok(end.players.every(p=>p.rank===(p.team==='B'?1:2)))
+})
+
+test('팀전 300초에 생존 수가 같으면 탈락한 팀원의 KO도 합산하고 그 다음에 체력을 비교한다',()=>{
+  const a=timed(true,[[-45,305,0],[-45,303.6,Math.PI],...pair])
+  advance(a,1,{fire:true},75)
+  a.step(296.15)
+  advance(a,4,{fire:true},1)
+  const byKO=atLimit(a)
+  assert.deepEqual(byKO.players.map(p=>[p.alive,p.kills,p.hp]),[
+    [false,1,0],[false,0,0],[true,0,4],[true,0,5]
+  ])
+  assert.equal(byKO.winner,3)
+  assert.equal(byKO.winnerTeam,'A')
+  const b=timed(true)
+  advance(b,2,{fire:true},1)
+  const byHP=atLimit(b)
+  assert.ok(byHP.players.every(p=>p.alive&&p.kills===0))
+  assert.deepEqual(byHP.players.map(p=>p.hp),[4,5,5,5])
+  assert.equal(byHP.winnerTeam,'B')
 })
 
 test('빈 화면 시점 변경은 이동과 독립이고 걷기, 조깅, 질주 속도는 방향에 무관하다',()=>{

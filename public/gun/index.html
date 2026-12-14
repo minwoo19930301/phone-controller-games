@@ -9,6 +9,7 @@
 <script src="/common/i18n-wait.js"></script>
 <link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
 <link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="identity.css">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
@@ -20,7 +21,7 @@
 <div id="hurt" class="hurt"></div>
 
 <div id="topbar" class="topbar hidden">
-  <div class="stagetag"><span><em id="stageName"></em><i class="diff" id="diffTag" data-d="normal">보통</i><i class="ntag hidden" id="nTag"></i></span><b id="waveName">WAVE 1/9</b></div>
+  <div class="stagetag"><span><em id="stageName"></em><i class="diff" id="diffTag" data-d="normal">보통</i><i class="ntag hidden" id="nTag"></i></span><b id="waveName">WAVE 1/9</b><div class="wave-progress" id="waveProgress" aria-hidden="true"></div></div>
   <div class="foe"><span>남은 좀비</span><b id="foeLeft">0</b></div>
 </div>
 
@@ -40,8 +41,9 @@
   <div class="lobby">
     <div class="lobby-copy">
       <div class="eyebrow">1~10인 · 한 화면</div>
-      <h1 class="wordmark">ZOMBIE<br>GUN</h1>
+      <h1 class="wordmark title-print">ZOMBIE <br>GUN</h1>
       <p class="lede">폰을 겨누고 좀비를 쏴요.</p>
+      <div class="roster"><span>참가</span><b id="playerCount">0 / 10</b></div>
       <div class="slots" id="slots"></div>
       <div class="setbox" id="setBox"></div>
       <div class="tutbox" id="tutBox"></div>
@@ -55,6 +57,10 @@
       </div>
     </div>
     <div class="qr-card">
+      <div class="qr-head">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6M5 12h14"/></svg>
+        <span>참가 QR</span>
+      </div>
       <img id="qr" alt="참가 QR">
       <div class="qr-code"><span>방 코드</span><b id="code">----</b></div>
       <div class="qr-url" id="url"></div>

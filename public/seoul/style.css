@@ -242,11 +242,17 @@ dl{display:grid;grid-template-columns:1fr 2.2fr;gap:12px}dt{color:var(--lime);fo
  color:#fff;border:1px solid var(--mark);border-radius:6px;
  background:#042b32ed;box-shadow:0 1px 4px #00171da3;
 }
-.player-marks .ally{--mark:#52ffe4}
+.player-marks span.ally{
+ width:12px;height:8px;padding:0;border:0;background:none;box-shadow:none;
+ filter:drop-shadow(0 1px 1px #00292d) drop-shadow(0 0 1px #001b25)
+}
+.player-marks span.ally::before{
+ content:"";width:100%;height:100%;background:#52ffe4;
+ clip-path:polygon(0 0,50% 42%,100% 0,100% 50%,50% 100%,0 50%)
+}
 .player-marks .rival{--mark:#ff7764;background:#700e20ee}
-.player-marks .ally:not(.edge)::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--mark)}
 .player-marks .edge{color:var(--mark)}
-.player-marks span:not(.edge)::after{
+.player-marks span:not(.edge,.ally)::after{
  content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);
  border:5px solid transparent;border-top-color:var(--mark);
 }
@@ -269,3 +275,10 @@ dl{display:grid;grid-template-columns:1fr 2.2fr;gap:12px}dt{color:var(--lime);fo
 @media(max-width:1130px){#joinLive{top:54px}#joinLive button{font-size:11px;padding:6px 8px}}
 @media(max-width:840px){#hud.multi #ribbon{grid-template-columns:repeat(7,1fr)}#ribbon button{padding-inline:2px;font-size:10px}}
 @media(max-height:500px){#liveCard{width:152px;font-size:12px}#runners{font-size:.73em}}
+/* The lift was previously a camera ride through unmodelled floors. */
+#hud[data-lift]:not([data-lift=""])::after{
+ content:attr(data-lift);position:absolute;inset:0;display:grid;place-items:center;
+ pointer-events:none;color:#b8f7ff;font-size:clamp(19px,4vh,36px);font-weight:850;
+ font-variant-numeric:tabular-nums;text-shadow:0 2px 9px #001;
+ background:linear-gradient(90deg,#10202c,#344651 49.7%,#07151c 50%,#344651 50.3%,#10202c);
+}

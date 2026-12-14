@@ -81,7 +81,7 @@ const GAMES = {
     title: '카트 게임',
     play: '/play/kart/',
     max: 9, // 사람마다 화면 칸이 하나라 3x3 분할까지(9명)
-    fromController: ['drive', 'camera', 'use_item', 'calibrate', 'start_game'],
+    fromController: ['drive', 'camera', 'kart_setup', 'use_item', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'result'],
     volatile: ['drive']
   },
@@ -134,21 +134,12 @@ const GAMES = {
     fromDisplay: ['game_state', 'turn', 'result', 'cue'],
     volatile: ['aim', 'approach']
   },
-  // 양궁: 폰을 활처럼 세워 겨누고, 화면을 당겼다 놓아 쏩니다. 바람과 흔들림을 읽는 차례제. 6명까지.
-  archery: {
-    title: '양궁',
-    play: '/play/archery/',
-    max: 6, // 차례제라 10명이면 3엔드도 15분을 넘김(public/archery/crowd.mjs)
-    fromController: ['aim', 'draw', 'release', 'calibrate', 'start_game'],
-    fromDisplay: ['game_state', 'turn', 'result', 'cue'],
-    volatile: ['aim', 'draw']
-  },
   // 버거 크루: 1~8명이 함께 버거 가게를 꾸립니다. 엄지로 끌어 움직이고 가까이 가면 저절로 집고 내립니다.
   burger: {
     title: '버거 크루',
     play: '/play/burger/',
     max: 8,
-    fromController: ['move', 'stop', 'calibrate', 'start_game'],
+    fromController: ['move', 'stop', 'kitchen', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'result'],
     volatile: ['move']
   },
@@ -240,6 +231,7 @@ const app = express();
 // 예전 퍼팅 주소는 하나로 합친 골프 입구로 안내합니다. 퍼팅 챌린지는
 // 골프 안의 모드로 유지해 기존 그린과 폰 컨트롤러를 그대로 사용할 수 있습니다.
 app.get(['/putting', '/putting/', '/putting/index.html'], (req, res) => res.redirect(302, '/golf/'));
+app.use(['/archery', '/play/archery'], (req, res) => res.sendStatus(404));
 app.use('/golf/putting', express.static(path.join(__dirname, 'public', 'putting')));
 app.use(express.static(path.join(__dirname, 'public')));
 // 3D 엔진과 글꼴은 npm 패키지에서 바로 내보냅니다. 외부 CDN 에 기대지 않습니다.
@@ -558,6 +550,7 @@ function makeRoom(code, game, limits = { ...ROOM_LIMITS }) {
 }
 
 function registerDisplay(socket, payload) {
+  if (payload.game === 'archery') return socket.emit('no_room');
   const game = typeof payload.game === 'string' && Object.hasOwn(GAMES, payload.game) ? payload.game : 'baseball';
   const saved = cleanCode(payload.room);
   let room = rooms.get(saved);

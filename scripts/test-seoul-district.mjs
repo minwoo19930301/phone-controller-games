@@ -311,18 +311,18 @@ test('극광 저격기는 시작할 때 1개, 최초 획득 35초 뒤 다른 위
   assert.deepEqual(scopes(g),[next])
 })
 
-test('첫 폭격은 100초, 4.5초 전부터 위치를 예고하고 모든 실내와 옥상을 무너뜨린다',()=>{
+test('첫 폭격은 100초, 6초 전부터 위치를 예고하고 모든 실내와 옥상을 무너뜨린다',()=>{
   const options={seed:155,bots:false,starts:[[-45,305,0],[-45,305,0,15.2],[-21,305,-1.57]],
     pickups:[kit(-45,305),kit(-45,305,'pulse',15.2)]}
   const g=createArena(plan,[1,2,3],options)
-  g.step(95.4)
+  g.step(93.9)
   assert.equal(g.snapshot().nextWave,100)
   assert.equal(g.snapshot().strikes.length,0)
   g.step(.2)
   const prediction=g.snapshot().strikes.find(q=>q.building==='B')
   assert.equal(prediction.at,100)
   assert.equal(prediction.y,15.2)
-  g.step(4.3)
+  g.step(5.8)
   assert.ok(g.snapshot().players.every(p=>p.alive))
   assert.deepEqual(g.snapshot().collapsed,[])
   g.step(.2)
@@ -343,12 +343,13 @@ test('첫 폭격은 100초, 4.5초 전부터 위치를 예고하고 모든 실�
   g.step(204)
   const end=g.snapshot()
   assert.equal(end.phase,'over')
-  assert.equal(end.players.filter(p=>p.alive).length,1)
-  assert.deepEqual(end.players.map(p=>p.rank).sort(),[1,2,3])
+  assert.equal(end.time,300)
+  assert.equal(end.winner,null)
+  assert.ok(end.players.every(p=>p.alive&&p.rank===1))
   assert.equal(createArena(plan,seats,options).snapshot().collapsed.length,0)
 })
 
-test('폭격 위치는 플레이어를 추적하지 않고 매판 달라지며 후반에 전 구역을 덮는다',()=>{
+test('폭격은 매판 달라지되 마지막까지 시간과 위치가 겹치지 않고 피할 여유가 있다',()=>{
   const weather=seed=>{
     const sky=createSkyfall(seed,BOUNDS),strikes=[]
     sky.advance(301,q=>{strikes.push(q)})
@@ -360,13 +361,53 @@ test('폭격 위치는 플레이어를 추적하지 않고 매판 달라지며 �
   assert.deepEqual(list.flatMap(s=>s.building?[s.building]:[]).sort(),BUILDINGS.map(b=>b.id))
   const times=list.filter(s=>s.building).map(s=>s.at)
   assert.deepEqual(times,[100,145,181,214,243])
-  assert.ok(list.filter(s=>s.at<260).length<=77)
-  const last=list.filter(s=>s.at===280)
-  for(let x=BOUNDS.minX;x<=BOUNDS.maxX;x+=2){
-    for(let z=BOUNDS.minZ;z<=BOUNDS.maxZ;z+=2){
-      assert.ok(last.some(q=>dist(q,{x,z})<=q.r))
+  for(let seed=0;seed<80;seed++){
+    const series=weather(seed)
+    assert.equal(series.at(-1).at,287.5)
+    assert.equal(series.filter(s=>s.at>=280).length,4)
+    for(const [i,q] of series.entries()){
+      if(!q.building)assert.ok(q.r<=10)
+      if(!i)continue
+      assert.ok(q.at-series[i-1].at>=2.5)
+      // At most three simultaneous six-second warnings. Even overlapping
+      // warnings leave an escape lane between the outer edges.
+      const nearby=series.slice(0,i).filter(other=>q.at-other.at<=6)
+      assert.ok(nearby.length<=2)
+      assert.ok(nearby.every(other=>dist(q,other)>q.r+other.r+10))
     }
   }
+})
+
+test('비행기는 경보가 없는 동안에도 중계와 폰에서 같은 경로를 따르고 경기가 끝나면 사라진다',async()=>{
+  const {Scene,PerspectiveCamera}=await import('three')
+  const src=readFileSync(new URL('../public/seoul/aerial.js',import.meta.url),'utf8')
+    .replace("'three'","'"+import.meta.resolve('three')+"'")
+    .replace("'three/addons/utils/BufferGeometryUtils.js'","'"+import.meta.resolve('three/addons/utils/BufferGeometryUtils.js')+"'")
+    .replace('./skyfall.mjs',new URL('../public/seoul/skyfall.mjs',import.meta.url).href)
+  const {aerial}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'))
+  const scene=new Scene(),view=aerial(scene),plane=scene.getObjectByName('Skyfall · airliner')
+  assert.ok(plane.isMesh&&!plane.visible)
+  view.update({time:4,strikes:[]},9)
+  const start=plane.position.clone()
+  assert.ok(plane.visible)
+  const lens=new PerspectiveCamera(51,820/398,.12,7200)
+  lens.position.set(6,1.7,328)
+  lens.rotation.x=-.14
+  lens.updateMatrixWorld()
+  const pixel=start.clone().project(lens)
+  assert.ok(Math.abs(pixel.x)<.5&&pixel.y>0&&pixel.y<.97)
+  view.update({time:5,strikes:[]},10)
+  assert.ok(plane.position.distanceTo(start)>35)
+  const s={id:1,at:100,x:0,z:110,r:8}
+  view.update({time:94,strikes:[s]},118)
+  assert.ok(plane.position.distanceTo(start)<.001)
+  const warning=scene.getObjectByName('Skyfall · warning')
+  assert.ok(warning.visible)
+  assert.equal(warning.geometry.instanceCount,1)
+  view.update({time:103,strikes:[]},127)
+  assert.ok(plane.visible&&!warning.visible)
+  view.hide()
+  assert.ok(!plane.visible)
 })
 
 test('팀원의 부활 대기 중에는 승패를 정하지 않고 한 번 복귀한 뒤에는 남은 목숨이 없다',()=>{

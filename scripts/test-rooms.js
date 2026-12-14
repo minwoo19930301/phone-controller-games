@@ -405,7 +405,7 @@ async function main() {
     matchScreen.emit('d2c', { event: 'result', slot: n, data: { score: n } });
     assert.equal((await result).score, n);
   }
-  for (const path of ['/forehead/', '/play/forehead/', '/tugofwar/', '/play/tugofwar/']) {
+  for (const path of ['/forehead/', '/play/forehead/', '/tugofwar/', '/play/tugofwar/', '/archery/', '/play/archery/']) {
     assert.equal((await fetch(url + path)).status, 404);
   }
 

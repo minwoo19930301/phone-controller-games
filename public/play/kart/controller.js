@@ -18,6 +18,8 @@ import { SFX } from '/common/sfx/manifest.js';
 
 import { t, mountSwitcher } from '/common/i18n.js';
 import '/kart/i18n.js';
+import {garage,VIEWS} from '/kart/garage.mjs';
+import {COURSES} from '/kart/routes.mjs';
 import {ITEMS,emblem} from '/kart/items.js';
 
 const $ = (id) => document.getElementById(id);
@@ -66,6 +68,11 @@ const ps = createPhoneSettings();
 ps.attach(socket);
 ps.mount($('setBox'));
 ps.bindReady($('btnReady'));
+const setup=garage($('garage'),t,value=>{
+  try{sessionStorage.setItem('kart-setup',JSON.stringify(value))}catch{}
+  send('kart_setup',value)
+});
+try{setup.set(JSON.parse(sessionStorage.getItem('kart-setup')))}catch{}
 haptics.listen(socket, { slot: () => (me ? me.slot : null) });
 
 // ---------- 소리 ----------
@@ -529,7 +536,7 @@ function cycleCamera() {
 }
 $('btnItem').addEventListener('pointerdown', e => { e.preventDefault(); cycleCamera(); });
 const cameraIcon = '<svg viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 16h9l4-6h14l4 6h9v26H6z"/><circle cx="26" cy="28" r="9"/></svg>';
-$('itemIco').innerHTML=cameraIcon;
+$('itemIco').innerHTML=cameraIcon+'<small>'+t('시점')+'</small>';
 function useItem() {
   if (mode !== 'play' || state.sub !== 'race' || !state.itemMode || !mine()?.item || mine().fin) return;
   if (send('use_item', {})) haptics.tick({noFlash:true,silent:true});
@@ -724,7 +731,7 @@ function render() {
     }
     paintRace(p);
     $('status').textContent = state.sub === 'countdown' ? '곧 출발!' : statusText();
-    $('itemLbl').textContent = ['CHASE', 'T-CAM', 'COCKPIT'][p.view || 0] + '   ·   ' + (p.speed || 0) + ' KM/H';
+    $('itemLbl').textContent = t(VIEWS[p.view || 0]) + '   ·   ' + (p.speed || 0) + ' KM/H';
     return;
   }
   if (mode === 'play') {
@@ -734,6 +741,7 @@ function render() {
 
   }
   mode = 'wait';
+  $('garage').hidden=phase==='playing';
   tut.setLinkVisible(true);
   const bigEl = $('waitBig');
   bigEl.classList.add('hidden');
@@ -755,7 +763,8 @@ function render() {
     $('waitB').textContent = '다음 판부터 같이 해요.';
     $('btnReady').style.display = 'none';
   } else {
-    $('waitT').textContent = '대기실';
+    const course=COURSES.find(c=>c.id===state.course);
+    $('waitT').textContent=course?t(course.name)+' · '+state.laps+' LAPS':t('대기실');
     $('waitB').textContent = fallback ? '화면 가운데를 밀어서 조향해요.' : '폰을 가로로 들고 준비를 눌러요.';
   }
   paintReady();
@@ -768,6 +777,7 @@ function fmt(ms) {
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
 }
 function paintReady() {
+  setup.lock(readyPressed);
   const b = $('btnReady');
   b.classList.toggle('waiting', readyPressed);
   b.disabled = readyPressed;
@@ -783,6 +793,7 @@ socket.on('assigned', (p) => {
     return;
   }
   me = p;
+  send('kart_setup',setup.value);
   noRoomTries = 0;
   document.documentElement.style.setProperty('--c', p.color);
   tut.setColor(p.color);
@@ -805,6 +816,7 @@ socket.on('room_full', (d) => message(t('{n}명이 꽉 찼어요', { n: (d && d.
 socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 socket.on('display_status', (d) => {
+  if (me && d?.connected) send('kart_setup',setup.value);
   const b = $('banner');
   b.textContent = '큰 화면 연결이 끊겼어요';
   b.classList.toggle('hidden', Boolean(d && d.connected));
@@ -894,6 +906,7 @@ $('btnReady').addEventListener('click', () => {
   audio();
   // 영점은 출발 카운트다운 때 지금 쥔 자세로 다시 확인합니다(alignForRace). 여기서 세로로 들고 누른 자세를 영점으로 삼지 않습니다.
   if (zero == null && gotSensor && !flat && holdLive != null && sideways(holdLive)) setZero();
+  send('kart_setup',setup.value);
   if (!send('start_game', {})) {
     hint('연결 중이에요. 잠시 뒤에 눌러요');
     return;
