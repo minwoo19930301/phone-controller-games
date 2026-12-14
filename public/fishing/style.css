@@ -183,3 +183,92 @@ html:not(:lang(ko)) .setbox .pcgs-panel kbd { margin-left: 3px; flex: none; }
 html:not(:lang(ko)) .chip .st { white-space: nowrap; }
 html:not(:lang(ko)) .setbox .pcgs-panel .pcgs-lv { display: none; }
 html:not(:lang(ko)) .setbox .pcgs-panel .pcgs-seg { min-width: 0; }
+
+/* The field guide shares the game's canvas, including its lighting and animation. */
+#guideOpen, #fishGuide button { cursor:pointer; color:inherit; font:inherit; border:0; background:none; padding:0; }
+#guideOpen svg, #fishGuide svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-linejoin:round; stroke-linecap:round; stroke-width:1.8; }
+#guideOpen { display:flex; width:100%; align-items:center; gap:12px; padding:11px 17px; background:var(--glass-2); border:1px solid var(--line); border-radius:16px; font-weight:850; font-size:17px; }
+#guideOpen svg:first-child { width:32px; color:var(--accent); }
+#guideOpen b { margin-left:auto; font:400 18px var(--display); color:var(--accent); letter-spacing:.03em; }
+#guideOpen svg:last-child { width:17px; }
+#guideOpen:hover { background:#11343b; }
+#guideOpen:disabled { opacity:.52; cursor:default; }
+.rarity { display:inline-block; font-size:13px; font-weight:850; color:#c2d7de; }
+.rarity::before { content:""; display:inline-block; width:.5em; height:.5em; margin-right:.55em; background:currentColor; transform:rotate(45deg); vertical-align:.1em; }
+.rarity[data-tier="1"] { color:#71efda; }
+.rarity[data-tier="2"] { color:#e0b3ff; }
+.rarity[data-tier="3"] { color:#ffd06b; }
+.catch { max-width:98vw; }
+.catch-fish { height:auto; min-height:182px; }
+.catch-info { min-width:255px; }
+.catch-name { line-height:1.1; }
+.catch-en { font-size:12px; letter-spacing:.12em; }
+.catch-top { flex-wrap:wrap; gap:11px; }
+.browsing > :not(#cv,#fishGuide,#replaced) { visibility:hidden!important; }
+#fishGuide { position:fixed; margin:0; padding:0; width:100vw; height:100dvh; max-width:none; max-height:none; inset:0; border:0; color:#f1fbff; background:transparent; overflow:hidden; --pad:clamp(20px,3.4vw,66px); }
+#fishGuide::backdrop { background:none; }
+#fishGuide[open] { display:grid; grid-template-columns:clamp(244px,23vw,380px) 1fr; }
+#fishGuide :focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
+.guide-index { display:flex; flex-direction:column; background:#061a22; border-right:1px solid #adc9c622; overflow:hidden; }
+.guide-index header { display:grid; grid-template-columns:1fr auto; align-items:center; padding:clamp(16px,2.8vh,34px) 8% 14px; gap:14px; }
+.guide-index h2 { margin:0; font-size:clamp(20px,1.65vw,29px); letter-spacing:-.045em; }
+#guideTotal { font:400 clamp(17px,1.45vw,26px) var(--display); color:var(--accent); }
+.guide-index header div { grid-column:1/-1; background:#36525c; height:3px; }
+#progressBar { display:block; height:100%; background:var(--accent); }
+#speciesList { overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#2c545f transparent; }
+#speciesList button { width:100%; display:flex; align-items:center; gap:4%; padding:4% 6%; min-height:68px; text-align:left; border-left:4px solid transparent; font-size:clamp(14px,1.15vw,20px); font-weight:750; color:#c5d5db; line-height:1.13; }
+#speciesList img { width:36%; height:auto; flex-shrink:0; filter:drop-shadow(0 5px 7px #0006); }
+#speciesList small { margin-left:auto; color:var(--accent); font-size:.73em; white-space:nowrap; }
+#speciesList button:hover { background:#0c2c36; }
+#speciesList [aria-current=true] { background:linear-gradient(90deg,#214951,#113540); color:white; border-left-color:var(--accent); }
+#tank { position:relative; touch-action:none; cursor:grab; user-select:none; min-width:0; }
+#tank:active { cursor:grabbing; }
+#tank button { position:absolute; display:flex; align-items:center; justify-content:center; width:46px; height:46px; border-radius:50%; border:1px solid #dcf8ff44; background:#061c283d; }
+#tank button:hover { background:#627d8580; }
+#tank #guideBack { top:4vh; right:var(--pad); width:auto; padding:0 16px; border-radius:99px; gap:6px; font-size:15px; font-weight:750; }
+#guidePrev, #guideNext { top:50%; transform:translateY(-50%); }
+#guidePrev { left:2.6%; }
+#guideNext { right:2.6%; }
+.specimen { position:absolute; left:var(--pad); top:5vh; pointer-events:none; max-width:75%; }
+.specimen > div { display:flex; align-items:center; gap:18px; }
+#specimenNo { font:400 clamp(15px,1.3vw,23px) var(--display); color:#b1d9e4; letter-spacing:.05em; }
+#specimenRarity { font-size:clamp(14px,1.1vw,20px); }
+.specimen h2 { margin:.13em 0; font-size:clamp(28px,min(4.6vw,6.8vh),88px); letter-spacing:-.048em; font-weight:900; line-height:1.12; }
+.specimen p { font-size:clamp(11px,1vw,16px); font-weight:700; letter-spacing:.18em; color:#b1d9e4; margin:0; }
+#tank footer { position:absolute; left:var(--pad); right:var(--pad); bottom:5vh; pointer-events:none; }
+#tank footer p { margin:0 0 3.6vh; color:#b8d9dd; display:flex; align-items:center; justify-content:center; gap:9px; font-weight:650; font-size:clamp(13px,1vw,18px); }
+#tank footer svg { width:29px; }
+#tank dl { margin:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-top:1px solid #abd9e04a; padding-top:3.2vh; gap:12px; }
+#tank dl div { padding-left:10%; border-left:1px solid #abd9e036; }
+#tank dl div:first-child { padding:0; border:0; }
+#tank dt { color:#9abcc4; font-size:clamp(12px,1vw,17px); font-weight:700; }
+#tank dd { font-size:clamp(15px,1.62vw,30px); font-weight:800; margin:.35em 0 0; letter-spacing:-.03em; }
+#specimenBest { color:var(--accent); }
+@media(max-width:920px), (max-height:550px) {
+  #fishGuide[open] { grid-template-columns:200px 1fr; --pad:18px; }
+  #tank button { width:34px; height:34px; }
+  #tank #guideBack { padding:0 9px; font-size:13px; }
+  #speciesList button { min-height:52px; padding:6px; font-size:13px; }
+  .specimen { top:3.5vh; }
+  #tank footer { bottom:3vh; }
+  #tank footer p { margin-bottom:1.5vh; }
+  #tank dl { padding-top:1.8vh; }
+}
+@media(max-aspect-ratio:1/1) {
+  #fishGuide[open] { grid-template-columns:100%; grid-template-rows:1fr 148px; --pad:18px; }
+  #tank { grid-row:1; }
+  .guide-index { grid-row:2; }
+  .guide-index header { padding:8px 18px; gap:5px; }
+  .guide-index h2 { font-size:16px; }
+  #speciesList { display:flex; }
+  #speciesList button { width:115px; min-width:115px; padding:3px; flex-direction:column; justify-content:center; font-size:12px; gap:1px; border-left:0; }
+  #speciesList img { width:71px; }
+  #speciesList small { margin:0; }
+  #tank dl { grid-template-columns:1fr 1fr; gap:10px; }
+  #tank dl div { padding:0; border:0; }
+  #tank footer p { display:none; }
+  #tank #guideBack span { display:none; }
+  #tank #guideBack { width:36px; }
+  #tank #guidePrev { left:1%; }
+  #tank #guideNext { right:1%; }
+}

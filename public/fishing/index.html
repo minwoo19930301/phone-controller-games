@@ -26,6 +26,11 @@
     <div class="rec hidden" id="rec"></div>
   </aside>
   <div class="setbox" id="setBox"></div>
+  <button id="guideOpen" type="button" aria-haspopup="dialog">
+    <svg viewBox="0 0 32 24" aria-hidden="true"><path d="M2 5l8 5q10-11 20 2-10 13-20 2l-8 5 2-7zM21 6q-5 6 0 12"/><circle cx="24" cy="11" r=".6"/></svg>
+    <span>어류 도감</span><b id="guideCount"></b>
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6"/></svg>
+  </button>
   <div class="tutbox" id="tutBox"></div>
 </div>
 
@@ -47,7 +52,7 @@
 <div id="catch" class="catch">
   <div class="catch-fish" id="catchFish"></div>
   <div class="catch-info">
-    <div class="catch-top"><span class="catch-who" id="catchWho">1P</span><span class="catch-badge hidden" id="catchBadge">오늘의 최대어</span></div>
+    <div class="catch-top"><span class="catch-who" id="catchWho">1P</span><span class="rarity" id="catchRarity"></span><span class="catch-badge hidden" id="catchBadge">오늘의 최대어</span></div>
     <div class="catch-name" id="catchName">큰입배스</div>
     <div class="catch-en" id="catchEn">LARGEMOUTH BASS</div>
     <div class="catch-row"><b id="catchKg">0.0<small>kg</small></b><span id="catchLen">0cm</span></div>
@@ -58,6 +63,31 @@
 <div id="hint" class="hint"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.6"/><path d="M10 18.5h4"/><path d="M9 8h2v2H9zM13 8h2v2h-2zM9 12h2v2H9z"/></svg>폰으로 QR을 찍으면 바로 낚시해요</div>
 <div id="langBox" class="langbox"></div>
 <div id="sound" class="sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9.5a4 4 0 0 1 0 5"/><path d="M18.5 7a7.5 7.5 0 0 1 0 10"/></svg>화면을 한 번 눌러 소리 켜기</div>
+
+<dialog id="fishGuide" aria-labelledby="guideTitle">
+  <section class="guide-index">
+    <header><h2 id="guideTitle">어류 도감</h2><span id="guideTotal"></span><div><i id="progressBar"></i></div></header>
+    <div id="speciesList"></div>
+  </section>
+  <section id="tank">
+    <div class="specimen" aria-live="polite">
+      <div><span id="specimenNo"></span><span id="specimenRarity" class="rarity"></span></div>
+      <h2 id="specimenName"></h2><p id="specimenLatin"></p>
+    </div>
+    <button type="button" id="guideBack" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg><span>닫기</span></button>
+    <button type="button" id="guidePrev" aria-label="이전 어종"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+    <button type="button" id="guideNext" aria-label="다음 어종"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+    <footer>
+      <p><svg viewBox="0 0 32 20" aria-hidden="true"><path d="M11 5C-3 7 0 15 16 15s19-8 5-10M11 10l5 5-5 4"/></svg><span>드래그해서 돌려보기</span></p>
+      <dl>
+        <div><dt>활동 구역</dt><dd id="specimenWater"></dd></div>
+        <div><dt>몸길이</dt><dd id="specimenSize"></dd></div>
+        <div><dt>무게</dt><dd id="specimenRange"></dd></div>
+        <div><dt>이 기기 최대 기록</dt><dd id="specimenBest"></dd></div>
+      </dl>
+    </footer>
+  </section>
+</dialog>
 
 <section id="replaced" class="screen hidden">
   <div class="over"><h1>다른 화면에서 열었어요</h1><p>이 방은 마지막으로 연 화면에서 이어져요.</p></div>

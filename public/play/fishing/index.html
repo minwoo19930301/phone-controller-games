@@ -146,11 +146,26 @@
     box-shadow: 0 20px 60px rgba(0,0,0,.5); transform: translateY(20px) scale(.94); opacity: 0; pointer-events: none; transition: opacity .25s, transform .35s cubic-bezier(.2,1.4,.4,1); }
   .card.on { opacity: 1; transform: none; }
   .card .k { font-size: 13px; font-weight: 800; letter-spacing: .14em; color: var(--accent); }
-  .card .n { font-size: 30px; font-weight: 900; margin-top: 6px; }
+  .card [data-rarity] { display: inline-block; margin-right: 8px; padding: 3px 8px; border-radius: 6px; background: #bdd8cb;
+    font-size: 12px; font-weight: 900; color: #131928; letter-spacing: .02em; }
+  .card [data-rarity="1"] { background: #67dbff; }
+  .card [data-rarity="2"] { background: #d7afff; }
+  .card [data-rarity="3"] { background: #ffc956; }
+  .card .n { font-size: clamp(22px, 7vw, 30px); font-weight: 900; margin-top: 6px; }
   .card .w { font-family: Anton, Impact, sans-serif; font-size: 76px; line-height: 1.05;
     background: linear-gradient(180deg, #fff6d6 0%, #ffd23a 55%, #ff9d1a 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .card .w small { font-size: .4em; }
   .card .s { color: var(--dim); font-size: 15px; margin-top: 6px; white-space: pre-line; }
+  #cardFish { width:min(54vw,24vh,200px); height:auto; margin:10px auto 0; object-fit:contain; filter:drop-shadow(0 5px 9px #0006); }
+  #cardFish:not([hidden]) { display:block; }
+  .card:has(#cardFish:not([hidden])) { top:16%; background:radial-gradient(ellipse at top,#184753,#0c1c26 80%); }
+  @media(max-height:530px) {
+    .card:has(#cardFish:not([hidden])) { top:8%; margin:auto; max-width:610px; padding:12px 18px; }
+    #cardFish:not([hidden]) { float:left; width:min(35vw,46vh,200px); margin:8px 12px 0 0; }
+    .card .w { font-size:clamp(37px,13vh,60px); }
+    .card .n { font-size:21px; }
+    .card .s { font-size:13px; }
+  }
   .card.bad { border-color: var(--bad); }
   .card.bad .n { color: #ffb0b0; }
   .card.bad .w { display: none; }
@@ -253,7 +268,7 @@
     </div>
   </section>
 </main>
-<div class="card" id="card"><div class="k" id="cardK">CATCH</div><div class="n" id="cardN"></div><div class="w" id="cardW"></div><div class="s" id="cardS"></div></div>
+<div class="card" id="card"><div class="k" id="cardK">CATCH</div><img alt="" id="cardFish" width="200" height="100" hidden><div class="n" id="cardN"></div><div class="w" id="cardW"></div><div class="s" id="cardS"></div></div>
 <!-- 설정 시트: 난이도(큰 화면 모두에게 적용)·튜토리얼 다시 하기 -->
 <div class="sheet hidden" id="sheet" role="dialog" aria-label="설정">
   <div class="sheet-card">

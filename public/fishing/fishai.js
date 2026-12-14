@@ -9,8 +9,22 @@ import {
 
 export const POP = 12; // 늘 살아 있는 물고기 수(쉽게 바꿀 수 있게 한곳에)
 export const SPOOK_R = 1.5; // 찌가 떨어진 자리에서 이 안의 물고기는 놀라 달아납니다
-export const NOTICE_R = { blg: 4, smb: 5.5, lmb: 6, crp: 5, brm: 5.5, lch: 3.5 }; // 찌를 알아채는 거리(배스는 ±1m 개체 차)
-const CURIOUS = { blg: 0.72, smb: 0.6, lmb: 0.55, crp: 0.5, brm: 0.5, lch: 0.7 }; // 알아챘을 때 다가올 확률(큰 놈은 더 낮음)
+// 수심, 미끼를 알아채는 거리, 호기심, 순항 속도, 꼬리 박자, 꼬리 폭을 함께 정합니다.
+// 얕은 물고기도 멀리 던진 찌를 따라올 수 있도록 활동 구역은 평소에만 적용합니다.
+const HABITAT = {
+  shoal:    { depth: 0.28, sight: 4.0, curious: 0.72, pace: 1.2, beat: 1.23, swing: 0.88 },
+  shallows: { depth: 0.35, sight: 4.4, curious: 0.7,  pace: 0.9, beat: 1.09, swing: 0.85 },
+  mud:      { depth: 0.48, sight: 4.1, curious: 0.7,  pace: 0.8, beat: 0.91, swing: 1.36 },
+  bottom:   { depth: 0.6,  sight: 5.2, curious: 0.54, pace: 0.78, beat: 0.82, swing: 1.13 },
+  cover:    { depth: 0.46, sight: 6.0, curious: 0.55, pace: 1,   beat: 1,    swing: 1.06 },
+  reef:     { depth: 0.55, sight: 5.5, curious: 0.54, pace: 0.82, beat: 0.9,  swing: 0.92 },
+  current:  { depth: 0.46, sight: 5.5, curious: 0.6,  pace: 1.3, beat: 1.19, swing: 1.08 },
+  surface:  { depth: 0.25, sight: 5.3, curious: 0.61, pace: 0.8, beat: 0.8,  swing: 1.12 },
+  open:     { depth: 0.62, sight: 7.2, curious: 0.66, pace: 1.5, beat: 1.25, swing: 0.76 }
+};
+const speciesList = Object.values(SPECIES);
+export const NOTICE_R = Object.fromEntries(speciesList.map((sp) => [sp.id, HABITAT[sp.habitat].sight]));
+const farCover = COVER.filter((c) => c.z > 14);
 
 const TAU = Math.PI * 2;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -48,13 +62,15 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
     const info = fishInfo(species, weight);
     const big = bigness(species, weight);
     const len = info.length;
+    const habitat = SPECIES[species].habitat;
+    const style = HABITAT[habitat];
     const f = {
       id: nextId++,
-      sp: species, w: weight, len, info, big, power: info.power,
+      sp: species, w: weight, len, info, big, power: info.power, habitat, style,
       x: 0, y: -1, z: 10, yaw: 0, pitch: 0, roll: 0, speed: 0, tgtSpeed: 0, yawRate: 0, vy: 0,
       // 좋아하는 깊이(수면 아래 m): 0.3~1.6, 큰 놈일수록 깊게
-      depth: clamp(0.3 + 1.3 * (species === 'blg' ? R(0.0, 0.35) : 0.12 + 0.55 * big + R(0, 0.3)), 0.3, 1.6),
-      noticeR: species === 'blg' ? NOTICE_R.blg : NOTICE_R[species] + R(-0.8, 1.0) - big * 0.6,
+      depth: clamp(style.depth + R(0, 0.32) + (habitat === 'surface' ? 0 : 0.72 * big), 0.3, 1.6),
+      noticeR: NOTICE_R[species] + R(-0.55, 0.75) - big * 0.6,
       mode: 'roam', act: 'cruise', actEnd: 0, tx: 0, tz: 0,
       school: null, leader: false,
       lure: null, noticeAt: 0, noticeBoost: 0, nextScan: t + R(1, 3), nextEval: 0, ignoreUntil: 0, ignoreLure: {},
@@ -68,7 +84,10 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
 
   function prefDepth(f, x, z) {
     const bed = bedDepth(x, z);
-    return clamp(f.depth, 0.25, Math.max(0.25, bed - f.len * 0.16 - 0.1));
+    // 메기와 장어는 바닥 굴곡을 따라가다가 미끼에 다가갈 때 떠오릅니다.
+    const bottom = f.habitat === 'mud' || f.habitat === 'bottom';
+    const preferred = bottom ? Math.max(f.depth, bed - 0.3 - f.len * 0.25) : f.depth;
+    return clamp(preferred, 0.25, Math.max(0.25, bed - f.len * 0.16 - 0.1));
   }
 
   // 화면에 보이는 부채꼴 안(선착장 눈에서 좌우 ±0.8 배)
@@ -89,9 +108,15 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
         const d = R(radius * 0.4, radius);
         x = near.x + Math.sin(a) * d;
         z = near.z + Math.cos(a) * d;
+      } else if (f.habitat === 'open') {
+        x = R(-9, 9);
+        z = R(16, 29);
+      } else if ((f.habitat === 'cover' || f.habitat === 'reef') && rand() < 0.72) {
+        const c = pick(f.big > 0.3 || f.habitat === 'reef' ? farCover : COVER);
+        x = c.x + R(-c.r, c.r);
+        z = c.z + R(-c.r, c.r);
       } else if (f.big > 0.3) {
-        // 큰 놈은 멀리 던져야 닿는 곳(16m 넘어)에 삽니다. 먼 쪽 덤불이 있으면 그 둘레도 좋아합니다.
-        const farCover = COVER.filter((c) => c.z > 14);
+        // 대물은 먼 물과 수초·바위 주변에 머뭅니다.
         if (farCover.length && rand() < 0.4) {
           const c = pick(farCover);
           const a = R(0, TAU);
@@ -101,7 +126,7 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
           x = R(AREA.x0 + 1, AREA.x1 - 1);
           z = R(16, AREA.z1 - 1.5);
         }
-      } else if (f.sp === 'blg' || f.sp === 'lch') {
+      } else if (f.habitat === 'shoal' || f.habitat === 'mud' || f.habitat === 'shallows') {
         x = R(AREA.x0 + 1, AREA.x1 - 1);
         z = AREA.z0 + 0.8 + 10 * Math.pow(rand(), 1.2);
       } else {
@@ -125,19 +150,24 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
     for (const f of fish) if (f.w >= BIG_KG && f.mode !== 'leave' && f.mode !== 'release' && f.mode !== 'landed') n += 1;
     return n;
   }
+  // 목표 개체수보다 어종이 많아도 모든 종이 뽑히도록 가중 추첨합니다.
+  // 이미 있는 종은 확률을 낮추고 전설은 한 호수에 한 마리씩 등장합니다.
   function chooseSpecies() {
-    const cnt = Object.fromEntries(Object.keys(MIX).map((k) => [k, 0]));
-    for (const f of fish) if (f.mode !== 'leave' && f.mode !== 'release' && f.mode !== 'landed') cnt[f.sp] += 1;
-    let best = 'lmb';
-    let bestD = -1e9;
-    for (const sp of Object.keys(MIX)) {
-      const d = MIX[sp] * target - cnt[sp] + rand() * 0.6;
-      if (d > bestD) {
-        bestD = d;
-        best = sp;
-      }
+    const counts = {};
+    let legendary = false;
+    for (const f of fish) {
+      if (f.mode === 'leave' || f.mode === 'release' || f.mode === 'landed') continue;
+      counts[f.sp] = (counts[f.sp] || 0) + 1;
+      if (f.info.rarity === 3) legendary = true;
     }
-    return best;
+    const weights = speciesList.map(({ id, rarity }) =>
+      legendary && rarity === 3 ? 0 : MIX[id] * Math.pow(0.12, counts[id] || 0));
+    let roll = rand() * weights.reduce((sum, w) => sum + w, 0);
+    for (let i = 0; i < weights.length; i++) {
+      roll -= weights[i];
+      if (roll < 0) return speciesList[i].id;
+    }
+    return 'lmb';
   }
 
   // 화면 밖(양옆, 또는 먼 깊은 물)에서 들어올 자리
@@ -158,7 +188,9 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
       }
       if (lakeQ(x, z) < 0.88 && bedDepth(x, z) > -y + 0.3 && !inView(x, y, z, 1.2)) return { x, y, z };
     }
-    return { x: 17, y: -0.8, z: 6 };
+    // 넓은 화면에서 모든 후보가 보이면 오른쪽 만의 물속에서 출발합니다.
+    // 이동 가능 경계(lakeQ < 0.9) 밖에서 태어나면 다시 들어올 수 없습니다.
+    return { x: -15.5, y: -1, z: 9 };
   }
 
   function place(f, initial, at) {
@@ -186,22 +218,28 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
 
   function spawn(initial, species, weight, at) {
     const sp = species || chooseSpecies();
-    if (sp === 'blg' && weight == null) {
-      // 블루길은 3~5마리가 함께 다닙니다.
-      const room = target + 2 - aliveCount();
-      const n = clamp(3 + Math.floor(rand() * 3), 1, Math.max(1, room));
+    if (!Object.hasOwn(SPECIES, sp)) return null;
+    const entry = SPECIES[sp];
+    if (entry.habitat === 'shoal' && weight == null) {
+      // 은어와 블루길은 목표 마릿수를 넘기지 않도록 작은 무리로 헤엄칩니다.
+      const room = Math.max(1, target - aliveCount());
+      const n = Math.min(2 + Math.floor(rand() * 2), room);
       const sid = nextSchool++;
-      const lead = make('blg', rollWeight('blg', rand));
+      const lead = make(sp, rollWeight(sp, rand));
       place(lead, initial, at);
       lead.school = sid;
       lead.leader = true;
       fish.push(lead);
       for (let i = 1; i < n; i++) {
-        const g = make('blg', rollWeight('blg', rand));
+        const g = make(sp, rollWeight(sp, rand));
         g.school = sid;
         g.x = lead.x + R(-0.7, 0.7);
         g.z = lead.z + R(-0.7, 0.7);
-        g.y = lead.y + R(-0.15, 0.15);
+        if (lakeQ(g.x, g.z) >= 0.88 || bedDepth(g.x, g.z) < 0.7) {
+          g.x = lead.x * 0.96;
+          g.z = lead.z + (24 - lead.z) * 0.04;
+        }
+        g.y = Math.max(lead.y + R(-0.15, 0.15), -bedDepth(g.x, g.z) + 0.16);
         g.yaw = lead.yaw + R(-0.3, 0.3);
         g.mode = lead.mode;
         g.tx = lead.tx;
@@ -211,10 +249,10 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
       }
       return lead;
     }
-    let w = weight != null ? weight : rollWeight(sp, rand, bigCount() < 3);
-    if (weight == null && sp !== 'lch' && w < BIG_KG && bigCount() < 3 && rand() < 0.33) {
-      const S = SPECIES[sp];
-      w = Math.round(Math.max(BIG_KG, S.max * (0.62 + 0.38 * rand())) * 100) / 100;
+    const allowBig = bigCount() < 3;
+    let w = weight != null ? weight : rollWeight(sp, rand, allowBig);
+    if (weight == null && entry.max >= BIG_KG && w < BIG_KG && allowBig && rand() < 0.2) {
+      w = Math.round(Math.max(BIG_KG, entry.max * (0.62 + 0.38 * rand())) * 100) / 100;
     }
     const f = make(sp, w);
     place(f, initial, at);
@@ -401,7 +439,7 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
     upkeep();
     if (t >= nextRise) {
       nextRise = t + R(5, 11);
-      const cands = fish.filter((f) => f.mode === 'roam' && f.act !== 'rise' && (f.sp === 'blg' || f.len < 0.38) && inView(f.x, 0, f.z, 0) && f.z > 9);
+      const cands = fish.filter((f) => f.mode === 'roam' && f.act !== 'rise' && (f.habitat === 'surface' || f.habitat === 'shoal' || f.habitat === 'current') && inView(f.x, 0, f.z, 0) && f.z > 9);
       if (cands.length) {
         const f = pick(cands);
         f.act = 'rise';
@@ -483,7 +521,7 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
       f.noticeAt = 0;
       const b = bestLure(f);
       if (b) {
-        const p = CURIOUS[f.sp] * (1 - 0.5 * f.big) * (1 + f.noticeBoost) + A.curious;
+        const p = f.style.curious * (1 - 0.5 * f.big) * (1 + f.noticeBoost) + A.curious;
         if (rand() < p) {
           startApproach(f, b.l);
           return;
@@ -515,12 +553,14 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
     f.tx = l.x;
     f.tz = l.z;
     // 안내받는 물고기(튜토리얼)는 조금 서둘러 옵니다.
-    const hurry = f.guided ? 1.8 : 1;
+    // 수초에 숨어 있던 물고기는 들어오는 미끼에 짧게 돌진합니다.
+    const strike = f.habitat === 'cover' && (l.moving || t - (l.twitchAt ?? -99) < 2.5);
+    const hurry = f.guided ? 1.8 : strike ? 1.65 : Math.max(1, f.style.pace);
     f.tgtSpeed = d > 2 ? (f.len * 1.5 + 0.18) * hurry : clamp(f.len * 0.3 + (d - 0.4) * 0.35, 0.05, f.len * 1.5);
     if (d < f.len * 0.5 + 0.38) {
       f.mode = 'inspect';
       f.orbitA = Math.atan2(f.x - l.x, f.z - l.z);
-      f.inspEnd = t + R(0.8, 1.8) * (1 + 1.4 * f.big) * A.commit;
+      f.inspEnd = t + R(0.8, 1.8) * (1 + 1.4 * f.big) * A.commit / f.style.pace;
       f.nibsDone = 0;
       f.nibLeft = f.guided ? Math.max(2, A.nibMin) : Math.max(A.nibMin, Math.floor(R(0, 3.99)));
       f.nextNib = t + R(0.35, 0.8);
@@ -561,9 +601,10 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
   }
 
   function roam(f) {
-    // 무리(블루길)의 졸개는 대장을 따라갑니다.
+    // 무리의 선두가 잡히거나 떠나면 남은 한 마리가 앞장섭니다.
     if (f.school && !f.leader) {
-      const lead = fish.find((g) => g.school === f.school && g.leader && g.mode !== 'leave');
+      const lead = fish.find((g) => g.school === f.school && g.leader &&
+        g.mode !== 'leave' && g.mode !== 'release' && g.mode !== 'hooked' && g.mode !== 'landed');
       if (lead) {
         f.act = 'follow';
         f.tx = lead.x - Math.sin(lead.yaw) * 0.6;
@@ -586,7 +627,8 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
     if (t >= f.actEnd || (arrived && f.act !== 'hover')) {
       const nearCover = coverAt(f.x, f.z);
       const r = rand();
-      const pHover = f.sp === 'blg' && f.school ? 0.12 : 0.2 + 0.25 * nearCover + 0.15 * f.big;
+      const pHover = f.habitat === 'open' ? 0.03 : f.school ? 0.12 :
+        0.2 + (f.habitat === 'cover' ? 0.4 : 0.25) * nearCover + 0.15 * f.big;
       if (r < pHover) {
         f.act = 'hover';
         f.actEnd = t + R(2.5, 7) * (1 + f.big);
@@ -606,14 +648,14 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
         const s = pickSpot(f, f, 4.5);
         f.tx = s.x;
         f.tz = s.z;
-        f.tgtSpeed = f.len * R(0.3, 0.5);
+        f.tgtSpeed = f.len * R(0.3, 0.5) * f.style.pace;
       } else {
         f.act = 'cruise';
         f.actEnd = t + R(4, 9);
         const s = pickSpot(f);
         f.tx = s.x;
         f.tz = s.z;
-        f.tgtSpeed = f.len * R(0.55, 0.95);
+        f.tgtSpeed = f.len * R(0.55, 0.95) * f.style.pace;
       }
     } else if (f.act === 'dart' && t > f.actEnd - 0.1) f.tgtSpeed = f.len * 0.5;
   }
@@ -734,8 +776,8 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
     f.roll += (clamp(-f.yawRate * 0.12, -0.3, 0.3) - f.roll) * Math.min(1, dt * 3);
     // 꼬리: 빠를수록 빨리, 크게. 돌 때는 몸이 휩니다.
     const bl = f.speed / f.len;
-    f.tailFreq = 3 + 8 * Math.min(bl, 3.5);
-    f.tailAmp = 0.012 + 0.03 * Math.min(1, bl / 2.5);
+    f.tailFreq = (3 + 8 * Math.min(bl, 3.5)) * f.style.beat;
+    f.tailAmp = (0.012 + 0.03 * Math.min(1, bl / 2.5)) * f.style.swing;
     f.curl = clamp(-f.yawRate * 0.08, -0.22, 0.22);
     f.phase += dt * f.tailFreq;
   }
@@ -777,8 +819,8 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
     f.pitch = pitch;
     f.roll = roll;
     f.thrash = thrash;
-    f.tailFreq = 10 + 14 * thrash;
-    f.tailAmp = 0.03 + 0.05 * thrash;
+    f.tailFreq = (10 + 14 * thrash) * f.style.beat;
+    f.tailAmp = (0.03 + 0.05 * thrash) * f.style.swing;
   }
   function land(f) {
     f.mode = 'landed';
@@ -856,7 +898,8 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
         const x = l.x + Math.sin(a) * 3.2;
         const z = l.z + Math.cos(a) * 3.2;
         if (lakeQ(x, z) > 0.84 || bedDepth(x, z) < 1.1 || z < AREA.z0 + 0.6) continue;
-        best = spawn(true, rand() < 0.5 ? 'blg' : 'lmb', rand() < 0.5 ? 0.22 : 0.7, { x, z });
+        const small = rand() < 0.5;
+        best = spawn(true, small ? 'blg' : 'lmb', small ? 0.22 : 0.7, { x, z });
         if (best) best.y = -Math.min(1.2, bedDepth(x, z) - 0.2);
       }
       if (!best) return null;
@@ -915,6 +958,20 @@ export function createPond({ rand = Math.random, inView = defaultInView, count =
   {
     let guard = 0;
     while (aliveCount() < target && guard++ < 60) spawn(true);
+    // 첫 장면에는 얕은 곳을 좋아하는 두 마리가 선착장 앞을 가로지릅니다.
+    // 기존 개체만 옮겨 대물의 거리와 무리의 간격, 전체 마릿수를 유지합니다.
+    const near = fish.filter(f => !f.school && f.big < .3 &&
+      ['surface','shallows','current','cover'].includes(f.habitat));
+    near.sort((a,b) => b.len - a.len);
+    for (const [i,f] of near.slice(0,2).entries()) {
+      const dir = i ? -1 : 1;
+      const x = -dir * (1.4 + i), z = 3.65 + i * 1.8;
+      if (!validSpot(f,x,z)) continue;
+      f.x=x; f.z=z; f.y=-prefDepth(f,x,z);
+      f.tx=-x; f.tz=z+.35; f.yaw=Math.atan2(-2*x,.35);
+      f.act='wander'; f.actEnd=t+7;
+      f.tgtSpeed=f.len*f.style.pace;
+    }
   }
 
   return {

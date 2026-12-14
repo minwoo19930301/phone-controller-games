@@ -1,11 +1,12 @@
 // 배스 낚시 큰 화면(1인칭 · 늘 열린 호수). 폰 1~10대가 같은 물에서 동시에, 동작으로 낚시합니다.
 // 대기실·시간 제한 없이 QR 을 찍으면 바로 자리가 생기고, 나가면 15초 뒤 자리가 비워집니다.
 // 서버는 방과 이벤트만 중계하고 판정은 모두 여기서 합니다.
+import { createGuide, rarityLabel } from './guide.js';
 import { createScene } from './scene.js';
 import { sfx, audio, setAmbience, watchAudio } from './sfx.js';
 import { createPond, POP } from './fishai.js';
 import {
-  LINE_PER_TURN, AIM_MAX, ASSIST, CAST_MIN, CAST_MAX, RETRIEVE_DONE, BAIT_DEPTH, AREA, EYE, NEAR_POWER, TUTORIAL_ASSIST,
+  SPECIES, formatKg, LINE_PER_TURN, AIM_MAX, ASSIST, CAST_MIN, CAST_MAX, RETRIEVE_DONE, BAIT_DEPTH, AREA, EYE, NEAR_POWER, TUTORIAL_ASSIST,
   castTarget, aimFor, newFight, stepFight, jumpThrow, botReel, lakeQ, bedDepth, laneFracs, assistFor, farReel
 } from './logic.js';
 import { JUNK, pickJunk, makeJunk } from './junk.js';
@@ -62,6 +63,7 @@ const settings = createSettings({
 });
 let A = assistFor(settings.difficulty());
 const view = createScene($('cv'));
+const guide = createGuide(view);
 const pond = createPond({ count: FISH_N, now: performance.now() / 1000, inView: (x, y, z, r) => view.inView(x, y, z, r), assist: A });
 
 // 화면 크기에 맞춰 HUD 를 키우고 줄입니다(1600×900 기준).
@@ -198,6 +200,7 @@ function syncRoster() {
       a = null;
     }
     if (!a) {
+      guide.close();
       a = newAngler({ ...p, bot: false });
       game.players.set(slot, a);
       toast(a, T('반가워요! 휙 던져요'), 'join', 2600);
@@ -370,6 +373,7 @@ function onCast(slot, d) {
     sfx.reelIn();
   }
   a.rod.followAt = now + a.cast.pre;
+  guide.close();
   setState(a, 'cast');
   setTimeout(() => sfx.whoosh(power), a.cast.pre);
 }
@@ -576,8 +580,8 @@ function hookFish(a, speed, lateMs) {
   sfx.hook();
   sendTo(a, 'cue', { kind: 'hooked', quality: +hookQ.toFixed(2), late: Math.round(lateMs) });
   toast(a, T('걸렸다!'), 'hit', 1300);
-  // 배스는 걸리자마자 자주 뜁니다.
-  if (fish.sp !== 'blg' && Math.random() < 0.4) startJump(a);
+  // 어종별 점프 성향은 첫 챔질에도 적용합니다.
+  if (Math.random() < SPECIES[fish.sp].jump * .8) startJump(a);
 }
 
 function missBite(a, why) {
@@ -654,11 +658,12 @@ function landFish(a) {
   view.splash(fish.x, fish.z, 22, 0.8);
   sfx.catchFish(info.weight, record && info.weight >= 1);
   sendTo(a, 'result', {
-    text: `${info.name} ${info.weight.toFixed(1)}kg!`, fish: info.name, weight: info.weight, species: info.species, length: info.length, kind: 'catch',
+    text: `${info.name} ${formatKg(info.weight)}kg!`, fish: info.name, weight: info.weight, species: info.species, length: info.length, kind: 'catch',
     best: pb, record, total: +a.total.toFixed(2), count: a.count
   });
+  if (!a.bot) guide.record(info);
   game.cards.push({ slot: a.slot, name: a.name, color: a.color, info, record });
-  toast(a, T('{w}kg {fish}', { w: info.weight.toFixed(1), fish: info.name }), 'got', 2400);
+  toast(a, T('{w}kg {fish}', { w: formatKg(info.weight), fish: T(info.name) }), 'got', 2400);
   renderBoard();
 }
 
@@ -1289,7 +1294,7 @@ function renderData(a, now, dt) {
     lu.mouth[0] = mouthV.x;
     lu.mouth[1] = mouthV.y;
     lu.mouth[2] = mouthV.z;
-    d.bend = a.landed && !a.landed.dropped ? 0.3 + a.fish.w * 0.08 : 0.05;
+    d.bend = a.landed && !a.landed.dropped ? Math.min(1, 0.3 + a.fish.w * 0.08) : 0.05;
     d.slack = 0;
   } else lu.mode = 'tip';
   return d;
@@ -1407,13 +1412,13 @@ function renderBoard() {
     const r = document.createElement('div');
     r.className = `row${!a.bot && !a.connected ? ' away' : ''}`;
     r.style.setProperty('--c', a.color);
-    const best = a.best ? `${a.best.weight.toFixed(1)}<small>kg</small>` : '-';
+    const best = a.best ? `${formatKg(a.best.weight)}<small>kg</small>` : '-';
     r.innerHTML = `<span class="badge">${a.name}</span><span class="n"><b>${a.count}</b><small>마리</small></span>` +
-      `<span class="kg"><b>${a.total.toFixed(1)}</b><small>kg</small></span><span class="bst"><b>${best}</b><small>최대</small></span>`;
+      `<span class="kg"><b>${formatKg(a.total)}</b><small>kg</small></span><span class="bst"><b>${best}</b><small>최대</small></span>`;
     rows.appendChild(r);
   }
   const rec = game.record;
-  $('rec').innerHTML = rec ? `<span>오늘의 최대어</span><b style="color:${rec.color}">${rec.name}</b> ${rec.fish} <b>${rec.weight.toFixed(1)}kg</b>` : '';
+  $('rec').innerHTML = rec ? `<span>오늘의 최대어</span><b style="color:${rec.color}">${rec.name}</b> ${T(rec.fish)} <b>${formatKg(rec.weight)}kg</b>` : '';
   $('rec').classList.toggle('hidden', !rec);
   $('board').classList.toggle('hidden', !list.length && !rec);
 }
@@ -1446,15 +1451,17 @@ function showNextCard(now) {
   if (game.card) hideCard();
   const c = game.cards.shift();
   if (!c) return;
+  guide.close();
   game.card = c;
   cardTimer = now + 3800;
   const el = $('catch');
   el.style.setProperty('--c', c.color);
   $('catchWho').textContent = c.name;
-  $('catchName').textContent = c.info.name;
+  $('catchName').textContent = T(c.info.name);
+  rarityLabel($('catchRarity'), c.info.rarity);
   $('catchEn').textContent = c.info.en;
   $('catchEn').classList.toggle('hidden', lang() === 'en'); // 영어 화면에서는 이름이 겹치므로 영문 이름 줄을 감춥니다
-  $('catchKg').innerHTML = `${c.info.weight.toFixed(1)}<small>kg</small>`;
+  $('catchKg').innerHTML = `${formatKg(c.info.weight)}<small>kg</small>`;
   $('catchLen').textContent = `${Math.round(c.info.length * 100)}cm`;
   $('catchBadge').classList.toggle('hidden', !c.record);
   el.classList.remove('on');
@@ -1508,7 +1515,11 @@ function tick() {
   showNextCard(now);
   const datas = [];
   for (const a of list) datas.push(renderData(a, now, dt));
-  let inset = null;
+  // Never cover someone's cast with the display's collection.
+  const busy = !!game.card || list.some(a => a.state !== 'ready' && a.state !== 'wait');
+  if ($('guideOpen').disabled !== busy) $('guideOpen').disabled = busy;
+  if (busy) guide.close();
+  let inset = guide.open ? guide.inset() : null;
   if (game.card) {
     const r = $('catchFish').getBoundingClientRect();
     if (r.width > 10) inset = { x: r.left, y: r.top, w: r.width, h: r.height };

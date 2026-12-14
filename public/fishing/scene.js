@@ -14,6 +14,7 @@ import {
   lakeQ, terrainH, bedDepth, laneFracs, coverAt
 } from './logic.js';
 import { makeDock, makeTackle, makeNet, makeRod, makeBobber, makeBait } from './props.js';
+import { createShowcase } from './showcase.js';
 import { makeFish, fishShadowTexture } from './fish.js';
 import { UW, underwater, UW_TRANSMIT_GLSL } from './underwater.js';
 
@@ -340,23 +341,6 @@ const cloudTex = (() => {
   t.wrapS = THREE.RepeatWrapping;
   return t;
 })();
-// 바닥 쪽 판(조과 카드 배경)
-const skyGradTex = tex(cv(64, 256, (g, w, h) => {
-  const gr = g.createLinearGradient(0, 0, 0, h);
-  gr.addColorStop(0, '#1b3a4a');
-  gr.addColorStop(0.55, '#24505c');
-  gr.addColorStop(1, '#3d6e6a');
-  g.fillStyle = gr;
-  g.fillRect(0, 0, w, h);
-}));
-const blobTex = tex(cv(128, 128, (g, w, h) => {
-  const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-  r.addColorStop(0, 'rgba(0,0,0,.55)');
-  r.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = r;
-  g.fillRect(0, 0, w, h);
-}));
-
 // 찌 위 표시(그 사람 색 핀 + 번호). 멀리서도 같은 크기로 보입니다.
 function markerTexture(color, name) {
   return tex(cv(128, 160, (g, W) => {
@@ -1401,20 +1385,33 @@ export function createScene(cvEl) {
 
   // ---------- 물고기와 바닥 그림자 ----------
   const fishVis = new Map(); // fish id -> { g, sp }
-  const FISH_KINDS = ['lmb', 'smb', 'blg', 'crp', 'brm', 'lch'];
-  const fishPool = Object.fromEntries(FISH_KINDS.map((k) => [k, []]));
+  // Keep at most four resting pond models. The close-up and the landed
+  // model can reference the same high-detail mesh but animate independently.
+  const fishPool = new Map();
+  function recycle(v) {
+    if (v.g.userData.detail || fishPool.has(v.sp)) return v.g.userData.dispose();
+    v.g.visible = false;
+    fishPool.set(v.sp, v.g);
+    if (fishPool.size > 4) {
+      const [key, oldest] = fishPool.entries().next().value;
+      oldest.userData.dispose();
+      fishPool.delete(key);
+    }
+  }
   function fishFor(f) {
     let v = fishVis.get(f.id);
-    if (v) return v;
-    const pool = fishPool[f.sp];
-    const g = pool.length ? pool.pop() : under(makeFish(f.sp));
+    const detail = f.mode === 'landed';
+    if (v && v.g.userData.detail === detail && v.sp === f.sp) return v;
+    if (v) recycle(v);
+    const g = (!detail && fishPool.get(f.sp)) || under(makeFish(f.sp,detail));
+    if (!detail) fishPool.delete(f.sp);
     if (!g.parent) {
-      g.traverse((m) => { if (m.isMesh) m.layers.set(L_UNDER); });
+      g.traverse(m => m.layers.set(L_UNDER));
       scene.add(g);
     }
     g.visible = true;
-    v = { g, sp: f.sp, seen: 0 };
-    fishVis.set(f.id, v);
+    v = { g, sp:f.sp, seen:0 };
+    fishVis.set(f.id,v);
     return v;
   }
   const MAX_BLOBS = 48;
@@ -1529,8 +1526,7 @@ export function createScene(cvEl) {
     blobAlpha.needsUpdate = true;
     for (const [id, v] of fishVis) {
       if (v.seen === frameNo) continue;
-      v.g.visible = false;
-      fishPool[v.sp].push(v.g);
+      recycle(v);
       fishVis.delete(id);
     }
   }
@@ -1750,42 +1746,8 @@ export function createScene(cvEl) {
   }
 
   // ---------- 쇼케이스(조과 카드 안의 물고기) ----------
-  const show = new THREE.Scene();
-  show.background = skyGradTex;
-  show.environment = env;
-  show.environmentIntensity = 0.9;
-  const showCam = new THREE.PerspectiveCamera(26, 1.9, 0.05, 20);
-  showCam.position.set(0, 10.08, 1.55);
-  showCam.lookAt(0, 10, 0);
-  {
-    const key = new THREE.DirectionalLight('#fff0dc', 3.2);
-    key.position.set(1.5, 12, 2.2);
-    const rim = new THREE.DirectionalLight('#9fd0ff', 2.6);
-    rim.position.set(-2, 11.2, -2);
-    show.add(key, rim, new THREE.HemisphereLight('#d8ecff', '#2a3a30', 0.9));
-    const disk = new THREE.Mesh(new THREE.CircleGeometry(0.7, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
-    disk.position.y = 9.8;
-    disk.scale.set(1.2, 1, 0.5);
-    show.add(disk);
-  }
-  const showFish = {};
-  for (const sp of FISH_KINDS) {
-    showFish[sp] = makeFish(sp);
-    show.add(showFish[sp]);
-  }
-  let showcase = null;
-  let showT0 = 0;
-  function setShowcase(f) {
-    for (const k of Object.keys(showFish)) showFish[k].visible = false;
-    showcase = f;
-    if (!f) return;
-    if (!showFish[f.species]) {
-      showFish[f.species] = makeFish(f.species);
-      show.add(showFish[f.species]);
-    }
-    showFish[f.species].visible = true;
-    showT0 = performance.now();
-  }
+  const showcase = createShowcase(renderer,env);
+  const setShowcase = showcase.set;
 
   // ---------- 크기 ----------
   function resize() {
@@ -2126,32 +2088,8 @@ export function createScene(cvEl) {
       pGeo.attributes.alpha.needsUpdate = true;
       pGeo.attributes.size.needsUpdate = true;
     }
-    renderer.render(scene, camera);
-
-    // 조과 카드 안의 물고기
-    if (v.inset && showcase) {
-      const W = window.innerWidth;
-      const H = window.innerHeight;
-      const r = v.inset;
-      const fish = showFish[showcase.species];
-      const u = (now - showT0) / 1000;
-      fish.position.set(0, 10 + Math.sin(u * 1.6) * 0.012, 0);
-      fish.scale.setScalar(0.62);
-      fish.rotation.set(0, Math.sin(u * 0.7) * 0.5 - 0.25, Math.sin(u * 1.1) * 0.05);
-      const U = fish.userData.uniforms;
-      U.uTime.value = u * 6;
-      U.uAmp.value = 0.035;
-      U.uFreq.value = 1;
-      U.uCurl.value = u < 0.6 ? Math.sin(u * 30) * 0.2 * (1 - u / 0.6) : 0;
-      showCam.aspect = r.w / r.h;
-      showCam.updateProjectionMatrix();
-      renderer.setScissorTest(true);
-      renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h);
-      renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h);
-      renderer.render(show, showCam);
-      renderer.setScissorTest(false);
-      renderer.setViewport(0, 0, W, H);
-    }
+    if (!v.inset?.book) renderer.render(scene, camera);
+    if (v.inset) showcase.draw(now,v.inset);
   }
 
   const pv = new THREE.Vector3();
@@ -2194,21 +2132,15 @@ export function createScene(cvEl) {
   }
 
   // 셰이더를 미리 컴파일해 둡니다(첫 사람이 들어오거나 첫 조과 카드가 뜰 때 화면이 멈칫하지 않게).
-  // 미리 만든 4벌의 장비는 숨겨 둔 채로도 컴파일됩니다(compile 은 숨긴 물체도 훑음). 물고기도 종마다 한 마리씩 미리 둡니다.
+  // 미리 만든 4벌의 장비는 숨겨 둔 채로도 컴파일됩니다(compile 은 숨긴 물체도 훑음). 물고기는 셰이더를 공유하므로 한 종으로 예열합니다.
   // 수면 반사는 다른 출력(렌더 타깃: 톤매핑 없음·선형 색)으로 그려서 프로그램이 따로 있습니다.
   // 예전에는 화면용만 미리 만들어, 처음 들어온 사람의 낚싯대·찌가 반사에 비칠 때 그 자리에서 컴파일했습니다.
   {
-    for (const sp of FISH_KINDS) {
-      const g = under(makeFish(sp));
-      g.traverse((m) => { if (m.isMesh) m.layers.set(L_UNDER); });
-      g.visible = false;
-      scene.add(g);
-      fishPool[sp].push(g);
-    }
-    for (const k of Object.keys(showFish)) showFish[k].visible = true;
+    const warm = under(makeFish('lmb'));
+    warm.traverse(m => m.layers.set(L_UNDER));
+    scene.add(warm);
+    recycle({sp:'lmb',g:warm});
     renderer.compile(scene, camera);
-    renderer.compile(show, showCam);
-    for (const k of Object.keys(showFish)) showFish[k].visible = false;
     const prevRT = renderer.getRenderTarget();
     renderer.setRenderTarget(water.getRenderTarget());
     for (const R of rigs.values()) {

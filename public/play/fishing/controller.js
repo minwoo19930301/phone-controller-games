@@ -1,5 +1,6 @@
 import { createMotionReader } from '/common/linear-motion.mjs';
 import { SHORT_LIFT, releaseDrop, castPower } from '/fishing/casting.mjs';
+import { SPECIES, RARITY_NAMES, formatKg } from '/fishing/logic.js';
 import { speaker } from '/common/sound-output.js';
 // 배스 낚시 컨트롤러. 폰이 낚싯대입니다. 호수는 늘 열려 있어서 QR 을 찍고 시작을 누르면 바로 낚시합니다.
 // 폰을 뒤로 젖혔다가 앞으로 휘두르면 캐스팅, 찌가 들어가면 위로 들어 올려 챔질합니다.
@@ -723,9 +724,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (mode !== 'play') return;
     const st = myStage() || 'ready';
     const info = myInfo() || {};
-    $('myKg').textContent = (info.total || 0).toFixed(1);
+    $('myKg').textContent = formatKg(info.total);
     $('myCnt').textContent = info.count || 0;
-    $('myBest').textContent = info.best ? Number(info.best.weight).toFixed(1) : '-';
+    $('myBest').textContent = info.best ? formatKg(info.best.weight) : '-';
     if (st !== lastStage || force) {
       const prev = lastStage;
       lastStage = st;
@@ -805,10 +806,23 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     } else sh.textContent = '';
   }
 
-  function showCard(kind, k, n, w, s, ms) {
+  function showCard(kind, k, n, w, s, ms, species) {
+    const fish = Object.hasOwn(SPECIES, species) ? SPECIES[species] : null;
+    const rarity = fish?.rarity;
+    const img = $('cardFish');
+    img.hidden = true;
+    img.onload = fish ? () => { img.hidden = false; } : null;
+    if (fish) img.src = '/fishing/portraits/' + fish.id + '.webp';
+    else img.removeAttribute('src');
     const c = $('card');
     c.className = `card${kind === 'bad' ? ' bad' : kind === 'hold' ? ' hold' : ''}`;
     $('cardK').textContent = k;
+    if (RARITY_NAMES[rarity]) {
+      const badge = document.createElement('span');
+      badge.dataset.rarity = rarity;
+      badge.textContent = T(RARITY_NAMES[rarity]);
+      $('cardK').prepend(badge);
+    }
     $('cardN').textContent = n;
     $('cardW').innerHTML = w || '';
     $('cardS').textContent = s || '';
@@ -1221,9 +1235,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (r.fish) {
       const big = (r.weight || 0) >= 2.5;
       fanfare(big);
-      setStatus(T('잡았다! {w}kg {fish}', { w: Number(r.weight).toFixed(1), fish: r.fish }), r.record ? '오늘의 최대어예요!' : '', 'good');
-      showCard('good', r.record ? '오늘의 최대어!' : r.best && r.count > 1 ? '개인 최고!' : '잡았다!', r.fish,
-        `${Number(r.weight).toFixed(1)}<small>kg</small>`, `${r.length ? `${Math.round(r.length * 100)}cm · ` : ''}${T('지금까지 {n}마리, 총 {kg}kg', { n: r.count || 1, kg: (r.total || 0).toFixed(1) })}`, 3400);
+      setStatus(T('잡았다! {w}kg {fish}', { w: formatKg(r.weight), fish: T(r.fish) }), r.record ? '오늘의 최대어예요!' : '', 'good');
+      showCard('good', r.record ? '오늘의 최대어!' : r.best && r.count > 1 ? '개인 최고!' : '잡았다!', T(r.fish),
+        `${formatKg(r.weight)}<small>kg</small>`, `${r.length ? `${Math.round(r.length * 100)}cm · ` : ''}${T('지금까지 {n}마리, 총 {kg}kg', { n: r.count || 1, kg: formatKg(r.total) })}`, 3400, r.species);
     } else {
       if (r.kind === 'break') snapSnd();
       else tone(420, 0.2, 0.2, 'triangle', 300);

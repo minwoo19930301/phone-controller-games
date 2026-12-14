@@ -146,17 +146,55 @@ export function aimFor(tipX, tipZ, x, z) {
 }
 
 // ---------- 물고기 ----------
-export const SPECIES = {
-  lmb: { id: 'lmb', name: '큰입배스', en: 'LARGEMOUTH BASS', min: 0.35, max: 5.6, jump: 0.5, k: (w) => 0.3 + 0.19 * w, len: (w) => 0.22 + 0.165 * Math.cbrt(w) * 1.25 },
-  smb: { id: 'smb', name: '작은입배스', en: 'SMALLMOUTH BASS', min: 0.3, max: 2.6, jump: 0.65, k: (w) => 0.34 + 0.27 * w, len: (w) => 0.2 + 0.18 * Math.cbrt(w) * 1.2 },
-  crp: { id: 'crp', name: '잉어', en: 'CARP', min: 1.2, max: 9, jump: 0.12, k: (w) => 0.36 + 0.15 * w, len: (w) => 0.25 + 0.2 * Math.cbrt(w) * 1.2 },
-  brm: { id: 'brm', name: '참돔', en: 'RED SEA BREAM', min: 0.8, max: 5, jump: 0.18, k: (w) => 0.4 + 0.22 * w, len: (w) => 0.2 + 0.17 * Math.cbrt(w) * 1.2 },
-  lch: { id: 'lch', name: '미꾸라지', en: 'LOACH', min: 0.02, max: 0.09, jump: 0, k: (w) => 0.15 + 1.5 * w, len: (w) => 0.1 + 0.9 * w },
-  blg: { id: 'blg', name: '블루길', en: 'BLUEGILL', min: 0.08, max: 0.6, jump: 0.04, k: (w) => 0.2 + 0.5 * w, len: (w) => 0.1 + 0.2 * Math.cbrt(w) }
-};
-export const BIG_KG = 3; // 이보다 무거우면 '큰 놈'(동시에 두 마리까지)
-// 섞이는 비율(합 1). 잉어·참돔은 드물고 먼 물에, 미꾸라지는 가까운 바닥에 삽니다.
-export const MIX = { lmb: 0.36, smb: 0.16, blg: 0.24, crp: 0.1, brm: 0.06, lch: 0.08 };
+export const RARITY_NAMES = ['일반', '희귀', '영웅', '전설'];
+export const BIG_KG = 3; // 동시에 세 마리까지
+// 한 호수에서 만나는 게임용 크기와 힘입니다. 길이는 체중의 세제곱근에 따라,
+// 힘은 종별 하한과 상한 사이에서 커집니다. 대형어도 같은 낚싯대로 끌어올릴 수 있습니다.
+function species(id, name, en, [min, max], [short, long], [weak, strong], jump, habitat, rarity, chance) {
+  const low = Math.cbrt(min);
+  const span = Math.cbrt(max) - low;
+  return {
+    id, name, en, min, max, jump, habitat, rarity, chance,
+    len: (w) => short + (long - short) * (Math.cbrt(w) - low) / span,
+    k: (w) => weak + (strong - weak) * (w - min) / (max - min)
+  };
+}
+// 무게(kg), 길이(m), 당기는 힘, 점프 확률, 주 활동 구역, 등급, 출현 가중치
+const catalog = [
+  species('lmb', '큰입배스', 'LARGEMOUTH BASS', [0.35, 5.6], [0.36, 0.59], [0.37, 1.36], 0.5, 'cover', 0, 11),
+  species('smb', '작은입배스', 'SMALLMOUTH BASS', [0.3, 2.6], [0.34, 0.5], [0.42, 1.04], 0.65, 'current', 0, 7),
+  species('crp', '잉어', 'CARP', [1.2, 9], [0.5, 0.8], [0.54, 1.71], 0.12, 'bottom', 0, 7),
+  species('brm', '참돔', 'RED SEA BREAM', [0.8, 5], [0.38, 0.58], [0.58, 1.5], 0.18, 'reef', 1, 5),
+  species('lch', '미꾸라지', 'LOACH', [0.02, 0.09], [0.12, 0.18], [0.18, 0.285], 0, 'mud', 0, 5),
+  species('blg', '블루길', 'BLUEGILL', [0.08, 0.6], [0.18, 0.27], [0.24, 0.5], 0.04, 'shoal', 0, 5),
+  species('koi', '비단잉어', 'KOI', [0.45, 6.4], [0.31, 0.78], [0.39, 1.25], 0.18, 'surface', 1, 5),
+  species('trt', '무지개송어', 'RAINBOW TROUT', [0.28, 4.8], [0.26, 0.72], [0.38, 1.32], 0.78, 'current', 0, 8),
+  species('cat', '메기', 'CATFISH', [0.55, 8.2], [0.35, 0.98], [0.41, 1.54], 0, 'bottom', 1, 5),
+  species('stg', '철갑상어', 'STURGEON', [2.2, 14], [0.68, 1.26], [0.74, 1.66], 0.2, 'bottom', 3, 1),
+  species('pik', '강꼬치고기', 'NORTHERN PIKE', [0.6, 7.4], [0.4, 0.97], [0.55, 1.57], 0.48, 'cover', 2, 3),
+  species('man', '쏘가리', 'MANDARIN FISH', [0.21, 3.2], [0.22, 0.58], [0.34, 1.1], 0.25, 'reef', 1, 5),
+  species('snk', '가물치', 'SNAKEHEAD', [0.65, 6.8], [0.36, 0.91], [0.5, 1.48], 0.58, 'cover', 1, 4),
+  species('eel', '뱀장어', 'EEL', [0.12, 2.6], [0.34, 0.96], [0.34, 1.21], 0, 'mud', 1, 4),
+  species('cru', '붕어', 'CRUCIAN CARP', [0.07, 1.35], [0.13, 0.4], [0.22, 0.74], 0.06, 'shallows', 0, 9),
+  species('ayu', '은어', 'SWEETFISH', [0.04, 0.29], [0.14, 0.31], [0.23, 0.52], 0.36, 'shoal', 0, 5),
+  species('len', '열목어', 'LENOK', [0.33, 3.8], [0.3, 0.68], [0.45, 1.23], 0.54, 'current', 2, 3),
+  species('ytl', '방어', 'YELLOWTAIL', [0.95, 9.4], [0.43, 0.95], [0.55, 1.55], 0.3, 'open', 1, 4),
+  species('tun', '참다랑어', 'BLUEFIN TUNA', [2.4, 16], [0.59, 1.13], [0.82, 1.7], 0.35, 'open', 3, 1),
+  species('mah', '만새기', 'MAHI-MAHI', [1.35, 9.5], [0.5, 1.1], [0.62, 1.53], 0.85, 'open', 2, 3),
+  species('ang', '엔젤피시', 'ANGELFISH', [0.03, 0.16], [0.1, 0.2], [0.18, 0.39], 0.01, 'shallows', 1, 4),
+  species('aro', '아로와나', 'AROWANA', [0.78, 5.1], [0.4, 0.86], [0.5, 1.41], 0.8, 'surface', 2, 2),
+  species('sai', '돛새치', 'SAILFISH', [2.1, 13], [0.77, 1.38], [0.72, 1.67], 0.95, 'open', 3, 1),
+  species('lio', '쏠배감펭', 'LIONFISH', [0.16, 1.24], [0.2, 0.43], [0.28, 0.71], 0.02, 'reef', 2, 3)
+];
+export const SPECIES = Object.fromEntries(catalog.map((sp) => [sp.id, sp]));
+const totalChance = catalog.reduce((sum, sp) => sum + sp.chance, 0);
+export const MIX = Object.fromEntries(catalog.map((sp) => [sp.id, sp.chance / totalChance]));
+
+// 작은 물고기도 0.0kg으로 보이지 않게 합니다.
+export function formatKg(weight) {
+  const kg = Number(weight) || 0;
+  return kg.toFixed(kg > 0 && kg < 1 ? 2 : 1);
+}
 
 // 무게 뽑기. 큰입배스의 3kg 이상은 드뭅니다(약 15%).
 export function rollWeight(species, rand = Math.random, allowBig = true) {
@@ -166,15 +204,15 @@ export function rollWeight(species, rand = Math.random, allowBig = true) {
     const w = Math.round((sp.min + (sp.max - sp.min) * Math.pow(rand(), ex)) * 100) / 100;
     if (allowBig || w < BIG_KG) return w;
   }
-  return Math.round(Math.min(sp.max, BIG_KG - 0.2 - rand() * 1.2) * 100) / 100;
+  return Math.round(clamp(BIG_KG - 0.2 - rand() * 1.2, sp.min, sp.max) * 100) / 100;
 }
 export function fishInfo(species, weight) {
   const sp = SPECIES[species] || SPECIES.lmb;
-  return { species: sp.id, name: sp.name, en: sp.en, weight, length: Math.round(sp.len(weight) * 100) / 100, power: sp.k(weight) };
+  return { species: sp.id, name: sp.name, en: sp.en, rarity: sp.rarity, weight, length: Math.round(sp.len(weight) * 100) / 100, power: sp.k(weight) };
 }
 // 큰 정도(0~1): 경계심, 깊이, 미끼를 무는 망설임에 씁니다.
 export function bigness(species, weight) {
-  if (species === 'blg' || species === 'lch') return 0;
+  if (SPECIES[species]?.max <= 1.2) return 0;
   return clamp((weight - 1.2) / 3, 0, 1);
 }
 
