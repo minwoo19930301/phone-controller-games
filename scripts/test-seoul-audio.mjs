@@ -74,19 +74,115 @@ const effects=[
  ...SKILLS.map(({id})=>({type:'skill',ability:id})),
  ...Object.keys(ITEMS).map(ability=>({type:'power',ability})),
  ...Object.keys(GEAR).map(type=>({type,target:2})),
- ...['strike','revive','down','wreck','bump','take','car','heal','shield'].map(type=>({type}))
+ ...['jump','punch','strike','revive','down','wreck','bump','take','car','heal','shield'].map(type=>({type}))
 ]
 
-test('광화문 휴대폰에서 모든 동물 능력과 아이템, 효과음이 유효한 오디오 노드에 연결된다',t=>{
+function phone(){
+ const owner={slot:2,alive:true,hp:3,speed:0}
+ const players=[{slot:1,alive:true,hp:3,speed:8},owner]
+ const s={round:1,time:2,phase:'playing',players,wait:0,effects:[]}
+ let id=0
+ function emit(e){
+  s.effects.push({slot:owner.slot,time:s.time,...e,id:++id})
+ }
+ return {owner,s,emit}
+}
+
+test('광화문 휴대폰에서 모든 동물 능력과 아이템, 효과음이 한 번씩 재생된다',t=>{
  const {audio,ctx}=unlock(t,createPlayerAudio)
- for(const {type,ability,target} of [...effects,{type:'wait'},{type:'go'},{type:'win'}]){
+ const {s,owner,emit}=phone()
+ audio.frame(s,owner)
+ for(const e of [...effects,{type:'lift'}]){
   const before=ctx.starts
   ctx.sweeps.length=0
-  audio.cue(type,!!target,ability)
-  assert.ok(ctx.starts>before,ability||type)
-  if(ability==='giraffe')assert.deepEqual(ctx.sweeps,[493,493])
+  s.time++
+  emit(e)
+  audio.frame(s,owner)
+  assert.ok(ctx.starts>before,e.ability||e.type)
+  if(e.ability==='giraffe')assert.deepEqual(ctx.sweeps,[493,493])
+  const played=ctx.starts
+  if(GEAR[e.type])emit({...e,target:3})
+  audio.frame(s,owner)
+  assert.equal(ctx.starts,played)
  }
  audio.lobby()
+})
+
+test('휴대폰은 내 발걸음·차량·피해만 들려주고 관전 대상을 따라가지 않는다',t=>{
+ const {audio,ctx}=unlock(t,createPlayerAudio)
+ const {s,owner,emit}=phone()
+ audio.frame(s,owner)
+ const idle=ctx.starts
+ assert.ok(idle>0,'경기 중 배경음')
+ emit({slot:1,type:'take'})
+ s.players[0].car=1
+ owner.speed=8;owner.jumping=true
+ audio.frame(s,owner)
+ assert.equal(ctx.starts,idle)
+ owner.jumping=false
+ audio.frame(s,owner)
+ const steps=ctx.starts
+ assert.ok(steps>idle)
+ owner.car=2
+ audio.frame(s,owner)
+ const motor=ctx.starts
+ assert.ok(motor>steps)
+ owner.hp--
+ audio.frame(s,owner)
+ const hurt=ctx.starts
+ assert.ok(hurt>motor)
+ owner.alive=false
+ emit({slot:1,type:'down',target:owner.slot})
+ audio.frame(s,owner)
+ const down=ctx.starts
+ assert.ok(down>hurt)
+ emit({slot:1,type:'skill',ability:'giraffe'})
+ audio.frame(s,owner)
+ assert.equal(ctx.starts,down)
+ audio.lobby()
+})
+
+test('프레임 지연과 상관없이 휴대폰 카운트다운·시작·승리음은 각각 한 번씩 재생된다',t=>{
+ const {audio,ctx}=unlock(t,createPlayerAudio)
+ const {s,owner}=phone()
+ s.time=0
+ for(const wait of [3,2,1,0,0]){
+  if(!wait&&!s.wait){s.phase='over';s.winner=owner.slot}
+  s.wait=wait
+  const before=ctx.starts
+  audio.frame(s,owner)
+  const played=ctx.starts
+  assert.ok(played>before)
+  audio.frame(s,owner)
+  assert.equal(ctx.starts,played)
+ }
+ audio.lobby()
+})
+
+test('휴대폰 소리가 재개될 때 최근 동작만 한 번 재생하고 숨김·이전 경기 효과음은 버린다',t=>{
+ const {audio,ctx}=unlock(t,createPlayerAudio)
+ const {s,owner,emit}=phone()
+ const resume=()=>{ctx.state='running';ctx.dispatchEvent(new Event('statechange'))}
+ ctx.state='interrupted'
+ emit({type:'skill',ability:'giraffe'})
+ audio.frame(s,owner)
+ audio.frame(s,owner)
+ assert.equal(ctx.starts,0)
+ resume()
+ assert.deepEqual(ctx.sweeps,[493,493])
+ const heard=ctx.starts
+ document.hidden=true
+ document.dispatchEvent(new Event('visibilitychange'))
+ emit({type:'take'})
+ audio.frame(s,owner)
+ document.hidden=false
+ document.dispatchEvent(new Event('visibilitychange'))
+ ctx.state='suspended'
+ emit({type:'heal'})
+ audio.frame(s,owner)
+ audio.lobby()
+ resume()
+ assert.equal(ctx.starts,heard)
 })
 
 test('광화문 중계에서 좌우 음향, 건물 붕괴, 주행 및 배경음이 함께 동작한다',t=>{
@@ -112,13 +208,20 @@ test('광화문 중계에서 좌우 음향, 건물 붕괴, 주행 및 배경음�
 
 test('기린 효과음 오류가 화면 갱신으로 전파되지 않고 다음 효과음은 재생된다',t=>{
  const {audio,ctx,warnings}=unlock(t,createPlayerAudio,1)
+ const {s,owner,emit}=phone()
+ audio.frame(s,owner)
+ ctx.sweeps.length=0
+ function giraffe(){
+  emit({type:'skill',ability:'giraffe'})
+  audio.frame(s,owner)
+ }
  const failure=new Error('filter unavailable')
  const filter=t.mock.method(ctx,'createBiquadFilter',()=>{throw failure})
- for(let i=0;i<2;i++)assert.doesNotThrow(()=>audio.cue('skill',false,'giraffe'))
+ for(let i=0;i<2;i++)assert.doesNotThrow(giraffe)
  assert.equal(warnings.mock.callCount(),1)
  assert.ok(warnings.mock.calls[0].arguments.includes(failure))
  filter.mock.restore()
- audio.cue('skill',false,'giraffe')
+ giraffe()
  assert.deepEqual(ctx.sweeps,[493,493])
  audio.lobby()
 })

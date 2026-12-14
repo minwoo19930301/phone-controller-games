@@ -184,16 +184,18 @@ body:not(.touch) #identity{flex-wrap:wrap;row-gap:.24em}
 /* Three player hearts. The independent armour line and vehicle meter remain continuous. */
 #vitals .tracks {height:1em;background:#4c4642}
 #vitals .tracks::after {
- background:linear-gradient(90deg,transparent calc(33.333% - 2px),#071419 calc(33.333% - 2px) calc(33.333% + 2px),transparent calc(33.333% + 2px) calc(66.667% - 2px),#071419 calc(66.667% - 2px) calc(66.667% + 2px),transparent calc(66.667% + 2px));
+ background:repeating-linear-gradient(90deg,transparent 0 calc(20% - 2px),#071419 calc(20% - 2px) 20%);
 }
 #vitals .health-label svg {color:var(--health)}
 #readout #vitals #amount {color:var(--health);min-width:.63em}
-#readout #vitals #amount::after {content:" / 3";font:700 .53em/1 "Pretendard Variable",sans-serif;letter-spacing:0;color:#c3cece}
+#readout #vitals #amount::after {content:" / 5";font:700 .53em/1 "Pretendard Variable",sans-serif;letter-spacing:0;color:#c3cece}
 #danger {
  position:absolute;inset:0;pointer-events:none;
  background:radial-gradient(ellipse 70% 76% at 50% 50%,transparent 53%,#a4030a24 73%,#f41c1982 100%);
  box-shadow:inset 0 0 0 2px #ff583483,inset 0 0 calc(var(--sh)*.095) #b61d149e;
 }
+#danger[data-hp="4"] {opacity:.28}
+#danger[data-hp="3"] {opacity:.54}
 #danger[data-hp="1"] {
  background:radial-gradient(ellipse 69% 70% at 50% 50%,transparent 46%,#bc03163b 72%,#cb0011cf 100%);
  box-shadow:inset 0 0 0 3px #ff3f34eb,inset 0 0 calc(var(--sh)*.16) #e60015;

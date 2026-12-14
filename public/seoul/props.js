@@ -585,9 +585,7 @@ export function props(scene){
    if(!item){
     item={id,x,z,type}
     drops.set(id,item)
-    // On phones a map update must not allocate every model and 2D canvas
-    // in the district. Both are created on entering their visible range.
-    if(!mobile){showMarker(item);showPreview(item)}
+    // follow() builds only the markers and models seen by an active camera.
    }
    item.x=x;item.y=item.base=y;item.z=z;item.born=born;item.dropAt=dropAt
    if(dropAt>lastTime&&!item.air){

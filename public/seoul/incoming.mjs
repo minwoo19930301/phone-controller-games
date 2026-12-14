@@ -26,7 +26,7 @@ export function incoming(){
     if(GEAR[e.type]?.zoom)until=now+GEAR[e.type].delay*1000
     continue
    }
-   if(!GEAR[e.type]&&e.type!=='bump')continue
+   if(!GEAR[e.type]&&e.type!=='bump'&&e.type!=='punch')continue
    // A car impact identifies the struck runner by target, not the attacking car.
    if(e.target!==slot&&!(GEAR[e.type]&&e.car&&(e.car===p.car||e.car===car)))continue
    const dx=e.x-e.tx,dz=e.tz-e.z

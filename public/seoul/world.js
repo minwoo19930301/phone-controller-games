@@ -91,10 +91,10 @@ export async function init(canvas,progress){
   return obj
  }
  // Capture street-level reflections with geometry in the correct direction.
- const cube=!mobile&&new T.WebGLCubeRenderTarget(128,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
- const capture=!mobile&&new T.CubeCamera(1,3900,cube)
+ const cube=!mobile&&renderer.extensions.has('EXT_color_buffer_float')&&new T.WebGLCubeRenderTarget(128,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
+ const capture=cube&&new T.CubeCamera(1,3900,cube)
  function reflect(x,z){
-  if(!capture)return
+  if(!capture||budget.safe)return
   const scissor=renderer.getScissorTest(),view=renderer.getViewport(new T.Vector4())
   renderer.setScissorTest(false);renderer.shadowMap.enabled=false
   capture.position.set(x,2.5,z);capture.update(renderer,scene)

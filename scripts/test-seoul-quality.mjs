@@ -155,3 +155,32 @@ test('되돌리기와 재접속 뒤에 늦게 도착한 모델을 표시하지 �
  assert.equal(preview.shown,1)
  assert.ok(!preview.waiting)
 })
+
+test('중계와 분할 화면은 첫 프레임과 복구 직후에도 작은 화면을 차례로 그린다',async()=>{
+ const {nextFeeds,feedSize}=await import('../public/seoul/feeds.mjs')
+ for(const grid of [false,true])for(const safe of [true,false])for(let count=1;count<=14;count++){
+  const boxes=Array.from({length:count},(_,slot)=>({slot,width:1440,height:870}))
+  let cursor=0
+  const seen=new Set()
+  for(let i=0;i<count;i++){
+   const batch=nextFeeds(boxes,cursor,grid,safe)
+   assert.ok(batch.length>0&&batch.length<=(safe?1:grid?3:2))
+   cursor=(cursor+batch.length)%count
+   for(const box of batch)seen.add(box.slot)
+  }
+  assert.equal(seen.size,count)
+  const [w,h]=feedSize(boxes[0],count,grid,safe)
+  assert.ok(w*h*count<=(safe?760000:grid?2200000:1450000))
+  assert.ok(Math.abs(w/h-1440/870)<.02)
+ }
+})
+test('중계 화면의 갱신 빈도는 제한하되 개인 화면은 유지하고 그래픽 복구 시 부하를 줄인다',()=>{
+ const budget=frameBudget()
+ let drawn=0
+ for(let i=0;i<120;i++)if(budget.draw(i*1000/120,true,'broadcast'))drawn++
+ assert.equal(drawn,45)
+ for(let i=0;i<120;i++)assert.ok(budget.draw(i*1000/120+1000,true,'solo'))
+ budget.lower()
+ assert.equal(budget.level,2)
+ assert.ok(budget.safe)
+})

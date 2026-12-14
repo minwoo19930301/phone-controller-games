@@ -28,127 +28,127 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
 
 ---
 
-## Games (22 Titles)
+## Games
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/golf.jpg" alt="Golf" width="100%"><br>
+      <img src="public/previews/golf.gif" alt="Golf" width="100%"><br>
       <strong>Golf</strong> (<code>/golf/</code>) • 1–4P<br>
       3-hole courses, Near-Pin, and Putting Challenge. Hold your phone like a club, press Address, and swing.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/baseball.jpg" alt="Home Run Derby & Duel" width="100%"><br>
+      <img src="public/previews/baseball.gif" alt="Home Run Derby & Duel" width="100%"><br>
       <strong>Baseball: Home Run Derby & Duel</strong> (<code>/baseball/</code>) • 1–4P<br>
       Swing for the fences or face off 1v1 pitcher vs. batter (fastball, slider, curve, forkball).
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/pingpong.jpg" alt="Ping Pong" width="100%"><br>
+      <img src="public/previews/pingpong.gif" alt="Ping Pong" width="100%"><br>
       <strong>Ping Pong</strong> (<code>/pingpong/</code>) • 1–4P<br>
       Split-screen first-person table tennis with slow-mo timing rings, drives, cuts, and side spin.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/tennis.jpg" alt="Tennis" width="100%"><br>
+      <img src="public/previews/tennis.gif" alt="Tennis" width="100%"><br>
       <strong>Tennis</strong> (<code>/tennis/</code>) • 1–4P<br>
       Singles or 2v2 doubles. Auto-positioning lets you focus on forehand/backhand topspin and slices.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/bowling.jpg" alt="Bowl Night" width="100%"><br>
+      <img src="public/previews/bowling.gif" alt="Bowl Night" width="100%"><br>
       <strong>Bowl Night</strong> (<code>/bowling/</code>) • 1–6P<br>
       Ready up on each phone, then start on the main screen. Bowl in first person with a backswing and forward roll. Twist your wrist to add a hook.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/archery.jpg" alt="Archery" width="100%"><br>
+      <img src="public/previews/archery.gif" alt="Archery" width="100%"><br>
       <strong>Archery</strong> (<code>/archery/</code>) • 1–6P<br>
       Aim with your phone gyro, pull back the bowstring on-screen, and compensate for wind & heartbeat sway.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/saber.jpg" alt="Beam Blade" width="100%"><br>
+      <img src="public/previews/saber.gif" alt="Beam Blade" width="100%"><br>
       <strong>Beam Blade</strong> (<code>/saber/</code>) • 1–10P<br>
       Deflect and reflect incoming drone blaster bolts with a 1:1 gyro-tracked lightsaber and phone audio.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/gun.jpg" alt="Zombie Gun Arcade" width="100%"><br>
+      <img src="public/previews/gun.gif" alt="Zombie Gun Arcade" width="100%"><br>
       <strong>Zombie Gun Arcade</strong> (<code>/gun/</code>) • 1–10P<br>
       Point-and-shoot gyro light-gun co-op against waves of zombies; shake or tap to reload.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/fishing.jpg" alt="Bass Fishing" width="100%"><br>
+      <img src="public/previews/fishing.gif" alt="Bass Fishing" width="100%"><br>
       <strong>Bass Fishing</strong> (<code>/fishing/</code>) • 1–10P<br>
       Cast into the lake, watch for a bite, set the hook and reel in.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/kart.jpg" alt="Kart Game" width="100%"><br>
+      <img src="public/previews/kart.gif" alt="Kart Game" width="100%"><br>
       <strong>Kart Game</strong> (<code>/kart/</code>) • 1–9P<br>
       Use turbo, shields, bubbles and pulses in the item race. Steer while braking into a drift, then release the brake for a charged boost.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/airhockey.jpg" alt="Air Hockey" width="100%"><br>
+      <img src="public/previews/airhockey.gif" alt="Air Hockey" width="100%"><br>
       <strong>Air Hockey</strong> (<code>/airhockey/</code>) • 1–10P<br>
       Drag your phone screen as a low-latency touch mallet in 1v1 or 2v2 arcade matches.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/draw.jpg" alt="Draw & Guess" width="100%"><br>
+      <img src="public/previews/draw.gif" alt="Draw & Guess" width="100%"><br>
       <strong>Draw &amp; Guess</strong> (<code>/draw/</code>) • 1–10P<br>
       Practice drawing or identify five sketches on your own. With two or more players, one draws a secret word while the rest guess by typing or speaking.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/rhythm.jpg" alt="Rhythm Step" width="100%"><br>
+      <img src="public/previews/rhythm.gif" alt="Rhythm Step" width="100%"><br>
       <strong>Rhythm Step</strong> (<code>/rhythm/</code>) • 1–10P<br>
       Motion & tap rhythm action synced to BPM tracks with real-time judgment feedback.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/orchestra.jpg" alt="Orchestra" width="100%"><br>
+      <img src="public/previews/orchestra.gif" alt="Orchestra" width="100%"><br>
       <strong>Orchestra</strong> (<code>/orchestra/</code>) • 1–10P<br>
       Choose from 14 roles. Play your instrument in landscape and practice privately on your phone before or after tapping Ready. The main display selects the music and starts the ensemble.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/putting.jpg" alt="Putting Challenge" width="100%"><br>
+      <img src="public/previews/putting.gif" alt="Putting Challenge" width="100%"><br>
       <strong>Putting Challenge</strong> (<code>/putting/</code>) • 1–4P<br>
       Dedicated 3-hole sloped green putting mode with pendulum stroke speed sensing.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/photobooth.jpg" alt="Photo Booth" width="100%"><br>
+      <img src="public/previews/photobooth.gif" alt="Photo Booth" width="100%"><br>
       <strong>Photo Booth</strong> (<code>/photobooth/</code>) • 1–10P<br>
       Try on hats, glasses and a moustache before each shot. Combine color filters and decorations, then use seven brushes and stickers to finish your photo strip together.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/burger.jpg" alt="Burger Crew" width="100%"><br>
+      <img src="public/previews/burger.gif" alt="Burger Crew" width="100%"><br>
       <strong>Burger Crew</strong> (<code>/burger/</code>) • 1–8P<br>
       Co-op burger shop: drag your thumb to haul patties and burgers, serve customers, and spend the cash on upgrades.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/mafia.jpg" alt="Mafia Game" width="100%"><br>
+      <img src="public/previews/mafia.gif" alt="Mafia Game" width="100%"><br>
       <strong>Mafia Game</strong> (<code>/mafia/</code>) • 4–10P<br>
       Mafia-style social deduction: secret roles on phones, night actions, then talk out loud or type or speak into the chat and vote.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="public/previews/soccer.jpg" alt="Neighborhood Soccer" width="100%"><br>
+      <img src="public/previews/soccer.gif" alt="Neighborhood Soccer" width="100%"><br>
       <strong>Neighborhood Soccer</strong> (<code>/soccer/</code>) • 1–12P<br>
       Play 6v6 with assisted passing, standing tackles and slides. CPU players fill open spots, including the keeper until a team fills up or someone volunteers.
     </td>
     <td width="50%" valign="top">
-      <img src="public/previews/seoul.jpg" alt="Gwanghwamun Royale" width="100%"><br>
-      <strong><a href="https://phone-controller-games.onrender.com/seoul/">Gwanghwamun Royale</a></strong> (<code>/seoul/</code>) • 1–10P<br>
-      Scan the room QR for a personal 3D view. Collect abilities, take over parked cars, and outlast the shrinking zone. The big screen broadcasts up to ten viewpoints.
+      <img src="public/previews/seoul.gif" alt="Gwanghwamun Royale" width="100%"><br>
+      <strong><a href="https://phone-controller-games.onrender.com/seoul/">Gwanghwamun Royale</a></strong> (<code>/seoul/</code>) • 1–14P<br>
+      Scan the room QR for a personal 3D view. Pick an animal, explore the square and watch for building warnings. The broadcast shows up to 14 viewpoints.
     </td>
   </tr>
 </table>
@@ -201,18 +201,16 @@ The course uses a reference layout and estimated elevations. It is an unofficial
 
 ### Gwanghwamun Royale
 
-Open [the broadcast screen](https://phone-controller-games.pages.dev/seoul/?srv=0) on a TV or computer, then scan its QR code on each phone. Only the main display can start a round, change AI settings, switch between solo and A/B team play or return to the lobby. In team mode the server balances human players first, then fills empty seats with AI if enabled. Teammates cannot damage each other. The last team with a survivor wins. Every connected phone must confirm readiness for each new round. Phones joining mid-round can spectate until the next round. The default broadcast frames the surviving human players from above. Speech bubbles show live first-person cameras, HP and current actions. Click a bubble to follow that player from above, and click it again to return to the group. The AI toggle includes bot feeds. The other modes offer automatic tracking, split screen and an aerial overview. The fullscreen button works in browsers with the Fullscreen API.
+Open [the broadcast screen](https://phone-controller-games.pages.dev/seoul/?srv=0) on a TV or computer. Up to 14 players can share a room. Each phone scans the QR code, chooses one of 14 animal hoods and taps Ready. Several players can choose the same animal. The host starts the round, chooses solo or A/B teams and controls AI fill, which defaults to Normal.
 
-Choose one of 14 Animal Hood Girl characters with the arrows on your phone before starting. The preview stays on your phone until you tap Ready. Your chosen character then appears on the main screen. Cancel readiness to change your character. AI fill starts off, and the streets have no pedestrian or traffic simulation. Each participant starts empty-handed with 100 HP. Move near a glowing case to pick it up. Swap abilities, use a health pack, collect a shield or take a stationary car. Stay within the closing circle. Players at zero HP spectate until the last survivor wins. Phone play is landscape, including on portrait-locked screens. Drag any empty area to look around. Push the bottom-left stick a little to walk, halfway to jog, or all the way to sprint. Tap Aim to switch to a magnified first-person view, then tap or hold Fire. You can drag on either control to adjust the camera. Tap Aim again to return to your previous view. The large button brakes in a car. Your own HP stays on screen, with vehicle HP beneath it while driving.
+During a round, open **QR 참가** on the main screen to invite another player. The new player confirms their choice on the phone and replaces a bot or joins an open seat. Players start with 5 HP. Late entrants lose one starting HP per full minute of play, down to 2 HP. Health packs can restore them to 5 HP. Reconnecting preserves the existing seat and HP.
 
-Each round starts with six ability pickups across the district. Four more appear as the circle closes. All nine abilities have limited charges. An empty magazine refills automatically while you have reserves. Use the recharge button to refill early or find a yellow pack. Dropping a pickup preserves its remaining charges. A headshot earns a damage bonus on a precise single-target hit.
+Move with the left stick, turn by swiping an empty area and use Jump to clear low obstacles. Use the attack button for a punch when empty-handed. Each hood has one special ability. Equipment and health packs are the only standard pickups. Team markers remain visible offscreen. An opponent's label requires direct aim and lasts up to three seconds while they remain in sight.
 
-The fictional district adds a two-way underpass, 223 outdoor obstacles and five accessible buildings. Each has a ground floor and a rooftop connected by an elevator. Take the elevator back down to avoid fall damage. The higher roofs can cause a fatal fall even at full HP.
+The district has a two-way underpass, five buildings with rooftop elevators, four extra ground-floor lobbies and parked vehicles. Entrance signs turn off when a building is about to collapse. A translucent red boundary marks the edge of the playable area. City events last 20 seconds and start one minute apart. The first impact arrives 100 seconds into a round.
 
-Seven parked vehicles include sedans, motorcycles, buggies and a van. Each starts with 100 HP. A fast impact can damage both the vehicle and the opponent. When vehicle HP reaches zero, the driver exits and the wreck stays in place. Drag to look around while driving and release to return to the vehicle’s heading.
+The broadcast frames human players from above. Select a bubble to follow a player, or choose split screen. Use keys 1–9 and 0 for seats 1–10, Shift with 1–4 for seats 11–14, minus for the aerial view and equals for free camera. Move the mouse to look around, use WASD to move, Q/E to descend or climb, and Esc to release the mouse.
 
-During a round, press 1–9 or 0 on the display to follow seats 1–10, − for the aerial view, or = for free camera. Drag to look around, use WASD to move, Q/E to descend or climb, the wheel to move along the viewing direction, and Shift for faster movement.
-
-With no phones connected, a keyboard player can switch between broadcast and direct play. Use WASD, Z to walk, Shift to sprint, mouse drag or left/right arrows to turn, Q or right-click to toggle aim, Space to fire or brake, E to collect, G to drop, H to heal F to get in or out of a vehicle, R to recharge and V to use a nearby elevator. C switches cameras and L changes the lighting.
+When the host starts without any phones, the keyboard player occupies seat 1. Use WASD to move, Z to walk, Shift to sprint, J to jump, X for the animal ability, Space to attack or brake, E to collect, H to heal, F to enter or leave a vehicle and V for elevators. Phones can still join during play.
 
 The room runs a 30 Hz simulation on the server. Each display or phone renders the shared positions locally. The gate, statues and sports coupe were built in Blender. The players use the 14 VRM avatars and matching animal accessories from [Animal Hood Girl VTuber](https://github.com/flam-ing/animal-hood-girl-vtuber), animated from in-game movement and hand targets. The map uses © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), elevation tiles and published measurements. Street grades, façades and many building heights are approximations. See the [map notes](public/seoul/SOURCES.md) and [building materials](public/seoul/facades/CREDITS.md).

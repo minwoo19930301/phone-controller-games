@@ -1,4 +1,4 @@
-// Direction taps are resolved on the server, which skips reserved characters.
+// Direction taps are resolved on the server, which accepts shared characters.
 // Acknowledgements and GLB loads can finish several frames apart. Keep only
 // the final acknowledged choice, and commit its labels and mesh together.
 export function hoodPreview(){

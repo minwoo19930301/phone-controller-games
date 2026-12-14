@@ -149,7 +149,7 @@ function sprites(scene,smoke,mobile){
 
 // Reuse the actual animated skeleton and costume meshes. The owl pass never
 // changes a player's skin material, depth state or animation in another feed.
-function nightEyes(scene,cast){
+function nightEyes(scene,drivers){
  const mat=new T.ShaderMaterial({
   transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
   uniforms:{pulse:{value:0}},
@@ -210,8 +210,7 @@ function nightEyes(scene,cast){
   mat.uniforms.pulse.value=time
   for(const p of people){
    if(p.disguise||!seesThrough(viewer,p))continue
-   const index=p.avatar??p.slot-1
-   const model=cast[index]?.model||cast.proxies?.get(index)
+   const model=drivers[p.slot]?.human.visibleHood()
    if(model?.parent)(cache.get(model)||trace(model)).visible=true
   }
   for(const {p,model} of runners){
@@ -335,8 +334,8 @@ function burst(add,e,p,t,scale,own){
  }
 }
 
-export function createPowerVisuals(scene,cast,mobile){
- const magic=sprites(scene,false,mobile),cloud=sprites(scene,true,mobile),reveal=nightEyes(scene,cast)
+export function createPowerVisuals(scene,drivers,mobile){
+ const magic=sprites(scene,false,mobile),cloud=sprites(scene,true,mobile),reveal=nightEyes(scene,drivers)
  const smokeTint=new T.Color(0x9199a7),haze=new T.Color(0x7e8999)
  const saved=new T.Color(),events=new Map(),visible=new Set(),veil=new T.Vector3()
  const tracks=new Map()

@@ -125,9 +125,33 @@ test('Support leg stays tall and the hood moves smoothly through each step',t=>{
    const hip=bones.hips.getWorldPosition(V()),neck=bones.neck.getWorldPosition(V())
    assert.ok(hip.y>(speed===SPEED.walk?.90:.88),'hip dropped too low')
    assert.ok(Math.abs(hip.y-y)<.022,'abrupt rise or drop on contact')
-   assert.ok(neck.sub(hip).angleTo(V(0,1,0))<.19,'torso hunched')
+   const lean=neck.sub(hip).angleTo(V(0,1,0))
+   if(speed===SPEED.run)assert.ok(lean>.21&&lean<.31,'expected forward sprint posture')
+   else assert.ok(lean<.19,'torso hunched at low speed')
    y=hip.y
   }
+ }
+})
+
+test('Retargeted sprint drives the shoulders forward from the hips while the hood stays level',t=>{
+ const {h,bones,step}=setup(t)
+ // Use the actual hood rig in the character's forward frame. Pelvis and
+ // chest rotations are not additive and each gait includes breathing.
+ function pitch(name){
+  const v=V(0,1,0).transformDirection(bones[name].matrixWorld).applyQuaternion(h.root.quaternion.clone().invert())
+  return Math.atan2(v.z,v.y)*180/Math.PI
+ }
+ for(const gear of [null,'pulse']){
+  for(let i=0;i<60;i++)step(SPEED.run,gear)
+  let chest=0,pelvis=0
+  for(let i=0;i<180;i++){
+   step(SPEED.run,gear)
+   chest+=pitch('upperChest')
+   pelvis+=pitch('hips')
+   assert.ok(Math.abs(pitch('head'))<4,'runner looking down')
+  }
+  assert.ok(chest/180>20&&chest/180<22,'chest should lean forward about 21 degrees')
+  assert.ok(pelvis/180>10&&pelvis/180<12,'hips should support the lean')
  }
 })
 

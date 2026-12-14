@@ -50,6 +50,7 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   send(display,'loaded');
   const defaults = await initial;
   assert.equal(defaults.teams,false);
+  assert.equal(defaults.bots,true);
   assert.equal(defaults.difficulty,'normal');
 
   async function joinPhone(i) {
@@ -104,8 +105,8 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   assert.equal(match.teams,true);
   assert.equal(match.difficulty,'hard');
   display.emit('arena',{type:'difficulty',level:'easy'});
-  assert.equal(match.players.length,10);
-  for (const team of ['A','B']) assert.equal(match.players.filter(p=>p.team===team).length,5);
+  assert.equal(match.players.length,14);
+  for (const team of ['A','B']) assert.equal(match.players.filter(p=>p.team===team).length,7);
   assert.equal(match.players.find(p=>p.slot===3).team,'B');
   send(display,'teams',false);
   await flush(display);
@@ -118,6 +119,42 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   await joinPhone(1);
   const restored = next(display,'arena:state');
   assert.equal((await restored).players.find(p=>p.slot===3).team,'B');
+  // 2P was absent at the start. Returning to its reserved seat still requires
+  // choosing a character, whereas an active human above reconnected directly.
+  const guest=open(), payload={role:'controller',room:code,token:'team-room-test-2'};
+  const leaks=[];
+  for(const event of ['arena:map','arena:state'])guest.on(event,()=>leaks.push(event));
+  const queued=roster(guest,r=>r.waiting.includes(2));
+  guest.emit('join',payload);
+  const queue=await queued;
+  assert.equal(queue.joinHP,5);
+  assert.equal(queue.joinableCount,11);
+  send(guest,'ready',true); // Not loaded yet.
+  const selecting=roster(guest,r=>r.loaded.includes(2));
+  send(guest,'loaded');
+  assert.deepEqual((await selecting).waiting,[2]);
+  const choice=next(guest,'arena:avatar',n=>n===0);
+  guest.emit('arena',{type:'avatar',avatar:0});
+  await choice;
+  const stillBot=await next(display,'arena:state');
+  assert.equal(stillBot.players[1].bot,true);
+  assert.deepEqual(leaks,[]);
+  const entered=next(guest,'arena:state'), map=next(guest,'arena:map');
+  const confirmedGuest=roster(guest,r=>!r.waiting.length);
+  send(guest,'ready',true);
+  const [joinedFrame,joinedMap]=await Promise.all([entered,map,confirmedGuest]);
+  assert.deepEqual(leaks.slice(0,2),['arena:map','arena:state']);
+  assert.ok(joinedMap.cover.length&&joinedMap.loot.length);
+  assert.equal(joinedFrame.players.length,14);
+  assert.equal(joinedFrame.round,match.round);
+  assert.ok(!joinedFrame.players[1].bot&&joinedFrame.players[1].protected>0);
+  assert.equal(joinedFrame.players[1].team,stillBot.players[1].team);
+  assert.equal(joinedFrame.players[1].avatar,joinedFrame.players[0].avatar);
+  const returning=open(), resumed=next(returning,'arena:state');
+  const regular=roster(returning,r=>!r.waiting.length);
+  returning.emit('join',payload);
+  await regular;
+  assert.deepEqual((await resumed).players[1],joinedFrame.players[1]);
   const reset = roster(c,r=>r.phase==='lobby');
   send(display,'lobby');
   const rematch = await reset;
@@ -126,4 +163,32 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   const solo = roster(c,r=>!r.teams);
   send(display,'teams',false);
   assert.deepEqual((await solo).teamBySlot,{});
+
+  // A keyboard player owns slot 1. Late phones use the remaining slots and
+  // can play alongside the host even when the lobby disabled the bots.
+  const host=open(), newRoom=next(host,'room');
+  host.emit('join',{role:'display',game:'seoul'});
+  const other=await newRoom;
+  const off=roster(host,r=>!r.bots);
+  send(host,'loaded');send(host,'bots',false);
+  await off;
+  const hostStarts=next(host,'arena:state');
+  send(host,'start');
+  const single=await hostStarts;
+  assert.ok(single.keyboard&&single.players.length===1);
+  const phone=open(), assigned=next(phone,'assigned');
+  const pending=roster(phone,r=>r.waiting.includes(2));
+  phone.emit('join',{role:'controller',room:other.code,token:'keyboard-guest-test'});
+  assert.equal((await assigned).slot,2);
+  assert.equal((await pending).joinableCount,12);
+  const active=next(phone,'arena:state');
+  send(phone,'loaded');send(phone,'ready',true);
+  const two=await active;
+  assert.ok(two.keyboard&&two.players.length===2);
+  assert.deepEqual(two.players[0],single.players[0]);
+  await next(phone,'arena:state',s=>s.wait===0);
+  const look=next(host,'arena:state',s=>s.players[0].pitch===.27&&s.players[1].pitch===-.36);
+  host.emit('arena',{type:'move',pitch:.27});
+  phone.emit('arena',{type:'move',pitch:-.36,slot:1});
+  await look;
 });

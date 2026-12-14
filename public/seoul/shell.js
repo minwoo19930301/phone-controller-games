@@ -1,5 +1,5 @@
 export const $=id=>document.getElementById(id)
-export const colors=['#ff665b','#4db9ff','#ffd445','#6bdf70','#c29afa','#ff8bb8','#30e0ce','#ff993e','#b8f53c','#eeeef4']
+export const colors=['#ff665b','#4db9ff','#ffd445','#6bdf70','#c29afa','#ff8bb8','#30e0ce','#ff993e','#b8f53c','#eeeef4','#88a5ff','#ff965f','#78edbd','#ff77a1']
 export const gear={
  spark:['불꽃 분사기','#ff8040','M13 2C14 9 6 8 9 14L5 11C0 23 20 26 20 14C20 9 16 6 13 2Z M12 20Q9 17 13 13Q17 18 12 20'],
  prism:['빛의 석궁','#db9bff','M5 19L19 5M11 3Q20 4 21 13M11 3L9 15L21 13M8 19L5 16'],
@@ -14,6 +14,7 @@ export const gear={
  none:['맨손','#ffffff','M5 15V6a1.5 1.5 0 0 1 3 0V12V4a1.5 1.5 0 0 1 3 0V12V3a1.5 1.5 0 0 1 3 0V12V5a1.5 1.5 0 0 1 3 0V14L19 11Q22 10 21 13L18 19Q12 26 5 16Z']
 }
 const paths={
+ punch:'M5 13V7a2 2 0 0 1 4 0V5a2 2 0 0 1 4 0V6a2 2 0 0 1 4 0V8a2 2 0 0 1 4 0V14L17 19V22H8V19L3 14V11Q3 9 5 9H12Q13 13 8 13M9 7V9M13 5V9M17 6V10',
  full:'M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15',
  reload:'M4 10A8 8 0 1 1 5 16M4 4V10H10M12 8V12L15 14',
  lift:'M3 21V3H21V21ZM7 10L12 6L17 10M7 14L12 18L17 14',
@@ -52,7 +53,7 @@ export function mount(phone){
     <button class="primary" id="start" disabled>경기 시작 ${icon('next')}</button>
     <button id="teams" type="button" aria-pressed="false" title="개인전과 팀전 전환"><span>개인전</span><span>A/B 팀전</span></button>
     <div id="botSettings">
-     <button id="bots" type="button" aria-controls="difficulty" aria-pressed="false">빈자리 AI 꺼짐</button>
+     <button id="bots" type="button" aria-controls="difficulty" aria-pressed="true">AI 켜짐</button>
      <select id="difficulty" aria-label="AI 난이도" title="AI 난이도" hidden>
       <option value="easy">쉬움</option><option value="normal" selected>보통</option><option value="hard">어려움</option>
      </select>
@@ -68,10 +69,14 @@ export function mount(phone){
   </div>`:'<div id="lineup" aria-label="준비한 선수"></div>'}
   <aside id="join" ${phone?'hidden':''}>
    <div id="paper"><img alt="참가 QR 코드" id="qr"><b id="code">----</b></div>
-   <div><strong>휴대폰으로 참가</strong><div>QR을 찍으면 내 시점으로<br>플레이할 수 있어요.</div><small>1–10 PLAYERS</small></div>
+   <div><strong>휴대폰으로 참가</strong><div>QR을 찍으면 내 시점으로<br>플레이할 수 있어요.</div><small>1–14 PLAYERS</small></div>
   </aside>
  </section>
  <section id="hud" hidden>
+  ${phone?'':`<aside id="joinLive" hidden>
+   <button id="invite" type="button" aria-expanded="false" aria-controls="liveCard"><span>QR 참가</span> <b id="spots"></b></button>
+   <div id="liveCard" hidden><img id="liveQR" alt="경기 중 참가 QR 코드"><strong id="liveCode"></strong><span id="liveCost"></span></div>
+  </aside>`}
   <div id="scope" hidden aria-hidden="true"><div class="scope-lens">
    <svg viewBox="-100 -100 200 200" fill="none" stroke="currentColor">
     <circle r="97" stroke-width=".55"/><circle r="95" stroke-width="1.5" pathLength="240" stroke-dasharray=".25 3.75"/>
@@ -92,7 +97,7 @@ export function mount(phone){
    <span class="flying"><strong><kbd>Esc</kbd> 마우스 해제</strong><span>마우스 회전</span><span>WASD 이동</span><span>Q · E 높이</span><span>휠 앞뒤 이동</span><span>Shift 가속</span></span>
    <span class="paused"><strong>시점 고정</strong><span>경기장 클릭 또는 <kbd>=</kbd> 자유 중계 재개</span></span>
   </div>
-  <header id="score"><span id="live"><i></i> LIVE</span><b id="standing">10</b><span id="total">/ 10 생존</span><time id="timer">00:00</time><span id="stage"></span><span id="field"></span><span id="teamScore" hidden><b class="sideA"></b><b class="sideB"></b></span></header>
+  <header id="score"><span id="live"><i></i> LIVE</span><b id="standing">14</b><span id="total">/ 14 생존</span><time id="timer">00:00</time><span id="stage"></span><span id="field"></span><span id="teamScore" hidden><b class="sideA"></b><b class="sideB"></b></span></header>
   <div id="cityEvent" hidden></div>
   <nav id="switch" hidden>
    <button id="broadcast">${icon('broadcast')}현장 중계</button><button id="solo" hidden>${icon('camera')}직접 플레이</button><button id="director">${icon('live')}자동 추적</button><button id="grid">${icon('grid')}분할</button><button id="drone" title="전경 (−)">${icon('drone')}전경</button><button id="free" title="자유 중계 (=)">${icon('camera')}자유 중계</button>
@@ -102,7 +107,7 @@ export function mount(phone){
   <div id="readout">
     <div id="identity"><b id="user"></b><span id="floor"></span><span id="kills"></span><span id="armor"></span></div>
     <div id="vitals" class="health-row" aria-label="선수 체력">
-     <span class="health-label"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22 2 12C-4 4 6-2 12 5 18-2 28 4 22 12Z"/></svg>HP</span><b id="amount">3</b>
+     <span class="health-label"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22 2 12C-4 4 6-2 12 5 18-2 28 4 22 12Z"/></svg>HP</span><b id="amount">5</b>
      <div class="tracks"><i id="hp"></i><i id="shield"></i></div><span id="reserve" hidden></span>
     </div>
     <div id="carVitals" class="health-row" aria-label="차량 내구도" hidden>
@@ -114,7 +119,7 @@ export function mount(phone){
   <div id="cross"><i></i></div><div id="hint"></div><div id="toast"></div>
   <div id="clock"></div><div id="warning" role="timer"></div>
   <div id="returning" hidden role="timer">
-   <b id="returnSeconds"></b><div><strong>초 뒤 자동 부활</strong><span>체력 3칸 · 맨손 · 3초 보호</span></div>
+   <b id="returnSeconds"></b><div><strong>초 뒤 자동 부활</strong><span>체력 5칸 · 맨손 · 3초 보호</span></div>
   </div>
   <div id="controls" hidden>
    <div id="drag"></div>
@@ -153,26 +158,28 @@ export function mount(phone){
    ${phone?'<p>오른쪽 위 화질 버튼에서 선택하세요. <b>자동</b>은 기기 성능에 맞춰 해상도를 조절해요. 선명하게 보려면 <b>고화질</b>, 폰이 뜨겁거나 화면이 끊기면 <b>절약</b>을 선택하세요.</p>':''}
    <p>휴대폰에서 캐릭터를 고르고 준비를 누르세요. 전원이 준비되면 메인 화면에서만 경기를 시작할 수 있어요.</p>
    <p>메인 화면에서 개인전과 A/B 팀전을 전환해요. 팀전에서는 참가자를 두 팀에 고르게 배정해요. 준비한 뒤에도 내 팀이 달라질 수 있으니 화면에서 팀 색과 글자를 확인하세요.</p>
+   <p>최대 14명이 같은 동물도 고를 수 있어요. 기본으로 빈자리에 AI가 참가해요. 경기 중에도 큰 화면의 QR로 들어와 캐릭터를 고르고 준비하면 바로 참가해요. 시작 후 1분마다 처음 받는 HP가 한 칸씩 줄어 최소 2칸으로 시작해요. 힐팩으로 5칸까지 채울 수 있어요.</p>
    <p><b>1단계 탐색</b>에서 장비와 힐팩을 찾으세요. 경기 시작 55초 후에는 <b>2단계 재보급</b>이 시작되고, 100초가 지나면 <b>3단계 폭격</b>이 시작돼요.</p>
+   <p>같은 팀은 화면 밖에서도 방향이 표시돼요. 상대를 조준하면 시야 안에 있는 동안 최대 3초간 적 표시가 떠요. 몸을 숨기면 표시가 사라져요.</p>
    <p>동물마다 <b>고유 능력</b>이 하나씩 있어요. 캐릭터를 고를 때 효과와 재사용 시간을 확인하세요. 경기 중에는 휴대폰 오른쪽의 능력 버튼이나 X 키를 누르세요. 재사용 시간이 지나면 다시 쓸 수 있어요. 차량이나 엘리베이터에 타고 있을 때와 추락 중에는 능력을 쓸 수 없어요.</p>
-   <p>경기 시작 20초 후부터 32초마다 도시 이벤트가 바뀌어요. 시작 5초 전 예고가 뜨고 20초간 이어져요. 달의 중력에서는 <b>점프</b> 버튼이나 J 키를 쓰세요. 현상금 대상은 미니맵에 금색으로 표시돼요. 풍선 축제 때는 하늘에서 힐팩이 내려와요.</p>
-   <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 오른쪽에서 조준을 누르면 시야가 확대돼요. 발사 버튼을 눌러 쏘고, 누른 채로 밀어 방향을 조절하세요. 조준을 다시 누르면 원래 시점으로 돌아가요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
+   <p>경기 시작 20초 후부터 60초마다 도시 이벤트가 바뀌어요. 시작 5초 전 예고가 뜨고 20초간 이어져요. <b>점프</b> 버튼이나 J 키로 언제든 뛸 수 있어요. 달의 중력에서는 더 높이 뛰어요. 현상금 대상은 미니맵에 금색으로 표시돼요. 풍선 축제 때는 하늘에서 힐팩이 내려와요.</p>
+   <p>맨손일 때는 가까운 상대를 향해 <b>주먹</b> 버튼이나 스페이스바를 누르세요. 장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 오른쪽에서 조준을 누르면 시야가 확대돼요. 발사 버튼을 눌러 쏘고, 누른 채로 밀어 방향을 조절하세요. 조준을 다시 누르면 원래 시점으로 돌아가요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
    <div class="gear-guide">${['spark','prism','pulse','frost','arc','gravity','star','bloom','aurora'].map((id,i)=>`<span style="color:${gear[id][1]}">${icon(id)} ${gear[id][0]} <small>${['연속 불꽃','긴 사거리','에너지 파동','주변 감속','연쇄 번개','주변을 한곳으로','부채꼴 별빛','체력 흡수','4배 확대'][i]}</small></span>`).join('')}</div>
-   <p>미니맵의 삼각형은 위층이나 아래층에 있는 대상을 가리켜요. 장비 옆 숫자는 지금 쓸 수 있는 횟수와 예비 횟수예요. 다 쓰면 예비분으로 자동 충전해요. 예비분까지 다 쓰면 새 장비를 찾아보세요. 엘리베이터 근처에서 이동 버튼을 누르면 층을 옮길 수 있어요.</p>
-   <p>첫 보급 지점 여섯 곳 중 한 곳에는 반드시 극광 저격기가 있어요. 누군가 처음 주우면 35초 뒤 다른 곳에 한 번 더 나타나요. 조준하면 4배로 확대돼요.</p>
+   <p>미니맵의 삼각형은 위층이나 아래층에 있는 대상을 가리켜요. 장비 옆 숫자는 지금 쓸 수 있는 횟수와 예비 횟수예요. 다 쓰면 예비분으로 자동 충전해요. 예비분까지 다 쓰면 새 장비를 찾아보세요. 입구 표시를 따라 건물에 들어가면 엘리베이터에서 옥상과 1층을 오갈 수 있어요.</p>
+   <p>출발 지점 근처와 건물 1층, 옥상 등 30곳에 장비가 있어요. 20초마다 최대 3개씩 보충돼요. 첫 장비 중 하나는 극광 저격기예요. 누군가 처음 주우면 35초 뒤 다른 곳에 한 번 더 나타나요. 조준하면 4배로 확대돼요.</p>
    <p><b>첫 폭격은 경기 시작 100초 뒤예요.</b> 4.5초 전부터 미니맵에 빨간 원이 나타나요. 원 안에 있다면 화살표를 따라 밖으로 이동하세요. 건물 붕괴 경보가 뜨면 즉시 건물에서 나오세요. 시간이 지날수록 폭격 간격이 짧아져요.</p>
-   <p>체력은 3칸이고 힐팩 하나로 한 칸을 회복해요. 붉은 테두리와 화살표가 피해를 받은 방향을 알려 줘요. 위는 앞, 아래는 뒤예요.</p>
-   <p><b>부활 기회는 한 번이에요.</b> 쓰러지면 5초 뒤 맨손으로 체력 3칸을 채워 돌아오고 3초간 보호받아요. 기회를 다 쓰고 쓰러지면 다른 선수를 관전해요. AI는 부활하지 않아요.</p>
+   <p>체력은 5칸이고 힐팩 하나로 한 칸을 회복해요. 붉은 테두리와 화살표가 피해를 받은 방향을 알려 줘요. 위는 앞, 아래는 뒤예요.</p>
+   <p><b>부활 기회는 한 번이에요.</b> 쓰러지면 5초 뒤 맨손으로 체력 5칸을 채워 돌아오고 3초간 보호받아요. 기회를 다 쓰고 쓰러지면 다른 선수를 관전해요. AI는 부활하지 않아요.</p>
    <p>선수가 쓰러진 자리에도 장비나 힐팩이 남아요.</p>
    <p>멈춰 있는 차량에 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
    <p>차에 타면 내 HP 아래에 차량 HP가 표시돼요. 빠르게 달리는 차와 부딪히면 선수와 차량 모두 피해를 입어요. 차량 HP가 0이 되면 자동으로 내리고 차는 폭발해 잔해로 남아요.</p>
    <dl><dt>휴대폰</dt><dd>가로로 들고 빈 곳을 쓸어 시점을 돌려요. 왼쪽 아래 스틱을 살짝 밀면 걷고, 중간은 조깅, 끝까지 밀면 전력 질주해요.</dd>
-   <dt>중계 화면</dt><dd>1~9 및 0으로 1~10번 선수를 따라가요. −는 전경, =는 자유 중계예요. 자유 중계에서는 마우스를 움직여 방향을 바꾸고 WASD로 이동해요. Q와 E로 높이를 조절해요. Esc로 마우스를 풀고, 경기장을 클릭하거나 =를 누르면 다시 움직일 수 있어요.</dd>
+   <dt>중계 화면</dt><dd>1~9 및 0으로 1~10번 선수를 따라가요. 11~14번은 Shift와 숫자 1~4를 함께 누르세요. −는 전경, =는 자유 중계예요. 자유 중계에서는 마우스를 움직여 방향을 바꾸고 WASD로 이동해요. Q와 E로 높이를 조절해요. Esc로 마우스를 풀고, 경기장을 클릭하거나 =를 누르면 다시 움직일 수 있어요.</dd>
    <dt>W A S D · Z · Shift</dt><dd>이동 · 걷기 · 전력 질주 / 차에서는 조향과 전후진</dd>
    <dt>드래그 · ← →</dt><dd>직접 플레이 시 시점 회전</dd>
-   <dt>Q · Space · E · G</dt><dd>조준 전환 · 발사 또는 제동 · 줍기 · 장비 내려놓기</dd>
+   <dt>Q · Space · E · G</dt><dd>조준 전환 · 주먹, 발사 또는 제동 · 줍기 · 장비 내려놓기</dd>
    <dt>R · V</dt><dd>장비 충전 · 엘리베이터 이용</dd>
-   <dt>X · J</dt><dd>동물 고유 능력 · 달의 중력 이벤트 중 점프</dd>
+   <dt>X · J</dt><dd>동물 고유 능력 · 점프</dd>
    <dt>F · H · C</dt><dd>승하차 · 힐팩 · 시점 전환</dd>
    <dt>중계 화면</dt><dd>말풍선에 각 선수의 1인칭 시점과 행동이 나와요. 한 번 누르면 위에서 따라가고, 다시 누르면 전체로 돌아와요. AI 시점도 켤 수 있어요.</dd></dl>
    <p>AI를 끄고 혼자 시작하면 연습할 수 있어요. 연습에서도 폭격과 부활 규칙은 같아요.</p>

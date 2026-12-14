@@ -73,6 +73,11 @@
   @media (prefers-reduced-motion:reduce) {
     #server-wait-bar > div { animation:none; transform:translateX(64%) }
   }
+  .card .clip { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 35%; z-index:-1;
+    opacity:0; transition:opacity .28s ease; mask-image:linear-gradient(black 65%,transparent 100%); }
+  .card .clip.playing { opacity:1 }
+  .card .tag { background:rgba(4,11,21,.78); text-shadow:0 1px 3px #0008 }
+  @media(prefers-reduced-motion:reduce){.card .clip{display:none}}
 </style>
 </head>
 <body>
@@ -83,118 +88,118 @@
   </div>
   <div class="games">
     <a class="card kart" href="/kart/">
-      <img class="pv" src="/previews/kart.jpg" alt="" loading="eager">
+      <img class="pv" src="/previews/kart.jpg" data-clip="/previews/kart.gif" alt="" loading="eager">
       <span class="tag">1~9인</span>
       <h2>KART GAME</h2>
       <div class="ko">카트 게임</div>
       <div class="desc">아이템전 · 드리프트 부스트</div>
     </a>
     <a class="card seoul" href="/seoul/">
-      <img class="pv" src="/previews/seoul.jpg" alt="" loading="eager">
-      <span class="tag">1~10인</span>
+      <img class="pv" src="/previews/seoul.jpg" data-clip="/previews/seoul.gif" alt="" loading="eager">
+      <span class="tag">1~14인</span>
       <h2>SEOUL ROYALE</h2>
       <div class="ko">광화문 배틀로얄</div>
       <div class="desc">폰으로 플레이 · 큰 화면으로 중계</div>
     </a>
     <a class="card golf" href="/golf/">
-      <img class="pv" src="/previews/golf.jpg" alt="" loading="eager">
+      <img class="pv" src="/previews/golf.jpg" data-clip="/previews/golf.gif" alt="" loading="eager">
       <span class="tag">1~4인</span>
       <h2>PHONE GOLF</h2>
       <div class="ko">폰 컨트롤 골프</div>
       <div class="desc">티샷부터 퍼팅까지 한 게임에서</div>
     </a>
     <a class="card orchestra" href="/orchestra/">
-      <img class="pv" src="/previews/orchestra.jpg" alt="" loading="eager">
+      <img class="pv" src="/previews/orchestra.jpg" data-clip="/previews/orchestra.gif" alt="" loading="eager">
       <span class="tag">1~10인</span>
       <h2>PHONE ORCHESTRA</h2>
       <div class="ko">폰 오케스트라</div>
     </a>
     <a class="card baseball" href="/baseball/">
-      <img class="pv" src="/previews/baseball.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/baseball.jpg" data-clip="/previews/baseball.gif" alt="" loading="lazy">
       <span class="tag">1~4인</span>
       <h2>HOME RUN DERBY</h2>
       <div class="ko">홈런 더비</div>
     </a>
     <a class="card pingpong" href="/pingpong/">
-      <img class="pv" src="/previews/pingpong.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/pingpong.jpg" data-clip="/previews/pingpong.gif" alt="" loading="lazy">
       <span class="tag">1~4인 · 화면 분할</span>
       <h2>TABLE TENNIS</h2>
       <div class="ko">탁구</div>
     </a>
     <a class="card saber" href="/saber/">
-      <img class="pv" src="/previews/saber.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/saber.jpg" data-clip="/previews/saber.gif" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>BEAM BLADE</h2>
       <div class="ko">광선검</div>
     </a>
     <a class="card fishing" href="/fishing/">
-      <img class="pv" src="/previews/fishing.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/fishing.jpg" data-clip="/previews/fishing.gif" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>BASS FISHING</h2>
       <div class="ko">배스 낚시</div>
     </a>
     <a class="card tennis" href="/tennis/">
-      <img class="pv" src="/previews/tennis.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/tennis.jpg" data-clip="/previews/tennis.gif" alt="" loading="lazy">
       <span class="tag">1~4인</span>
       <h2>TENNIS</h2>
       <div class="ko">테니스</div>
     </a>
     <a class="card airhockey" href="/airhockey/">
-      <img class="pv" src="/previews/airhockey.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/airhockey.jpg" data-clip="/previews/airhockey.gif" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>AIR HOCKEY</h2>
       <div class="ko">에어하키</div>
     </a>
     <a class="card gun" href="/gun/">
-      <img class="pv" src="/previews/gun.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/gun.jpg" data-clip="/previews/gun.gif" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>ZOMBIE GUN</h2>
       <div class="ko">좀비 건 아케이드</div>
     </a>
     <a class="card rhythm" href="/rhythm/">
-      <img class="pv" src="/previews/rhythm.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/rhythm.jpg" data-clip="/previews/rhythm.gif" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>RHYTHM STEP</h2>
       <div class="ko">리듬 스텝</div>
     </a>
     <a class="card photobooth" href="/photobooth/">
-      <img class="pv" src="/previews/photobooth.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/photobooth.jpg" data-clip="/previews/photobooth.gif" alt="" loading="lazy">
       <span class="tag">1~10인</span>
       <h2>PHOTO BOOTH</h2>
       <div class="ko">네컷 사진관</div>
     </a>
     <a class="card bowling" href="/bowling/">
-      <img class="pv" src="/previews/bowling.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/bowling.jpg" data-clip="/previews/bowling.gif" alt="" loading="lazy">
       <span class="tag">1~6인</span>
       <h2>BOWL NIGHT</h2>
       <div class="ko">볼링</div>
     </a>
     <a class="card archery" href="/archery/">
-      <img class="pv" src="/previews/archery.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/archery.jpg" data-clip="/previews/archery.gif" alt="" loading="lazy">
       <span class="tag">1~6인</span>
       <h2>ARCHERY</h2>
       <div class="ko">양궁</div>
     </a>
     <a class="card burger" href="/burger/">
-      <img class="pv" src="/previews/burger.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/burger.jpg" data-clip="/previews/burger.gif" alt="" loading="lazy">
       <span class="tag">1~8인</span>
       <h2>BURGER CREW</h2>
       <div class="ko">버거 크루</div>
     </a>
     <a class="card mafia" href="/mafia/">
-      <img class="pv" src="/previews/mafia.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/mafia.jpg" data-clip="/previews/mafia.gif" alt="" loading="lazy">
       <span class="tag">4~10인 · 마피아</span>
       <h2>MAFIA</h2>
       <div class="ko">마피아 게임</div>
     </a>
     <a class="card draw" href="/draw/">
-      <img class="pv" src="/previews/draw.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/draw.jpg" data-clip="/previews/draw.gif" alt="" loading="lazy">
       <span class="tag">1인 연습 · 2~10인</span>
       <h2>DRAW &amp; GUESS</h2>
       <div class="ko">그려서 맞혀요</div>
     </a>
     <a class="card soccer" href="/soccer/">
-      <img class="pv" src="/previews/soccer.jpg" alt="" loading="lazy">
+      <img class="pv" src="/previews/soccer.jpg" data-clip="/previews/soccer.gif" alt="" loading="lazy">
       <span class="tag">1~12인 · 팀전</span>
       <h2>6 V 6 SOCCER</h2>
       <div class="ko">동네 축구</div>
@@ -205,6 +210,53 @@
   import { mountSwitcher } from '/common/i18n.js';
   import '/common/i18n-common.js';
   mountSwitcher(document.getElementById('langBox'));
+
+  // Keep the original stills for slow loads and reduced motion. Only decode
+  // the clips nearest the viewport centre or explicitly focused by a visitor.
+  const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+  const cards = [...document.querySelectorAll('.card .pv[data-clip]')];
+  const visible = new Map(), active = new Map();
+  let focus;
+  function updatePreviews() {
+    const limit = innerWidth < 680 ? 1 : innerWidth < 1000 ? 2 : 3;
+    const order = [...visible.keys()].sort((a,b) =>
+      Number(b===focus)-Number(a===focus) || visible.get(b)-visible.get(a));
+    const next = document.hidden || !motion.matches || navigator.connection?.saveData ? [] : order.slice(0,limit);
+    for (const [still, clip] of active) {
+      if (next.includes(still)) continue;
+      active.delete(still);
+      clip.remove();
+      clip.removeAttribute('src');
+    }
+    for (const still of next) {
+      if (active.has(still)) continue;
+      const clip = new Image();
+      clip.className='clip';
+      clip.alt='';
+      clip.decoding='async';
+      clip.onload=()=>clip.classList.add('playing');
+      clip.src=still.dataset.clip;
+      active.set(still,clip);
+      still.after(clip);
+    }
+  }
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries => {
+      for (const {target,intersectionRatio:r} of entries) {
+        if (r>.12) visible.set(target,r);
+        else visible.delete(target);
+      }
+      updatePreviews();
+    }, {threshold:[0,.13,.25,.5,.7,.9,1]});
+    for (const still of cards) {
+      observer.observe(still);
+      const prefer=()=>{focus=still;updatePreviews()};
+      still.parentElement.addEventListener('pointerenter', prefer);
+      still.parentElement.addEventListener('focus', prefer);
+    }
+    motion.addEventListener('change', updatePreviews);
+    document.addEventListener('visibilitychange', updatePreviews);
+  }
 </script>
 </body>
 </html>

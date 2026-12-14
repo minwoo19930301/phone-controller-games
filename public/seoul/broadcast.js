@@ -5,6 +5,7 @@ import {SKILLS} from './powers.mjs'
 import {colors,$,gear,icon} from './shell.js'
 import {carFor,healthPercent,healthColor,name,tint,floorLabel} from './hud.js'
 import {placeBalloons} from './balloons.mjs'
+import {nextFeeds,feedSize} from './feeds.mjs'
 import {viewport} from './viewport.js'
 import {clamp,wrap,vehicleSpec} from './drive.mjs'
 import {ceilingY} from './levels.mjs'
@@ -160,16 +161,17 @@ function compositor(renderer){
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,2)
  camera.position.z=1
  const material=new T.ShaderMaterial({
-  uniforms:{feed:{value:null},size:{value:new T.Vector2()}},
+  uniforms:{rounded:{value:true},feed:{value:null},size:{value:new T.Vector2()}},
   depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 xy; void main(){ xy=uv; gl_Position=vec4(position.xy,0.,1.); }',
   fragmentShader:`uniform sampler2D feed;
    uniform vec2 size;
+   uniform bool rounded;
    varying vec2 xy;
    void main(){
     float r=min(17.,size.y*.13);
     vec2 q=abs(xy-.5)*size-size*.5+r;
-    if(length(max(q,vec2(0.)))>r) discard;
+    if(rounded&&length(max(q,vec2(0.)))>r) discard;
     gl_FragColor=texture2D(feed,xy);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -178,13 +180,14 @@ function compositor(renderer){
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),material)
  scene.add(quad)
  const floating=renderer.extensions.has('EXT_color_buffer_float')
- function target(b,entry){
-  const w=Math.max(1,Math.min(560,Math.round(b.width*1.3))),h=Math.max(1,Math.round(w*b.height/b.width))
+ function target(b,entry,count,grid,safe){
+  const [w,h]=feedSize(b,count,grid,safe)
   if(!entry.buffer)entry.buffer=new T.WebGLRenderTarget(w,h,{type:floating?T.HalfFloatType:T.UnsignedByteType})
   entry.buffer.setSize(w,h)
   return entry.buffer
  }
- function display(layout,entries){
+ function display(layout,entries,grid){
+  material.uniforms.rounded.value=!grid
   const auto=renderer.autoClear
   renderer.setScissorTest(false);renderer.autoClear=false
   for(const b of layout){
@@ -195,6 +198,7 @@ function compositor(renderer){
    renderer.setViewport(b.x,viewport.height-b.y-b.height,b.width,b.height)
    renderer.render(scene,camera)
   }
+  material.uniforms.feed.value=null
   renderer.autoClear=auto
   renderer.setViewport(0,0,viewport.width,viewport.height)
  }
@@ -212,12 +216,12 @@ export function createBroadcast(renderer){
  function release(slot){
   const item=entries.get(slot)
   item.buffer?.dispose()
-  item.button.remove();item.pin.remove();item.line.remove()
+  item.button?.remove();item.pin?.remove();item.line?.remove()
   entries.delete(slot)
  }
  function clear(){
   for(const slot of entries.keys())release(slot)
-  selected=wasSelected=0;layout=[];key='';round=undefined
+  cursor=selected=wasSelected=0;layout=[];key='';round=undefined
  }
  function prepare(data,people,camera,dt,t){
   const cut=round!==data.round||key===''
@@ -269,18 +273,22 @@ export function createBroadcast(renderer){
   $('air').classList.toggle('single',subjects.length===1)
   return {...pose,visible}
  }
- function composite(draw){
-  if(!layout.length)return
-  const budget=layout.length>4?2:1,needed=new Set()
-  for(const b of layout)if(!entries.get(b.slot).buffer)needed.add(b)
-  for(let i=0;i<budget;i++)needed.add(layout[cursor++%layout.length])
-  for(const box of needed){
-   const entry=entries.get(box.slot)
-   renderer.setRenderTarget(screen.target(box,entry))
-   draw(box,entry)
+ function composite(draw,safe,cells){
+  const boxes=cells||layout,grid=!!cells
+  if(!boxes.length)return
+  if(grid)for(const b of boxes)if(!entries.has(b.slot))entries.set(b.slot,{})
+  const batch=nextFeeds(boxes,cursor,grid,safe)
+  cursor=(cursor+batch.length)%boxes.length
+  try{
+   for(const box of batch){
+    const entry=entries.get(box.slot)
+    renderer.setRenderTarget(screen.target(box,entry,boxes.length,grid,safe))
+    draw(box,grid?undefined:entry)
+   }
+  }finally{
+   renderer.setRenderTarget(null)
   }
-  renderer.setRenderTarget(null)
-  screen.display(layout,entries)
+  screen.display(boxes,entries,grid)
  }
  return {prepare,composite,clear}
 }

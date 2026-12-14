@@ -157,7 +157,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   if($('hud').hidden)return
   if(!document.body.classList.contains('phone')){
    const n=e.code.match(/^(?:Digit|Numpad)([0-9])$/)
-   if(n){e.preventDefault();select(+n[1]||10);return}
+   if(n){e.preventDefault();select(e.shiftKey&&+n[1]>=1&&+n[1]<=4?10+Number(n[1]):+n[1]||10);return}
    if(e.code==='Minus'||e.code==='NumpadSubtract'){e.preventDefault();mode('drone');return}
    if(e.code==='Equal'||e.code==='NumpadAdd'){e.preventDefault();mode('free');return}
   }

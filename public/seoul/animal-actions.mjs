@@ -80,6 +80,19 @@ export function actions(ctx){
     fields=[],addField,collapsed=new Map()}=ctx
   const {launch,hop,jump}=flight(ctx)
   const {lift,follow,drop}=carrying(ctx,size)
+  function claw(p,time){
+    let hit=false
+    for(const q of players){
+      if(q===p||sameTeam(p,q)||!q.alive||q.ride||q.car||q.fall||q.hop||abs(p.y-q.y)>=2||
+         time<q.protectedUntil||active(q,'turtle',time)||hidden(q,time))continue
+      const d=dist(p,q)
+      if(d>6||(q.x-p.x)*sin(p.dashYaw)-(q.z-p.z)*cos(p.dashYaw)<=.38*d||
+         inSmoke(p,q,smokes)||!clear(p,q))continue
+      loseHP(q,35,p)
+      hit=true
+    }
+    return hit
+  }
   function skill(p,time){
     if(p.carry){
       if(time-p.lifted.at<.18)return
@@ -91,25 +104,38 @@ export function actions(ctx){
     const {id,duration,cooldown}=SKILLS[p.avatar]
     const near=(q,r)=>q.alive&&!q.ride&&!q.car&&!q.fall&&!q.hop&&abs(p.y-q.y)<2&&dist(p,q)<=r
     const partners=r=>players.filter(q=>p===q||sameTeam(p,q)&&near(q,r)&&clear(p,q))
-    const rivals=r=>players.filter(q=>q!==p&&!sameTeam(p,q)&&near(q,r)&&time>=q.protectedUntil&&
-        !active(q,'turtle',time)&&!hidden(q,time)&&!inSmoke(p,q,smokes)&&clear(p,q))
+    let effect,span=duration
     switch(id){
       case 'bear':
-        if(!lift(p,time))return '빈 차나 큰 엄폐물에 5.8m 안으로 다가가세요'
+        if(!lift(p,time)){
+          if(p.shield>=50)return '보호막이 가득 찼어요. 차나 엄폐물 가까이에서 써 보세요'
+          p.shield=min(50,p.shield+35)
+          effect='보호막 획득';span=0
+        }else effect='다시 누르면 내려놓기'
         break
       case 'monkey':{
         const opts=sling(p,clear,collapsed)
-        if(!opts||!launch(p,time,'monkey',opts))return '28m 안에 보이는 가로등이나 건물을 찾으세요'
+        if(!launch(p,time,'monkey',opts||{height:3,distance:11}))return '위쪽이 너무 좁아요'
+        effect=opts?'줄을 잡고 이동':'앞으로 멀리뛰기'
         break
       }
       case 'rabbit':
         if(!launch(p,time,'rabbit'))return '앞쪽에 뛸 공간을 확보하세요'
         break
-      case 'fox':p.disguise=disguise(p,cars,cover);break
+      case 'cat':p.slowUntil=p.slipUntil=0;p.pull=null;p.momentum=null;break
+      case 'fox':
+        ctx.decoy?.(p,time)
+        p.disguise=disguise(p,cars,cover)
+        effect='분신 출발 · 6초간 둔갑'
+        break
       case 'panda':{
-        const group=partners(10).filter(q=>q.hp<maxHP)
-        if(!group.length)return '주변 팀원과 내 체력이 모두 가득 찼어요'
-        for(const q of group)q.hp=min(maxHP,q.hp+1)
+        let healed=0,guarded=0
+        for(const q of partners(12)){
+          if(q.hp<maxHP){q.hp++;healed++}
+          else if(q.shield<50){q.shield=min(50,q.shield+25);guarded++}
+        }
+        if(!healed&&!guarded)return '체력과 보호막이 모두 가득 찼어요'
+        effect=[healed&&healed+'명 회복',guarded&&guarded+'명 보호'].filter(Boolean).join(' · ')
         break
       }
       case 'turtle':
@@ -119,7 +145,9 @@ export function actions(ctx){
         else ice(p,time)
         break
       case 'tiger':
-        for(const q of rivals(6))if((q.x-p.x)*sin(p.a)-(q.z-p.z)*cos(p.a)>.38*dist(p,q))loseHP(q,35,p)
+        p.dashYaw=p.a
+        p.pouncing=!claw(p,time)
+        effect=p.pouncing?'전방으로 도약':'발톱 적중'
         break
       case 'elephant':
         for(let i=smokes.length-1;i>=0;i--){
@@ -128,13 +156,22 @@ export function actions(ctx){
         }
         for(const q of partners(12))q.shield=min(50,q.shield+25)
         break
-      case 'flamingo':p.slowUntil=0;p.pull=null;break
+      case 'flamingo':
+        // Preserve the long roof-to-roof glide. A street launch is steered
+        // by the stick and never snaps to a roof on the far side of a wall.
+        if(p.y<1){
+          if(!launch(p,time,'glide',{short:true,height:5,distance:28,duration:2.4}))
+            return '날개를 펼 공간이 필요해요'
+          effect='스틱으로 비행 · 2.4초'
+        }else effect='8초 안에 뛰어내리면 활공'
+        p.slowUntil=0;p.pull=null
+        break
     }
     if(['bear','tiger','penguin','turtle'].includes(id)){
       p.protectedUntil=0;p.alertAt=time;reveal(p)
     }
-    p.skillUntil=time+duration;p.skillReady=time+cooldown
-    emit('skill',p,p,null,{ability:id})
+    p.skillUntil=time+span;p.skillReady=time+cooldown
+    emit('skill',p,p,null,{ability:id,effect})
   }
 
   function ice(p,time){
@@ -155,6 +192,10 @@ export function actions(ctx){
   // Run once after regular steering and before the arena's collision checks.
   // Ice carries actual previous momentum even when the stick is released.
   function steer(p,time,dt,dx,dz){
+    if(p.pouncing&&active(p,'tiger',time)){
+      // Leave collision and floor resolution to normal movement.
+      return {dx:dt*14*sin(p.dashYaw),dz:-dt*14*cos(p.dashYaw)}
+    }
     const turtle=active(p,'turtle',time),penguin=active(p,'penguin',time)
     if(turtle||penguin){
       const limit=dt*(turtle?5.6:2.9),a=hypot(dx,dz)>.001?atan2(dx,-dz):p.a
@@ -163,8 +204,8 @@ export function actions(ctx){
       return {dx:step*sin(p.dashYaw),dz:-step*cos(p.dashYaw)}
     }
     const onIce=fields.some(f=>f.type==='ice'&&f.until>time&&f.slot!==p.slot&&
-      abs(f.y-p.y)<.65&&dist(p,f)<f.r)
-    if(onIce&&!active(p,'flamingo',time))p.slipUntil=time+.38
+      abs(f.y-p.y)<.65&&dist(p,f)<f.r&&!sameTeam(p,players.find(o=>o.slot===f.slot)))
+    if(onIce&&!active(p,'flamingo',time)&&!active(p,'cat',time))p.slipUntil=time+.38
     if(time<p.slipUntil){
       const v=p.momentum||{x:dx/dt,z:dz/dt}
       const drag=Math.exp(-dt*(onIce?1.7:4.3))
@@ -198,6 +239,7 @@ export function actions(ctx){
         else follow(p,time)
       }
       const grounded=!p.ride&&!p.car&&!p.fall&&!p.hop
+      if(p.pouncing&&(!grounded||!active(p,'tiger',time)||claw(p,time)))p.pouncing=false
       if(grounded&&active(p,'penguin',time)&&dist(p,p.lastIce)>1.45)ice(p,time)
       if(grounded&&active(p,'turtle',time))bump(p,time)
       if(p.observations?.size)for(const [slot,mark] of p.observations){
@@ -216,7 +258,7 @@ export function actions(ctx){
     if(p.carry)drop(p,time,true)
     p.skillUntil=0;p.slipUntil=0;p.neck=0
     p.observations?.clear();p.nextSurvey=0
-    p.momentum=null;p.bumps=null;p.lastIce=null;p.disguise=null
+    p.pouncing=false;p.momentum=null;p.bumps=null;p.lastIce=null;p.disguise=null
   }
   return {skill,jump,launch,hop,steer,tick,cancel}
 }

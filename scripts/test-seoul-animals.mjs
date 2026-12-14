@@ -45,8 +45,12 @@ test('곰이 든 엄폐물은 원본 인덱스를 유지하고 8초 뒤 지면�
   const released=g.snapshot().cover[i]
   assert.ok(!released.heldBy&&released.y===0&&released.x>33.5)
   const empty=match('bear',[36,132,0])
-  assert.match(empty.action(1,'skill'),/5.8m/)
-  assert.equal(player(empty).cooldown,0)
+  empty.action(1,'skill')
+  empty.action(1,'skill')
+  assert.equal(player(empty).shield,35)
+  assert.equal(player(empty).carry,null)
+  assert.equal(player(empty).skillLeft,0)
+  assert.equal(player(empty).cooldown,22)
 })
 test('원숭이는 거리 안의 실제 가로등과 건물에 연결하고 착지하면 줄을 거둔다',()=>{
   for(const [start,height] of [[[36,132,0],9],[[-32,155,-Math.PI/2],BUILDINGS[0].h]]){
@@ -60,14 +64,19 @@ test('원숭이는 거리 안의 실제 가로등과 건물에 연결하고 착�
     assert.equal(player(g).y,0)
   }
   const g=match('monkey',[0,62,0])
-  assert.match(g.action(1,'skill'),/28m/)
-  assert.equal(player(g).cooldown,0)
+  g.action(1,'skill')
+  g.step(.5)
+  assert.equal(player(g).rope,null)
+  assert.ok(player(g).y>2&&player(g).z<59)
+  g.step(.6)
+  assert.equal(player(g).y,0)
+  assert.ok(player(g).cooldown>0)
 })
 test('거북이 회전은 접촉한 상대를 밀고 같은 팀원은 밀지 않는다',()=>{
   const g=match('turtle',[36,150,Math.PI],[36,154,0])
   g.action(1,'skill');g.step(.8)
   assert.ok(player(g).z>156&&player(g,2).z>157)
-  assert.equal(player(g,2).hp,3)
+  assert.equal(player(g,2).hp,5)
   const team=createArena(plan,[1,2,3],{bots:false,seed:25,teams:true,avatars:[2,8,8],
     starts:[[36,150,Math.PI],[0,113,0],[36,154,0]],pickups:[]})
   team.action(1,'skill');team.step(.8)
@@ -147,7 +156,7 @@ test('플라밍고는 실제 옥상에서 출발해 인접한 다섯 건물 사�
     const p=player(g)
     assert.equal(buildingAt(p.x,p.z)?.id,q.id,b.id+' → '+q.id)
     assert.equal(p.y,q.h)
-    assert.ok(!p.jumping&&p.hp===3)
+    assert.ok(!p.jumping&&p.hp===5)
   }
 })
 test('풍선·비눗방울·점프대는 높이와 조작 방식이 달라도 각각 지면에 착지한다',()=>{
@@ -164,19 +173,24 @@ test('풍선·비눗방울·점프대는 높이와 조작 방식이 달라도 �
     assert.equal(player(g,slot).air,null)
   }
 })
-test('점프 전용 키는 달 중력 이벤트에서만 켜지고 중복 발동과 천장 통과를 막는다',()=>{
+test('일반 점프와 달 중력 점프는 중복 발동과 천장 통과를 막는다',()=>{
   let event=null
   const p={x:-52,y:0,z:155,a:0,alive:true,avatar:index('cat')}
   const rules=actions({players:[p],event:()=>event,floor:(x,z,r,y)=>!levelHit(x,z,r,y)})
-  assert.ok(rules.jump(p,0))
-  assert.ok(!p.hop)
+  rules.jump(p,0)
+  assert.equal(p.hop.kind,'jump')
+  assert.ok(rules.jump(p,.1))
+  rules.hop(p,.3)
+  assert.ok(p.y>.8&&p.y<1.3)
+  rules.hop(p,.7)
+  assert.ok(!p.hop&&p.y===0)
   event={id:'moon'}
-  rules.jump(p,.1)
+  rules.jump(p,1)
   assert.equal(p.hop.kind,'moon')
-  assert.ok(!rules.launch(p,.2,'pad'))
-  rules.hop(p,.975)
+  assert.ok(!rules.launch(p,1.2,'pad'))
+  rules.hop(p,1.875)
   assert.ok(p.y>1.5&&p.y<=2.01)
-  rules.hop(p,2)
+  rules.hop(p,3)
   assert.ok(!p.hop&&p.y===0)
 })
 
@@ -217,4 +231,70 @@ test('정찰 중 등 뒤, 건물에 가린 상대와 둔갑한 여우는 새 위
   assert.ok(player(g).neck>0)
   assert.equal(player(g).scouted,undefined)
  }
+})
+
+test('지상 비행은 정지 상태에서 떠올라 스틱으로 방향을 정하며 옥상으로 끌리지 않는다',()=>{
+  const g=match('flamingo')
+  g.action(1,'skill');g.step(.8)
+  const p=player(g)
+  assert.equal(p.air,'glide')
+  assert.equal(p.z,132)
+  assert.ok(p.y>4)
+  g.input(1,{y:1});g.step(.4)
+  assert.ok(player(g).z<128)
+  g.step(1.3)
+  assert.equal(player(g).air,null)
+  assert.equal(player(g).y,0)
+  assert.equal(player(g).hp,5)
+})
+test('여우는 본체를 숨기고 앞쪽으로 달리는 분신 하나만 4초간 남긴다',()=>{
+  const g=match('fox')
+  g.action(1,'skill');g.action(1,'skill');g.step(.3)
+  const s=state(g)
+  assert.ok(player(g).cloaked)
+  assert.equal(s.decoys.length,1)
+  assert.equal(s.decoys[0].avatar,player(g).avatar)
+  assert.ok(s.decoys[0].z<player(g).z-1)
+  g.step(3.8)
+  assert.equal(state(g).decoys.length,0)
+  assert.ok(player(g).cloaked)
+})
+test('판다는 가까운 아군에게만 회복이나 보호막을 준다',()=>{
+  const g=createArena(plan,[1,2,3,4,5],{bots:false,teams:true,seed:25,pickups:[],
+   avatars:[index('panda'),index('tiger'),8,8,8],
+   starts:[[36,132,0],[36,127,Math.PI],[36,134,0],[39,132,0],[0,113,0]]})
+  g.action(2,'skill')
+  assert.equal(player(g).hp,4)
+  g.action(1,'skill')
+  assert.deepEqual([player(g).hp,player(g).shield],[5,0])
+  assert.deepEqual(state(g).players.map(p=>p.shield),[0,0,25,0,0])
+})
+test('호랑이가 도약 도중 상대를 만나면 한 번만 적중하고 제자리에서 멈춘다',()=>{
+  const g=match('tiger',[0,150,0],[0,141,Math.PI])
+  g.action(1,'skill')
+  assert.equal(player(g,2).hp,5)
+  g.step(.4)
+  assert.equal(player(g,2).hp,4)
+  const z=player(g).z
+  assert.ok(z<148&&z>145)
+  g.step(.7)
+  assert.equal(player(g).z,z)
+  assert.equal(player(g,2).hp,4)
+})
+test('펭귄의 빙판에서 같은 팀은 미끄러지지 않고 고양이는 질주로 빠져나온다',()=>{
+ const g=createArena(plan,[1,2,3],{bots:false,seed:25,teams:true,
+   avatars:[index('penguin'),index('cat'),index('rabbit')],
+   starts:[[36,150,Math.PI],[37.1,150,0],[34.9,150,0]],pickups:[]})
+ g.action(1,'skill');g.step(.1)
+ assert.ok(player(g,2).slipping>0)
+ assert.equal(player(g,3).slipping,0)
+ g.action(2,'skill');g.step(.1)
+ assert.equal(player(g,2).slipping,0)
+})
+
+test('호랑이 도약은 엄폐물을 통과하지 않는다',()=>{
+  const g=match('tiger',[36,150,0],[36,141,Math.PI])
+  g.action(1,'skill');g.step(.5)
+  assert.ok(player(g).z>147)
+  assert.equal(player(g,2).hp,5)
 })

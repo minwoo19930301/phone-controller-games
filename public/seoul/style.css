@@ -221,3 +221,40 @@ dl{display:grid;grid-template-columns:1fr 2.2fr;gap:12px}dt{color:var(--lime);fo
  #lobby #choice #bots{font-size:11px}
  #joinLine{gap:.58em}
 }
+
+/* Private phone view. Labels inherit the rotated HUD's CSS pixel coordinates. */
+.player-marks{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.player-marks span{
+ position:absolute;left:0;top:0;display:flex;align-items:center;gap:4px;
+ white-space:nowrap;font-size:clamp(11px,calc(var(--sh)*.031),17px);font-weight:900;
+ line-height:1.2;font-variant-numeric:tabular-nums;padding:3px 6px;
+ color:#fff;border:1px solid var(--mark);border-radius:6px;
+ background:#042b32ed;box-shadow:0 1px 4px #00171da3;
+}
+.player-marks .ally{--mark:#52ffe4}
+.player-marks .rival{--mark:#ff7764;background:#700e20ee}
+.player-marks .ally:not(.edge)::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--mark)}
+.player-marks .edge{color:var(--mark)}
+.player-marks span:not(.edge)::after{
+ content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);
+ border:5px solid transparent;border-top-color:var(--mark);
+}
+.player-marks .building{--mark:#d9ff76;color:var(--mark);background:#152713ed}
+/* Free the top of the doorway for its distance label. Keep warnings first. */
+.touch #hud:has(.player-marks .building:not([hidden])) :is(#hint,#toast){top:65%;max-width:36%}
+#hud:has(#warning:not(:empty)) .player-marks .building{display:none}
+
+/* A display can keep the game in view while a newcomer scans the code. */
+#joinLive{position:absolute;z-index:12;left:var(--gap);top:68px;pointer-events:auto;color:white}
+#joinLive button{display:flex;align-items:center;gap:8px;background:#07181be8;border:1px solid #ffffff45;padding:8px 12px;font-size:13px;font-weight:800;border-radius:9px;box-shadow:0 3px 12px #0003}
+#joinLive b{color:var(--lime);font-size:12px}
+#liveCard{width:194px;display:grid;justify-items:center;gap:7px;background:#061417f7;padding:12px;border-radius:12px;margin-top:6px;border:1px solid #ffffff42;box-shadow:0 10px 28px #0006;font-size:14px}
+#liveQR{width:100%;aspect-ratio:1;border-radius:6px;background:white}
+#liveCode{letter-spacing:.15em;font:800 22px race}
+#liveCost{color:var(--lime)}
+#runners{font-size:.86em}
+#ranking{max-height:50vh;overflow:auto}
+#ribbon button{min-width:0}
+@media(max-width:1130px){#joinLive{top:54px}#joinLive button{font-size:11px;padding:6px 8px}}
+@media(max-width:840px){#hud.multi #ribbon{grid-template-columns:repeat(7,1fr)}#ribbon button{padding-inline:2px;font-size:10px}}
+@media(max-height:500px){#liveCard{width:152px;font-size:12px}#runners{font-size:.73em}}

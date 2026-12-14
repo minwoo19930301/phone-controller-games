@@ -7,11 +7,11 @@ const range=n=>Array.from({length:n},(_,i)=>i)
 const points=(n,x,y)=>range(n).map(i=>({slot:i+1,x,y}))
 const screen={width:1440,height:870}
 
-test('One through ten speech bubbles fit around a clear central play area, even in a single cluster',()=>{
+test('One through fourteen speech bubbles fit around a clear central play area, even in a single cluster',()=>{
  const sizes=[[3840,2160],[3440,1440],[1920,1080],[1440,870],[1280,720],[1024,768],[844,390],[568,320],[390,844],[320,568]]
  for(const [width,height] of sizes){
   const center={x:width*.31,y:height*.45,width:width*.38,height:height*.22}
-  for(let n=1;n<=10;n++){
+  for(let n=1;n<=14;n++){
    const players=points(n,width/2,height/2)
    const cells=placeBalloons({width,height,players})
    assert.deepEqual(cells.map(b=>b.slot),players.map(p=>p.slot))

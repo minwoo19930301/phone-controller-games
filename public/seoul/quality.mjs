@@ -66,7 +66,7 @@ export function frameBudget(start=-1){
   reset()
  }
  function lower(){
-  safe=true;mode='saving';level=0;reset()
+  safe=true;mode='saving';level=start<0?2:0;reset()
  }
  function sample(delta){
   span+=Math.min(120,delta);frames++
@@ -82,8 +82,8 @@ export function frameBudget(start=-1){
    slow=stable=0
   }
  }
- function draw(now,playing){
-  if(level<0)return true
+ function draw(now,playing,view){
+  if(level<0&&(!view||playing&&view!=='grid'&&view!=='broadcast'))return true
   const delta=now-previous
   previous=now
   if(!(delta>0)||delta>1200){
@@ -91,7 +91,7 @@ export function frameBudget(start=-1){
   }else if(playing&&mode==='auto'&&ceiling>0)sample(delta)
   else span=frames=slow=stable=0
   if(now+.65<deadline)return false
-  const interval=1000/(playing?profiles[level].fps:20)
+  const interval=1000/(playing?(profiles[level]?.fps??45):20)
   deadline=Math.max(now-interval*.83,deadline)+interval
   return true
  }

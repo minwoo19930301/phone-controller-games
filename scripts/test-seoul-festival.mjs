@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {createArena} from '../public/seoul/arena.mjs'
 import {ITEMS,showsOnMap} from '../public/seoul/powers.mjs'
-import {cityEvents,EVENTS} from '../public/seoul/city-events.mjs'
+import {cityEvents,EVENTS,drawDeck} from '../public/seoul/city-events.mjs'
 import {Driver,dist} from '../public/seoul/drive.mjs'
 
 const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json',import.meta.url)))
@@ -65,19 +65,19 @@ test('되감기는 본인의 5초 전 위치와 체력을 복원하되 아이템
   const g=match('rewind',[pick('prism',36,125)])
   assert.ok(use(g))
   g.step(.6);g.input(2,{fire:true});g.step(.1);g.input(2,{})
-  assert.equal(actor(g).hp,2)
+  assert.equal(actor(g).hp,4)
   run(g,{x:1},2);g.step(3.9)
   assert.ok(actor(g).x>38)
   use(g)
-  assert.deepEqual([actor(g).x,actor(g).hp,actor(g).item],[36,3,null])
+  assert.deepEqual([actor(g).x,actor(g).hp,actor(g).item],[36,5,null])
 })
 test('반사 방패와 바꿔치기의 방어 처리에 무한 반사가 없다',()=>{
   for(const id of ['reflect','log']){
     const g=match(id,[pick('prism',36,125),pick('reflect',36,125)])
     use(g);use(g,2)
     run(g,{fire:true},1,2)
-    assert.equal(actor(g).hp,3)
-    if(id==='reflect')assert.equal(actor(g,2).hp,2)
+    assert.equal(actor(g).hp,5)
+    if(id==='reflect')assert.equal(actor(g,2).hp,4)
     else{
       assert.ok(state(g).fields.some(v=>v.type==='log'))
       assert.ok(Math.abs(actor(g).x-36)>=2)
@@ -88,7 +88,7 @@ test('반사 방패와 바꿔치기의 방어 처리에 무한 반사가 없다'
 test('임시 장벽은 시야와 통행을 막고 12초 뒤에 사라진다',()=>{
   const g=match('wall',[pick('prism',36,125)])
   use(g);run(g,{fire:true},1,2)
-  assert.equal(actor(g).hp,3)
+  assert.equal(actor(g).hp,5)
   run(g,{y:1,run:true},3)
   assert.ok(actor(g).z>129)
   g.step(11);run(g,{y:1,run:true},1)
@@ -162,23 +162,30 @@ test('럭키박스는 서로 양립하는 두 효과를 주며 같은 시드는 
   }
   assert.ok(sets.size>10)
 })
-test('9개 이벤트가 중복 없이 예고되고 20초간 실행되며 종료된다',()=>{
+test('도시 이벤트는 60초마다 한 번씩 20초간 진행되고 마지막 폭격 때는 멎는다',()=>{
+  const draw=drawDeck(Object.keys(EVENTS),1)
+  assert.deepEqual(Object.keys(EVENTS).map(draw).sort(),Object.keys(EVENTS).sort())
   const city=cityEvents({players:[],starts:[],seed:1}),seen=[]
-  for(let at=20;at<300;at+=32){
+  for(let at=20;at<=200;at+=60){
     assert.equal(city.upcoming(at-6),null)
     const {id}=city.upcoming(at-5)
     city.tick(at);assert.equal(city.current.id,id)
     city.tick(at+19.95);assert.equal(city.current.id,id)
     city.tick(at+20);assert.equal(city.current,null);seen.push(id)
   }
-  assert.deepEqual(seen.sort(),Object.keys(EVENTS).sort())
+  assert.equal(new Set(seen).size,4)
+  for(const time of [255,260,280,300]){
+    city.tick(time)
+    assert.equal(city.current,null)
+    assert.equal(city.upcoming(time),null)
+  }
 })
 test('풍선 보급·달 점프·현상금·침수·폭주 버스에 실제 경기 상태가 반응한다',()=>{
   const seeds={festival:0,moon:72,bounty:256,flood:1536,bus:1792}
   for(const [id,seed] of Object.entries(seeds)){
     const first=id==='flood'?[37.5,370,0]:id==='bus'?[30,108,0]:[36,132,0]
     const g=match(null,[],{seed,starts:[first,[36,125,0]]})
-    g.action(1,'jump');assert.ok(!actor(g).jumping)
+    g.action(1,'jump');assert.equal(actor(g).air,'jump')
     g.step(20);assert.equal(state(g).event.id,id)
     if(id==='festival'){
       const drops=state(g).loot
@@ -187,13 +194,13 @@ test('풍선 보급·달 점프·현상금·침수·폭주 버스에 실제 경�
     }
     if(id==='moon'){g.action(1,'jump');g.step(.85);assert.ok(actor(g).y>7)}
     if(id==='bounty')assert.ok(actor(g).marked>19)
-    if(id==='flood'||id==='bus'){g.step(6.2);assert.equal(actor(g).hp,2)}
+    if(id==='flood'||id==='bus'){g.step(6.2);assert.equal(actor(g).hp,4)}
   }
 })
 test('가호는 동상 근처에서만 회복시키고 폭우는 차량의 제동 거리를 늘린다',()=>{
   const g=match(null,[pick('prism',19,547)],{seed:512,starts:[[19,554,0],[19,547,Math.PI]]})
-  run(g,{fire:true},1,2);assert.equal(actor(g).hp,2)
-  g.step(20);assert.equal(actor(g).hp,3)
+  run(g,{fire:true},1,2);assert.equal(actor(g).hp,4)
+  g.step(20);assert.equal(actor(g).hp,5)
   function stop(wet){
     const d=new Driver(1,{hit:()=>false,area:()=>({road:true})})
     d.speed=18

@@ -52,10 +52,10 @@ export function itemActions({players,cars,cover,changedCover,fields,addField,smo
     const [key,until]=entries.sort((a,b)=>b[1]-a[1])[0]||[null,0]
     p.buff=key;p.buffUntil=until
   }
-  function copies(p,t){
-    for(const angle of [-1.33,0,1.33]){
+  function copies(p,t,angles=[-1.33,0,1.33],duration=7){
+    for(const angle of angles){
       const a=p.a+angle
-      decoys.push({id:++serial,...pos(p),slot:p.slot,avatar:p.avatar,team:p.team,a,until:t+7,speed:7.4})
+      decoys.push({id:++serial,...pos(p),slot:p.slot,avatar:p.avatar,team:p.team,a,until:t+duration,speed:7.4})
     }
   }
   function wall(p,t){
@@ -316,5 +316,5 @@ export function itemActions({players,cars,cover,changedCover,fields,addField,smo
     return {fields:fields.map(f=>({...f})),decoys:decoys.map(d=>({...d})),
       movedCover:Array.from(changedCover,index=>({index,...cover[index]}))}
   }
-  return {power,trap,defend,push,tinyStep,tick,reset,snapshot}
+  return {copies,power,trap,defend,push,tinyStep,tick,reset,snapshot}
 }

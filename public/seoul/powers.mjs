@@ -1,19 +1,19 @@
 // Indices match avatars/catalog.js. All durations use the room clock in seconds.
 export const SKILLS=Object.freeze([
-  ['bear','번쩍 들기','5.8m 안의 차나 엄폐물을 들어요. 다시 누르면 내려놔요.',8,22,'#ffc272','M12 9a3 3 0 1 0 .01 6A3 3 0 0 0 12 9M6 6Q1 12 6 18M18 6Q23 12 18 18M9 5Q12 2 15 5M9 19Q12 22 15 19'],
-  ['monkey','줄 타기','가로등이나 건물에 줄을 걸고 앞으로 날아가요.',1.05,15,'#ffd066','M3 14Q3 21 10 21Q17 21 17 14V7M12 10L17 4L22 10M3 3H9V9H3Z'],
+  ['bear','번쩍 들기','가까운 차나 엄폐물을 들고 다시 누르면 내려놔요. 들 것이 없으면 보호막을 얻어요.',8,22,'#ffc272','M12 9a3 3 0 1 0 .01 6A3 3 0 0 0 12 9M6 6Q1 12 6 18M18 6Q23 12 18 18M9 5Q12 2 15 5M9 19Q12 22 15 19'],
+  ['monkey','줄 타기','가로등이나 건물에 줄을 걸고 날아가요. 빈터에서는 앞으로 멀리 뛰어요.',1.05,15,'#ffd066','M3 14Q3 21 10 21Q17 21 17 14V7M12 10L17 4L22 10M3 3H9V9H3Z'],
   ['turtle','회전 등껍질','3.4초간 몸을 보호하며 부딪힌 상대를 튕겨내요.',3.4,23,'#58e6af','M2 12L7 4H17L22 12L17 20H7ZM7 4L10 9H14L17 4M2 12H8L10 9M22 12H16L14 9M7 20L10 15H14L17 20M8 12L10 15M16 12L14 15'],
   ['rabbit','두 번 깡충','점프 중 방향을 바꾸고 한 번 더 뛰어요.',1.5,11,'#ffc1ef','M2 18Q12 -7 22 18M15 15L22 18L21 10M3 21H8M16 21H21'],
-  ['fox','여우 둔갑','6초간 주변의 차나 나무, 쓰레기통으로 변신해요.',6,31,'#ff9964','M3 3L9 8H15L21 3L20 15L12 21L4 15ZM7 12L10 14M17 12L14 14M11 18H13'],
-  ['panda','대나무 쉼터','나와 주변 10m 안의 팀원이 체력을 한 칸 회복해요.',0,40,'#a8f48c','M12 21V9Q12 3 21 3Q21 13 12 13M12 17Q3 17 3 8Q12 8 12 17M4 4H9M6.5 1.5V6.5'],
-  ['penguin','배로 쌩쌩','배로 미끄러지며 5초간 남는 얼음길을 만들어요.',2.5,20,'#93dfff','M12 2V22M3 7L21 17M3 17L21 7M9 4L12 7L15 4M9 20L12 17L15 20M4 10L8 10L7 5M17 19L16 14H20'],
+  ['fox','여우 둔갑','분신을 달려 보내고 6초간 차나 나무, 쓰레기통으로 변신해요.',6,31,'#ff9964','M3 3L9 8H15L21 3L20 15L12 21L4 15ZM7 12L10 14M17 12L14 14M11 18H13'],
+  ['panda','대나무 쉼터','나와 12m 안의 팀원은 체력 한 칸을 회복해요. 체력이 가득 차면 대신 보호막을 얻어요.',0,40,'#a8f48c','M12 21V9Q12 3 21 3Q21 13 12 13M12 17Q3 17 3 8Q12 8 12 17M4 4H9M6.5 1.5V6.5'],
+  ['penguin','배로 쌩쌩','배로 미끄러지며 5초 동안 상대만 미끄러지는 얼음길을 만들어요.',2.5,20,'#93dfff','M12 2V22M3 7L21 17M3 17L21 7M9 4L12 7L15 4M9 20L12 17L15 20M4 10L8 10L7 5M17 19L16 14H20'],
   ['owl','밤눈','6초 동안 전방 46m 안의 상대를 벽 너머로 봐요.',6,30,'#c8a3ff','M2 6L12 10L22 6V12Q22 17 16 17L12 21L8 17Q2 17 2 12ZM7 10a2 2 0 1 0 .01 4A2 2 0 0 0 7 10M17 10a2 2 0 1 0 .01 4A2 2 0 0 0 17 10'],
-  ['cat','순간 질주','스틱을 살짝 밀어도 3초 동안 전력 질주보다 빨라져요.',3,17,'#78f1ff','M3 5H14L8 12H3M3 19H10L21 7M14 7H21V14M2 16H6'],
+  ['cat','순간 질주','감속과 끌어당김을 풀고 3초간 질주해요. 빙판에서도 미끄러지지 않아요.',3,17,'#78f1ff','M3 5H14L8 12H3M3 19H10L21 7M14 7H21V14M2 16H6'],
   ['dog','발자국 추적','8초간 다른 참가자의 발자국을 따라갈 수 있어요.',8,27,'#ffcc78','M4 4L10 7L7 14L3 11ZM20 4L14 7L17 14L21 11ZM7 14V17Q12 23 17 17V14M10 13H14L12 16Z'],
-  ['tiger','호랑이 발톱','정면 6m 안의 상대에게 마법으로 한 칸 피해를 줘요.',0,24,'#ff9158','M3 20Q4 8 10 4L5 18ZM9 21Q10 9 16 3L11 19ZM15 20Q16 9 22 4L17 18Z'],
+  ['tiger','호랑이 발톱','정면 6m 안의 상대에게 한 칸 피해를 줘요. 멀리 있으면 앞으로 뛰어들어요.',.4,18,'#ff9158','M3 20Q4 8 10 4L5 18ZM9 21Q10 9 16 3L11 19ZM15 20Q16 9 22 4L17 18Z'],
   ['elephant','코끼리 물보라','주변 연막을 걷고 나와 12m 안의 팀원에게 보호막을 줘요.',0,35,'#9fcbff','M12 21Q0 20 12 3Q24 20 12 21ZM3 11L1 7M21 11L23 7M6 7L5 4M18 7L19 4'],
   ['giraffe','쭉쭉 정찰','9초간 멀리 있는 보급품을 찾아요. 발견한 상대는 6초간 팀 지도에 표시돼요.',9,21,'#ffda69','M12 22V4M6 10L12 4L18 10M2 17L6 13M18 13L22 17M3 20H21'],
-  ['flamingo','날개 활공','8초 안에 옥상에서 뛰어내리면 날개를 펴고 활공해요.',8,23,'#ff95be','M3 21L16 8M7 17Q4 11 12 5Q17 1 22 3Q22 10 17 12H14L15 14Q13 18 7 17']
+  ['flamingo','날개 활공','지상에서 날아올라 스틱으로 짧게 날아요. 옥상에서는 8초 안에 뛰어내리면 멀리 활공해요.',8,23,'#ff95be','M3 21L16 8M7 17Q4 11 12 5Q17 1 22 3Q22 10 17 12H14L15 14Q13 18 7 17']
 ].map(([id,name,description,duration,cooldown,color,icon])=>Object.freeze({id,name,description,duration,cooldown,color,icon})))
 
 export const ITEMS=Object.freeze({
@@ -75,6 +75,6 @@ export function seesThrough(viewer,target){
 }
 export function showsOnMap(viewer,target,clouds){
   if(!target.alive)return false
-  return target.marked>0||friend(viewer,target)||viewer.radar>0&&distance(viewer,target)<=viewer.radar||
-    distance(viewer,target)<25&&canSpot(viewer,target,clouds)
+  // Proximity alone never gives a live map position. Scout snapshots are separate.
+  return target.marked>0||friend(viewer,target)||viewer.radar>0&&distance(viewer,target)<=viewer.radar
 }

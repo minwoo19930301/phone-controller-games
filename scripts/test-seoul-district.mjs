@@ -7,7 +7,7 @@ import {dist} from '../public/seoul/drive.mjs'
 import {BUILDINGS,TUNNEL} from '../public/seoul/levels.mjs'
 
 const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json', import.meta.url)))
-const seats=[1,2,3,4,5,6,7,8,9,10]
+const seats=Array.from({length:14},(_,i)=>i+1)
 const match=(starts,pickups=[],teams=false)=>createArena(plan,seats.slice(0,starts.length),{bots:false,starts,pickups,teams,respawns:0})
 const player=(game,n=1)=>game.snapshot({includeCover:false}).players.find(p=>p.slot===n)
 const move=(game,input,seconds,n=1)=>{
@@ -26,11 +26,55 @@ const press=(game,pitch=0,slot=1)=>{
   game.input(slot,{})
 }
 
-test('장비는 6곳에서 시작하고 한 번씩만 추가되며 탄수는 버리거나 바꿔도 보존된다',()=>{
+test('난입은 준비한 시점의 매 60초에 시작 체력 한 칸씩, 최저 두 칸을 적용한다',()=>{
+  for(const [time,hp] of [[0,5],[59.99,5],[60,4],[119.99,4],[120,3],[180,2],[240,2]]){
+    const g=createArena(plan,[1],{seed:1,bots:false,teams:true,starts:[[36,132,0]],pickups:[]})
+    g.step(time)
+    const before=g.snapshot()
+    assert.equal(before.joinHP,hp)
+    assert.equal(g.join(1,0),false)
+    assert.equal(g.join(15,0),false)
+    assert.equal(g.join(14,14),false)
+    assert.equal(g.join(14,0),true)
+    const next=g.snapshot(),added=player(g,14)
+    assert.deepEqual(next.players[0],before.players[0])
+    assert.equal(next.time,before.time)
+    assert.equal(added.hp,hp)
+    assert.equal(added.maxHP,5)
+    assert.equal(added.team,'B')
+    assert.equal(added.protected,3)
+    assert.ok(!added.bot&&added.alive&&!added.gear&&added.avatar===0)
+    assert.equal(g.join(14,1),false)
+    g.step(.5)
+    assert.ok(player(g,14).protected<3)
+    g.step(310)
+    assert.equal(g.snapshot().phase,'over')
+    assert.equal(g.join(3,0),false)
+  }
+})
+
+test('봇을 같은 팀 신규 참가자로 교체해도 다른 참가자와 경기 상태가 그대로 유지된다',()=>{
+  const game=createArena(plan,[1],{seed:90,teams:true})
+  game.step(4)
+  const s=game.snapshot()
+  assert.ok(s.players.at(-1).bot)
+  assert.ok(game.join(14,s.players[0].avatar))
+  const next=game.snapshot(),guest=next.players.at(-1)
+  assert.equal(next.players.length,14)
+  assert.equal(next.phase,'playing')
+  assert.deepEqual(next.players.slice(0,-1),s.players.slice(0,-1))
+  assert.equal(guest.team,s.players.at(-1).team)
+  assert.equal(guest.avatar,s.players[0].avatar)
+  assert.ok(!guest.bot&&guest.alive&&!guest.kills&&!guest.gear&&guest.protected>0)
+  assert.deepEqual(next.loot,s.loot)
+  assert.deepEqual(next.effects,s.effects)
+})
+
+test('장비는 20초마다 세 개씩 36개까지 보충되고, 남은 횟수는 버리거나 바꿔도 보존된다',()=>{
   const game=createArena(plan,[1],{bots:false,seed:241})
   const count=()=>game.snapshot().loot.filter(i=>GEAR[i.type]).length
-  assert.equal(count(),6)
-  for(const [elapsed,n] of [[20,6],[3,7],[21,8],[21,9],[22,10],[10,10]]){
+  assert.equal(count(),30)
+  for(const [elapsed,n] of [[19.9,30],[.1,33],[19.9,33],[.1,36],[40,36]]){
     game.step(elapsed)
     assert.equal(count(),n)
   }
@@ -79,13 +123,13 @@ test('서버가 머리 판정을 구분하고 팀원에게는 피해를 주지 �
     if(slot===3){
       const friend=match([[36,132,0],[29,117,0],[36,126,Math.PI]], [kit(36,132)],true)
       friend.step(.05);press(friend,.04)
-      assert.equal(player(friend,3).hp,3)
+      assert.equal(player(friend,3).hp,5)
       assert.equal(friend.snapshot().effects.some(e=>e.headshot),false)
       continue
     }
     game.step(.05)
     press(game,critical?.04:0)
-    assert.equal(player(game,2).hp,critical?1:2)
+    assert.equal(player(game,2).hp,critical?3:4)
     assert.equal(game.snapshot().effects.some(e=>e.headshot),critical)
   }
 })
@@ -93,7 +137,7 @@ test('A/B는 연결 순서에 영향받지 않고 한 팀만 남으면 생존자
   assert.deepEqual([4,1,9,2].map(n=>teamFor(n,[9,1,2,4],true)),['A','A','B','B'])
   assert.equal(teamFor(1,[1,2],false),null)
   const game=match([[36,132,0],[36,126,Math.PI],[29,117,0]], [kit(36,132)],true)
-  game.step(.05);move(game,{fire:true},3.3)
+  game.step(.05);move(game,{fire:true},5.3)
   const f=game.snapshot()
   assert.equal(f.phase,'over')
   assert.equal(f.winnerTeam,'A')
@@ -120,7 +164,7 @@ test('다섯 건물의 현관과 엘리베이터 왕복, 옥상 가장자리의 
     assert.equal(player(game).level,'fall',b.id+' ledge')
     game.step(2)
     assert.equal(player(game).y,0)
-    assert.ok(player(game).hp<3)
+    assert.ok(player(game).hp<5)
     assert.equal(player(game).alive,b.h<14)
   }
 })
@@ -159,8 +203,16 @@ test('라운드에 따라 출발점과 주차 위치가 바뀌며 16대가 출�
   for(let seed=1;seed<=32;seed++){
     const {players,cars,loot}=initial(seed)
     assert.equal(cars.length,16)
-    assert.equal(loot.filter(i=>GEAR[i.type]).length,6)
-    assert.ok(players.every(p=>p.hp===3&&!p.car&&!p.gear))
+    const gear=loot.filter(i=>GEAR[i.type])
+    assert.equal(gear.length,30)
+    for(const p of players){
+      const nearby=gear.filter(q=>q.y===0&&dist(p,q)<=20.21)
+      assert.ok(nearby.length&&nearby.every(q=>dist(p,q)>=17))
+    }
+    for(const b of BUILDINGS)for(const site of b.loot){
+      assert.ok(gear.some(q=>q.y===site.y&&dist(q,site)<.01))
+    }
+    assert.ok(players.every(p=>p.hp===5&&!p.car&&!p.gear))
     for(const car of cars){
       assert.equal(car.hp,100)
       assert.ok(players.every(p=>dist(p,car)>9))
@@ -169,14 +221,35 @@ test('라운드에 따라 출발점과 주차 위치가 바뀌며 16대가 출�
   }
 })
 
-test('3칸 체력과 탈락 보상은 빈손과 장비 소지자 모두에게 적용되고 보상은 착지 후 수집된다',()=>{
+test('열네 명 모두 출발 지점에서 가장 가까운 장비까지 막힘 없이 달려가 줍고 빈자리는 다시 채워진다',()=>{
+  for(const seed of [1,7,26,42]){
+    const game=createArena(plan,seats,{seed,bots:false})
+    const {players,loot}=game.snapshot()
+    const kits=loot.filter(i=>GEAR[i.type])
+    const headings=players.map(p=>{
+      const q=kits.filter(i=>!i.y).sort((a,b)=>dist(a,p)-dist(b,p))[0]
+      return Math.atan2(q.x-p.x,p.z-q.z)
+    })
+    for(let i=0;i<30;i++){
+      for(const p of players)game.input(p.slot,{yaw:headings[p.slot-1],y:1,run:true})
+      game.step(.1)
+    }
+    assert.ok(game.snapshot().players.every(p=>p.gear))
+    const count=()=>game.snapshot().loot.filter(i=>GEAR[i.type]).length
+    assert.equal(count(),16)
+    game.step(17)
+    assert.equal(count(),19)
+  }
+})
+
+test('5칸 체력과 탈락 보상은 빈손과 장비 소지자 모두에게 적용되고 보상은 착지 후 수집된다',()=>{
   for(const equipped of [false,true]){
     const pickups=[kit(36,132)]
     if(equipped)pickups.push(kit(36,126,'spark'))
     const game=match([[36,132,0],[36,126,Math.PI],[37.6,126,0]],pickups)
     game.step(.05)
     const ammo=player(game,2).ammo
-    for(const hp of [2,1,0]){
+    for(const hp of [4,3,2,1,0]){
       press(game)
       assert.equal(player(game,2).hp,hp)
       if(hp)game.step(.95)
@@ -222,7 +295,7 @@ test('극광 저격기는 시작할 때 1개, 최초 획득 35초 뒤 다른 위
   const scopes=g=>g.snapshot().loot.filter(i=>i.type==='aurora')
   for(let seed=0;seed<32;seed++)assert.equal(scopes(createArena(plan,seats,{seed})).length,1)
   // This seed keeps a straight, unobstructed path to the initial pickup.
-  const g=createArena(plan,[1],{bots:false,seed:23})
+  const g=createArena(plan,[1],{bots:false,seed:7})
   const [site]=scopes(g),p=player(g)
   const yaw=Math.atan2(site.x-p.x,p.z-site.z)
   for(let i=0;i<55&&!player(g).gear;i++)move(g,{yaw,y:1,run:true},.1)
@@ -263,7 +336,7 @@ test('첫 폭격은 100초, 4.5초 전부터 위치를 예고하고 모든 실�
   assert.ok(player(g,3).x>=-35.61)
   assert.equal(player(g,3).lift,false)
   g.step(2.1)
-  assert.ok(g.snapshot().players.slice(0,2).every(p=>p.hp===3&&p.alive&&p.protected>2&&p.respawns===0&&!p.gear))
+  assert.ok(g.snapshot().players.slice(0,2).every(p=>p.hp===5&&p.alive&&p.protected>2&&p.respawns===0&&!p.gear))
   assert.ok(dist(player(g,1),player(g,2))>2)
   g.step(3.1)
   assert.equal(player(g,1).protected,0)
@@ -285,6 +358,9 @@ test('폭격 위치는 플레이어를 추적하지 않고 매판 달라지며 �
   assert.deepEqual(list,weather(443))
   assert.notDeepEqual(list,weather(444))
   assert.deepEqual(list.flatMap(s=>s.building?[s.building]:[]).sort(),BUILDINGS.map(b=>b.id))
+  const times=list.filter(s=>s.building).map(s=>s.at)
+  assert.deepEqual(times,[100,145,181,214,243])
+  assert.ok(list.filter(s=>s.at<260).length<=77)
   const last=list.filter(s=>s.at===280)
   for(let x=BOUNDS.minX;x<=BOUNDS.maxX;x+=2){
     for(let z=BOUNDS.minZ;z<=BOUNDS.maxZ;z+=2){
@@ -295,12 +371,12 @@ test('폭격 위치는 플레이어를 추적하지 않고 매판 달라지며 �
 
 test('팀원의 부활 대기 중에는 승패를 정하지 않고 한 번 복귀한 뒤에는 남은 목숨이 없다',()=>{
   const g=createArena(plan,[1,2,3],{seed:35,teams:true,bots:false,starts:[[36,132,0],[36,126,Math.PI],[29,117,0]],pickups:[kit(36,132)]})
-  g.step(.05);move(g,{fire:true},3.3)
+  g.step(.05);move(g,{fire:true},5.3)
   assert.equal(g.snapshot().phase,'playing')
   assert.ok(player(g,2).respawnAt>g.snapshot().time)
   g.step(5)
   const p=player(g,2)
-  assert.ok(p.alive&&p.hp===3&&p.team==='B'&&!p.gear&&p.protected>0)
+  assert.ok(p.alive&&p.hp===5&&p.team==='B'&&!p.gear&&p.protected>0)
   assert.equal(p.respawns,0)
   assert.equal(p.respawnAt,0)
   g.step(305)

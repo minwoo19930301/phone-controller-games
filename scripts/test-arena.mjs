@@ -18,7 +18,7 @@ function make(slots=[1,2],seed=2501){
     {x:20,z:145,type:'shield'},{x:61,z:104,type:'heal'}
   ]})
 }
-const all=Array.from({length:10},(_,i)=>i+1)
+const all=Array.from({length:14},(_,i)=>i+1)
 const get=(a,slot=1)=>a.snapshot().players.find(p=>p.slot===slot)
 function advance(a,slot,m,ticks){
   for(let i=0;i<ticks;i++){a.input(slot,m);a.step(.05)}
@@ -47,10 +47,10 @@ function face(a,slot,other) {
 }
 
 test('모든 참가자는 빈손으로 시작하고, 출발점 앞에 고정 장비가 없다',()=>{
-  const a=createArena(plan,[...all,2,0,11,NaN],{bots:false})
+  const a=createArena(plan,[...all,2,0,15,NaN],{bots:false})
   const s=a.snapshot()
-  assert.equal(s.players.length,10)
-  assert.ok(s.players.every(p=>!p.bot&&p.hp===3&&p.shield===0&&p.gear===null&&!p.car))
+  assert.equal(s.players.length,14)
+  assert.ok(s.players.every(p=>!p.bot&&p.hp===5&&p.shield===0&&p.gear===null&&!p.car))
   assert.ok(s.loot.every(i=>!(levelHit(i.x,i.z,.35,i.y)??city.hit(i.x,i.z,.35))))
   assert.ok(s.loot.every(i=>!s.cover.some(b=>Math.abs(i.x-b.x)<b.w/2&&Math.abs(i.z-b.z)<b.d/2)))
   assert.ok(s.cars.every(c=>c.id>0&&!city.hit(c.x,c.z,1.04)))
@@ -63,7 +63,7 @@ test('모든 참가자는 빈손으로 시작하고, 출발점 앞에 고정 장
   const ready=a.snapshot()
   assert.ok(ready.players.every(p=>!p.gear))
   const kits=s.loot.filter(i=>GEAR[i.type])
-  assert.equal(kits.length,6)
+  assert.equal(kits.length,30)
   assert.ok(kits.every(i=>s.players.every(p=>dist(p,i)>=16.99)))
   assert.ok(kits.every(i=>ready.loot.some(q=>q.id===i.id)))
   assert.ok(ready.players.every(p=>p.kills===0))
@@ -110,7 +110,7 @@ test('같은 엄폐물이 이동과 태그를 막고 옆으로 돌아갈 수 있
   walk(a,2,30,123)
   face(a,1,2)
   advance(a,1,{fire:true},1)
-  assert.equal(get(a,2).hp,3)
+  assert.equal(get(a,2).hp,5)
   assert.ok(a.snapshot().effects.some(e=>e.type==='prism'&&e.target===null))
   const b=a.snapshot().cover.find(v=>v.kind==='barrier'&&v.z<126&&v.z>122&&Math.abs(v.x-36)<6)
   walk(a,2,b.x,b.z-1.5)
@@ -122,7 +122,7 @@ test('같은 엄폐물이 이동과 태그를 막고 옆으로 돌아갈 수 있
   walk(a,2,30,126)
   face(a,1,2)
   advance(a,1,{fire:true},1)
-  assert.ok(get(a,2).hp<3)
+  assert.ok(get(a,2).hp<5)
 })
 
 test('가짜 상태값은 무시하고 입력이 끊기면 멈춘다',()=>{
@@ -131,10 +131,10 @@ test('가짜 상태값은 무시하고 입력이 끊기면 멈춘다',()=>{
   a.input(3,{x:NaN,turn:Infinity,y:99,hp:8,gear:'prism',slot:1,car:7})
   a.step(2)
   const p=get(a,3)
-  assert.equal(p.hp,3)
+  assert.equal(p.hp,5)
   assert.ok(!p.gear&&!p.car&&p.speed===0)
   assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.a))
-  a.step(90)
+  a.step(75) // Check the idle player before the second event marks the leader.
   assert.deepEqual(get(a,3),p)
   assert.equal(a.snapshot().phase,'playing')
 })
@@ -151,7 +151,7 @@ test('태그의 시야와 장애물, 빠른 탭, 탈락 순위, 획득물, 종�
   a.input(1,{fire:false})
   a.step(.05)
   assert.ok(a.snapshot().effects.some(e=>e.type==='prism'&&e.target===null))
-  assert.equal(get(a,2).hp,3) // Parked coupe blocks the tag.
+  assert.equal(get(a,2).hp,5) // Parked coupe blocks the tag.
   walk(a,2,26,111)
   face(a,1,2)
   assert.ok(gear)
@@ -177,7 +177,7 @@ test('회복팩은 피해를 입은 뒤 한 번 소모하고 방어막은 체력
   assert.equal(get(a,2).shield,50)
   face(a,1,2)
   advance(a,1,{fire:true},2)
-  assert.deepEqual([get(a,2).hp,get(a,2).shield],[3,11])
+  assert.deepEqual([get(a,2).hp,get(a,2).shield],[5,11])
   walk(a,2,20,137)
   walk(a,2,30,135)
   walk(a,2,60,121)
@@ -188,11 +188,11 @@ test('회복팩은 피해를 입은 뒤 한 번 소모하고 방어막은 체력
   assert.equal(get(a,2).heals,1)
   face(a,1,2)
   advance(a,1,{fire:true},22)
-  assert.ok(get(a,2).hp<3)
+  assert.ok(get(a,2).hp<5)
   const hp=get(a,2).hp
   a.action(2,'heal')
   a.action(2,'heal')
-  assert.deepEqual([get(a,2).hp,get(a,2).heals],[Math.min(3,hp+1),0])
+  assert.deepEqual([get(a,2).hp,get(a,2).heals],[Math.min(5,hp+1),0])
 })
 
 test('정차한 차량을 다른 참가자가 가져갈 수 있고 재탈취 유예와 승하차 조건이 있다',()=>{
@@ -229,7 +229,7 @@ test('인원 충원과 폭격, 남은 한 명의 우승, 새 경기 상태를 �
   assert.ok([1,4].includes(a.snapshot().winner))
   const b=createArena(plan,[1],{bots:true,seed:3})
   b.step(9)
-  assert.equal(b.snapshot().players.filter(p=>p.bot).length,9)
+  assert.equal(b.snapshot().players.filter(p=>p.bot).length,13)
   assert.ok(b.snapshot().players.some(p=>p.bot&&p.gear))
   b.step(300)
   const over=b.snapshot()
@@ -295,7 +295,7 @@ test('탑승자 대신 차량의 HP가 줄고, 파괴된 차량은 재탑승할 
     advance(a,1,{fire:true},1)
     const {cars,effects}=a.snapshot(),c=cars[0]
     assert.equal(c.hp,hp)
-    assert.equal(get(a,2).hp,3)
+    assert.equal(get(a,2).hp,5)
     assert.ok(effects.some(e=>e.car===c.id&&e.type==='prism'&&e.target===null))
     const explosions=effects.filter(e=>e.type==='wreck')
     if(hp){
@@ -341,11 +341,11 @@ test('차량 충돌은 속도에 따라 한 번만 태그하고 저속 접촉은
     const victim=get(a,2),car=a.snapshot().cars[0]
     assert.ok(dist(victim,car)<3.4)
     assert.equal(bumps.size,z===115?0:1)
-    losses.push(3-victim.hp)
+    losses.push(5-victim.hp)
     advance(a,1,{y:1},40)
     assert.equal(get(a,2).hp,victim.hp)
     assert.equal(a.snapshot().cars[0].hp,car.hp)
-    assert.equal(get(a).hp,3)
+    assert.equal(get(a).hp,5)
   }
   assert.ok(losses[0]===0&&losses[1]>0&&losses[2]>losses[1])
 })
@@ -361,7 +361,7 @@ test('주차 중 입은 피해는 탑승 후에도 유지되고 충돌로 파괴
   assert.equal(a.snapshot().cars[0].hp,22)
   for(let i=0;i<60&&get(a).car;i++)advance(a,1,{x:-.15,y:1},1)
   const p=get(a),s=a.snapshot()
-  assert.ok(p.alive&&!p.car&&p.hp===3)
+  assert.ok(p.alive&&!p.car&&p.hp===5)
   assert.ok(!city.hit(p.x,p.z,.35))
   assert.ok(s.cover.every(b=>Math.abs(p.x-b.x)>b.w/2+.35||Math.abs(p.z-b.z)>b.d/2+.35))
   assert.equal(s.cars[0].hp,0)
@@ -407,7 +407,7 @@ test('번개 부채는 한 번 맞힌 상대를 건너뛰고 가까운 두 명�
   const tags=a.snapshot().effects.filter(e=>e.type==='arc')
   assert.deepEqual(tags.map(e=>e.hop||0),[0,1,2])
   assert.deepEqual(new Set(tags.map(e=>e.target)),new Set([2,9,10]))
-  assert.deepEqual(tags.map(e=>get(a,e.target).hp),[2,2,2])
+  assert.deepEqual(tags.map(e=>get(a,e.target).hp),[4,4,4])
   for(let i=1;i<3;i++){
     assert.equal(tags[i].slot,1)
     assert.deepEqual([tags[i].x,tags[i].z],[tags[i-1].tx,tags[i-1].tz])
@@ -420,7 +420,7 @@ test('중력 구슬은 같은 중심으로 주위 참가자를 당겼다가 놓�
   const tags=a.snapshot().effects.filter(e=>e.type==='gravity')
   assert.equal(tags.length,3)
   const center={x:tags[0].cx,z:tags[0].cz}
-  assert.deepEqual([1,2,9,10].map(slot=>get(a,slot).hp),[3,2,2,2])
+  assert.deepEqual([1,2,9,10].map(slot=>get(a,slot).hp),[5,4,4,4])
   a.step(.5)
   for(const {target,tx,tz,cx,cz} of tags){
     assert.deepEqual({x:cx,z:cz},center)
@@ -433,10 +433,10 @@ test('별빛 왕관은 조준할 때 범위가 좁아진다',()=>{
   const a=cluster(1260)
   const hp=()=>[2,9,10].map(slot=>get(a,slot).hp)
   advance(a,1,{fire:true},1)
-  assert.deepEqual(hp(),[2,2,2])
+  assert.deepEqual(hp(),[4,4,4])
   a.step(.55)
   advance(a,1,{fire:true,aim:true},1)
-  assert.deepEqual(hp(),[1,2,2])
+  assert.deepEqual(hp(),[3,4,4])
 })
 
 test('생명 연꽃은 보호막을 제외한 피해만 흡수하고 체력 한도를 넘지 않는다',()=>{
@@ -448,9 +448,9 @@ test('생명 연꽃은 보호막을 제외한 피해만 흡수하고 체력 한�
   walk(a,2,26,132)
   face(a,2,1)
   advance(a,2,{fire:true},2)
-  assert.equal(get(a).hp,2)
+  assert.equal(get(a).hp,4)
   face(a,1,2)
-  for(const [shield,hp,healed] of [[35,2,0],[20,2,0],[5,2,0],[0,3,1],[0,3,0]]){
+  for(const [shield,hp,healed] of [[35,4,0],[20,4,0],[5,4,0],[0,5,1],[0,5,0]]){
     advance(a,1,{fire:true},1)
     const hit=a.snapshot().effects.find(e=>e.type==='bloom')
     assert.equal(hit.target,2)
@@ -490,11 +490,11 @@ test('조준 중 위로 빗나가면 지상 상대를 태그하지 않고 기본
   walk(a,2,26,132)
   face(a,1,2)
   advance(a,1,{fire:true,aim:true,pitch:.4},1)
-  assert.equal(get(a,2).hp,3)
+  assert.equal(get(a,2).hp,5)
   assert.ok(a.snapshot().effects.find(e=>e.type==='prism').ty>2)
   a.step(1)
   advance(a,1,{fire:true,pitch:.4},1)
-  assert.equal(get(a,2).hp,2)
+  assert.equal(get(a,2).hp,4)
 })
 
 test('정면을 조준하면 기본 사거리보다 먼 상대에게 닿는다',()=>{
@@ -507,10 +507,10 @@ test('정면을 조준하면 기본 사거리보다 먼 상대에게 닿는다',
   const d=dist(get(a),get(a,2))
   assert.ok(d>GEAR.bloom.range&&d<GEAR.bloom.range*1.2)
   advance(a,1,{fire:true},1)
-  assert.equal(get(a,2).hp,3)
+  assert.equal(get(a,2).hp,5)
   a.step(GEAR.bloom.delay)
   advance(a,1,{aim:true,fire:true},1)
-  assert.equal(get(a,2).hp,2)
+  assert.equal(get(a,2).hp,4)
 })
 
 test('피격 방향을 화면 비율과 회전에 맞춰 표시하고 같은 이벤트는 한 번만 반영한다',()=>{
@@ -550,12 +550,12 @@ test('극광은 조준 시 한 명에게만 적용되고 재충전 중에는 다
   assert.equal(p.gear,'aurora')
   const yaw=Math.atan2(q.x-p.x,p.z-q.z)
   advance(a,1,{fire:true,aim:true,yaw},1)
-  assert.deepEqual([2,9,10].map(i=>get(a,i).hp),[1,3,3])
+  assert.deepEqual([2,9,10].map(i=>get(a,i).hp),[3,5,5])
   const h=incoming()
   h.read({...a.snapshot(),effects:[]},p,0)
   h.read(a.snapshot(),p,40)
   assert.equal(h.remaining(140),1550)
   advance(a,1,{fire:true,aim:true,yaw},12)
-  assert.equal(get(a,2).hp,1)
+  assert.equal(get(a,2).hp,3)
   assert.equal(h.remaining(1690),0)
 })

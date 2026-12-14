@@ -74,7 +74,7 @@ const GAMES = {
     volatile: ['move']
   },
   seoul: {
-    title: '광화문 배틀로얄', play: '/play/seoul/', max: 10, gate: false,
+    title: '광화문 배틀로얄', play: '/play/seoul/', max: 14, gate: false,
     fromController: [], fromDisplay: [], volatile: []
   },
   kart: {
@@ -205,7 +205,9 @@ const PLAYER_SLOTS = {
   9: { slot: 9, name: '9P', color: '#b6f03c' },
   10: { slot: 10, name: '10P', color: '#f4f6fa' },
   11: { slot: 11, name: '11P', color: '#88a5ff' },
-  12: { slot: 12, name: '12P', color: '#ff965f' }
+  12: { slot: 12, name: '12P', color: '#ff965f' },
+  13: { slot: 13, name: '13P', color: '#78edbd' },
+  14: { slot: 14, name: '14P', color: '#ff77a1' }
 };
 
 // ---------- 모두 준비 · 큰 화면 시작 · 방 시간 제한 ----------
@@ -217,8 +219,8 @@ const envMs = (key, fallback) => {
   return raw != null && raw !== '' && Number.isFinite(n) ? n : fallback;
 };
 const ROOM_LIMITS = {
-  playMs: envMs('ROOM_PLAY_LIMIT_MS', 15 * 60 * 1000), // 첫 판 시작부터 이만큼 지나면, 대기실·결과 화면에서 방을 닫습니다
-  hardMs: envMs('ROOM_HARD_LIMIT_MS', 20 * 60 * 1000), // 이때도 판이 안 끝났으면 경고 뒤 닫습니다
+  playMs: envMs('ROOM_PLAY_LIMIT_MS', 0), // 운영 기본값은 시간 제한 없음. 비어 있는 방은 기존 TTL로 정리합니다.
+  hardMs: envMs('ROOM_HARD_LIMIT_MS', 0), // 명시적으로 설정한 시간만 사용합니다
   warnMs: envMs('ROOM_CLOSE_WARN_MS', 30 * 1000), // 강제로 닫기 전 경고 시간
   resultMs: envMs('ROOM_RESULT_GRACE_MS', 10 * 1000) // 시간이 지난 뒤 결과 화면(over)은 이만큼 보여 주고 닫습니다
 };
@@ -447,19 +449,19 @@ function roomResting(room) {
   return s.phase === 'lobby' || s.phase === 'over' || s.waiting === true;
 }
 function limitReached(room) {
-  return Boolean(room.playStartedAt) && Date.now() - room.playStartedAt >= room.limits.playMs;
+  return room.limits.playMs > 0 && Boolean(room.playStartedAt) && Date.now() - room.playStartedAt >= room.limits.playMs;
 }
 function limitNotice(room) {
   return { minutes: Math.max(1, Math.round(room.limits.playMs / 60000)) };
 }
 function markPlayStart(room) {
-  if (room.playStartedAt || room.closed) return;
+  if (room.playStartedAt || room.closed || !(room.limits.playMs > 0)) return;
   room.playStartedAt = Date.now();
   const { playMs, hardMs } = room.limits;
   room.limitTimer = setTimeout(() => checkLimit(room), playMs);
-  room.hardTimer = setTimeout(() => hardLimit(room), Math.max(hardMs, playMs));
+  if (hardMs > 0) room.hardTimer = setTimeout(() => hardLimit(room), Math.max(hardMs, playMs));
   room.limitTimer.unref?.();
-  room.hardTimer.unref?.();
+  room.hardTimer?.unref?.();
 }
 function checkLimit(room) {
   if (room.closed || rooms.get(room.code) !== room || !room.playStartedAt) return;
@@ -615,9 +617,10 @@ function registerController(socket, payload) {
   } else {
     let free = null;
     const before = token ? room.tokens.get(token) : null;
-    if (before && !room.slots.has(before)) free = before;
+    const available = slot => !room.slots.has(slot) && !room.arena?.keyboardSeat(slot);
+    if (before && available(before)) free = before;
     for (let s = 1; s <= maxOf(room) && !free; s++) {
-      if (!room.slots.has(s)) free = s;
+      if (available(s)) free = s;
     }
     if (!free) {
       socket.emit('room_full', { max: maxOf(room) });
@@ -749,11 +752,12 @@ io.on('connection', (socket) => {
     // 경기 중에는 자리를 지우지 않고 계속 잡아 둡니다(화면이 그 차례를 건너뜀). 경기가 끝난 뒤에 비웁니다.
     const release = () => {
       if (entry.connected || room.slots.get(slot) !== entry) return;
-      if (hasReservedActiveSession(room)) {
+      if (hasReservedActiveSession(room) && (!room.arena || room.arena.playing(slot))) {
         entry.timer = setTimeout(release, RESERVE_MS);
         return;
       }
       room.slots.delete(slot);
+      room.arena?.status();
       broadcastPlayers(room);
     };
     entry.timer = setTimeout(release, RESERVE_MS);

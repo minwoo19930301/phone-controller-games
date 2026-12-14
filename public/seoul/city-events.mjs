@@ -23,7 +23,7 @@ export function drawDeck(list,seed){
   }
 }
 
-export function cityEvents({players,loot,cars,place,floor,loseHP,emit,seed}){
+export function cityEvents({maxHP=5,players,loot,cars,place,floor,loseHP,emit,seed}){
   const draw=drawDeck(Object.keys(EVENTS),seed^0xa21f08cb)
   let at=20,current=null,next=draw()
   const victims=new Set()
@@ -52,7 +52,10 @@ export function cityEvents({players,loot,cars,place,floor,loseHP,emit,seed}){
       if(next==='blessing')Object.assign(current,{x:11.97,z:552.93,r:18})
       if(next==='festival')drop(at)
       if(next==='bus')victims.clear()
-      at+=32;next=draw()
+      // Leave forty seconds of normal play between effects. Keep the final
+      // district-wide waves free of competing weather and event warnings.
+      at=at>=200?Infinity:at+60
+      next=draw()
     }
     const e=current
     if(!e)return
@@ -75,7 +78,7 @@ export function cityEvents({players,loot,cars,place,floor,loseHP,emit,seed}){
         if(!p.alive)continue
         if(e.id==='flood'&&p.y< -1.5&&t-e.at>=6&&t>=(p.floodAt||0)){
           loseHP(p,35,null,'flood');p.floodAt=t+4
-        }else if(e.id==='blessing'&&p.hp<3&&Math.abs(p.y)<1&&dist(p,e)<=e.r&&t>=(p.blessAt||0)){
+        }else if(e.id==='blessing'&&p.hp<maxHP&&Math.abs(p.y)<1&&dist(p,e)<=e.r&&t>=(p.blessAt||0)){
           p.hp++;p.blessAt=t+2;emit('heal',p)
         }
       }

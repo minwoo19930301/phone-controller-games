@@ -3,6 +3,7 @@ import * as T from 'three'
 import {surfaceMaps,cladding,shopAtlas,publicArt} from './facades/finish.js'
 import {weatherMask,weatherFloor} from './weathering.js'
 import {buildingAt,TUNNEL} from './levels.mjs'
+import {lobbyFace,LOBBY_CLEARANCE,OPENING} from './lobbies.mjs'
 import {addGrove} from '../golf/nature.js'
 import {mobile,lean} from './quality.mjs'
 import {drawing,signBatch,phoneWalls,phoneGrove} from './scene-budget.js'
@@ -30,10 +31,10 @@ class Batch {
   for(const ring of outlines)for(const {x,y:z} of ring)this.point(x,y,z,x*scale,-z*scale,c)
   for(const [a,b,d] of triangles)this.idx.push(at+a,at+d,at+b)
  }
- wall(x,z,x2,z2,y,height,c,u=1,v=1){
+ wall(x,z,x2,z2,y,height,c,u=1,v=1,u0=0,v0=0){
   const i=this.positions.length/3
-  this.point(x,y,z,0,0,c);this.point(x,y+height,z,0,v,c)
-  this.point(x2,y+height,z2,u,v,c);this.point(x2,y,z2,u,0,c)
+  this.point(x,y,z,u0,v0,c);this.point(x,y+height,z,u0,v,c)
+  this.point(x2,y+height,z2,u,v,c);this.point(x2,y,z2,u,v0,c)
   this.idx.push(i,i+1,i+2,i,i+2,i+3)
  }
  finish(s,mat,cast=false){
@@ -190,7 +191,18 @@ export function buildCity(scene,plan) {
    if(len<.01)continue
    const bays=Math.max(1,Math.round(len/[2.4,2.65,2.92,2.1,2.64,3.42,2.06,3.03][k]))
    const material=k===6&&Math.abs(v-b)<8?2:k
-   wallSets[mobile?0:material].wall(a,b,u,v,-.05,h+.05,tone,bays,count)
+   const facade=wallSets[mobile?0:material],lobby=lobbyFace(a,b,u,v)
+   if(lobby){
+    // Split the original textured face, preserving continuous window UVs.
+    // Do not leave closed shop glass or a decorative post over the opening.
+    const half=OPENING/2,offset=half/len
+    const left=lobby.x-half*lobby.tx,start=lobby.z-half*lobby.tz
+    const right=lobby.x+half*lobby.tx,end=lobby.z+half*lobby.tz
+    const lo=bays*(.5-offset),hi=bays*(.5+offset)
+    facade.wall(a,b,left,start,-.05,h+.05,tone,lo,count)
+    facade.wall(left,start,right,end,LOBBY_CLEARANCE,h-LOBBY_CLEARANCE,tone,hi,count,lo,count*(LOBBY_CLEARANCE+.05)/(h+.05))
+    facade.wall(right,end,u,v,-.05,h+.05,tone,bays,count,hi)
+   }else facade.wall(a,b,u,v,-.05,h+.05,tone,bays,count)
    if(!near||h<=11||len<5)continue
    const tx=(u-a)/len,tz=(v-b)/len,nx=tz,nz=-tx,angle=Math.atan2(-tz,tx)
    const part=(s,y,q,w,height,depth,col,mat=trim)=>
@@ -204,8 +216,9 @@ export function buildCity(scene,plan) {
    const pier=[0x738589,0xada592,0x51656e,0xa69983,0x7b7878,0x9c9279,0x643a32,0xd9d9d3][k]
    const span=k===2||k===7?1:2
    for(let f=0;f<=bays;f+=span){
-    part(f*step,h*.5,.04,k===2?.17:.29,h,k===7?.56:.33,pier)
-    part(f*step,level/2,.15,.38,level,.38,0x625f58)
+    const lift=lobby&&Math.abs(f*step-len*.5)<OPENING*.5+.24?level:0
+    part(f*step,(h+lift)*.5,.04,k===2?.17:.29,h-lift,k===7?.56:.33,pier)
+    if(!lift)part(f*step,level/2,.15,.38,level,.38,0x625f58)
    }
    if(k===7||k===2||k===6||k===5){
     for(let f=2;f<count;f++){
@@ -214,7 +227,7 @@ export function buildCity(scene,plan) {
     }
    }
    // Recessed main doors, projecting metal canopy, handles and lit soffit.
-   if(len>14){
+   if(len>14&&!lobby){
     const mid=len*.5, width=Math.min(11.7,len*.51)
     part(mid,.12,.58,width+.96,.22,1.4,0x9c978f)
     part(mid,.07,1.62,width+1.27,.13,.76,0xb3aca4)

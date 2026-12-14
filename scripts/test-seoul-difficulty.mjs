@@ -5,7 +5,7 @@ import {createArena,SPEED} from '../public/seoul/arena.mjs'
 
 const plan=JSON.parse(readFileSync(new URL('../public/seoul/plan.json', import.meta.url)))
 const levels=['easy','normal','hard']
-const seats=[1,2,3,4,5,6,7,8,9]
+const seats=Array.from({length:13},(_,i)=>i+1)
 const read=game=>game.snapshot({includeCover:false})
 
 test('광화문 AI 기본값과 잘못된 선택은 보통으로 통일한다',()=>{
@@ -46,7 +46,7 @@ test('난이도가 바뀌어도 같은 배치와 능력치에서 시작하며 �
 test('쉬움보다 보통, 보통보다 어려움에서 먼저 이동하고 주변 회복팩을 챙긴다',()=>{
   const arrival=levels.map(difficulty=>{
     const game=createArena(plan,seats,{difficulty,seed:25,
-      starts:[[27,515,0],...Array(8),[36,132,0]],pickups:[{type:'heal',x:36,z:126}]})
+      starts:[[27,515,0],...Array(12),[36,132,0]],pickups:[{type:'heal',x:36,z:126}]})
     for(let i=0;i<120;i++){
       game.step(1/30)
       const s=read(game)
@@ -59,8 +59,8 @@ test('쉬움보다 보통, 보통보다 어려움에서 먼저 이동하고 주�
 
 test('서로 마주 본 두 AI가 실제로 행동하는 시점이 난이도에 따라 달라진다',()=>{
   const first=levels.map(difficulty=>{
-    const game=createArena(plan,seats.slice(0,8),{difficulty,seed:1,
-      starts:[[27,515,0],...Array(7),[36,126,Math.PI],[36,132,0]],
+    const game=createArena(plan,seats.slice(0,12),{difficulty,seed:1,
+      starts:[[27,515,0],...Array(11),[36,126,Math.PI],[36,132,0]],
       pickups:[126,132].map(z=>({type:'pulse',x:36,z}))})
     for(let i=0;i<260;i++){
       game.step(.1)

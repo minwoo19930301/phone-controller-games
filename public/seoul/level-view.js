@@ -2,6 +2,9 @@
 // Instanced surfaces and one atlas keep the number of draws independent of building count.
 import * as T from 'three'
 import { BUILDINGS, TUNNEL, TUNNEL_BLOCKS, LOBBY_HEIGHT, DECK_BOTTOM, buildingAt, inTunnel, groundY } from './levels.mjs'
+import { accessible } from './entrances.mjs'
+import { LOBBIES,LOBBY_CLEARANCE,LOBBY_CEILING,OPENING,lobbyPoint } from './lobbies.mjs'
+import { buildBoundary } from './boundary.mjs'
 import { weatherMask } from './weathering.js'
 import { createCollapse } from './collapse.js'
 
@@ -10,7 +13,7 @@ import {drawing} from './scene-budget.js'
 
 function signAtlas(root,owner) {
  const g=drawing(1024,1024,lean?384:512),c=g.canvas,pos=[],uv=[],idx=[],rows=new Map(),owners=[]
- function panel(text,color,x,y,z,w,h,yaw=0){
+ function panel(text,color,x,y,z,w,h,yaw=0,u0=0,u1=1){
   if(!rows.has(text)){
    const i=rows.size
    rows.set(text,i)
@@ -20,13 +23,19 @@ function signAtlas(root,owner) {
    g.fillRect(0,0,23,128);g.fillRect(1001,0,23,128)
    g.fillStyle='#eef8ef';g.textBaseline='middle';g.textAlign='center'
    g.font='800 90px "Pretendard Variable", sans-serif'
-   g.fillText(text,512,66,944)
+   if(text.startsWith('↓ 입구 ')){
+    g.fillStyle='#d9ff76';g.fillRect(0,0,395,128)
+    g.fillStyle='#142517';g.font='900 102px "Pretendard Variable", sans-serif'
+    g.fillText('↓ 입구',198,67,364)
+    g.fillStyle='#fff';g.font='800 82px "Pretendard Variable", sans-serif'
+    g.fillText(text.slice(5),696,66,555)
+   }else g.fillText(text,512,66,944)
    g.restore()
   }
   const i=rows.get(text), a=pos.length/3, u=Math.cos(yaw),v=-Math.sin(yaw)
   for(const [dx,dy] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
    pos.push(x+u*w*dx/2,y+h*dy/2,z+v*w*dx/2)
-   uv.push(.5+dx*.499,1-(i+.5-dy*.48)/8)
+   uv.push(u0+(.5+dx*.499)*(u1-u0),1-(i+.5-dy*.48)/8)
   }
   owners.push(owner())
   idx.push(a,a+1,a+2,a,a+2,a+3)
@@ -241,7 +250,14 @@ export function buildLevels(scene,city){
   // Wayfinding, canopy and lanterns in each building's colour.
   for(const s of [-1,1]){
    box(dx(a+.04),1.66,z+s*2.6,.22,3.32,.26,dark,metal)
-   box(dx(a+.167),1.77,z+s*2.6,.045,2.95,.115,ice,lamp)
+   // Light both edges, preserving the five- and four-metre door clearances.
+   box(dx(a+.167),1.71,z+s*2.6,.078,3.08,.155,0xd9ff76,lamp)
+   box(x+s*2.11,1.66,z+f+.066,.24,3.32,.22,dark,metal)
+   box(x+s*2.11,1.71,z+f+.195,.15,3.08,.078,0xd9ff76,lamp)
+   for(const step of [0,1,2]){
+    box(dx(a+.48+step*.72),.034,z+s*1.78,.48,.03,.16,0xd9ff76,lamp)
+    box(x+s*1.45,.034,z+f+.48+step*.72,.16,.03,.48,0xd9ff76,lamp)
+   }
    box(dx(a+.062),1.54,z+s*(f+3)*.5,.16,2.05,f-4.05,dark,metal)
    for(let j=0;j<3;j++){
     const zz=z+s*(4.3+(f-4.2)*j/3)
@@ -258,7 +274,13 @@ export function buildLevels(scene,city){
   box(dx(a+.8),3.46,z,2.44,.3,7.7,dark,metal)
   box(dx(a+1.96),3.49,z,.17,.45,7.86,color)
   box(dx(a+1.68),3.29,z,.14,.044,7.3,warm,lamp)
-  banners.panel(b.id+'   '+b.label+'    ↑ RF',color,dx(a+.19),4.49,z,7.3,1.05,yaw)
+  // Reuse one of the five building rows on both faces of each building.
+  // Together with two lift rows and the tunnel this stays within eight rows.
+  const entry='↓ 입구 '+b.id+' '+b.label
+  box(x,3.52,z+f+.46,6.57,.29,1.32,dark,metal)
+  box(x,3.34,z+f+.9,5.8,.052,.14,warm,lamp)
+  banners.panel(entry,color,dx(a+2.08),3.65,z,7.5,1.04,yaw)
+  banners.panel(entry,color,x,3.65,z+f+1.14,6.57,1.04)
 
   // Roof membrane seams, service stripes, exposed drains and a clear route
   // from the roof return to the two interrupted parapets.
@@ -294,12 +316,64 @@ export function buildLevels(scene,city){
   box(x,h-.043,z,w+.56,.089,d+.55,0x686f72)
   for(const s of [-1,1])box(dx(a+.22),h-.21,z+s*(f-1.03),.12,.21,1.2,0xf87143,lamp)
  }
- const visible=[banners.finish()]
+ // New street lobbies occupy existing tower footprints. Their furniture,
+ // floor lights and walls share the same instanced batches as the other rooms.
+ owner=null
+ for(const l of LOBBIES){
+  const yaw=Math.atan2(-l.tz,l.tx),{w,d,color}=l
+  const part=(u,y,v,width,height,depth,col,mat)=>{
+   const p=lobbyPoint(l,u,v)
+   box(p.x,y,p.z,width,height,depth,col,mat,0,yaw)
+  }
+  part(0,.065,d/2,w,.09,d,0x9b9992)
+  part(0,LOBBY_CEILING+.09,d/2,w,.18,d,0x918e81)
+  for(let v=1;v<d;v++)part(0,.112,v,w-.23,.006,.023,0x504d4b)
+  for(let u=-w/2+1;u<w/2;u++)part(u,.112,d/2,.02,.006,d,0x504d4b)
+  for(const b of l.blocks){
+   const tone={desk:0x825943,wall:0xaaa38f,seat:0x436063,column:0x787977}[b.kind]
+   // Set the inside lining back from the exterior window plane.
+   const inset=b.kind==='wall'&&b.z-b.d/2<.01?.075:0
+   part(b.x,b.h/2,b.z+inset/2,b.w,b.h,b.d-inset,tone)
+   if(b.kind==='wall'){
+    // Keep the exterior skin of the tower, only dress the inside.
+    if(b.z<.25)continue
+    part(b.x,.22,b.z,b.w+.045,.26,b.d+.045,dark,metal)
+    part(b.x,2.64,b.z,b.w+.046,.16,b.d+.046,color)
+   }else if(b.kind==='desk'){
+    part(b.x,b.h,b.z,b.w+.075,.085,b.d+.075,0xc7ac92)
+    part(b.x,1.34,b.z,.73,.45,.075,dark,metal)
+    part(b.x,1.34,b.z-.04,.64,.36,.015,color,lamp)
+    part(b.x,.93,b.z-.512,b.w-.12,.033,.02,warm,lamp)
+   }else if(b.kind==='seat'){
+    for(let i=-1;i<=1;i++)part(b.x,.8,b.z+i*b.d/3,b.w,.09,b.d/3-.044,color)
+   }
+  }
+  for(const side of [-1,1]){
+   const at=side*(OPENING/2+.095)
+   part(at,1.57,-.18,.24,3.14,.46,dark,metal)
+   part(at,1.56,-.43,.132,3.04,.046,0xd9ff76,lamp)
+   part(at,1.56,.29,.13,3.04,.039,0xd9ff76,lamp)
+   part(side*w*.28,LOBBY_CEILING-.045,d*.52,.28,.06,d*.71,warm,lamp)
+   part(side*w*.28,.123,d*.54,.071,.013,d*.75,color)
+   for(let i=0;i<5;i++)part(side*(w*.23+i*.39),1.61,d-.35,.19,2.55,.16,0x745a44)
+  }
+  part(0,(LOBBY_CLEARANCE+LOBBY_CEILING)/2,.2,OPENING,LOBBY_CEILING-LOBBY_CLEARANCE,.4,dark)
+  part(0,3.51,-.45,5.2,.86,1.03,dark,metal)
+  part(0,3.06,-.71,4.6,.058,.157,warm,lamp)
+  // Reuse the door and lobby areas of the atlas; no extra texture or draw.
+  const face=Math.atan2(l.nx,l.nz),first=BUILDINGS[0]
+  const left=lobbyPoint(l,1.49,-.99),right=lobbyPoint(l,-1,-.99)
+  banners.panel('↓ 입구 '+first.id+' '+first.label,color,left.x,3.51,left.z,1.98,.77,face,0,.385)
+  banners.panel('↓   1F   로비',color,right.x,3.51,right.z,3,.77,face,.358,.818)
+ }
+ const boundary=buildBoundary(root)
+ const visible=[],lighting=[banners.finish()]
  for(const [mat,list] of batches){
   const mesh=new T.InstancedMesh(cube,mat,list.length)
   // Compact only on a change of state, including the shadow pass. The core,
   // cab, roof equipment, lights and glazing all belong to the same owner.
-  visible.push(hidden=>{
+  const group=mat===lamp?lighting:visible
+  group.push(hidden=>{
    let i=0
    for(const [matrix,color,id] of list){
     if(hidden.has(id))continue
@@ -312,10 +386,27 @@ export function buildLevels(scene,city){
   mesh.castShadow=mat===stone;mesh.receiveShadow=mat!==lamp
   root.add(mesh)
  }
+ const closed=new Set()
  const intact=hidden=>visible.forEach(update=>update(hidden))
- intact(new Set())
- const collapse=createCollapse(root,intact)
+ const guideLights=()=>lighting.forEach(update=>update(closed))
+ intact(closed);guideLights()
+ const animate=createCollapse(root,intact)
+ function collapse(packet){
+  animate(packet)
+  // Turn off directional signs and guide lights as soon as the site's
+  // warning starts. Only rebuild the two affected batches on transitions.
+  let changed=false
+  for(const b of BUILDINGS){
+   const off=!accessible(b,packet)
+   if(closed.has(b.id)===off)continue
+   if(off)closed.add(b.id)
+   else closed.delete(b.id)
+   changed=true
+  }
+  if(changed)guideLights()
+ }
  return {root,collapse,update(camera,subject){
+  boundary.update(subject)
   const eye=camera.position
   const p=subject&&Number.isFinite(subject.x)?subject:eye
   const y=p.y??eye.y,b=buildingAt(p.x,p.z)

@@ -93,7 +93,7 @@ test('특수 아이템은 장비와 별개로 들고 사용한다. 은신 중 �
   g.step(.06)
   assert.equal(player(g).cloaked,false)
   g.action(2,'skill')
-  assert.equal(player(g,2).hp,3)
+  assert.equal(player(g,2).hp,5)
   g.action(1,'skill')
   assert.equal(player(g).radar,85)
 })
@@ -103,12 +103,12 @@ test('연막으로 자동 포착을 막고 코끼리의 물보라로 걷어낼 �
   g.step(.06);g.action(1,'power')
   assert.equal(state(g).smokes.length,1)
   g.input(2,{fire:true});g.step(.07);g.input(2,{})
-  assert.equal(player(g).hp,3)
+  assert.equal(player(g).hp,5)
   g.action(2,'skill')
   assert.equal(state(g).smokes.length,0)
   assert.equal(player(g,2).shield,25)
   g.step(1.1);g.input(2,{fire:true});g.step(.07)
-  assert.equal(player(g).hp,2)
+  assert.equal(player(g).hp,4)
 })
 
 test('추가 목숨 사용은 한 번뿐이고 기본 부활과 각각 소모된다',()=>{
@@ -118,9 +118,9 @@ test('추가 목숨 사용은 한 번뿐이고 기본 부활과 각각 소모된
   assert.equal(player(g).respawns,2)
   assert.ok(player(g).bonusLife&&!player(g).item)
   assert.equal(state(g).loot.filter(i=>i.type==='life').length,1)
-  for(let i=0;i<3;i++){
+  for(let i=0;i<5;i++){
     g.input(2,{fire:true});g.step(.07);g.input(2,{})
-    if(i<2)g.step(1)
+    if(i<4)g.step(1)
   }
   assert.ok(!player(g).alive&&player(g).respawnAt>0)
   assert.equal(player(g).respawns,1)
@@ -158,11 +158,11 @@ test('토끼는 낮은 엄폐물 위로 뛰어 착지하며 건물 외벽은 통
 test('호랑이는 팀원을 공격하지 않고 거북이와 플라밍고는 각자 방어한다',()=>{
   const g=createArena(plan,[1,2,3],{teams:true,bots:false,starts:[[36,132,0],[36,127,Math.PI],[37.25,127,Math.PI]],avatars:[10,1,2],pickups:[]})
   g.action(1,'skill')
-  assert.equal(player(g,2).hp,2)
-  assert.equal(player(g,3).hp,3)
+  assert.equal(player(g,2).hp,4)
+  assert.equal(player(g,3).hp,5)
   const h=match('turtle','tiger')
   h.action(1,'skill');h.action(2,'skill')
-  assert.equal(player(h).hp,3)
+  assert.equal(player(h).hp,5)
   for(const animal of ['flamingo','owl']){
     const m=match('turtle',animal)
     m.action(2,'skill');m.action(1,'skill');m.step(.96)

@@ -8,7 +8,7 @@ import {createRetarget} from './retarget.js'
 import {SPEED} from './arena.mjs'
 import {avatars} from './avatars/catalog.js'
 import {SKILLS} from './powers.mjs'
-import {mobile,lean} from './quality.mjs'
+import {mobile,lean,limitedDevice} from './quality.mjs'
 
 export const hoodNames=avatars.map(a=>a.label)
 
@@ -93,10 +93,10 @@ async function loadAvatar(loader,{slug}){
 // Decode directly to phone size, preserving each UV atlas's aspect ratio.
 // Some WebViews reject ImageBitmap options. Retry the same embedded blob
 // via an image element before GLTFLoader silently drops that material's map.
-function phoneTextures(parser){
- const limit=lean?192:256,bitmaps=parser.textureLoader
+function boundedTextures(parser){
+ const limit=mobile?(lean?192:256):384,bitmaps=parser.textureLoader
  const fallback=new T.ImageLoader(parser.options.manager)
- if(bitmaps.isImageBitmapLoader){
+ if(mobile&&bitmaps.isImageBitmapLoader){
   bitmaps.setOptions({premultiplyAlpha:'none',resizeWidth:limit,resizeQuality:'high'})
  }
  parser.textureLoader={
@@ -206,17 +206,18 @@ function phoneCast(loader){
  return cast
 }
 
-// Seats are unique on the server. Desktop keeps every skin resident for
+// Desktop keeps one copy of each skin resident for
 // simultaneous broadcast views. Phones only wait for their private choice.
 export async function loadHoods(onAvatar,initialAvatar){
  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
  if(mobile){
-  loader.register(phoneTextures)
+  loader.register(boundedTextures)
   const cast=phoneCast(loader)
   await cast.first(initialAvatar?.()??0)
   onAvatar?.()
   return cast
  }
+ if(limitedDevice(navigator.deviceMemory,navigator.hardwareConcurrency))loader.register(boundedTextures)
  const cast=[]
  let cursor=0
  async function load(){
@@ -301,6 +302,7 @@ export function makeHoodGirl(slot,cast){
    waiting=null
   }
  }
+ h.visibleHood=()=>active?.model||h.skin
  h.detachHood=detach
  h.animateHood=(dt,p)=>{
   const index=p.avatar??(slot-1),next=cast[index]

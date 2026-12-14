@@ -1,5 +1,6 @@
 // Fictional, playable additions to the square. Coordinates are metres in plan.json's
 // local frame. The renderer and simulation read these same bounds and floor heights.
+import {lobbyAt,lobbyBlocked,LOBBY_CEILING} from './lobbies.mjs'
 export const TUNNEL = Object.freeze({x:37.5, w:9.6, z0:294, z1:340, z2:400, z3:446, depth:6})
 const t = TUNNEL
 export const LOBBY_HEIGHT = 3.8
@@ -76,6 +77,7 @@ export function floorY(x,z,y=0){
   return groundY(x,z)
 }
 export function ceilingY(x,z,y=0,collapsed){
+  if(lobbyAt(x,z))return LOBBY_CEILING
   const b=buildingAt(x,z)
   if(b && !collapsed?.has(b.id) && y<b.h-.45) return LOBBY_HEIGHT
   if(y<DECK_BOTTOM && inTunnel(x,z) && z>=t.z1 && z<=t.z2) return DECK_BOTTOM
@@ -91,7 +93,7 @@ function obstacle(x,z,y,r,height,car,collapsed){
     if(y+height<0 || (y+height>LOBBY_HEIGHT && y<b.h-.08) || car) return true
     return b.blocks.some(o=>y<o.y+o.h && y+height>o.y && inside(x,z,o,r))
   }
-  if(!inTunnel(x,z,.4+r)) return null
+  if(!inTunnel(x,z,.4+r)) return lobbyBlocked(x,z,y,r,height,car)
   const below=y<DECK_BOTTOM
   const beneathDeck=z>t.z1-r && z<t.z2+r
   if(below && beneathDeck && y+height>DECK_BOTTOM) return true

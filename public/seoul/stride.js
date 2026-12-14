@@ -13,14 +13,15 @@ function smooth(a,b,x){
 const sides=[['L',1],['R',-1]]
 
 export function createStride(human){
- let prev,phase=.25,speed=0,dx=0,dz=1,travel=0,turn=0,load=0
+ let jab=0
+ let prev,phase=.25,speed=0,dx=0,dz=1,travel=0,turn=0,load=0,drive=0
  const options={instant:true,samplePose}
 
  function samplePose(P,rig,t){
   const k=rig.S.legS,w=rig.S.k
   const jog=smooth(SPEED.walk,3.65,speed),run=smooth(3.65,SPEED.run,speed)
   const moving=smooth(.035,.83,speed)
-  const sideways=abs(dx),back=Math.max(0,-dz)
+  const sideways=abs(dx),back=Math.max(0,-dz),front=Math.max(0,dz)
   const pivot=Math.abs(turn)*(1-moving)
   const contact=mix(.605,.36,jog)-.156*run
   // Shorter plant for lateral shuffles keeps the ankles from crossing.
@@ -49,8 +50,10 @@ export function createStride(human){
   P.hy=k*(-.014-.012*load-.018*moving-.017*jog+.006*run
    +(.025-.052*jog-.007*run)*(2*weight*weight-1)*moving+.003*breath*still)
   P.pside=(2.4+1.4*jog)*weight*moving
-  P.ptilt=3+3*jog+2*run
-  P.tilt=2+2*load+(1.5+(4*jog+4*run)*Math.max(0,dz))*moving
+  // Lead with the whole torso on a forward sprint. These are absolute
+  // angles: the rig blends them along the spine and keeps the gaze level.
+  P.ptilt=3+(2+front)*jog+5*drive
+  P.tilt=2+2*load+(1.5+4*jog*front+(13.5-1.5*load)*drive)*moving
   P.side=-(3+6*jog)*dx*moving-1.9*weight*moving+1.1*still*sin(t*1.39+.5)
   P.breath=breath*(.56+.64*jog)
   P.lookDir=[.08*dx*moving+.019*still*sin(t*.88),-.008+.012*breath,1]
@@ -83,7 +86,10 @@ export function createStride(human){
 
    // Counter-swing with a bending elbow and a small delay at the wrist.
    const pump=-s*swing,up=moving*(.12+.46*jog+.19*run)
-   const upper=-.135-.165*up+(.35+.25*jog+.12*run)*pump
+   // The arm targets are chest-relative. Bring the leading wrist back up
+   // as the chest tips down without pulling the trailing elbow forward.
+   const leadArm=drive*Math.max(0,pump)
+   const upper=-.135-.165*up+(.35+.25*jog+.12*run)*pump+.17*leadArm
    const fore=upper+.39+1.5*up+.13*pump+.072*s*moving*sin(beat)
    // The grip layer takes the free arm via IK only for two-handed props.
    const carry=load*(s<0?1:.12)
@@ -94,23 +100,34 @@ export function createStride(human){
    P.arms[sd]={
     wrist:[mix(x,-s*.09,carry),mix(y,-.54,carry),mix(z,s>0?.78:.59,carry)],
     fingers:[s*.04,mix(-cos(fore),0,carry),mix(sin(fore),1,carry)],
-    dorsal:[s,0,.41],pole:[s*(.37+.24*carry),-.38,-1]
+    dorsal:[s,0,.41],pole:[s*(.37+.24*carry+.16*leadArm),-.38,-1]
    }
   }
   if(jog>.3)P.hands={L:'fist',R:'fist'}
+  if(jab){
+   // Layer the cartoon punch over the stride, preserving both foot plants.
+   const sd=jab>0?'R':'L',arm=P.arms[sd],f=abs(jab)
+   P.sh+=jab*18
+   P.tilt+=3.5*f
+   arm.wrist=[mix(arm.wrist[0],jab>0?.08:-.08,f),mix(arm.wrist[1],-.04,f),mix(arm.wrist[2],.98,f)]
+   arm.fingers=[0,0,1]
+   P.hands??={}
+   P.hands[sd]='fist'
+  }
   if(load>.45)P.hands.R='grip'
   return P
  }
 
  return function stride(p,dt,{cut=false,facing=p.a}={}){
   const x=p.x,z=p.z,a=facing,gear=p.gear?1:0
+  jab=gear?0:p.punch||0
   dt=Math.max(0,dt)
   // A busy phone can render only every third packet. The UI caps dt at
   // 100 ms, so use the server span to distinguish a sprint from a cut.
   const span=prev&&dt>=.1?Math.max(dt,Math.min(.22,p.stamp-prev.stamp||0)):dt
   const reset=!prev||cut||dt>.25||p.car||p.alive===false||hypot(x-prev.x,z-prev.z)>Math.max(.75,12*span)
   if(reset){
-   phase=.25; speed=travel=turn=dx=0;dz=1;load=gear
+   phase=.25; speed=travel=turn=dx=drive=0;dz=1;load=gear
   }else if(dt>0){
    const mx=x-prev.x,mz=z-prev.z,dist=hypot(mx,mz)
    const yaw=Math.atan2(sin(a-prev.a),cos(a-prev.a))
@@ -126,6 +143,9 @@ export function createStride(human){
    // at walls. Keep a single phase through all gait changes.
    const target=Math.max(0,Math.min(SPEED.run,p.speed??dist/dt,dist/dt*2.4))
    speed+=Math.max(-dt*34,Math.min(dt*28,(target-speed)*follow))
+   // Ease the lean as the runner accelerates or turns into a shuffle.
+   const forward=smooth(SPEED.walk,SPEED.run,speed)*Math.max(0,dz)
+   drive=mix(drive,forward,1-exp(-dt*12))
    const cadence=(.66+.37*Math.min(SPEED.walk,speed)+.102*Math.max(0,speed-SPEED.walk)
     +.25*abs(dx)+.13*Math.max(0,-dz))/Math.sqrt(human.rig.S.legS)
    travel=speed/cadence

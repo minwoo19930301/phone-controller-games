@@ -44,7 +44,7 @@ fs.writeFileSync(path.join(output, 'index.html'), html.replace('</body>', `${rou
 fs.copyFileSync(path.join(root, 'scripts/selector-router.js'), path.join(output, 'selector-router.js'));
 fs.copyFileSync(path.join(root, 'public/favicon.ico'), path.join(output, 'favicon.ico'));
 fs.mkdirSync(path.join(output, 'previews'));
-for (const [,name] of html.matchAll(/src="\/previews\/([a-z0-9_.-]+)"/gi)) {
+for (const [,name] of html.matchAll(/(?:src|data-clip)="\/previews\/([a-z0-9_.-]+)"/gi)) {
   fs.copyFileSync(path.join(root, 'public/previews', name), path.join(output, 'previews', name));
 }
 // Keep shared touch behavior and translations on the standalone selector.

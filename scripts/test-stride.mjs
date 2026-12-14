@@ -94,6 +94,27 @@ test('Facing stays independent of lateral and reverse steps, including with a ca
  }
 })
 
+test('Forward lean builds with speed, eases out on a reversal and resets on a cut',t=>{
+ const {p,step}=player(t)
+ for(const gear of [null,'pulse']){
+  p.gear=gear
+  let tilt
+  for(const [speed,angle,lo,hi] of [
+   [SPEED.walk,0,3,6],[SPEED.jog,0,11,15],[SPEED.run,0,20,22],
+   [SPEED.run,Math.PI,3,6],[SPEED.run,Math.PI/2,3,6],[SPEED.run,0,20,22]
+  ]){
+   for(let i=0;i<90;i++){
+    const next=step(speed,angle).tilt
+    if(tilt!==undefined)assert.ok(Math.abs(next-tilt)<6,'chest snapped during direction change')
+    tilt=next
+   }
+   assert.ok(tilt>lo&&tilt<hi,'unexpected lean at '+speed+' facing '+angle)
+  }
+  const reset=step(0,0,1/60,true)
+  assert.ok(reset.tilt<=4&&reset.ptilt===3)
+ }
+})
+
 test('Continuous phase through changes in speed, rest, turns in place and cuts',t=>{
  const {h,p,step}=player(t)
  let ph=h.params.gaitPh

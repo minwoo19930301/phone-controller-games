@@ -184,3 +184,18 @@ test('Pages passes game modules, QR and socket connections to the room instance'
     assert.equal(req.headers.get('x-pcg-srv'), '2');
   }
 });
+
+test('each game has a still and a looping gameplay preview for the selector', () => {
+  const fs = require('node:fs');
+  const base = require('node:path').join(__dirname, '..', 'public');
+  const page = fs.readFileSync(base + '/index.html', 'utf8');
+  const games = [...page.matchAll(/<a class="card (\w+)"[^>]*>(.*?)<\/a>/gs)];
+  assert.ok(games.length > 0);
+  for (const [,game,html] of games) {
+    assert.ok(html.includes('src="/previews/' + game + '.jpg"'), game);
+    assert.ok(html.includes('data-clip="/previews/' + game + '.gif"'), game);
+    const clip = fs.readFileSync(base + '/previews/' + game + '.gif');
+    assert.equal(clip.subarray(0,6).toString(), 'GIF89a', game);
+    assert.ok(clip.includes('NETSCAPE2.0'), game);
+  }
+});

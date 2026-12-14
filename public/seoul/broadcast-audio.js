@@ -1,4 +1,4 @@
-import {speaker,soundEnabled} from '/common/sound-output.js'
+import {speaker,soundEnabled,whenSoundReady} from '/common/sound-output.js'
 import {createArenaImpacts} from './impacts.js'
 import {GEAR} from './arena.mjs'
 
@@ -8,10 +8,11 @@ const bows=[45,45,46,46,45,44,44,0,45,45,45,46,46,44,45,0]
 const pulses=[[],[0],[0,9],[0,6,11]]
 const hz=n=>440*2**((n-69)/12)
 const step=60/76/4
-const side=(x=10)=>Math.max(-.55,Math.min(.55,(x-10)/110))
 const pickup=new Set(['take','shield','heal'])
 
-function mix(ctx,noise){
+function mix(ctx,noise,personal){
+ // A controller hears its own actions at center, wherever it is on the map.
+ const side=(x=10)=>personal?0:Math.max(-.55,Math.min(.55,(x-10)/110))
  const master=ctx.createGain(),bed=ctx.createGain(),limiter=ctx.createDynamicsCompressor()
  const impact=createArenaImpacts(ctx,limiter)
  const active=new Set()
@@ -60,8 +61,7 @@ function mix(ctx,noise){
   voice(src,t,len,level,attack,pan,bus,filter)
  }
 
- // Keep the score below the clear upper range of cues and footsteps. This bus
- // is only created for a live broadcast. Phone cues and vehicles bypass it.
+ // Keep the score quieter on each controller so personal cues stand out.
  let strings,score
  function bow(t,pitch,pan,level,drift,duration){
   const src=ctx.createOscillator(),f=hz(pitch)
@@ -79,7 +79,7 @@ function mix(ctx,noise){
    strings=ctx.createPeriodicWave(new Float32Array(partials.length),partials)
    const veil=ctx.createBiquadFilter()
    veil.type='lowpass';veil.frequency.value=1050;veil.Q.value=-3
-   score=ctx.createGain();score.gain.value=.5
+   score=ctx.createGain();score.gain.value=personal?.25:.5
    score.connect(veil).connect(bed)
    next=now
   }
@@ -140,9 +140,10 @@ function mix(ctx,noise){
    note(t,146,49,1.48,.28)
   }
  }
- function win(t){
+ function finish(t,won=true){
   bed.gain.setTargetAtTime(0,t,.065)
   stopMotor(t+.4)
+  if(!won)return
   air(t,2800,1.7,.24,.22,.04)
   note(t,173,65,1.45,.33)
   for(const [i,root] of [38,45,50].entries()){
@@ -186,6 +187,21 @@ function mix(ctx,noise){
    note(t,103,31,1.15,.29*level*weight,pan,'sine')
    air(t+.04,172,1.6,.91*level*weight,pan,.05,{end:48})
    if(e.building)for(let j=0;j<5;j++)air(t+.27+j*.22,740-j*75,.94,.34*level,pan,.12,{end:145})
+  }else if(type==='jump'){
+   air(t,340,.26,.41*level,pan,.025,{end:1450})
+   note(t,145,247,.22,.102*level,pan,'triangle')
+  }else if(type==='punch'){
+   air(t,490,.21,.73*level,pan,.031,{end:1950})
+   if(e.target){
+    note(t+.047,264,77,.22,.38*level,pan,'triangle')
+    air(t+.045,1240,.15,.66*level,pan,.003,{end:220})
+   }
+  }else if(type==='hurt'){
+   air(t,1080,.28,.59*level,pan,.006,{end:175})
+   note(t,214,72,.31,.29*level,pan,'triangle')
+  }else if(type==='lift'){
+   note(t,659,659,.51,.086*level,pan)
+   note(t+.14,493,493,.61,.083*level,pan)
   }else if(type==='revive'){
    note(t,164,246,.44,.11,pan)
    note(t+.18,329,330,.62,.085,pan)
@@ -223,7 +239,7 @@ function mix(ctx,noise){
    if(!p.alive)continue
    const preferred=q=>!q||(q.bot!==p.bot?!p.bot:Math.abs(p.speed)>Math.abs(q.speed))
    if(p.car){if(preferred(driver))driver=p}
-   else if(p.speed>.75&&preferred(runner))runner=p
+   else if(p.speed>.75&&!p.jumping&&!p.riding&&p.level!=='fall'&&preferred(runner))runner=p
   }
   if(runner&&t>=stride){
    const speed=Math.min(1,runner.speed/8),pan=side(runner.x)+(foot++%2?.09:-.09)
@@ -260,7 +276,7 @@ function mix(ctx,noise){
   impact.stop()
   stopMotor(t+.09)
  }
- return {music,motion,effect,count,win,stop,get now(){return ctx.currentTime+.008}}
+ return {music,motion,effect,count,finish,stop,get now(){return ctx.currentTime+.008}}
 }
 
 // Audio is optional. A driver or cue failure must never interrupt rendering
@@ -276,7 +292,7 @@ function protectAudio(){
 }
 
 // Neither display nor controller may open the audio device before a gesture.
-function output(){
+function output(personal=false){
  let ctx,noise,stage
  function quiet(){
   stage?.stop()
@@ -294,33 +310,76 @@ function output(){
   if(!Audio||!soundEnabled()||document.hidden)return
   if(!ctx||ctx.state==='closed'){
    quiet()
+   // Use the same playback session as the other phone instruments on iOS.
+   const session=personal&&window.navigator?.audioSession
+   if(session)try{session.type='playback'}catch{}
    try{ctx=new Audio()}catch{return}
    noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate)
    const samples=noise.getChannelData(0)
    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
   }
   if(ctx.state!=='running')ctx.resume().catch(()=>{})
-  stage??=mix(ctx,noise)
+  stage??=mix(ctx,noise,personal)
  }
  function current(){
   if(ctx?.state!=='running'||!soundEnabled()||document.hidden)return
-  return stage??=mix(ctx,noise)
+  return stage??=mix(ctx,noise,personal)
  }
  const protect=protectAudio()
- return {unlock:protect(unlock),quiet:protect(quiet),current,protect}
+ // Keep discrete events briefly while a touch resumes the device. Never
+ // queue a stream of movement updates or replay a cue from an old graph.
+ function cue(play){
+  if(!ctx||ctx.state==='closed'||!soundEnabled()||document.hidden)return
+  const graph=stage??=mix(ctx,noise,personal)
+  whenSoundReady(ctx,protect(()=>{
+   if(graph===stage&&!document.hidden)play(graph,graph.now)
+  }))
+ }
+ return {unlock:protect(unlock),quiet:protect(quiet),current,cue,protect}
 }
 
-// A phone only plays the accepted events for its player.
+// Read the phone owner's authoritative state independently of the HUD.
+// When spectating, never switch the player's personal audio to a rival.
 export function createPlayerAudio(){
- const {unlock,quiet,current,protect}=output()
- function cue(type,hit=false,ability){
+ const {unlock,quiet,current,cue,protect}=output(true)
+ let round,slot,wait,hp,cast,seen=0,over=false
+ function lobby(){
+  quiet()
+  round=slot=wait=hp=cast=undefined
+  seen=0;over=false
+ }
+ function frame(s,p){
+  if(!p||s.keyboard&&p.slot===1||s.phase==='lobby')return lobby()
+  if(slot!==undefined&&(round!==s.round||slot!==p.slot))lobby()
+  if(over)return
+  round=s.round;slot=p.slot
+  if(wait!==s.wait&&(s.wait||s.time<.5))cue((stage,t)=>stage.count(t,s.wait))
+  wait=s.wait
+  if(wait)return
+  if(p.alive&&p.hp<hp)cue((stage,t)=>stage.effect({type:'hurt'},t,1))
+  hp=p.hp
+  for(const e of s.effects){
+   if(e.id<=seen)continue
+   seen=e.id
+   if(e.slot!==slot&&!(e.type==='down'&&e.target===slot))continue
+   // A single action may produce several target records in one tick.
+   if(GEAR[e.type]&&e.time!=null){
+    if(cast===e.time)continue
+    cast=e.time
+   }
+   cue((stage,t)=>stage.effect(e,t,.85))
+  }
+  if(s.phase==='over'){
+   over=true
+   return cue((stage,t)=>stage.finish(t,s.winner===slot||!!s.teams&&s.winnerTeam===p.team))
+  }
   const stage=current()
   if(!stage)return
-  if(type==='wait'||type==='go')stage.count(stage.now,type==='wait'?2:0)
-  else if(type==='win')stage.win(stage.now)
-  else stage.effect({type,x:10,target:hit,ability},stage.now,.85)
+  const t=stage.now
+  stage.motion([p],t)
+  stage.music(t,s.time)
  }
- return {unlock,cue:protect(cue),lobby:quiet}
+ return {unlock,frame:protect(frame),lobby}
 }
 
 export function createBroadcastAudio(){
@@ -355,7 +414,7 @@ export function createBroadcastAudio(){
    lastCue[group]={player,until:t+(group==='cast'?.095:.2)}
    stage.effect(e,t,player?1:.72)
   }
-  if(over)return stage.win(t)
+  if(over)return stage.finish(t)
   stage.music(t,s.time)
   stage.motion(s.players,t)
  }

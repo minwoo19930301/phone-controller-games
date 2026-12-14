@@ -124,11 +124,31 @@ export function createFirstPerson(){
    relic=current?makeRelic(current):null
    if(relic){
     grip.add(relic.root)
+    right.position.set(0,0,0);right.rotation.set(0,0,0)
+    left.rotation.set(-.54,-.86,0)
     left.visible=!!relic.offhand
     if(left.visible)left.position.copy(relic.offhand)
    }
   }
-  if(!relic)return
+  camera.aspect=c.aspect;camera.updateProjectionMatrix()
+  if(!relic){
+   // Mirror the original sleeves at the bottom of the lens. The signed
+   // reach comes from an accepted action, so spectator feeds match.
+   focus=0;lastTime=t
+   left.visible=true
+   grip.rotation.set(0,Math.PI,0)
+   grip.position.set(0,0,0)
+   grip.scale.setScalar(.74)
+   const sway=.014*Math.sin(t*11)*clamp(p.speed/SPEED.run,0,1)
+   function hand(mesh,side){
+    const f=Math.max(0,side*(p.punch||0))
+    const x=Math.min(.30,c.aspect*.19)
+    mesh.position.set(-side*x*(1-.8*f),-.24+side*sway+.14*f,.50+.13*f)
+    mesh.rotation.set(-.17*f,side*.10,-side*(.16+.30*f))
+   }
+   hand(right,1);hand(left,-1)
+   return
+  }
   let strength=0
   for(const event of packet.effects)if(event.slot===p.slot&&event.type===current)strength=Math.max(strength,Math.exp(-10*Math.max(0,packet.time-event.time)))
   const dt=lastTime===undefined?.5:Math.max(0,t-lastTime)
@@ -144,14 +164,12 @@ export function createFirstPerson(){
   )
   grip.rotation.set(cfg.pitch-.032*strength,Math.PI+cfg.yaw*(1-.52*focus),cfg.roll*(1-.67*focus)+.03*sway,'YXZ')
   relic.update(t,strength)
-  camera.aspect=c.aspect;camera.updateProjectionMatrix()
   relic.root.localToWorld(tip.copy(relic.tip))
   tip.y*=Math.tan(c.fov*Math.PI/360)/Math.tan(camera.fov*Math.PI/360)
   tip.x*=Math.tan(c.fov*Math.PI/360)/Math.tan(camera.fov*Math.PI/360)
   return tip.applyQuaternion(c.quaternion).add(c.position)
  }
  function draw(r){
-  if(!relic)return
   const auto=r.autoClear
   r.autoClear=false;r.clearDepth();r.render(scene,camera);r.autoClear=auto
  }

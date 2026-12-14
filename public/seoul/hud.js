@@ -1,8 +1,10 @@
 import {mobile} from './quality.mjs'
 import {EVENTS} from './city-events.mjs'
 import {incoming,screenHit} from './incoming.mjs'
-import {GEAR,MAX_HP} from './arena.mjs'
+import {GEAR,MAX_HP,PUNCH_DELAY,BOUNDS} from './arena.mjs'
+import {LOBBIES,lobbyAt,lobbyPoint} from './lobbies.mjs'
 import {BUILDINGS,buildingAt} from './levels.mjs'
+import {accessible,streetDoors,destination,liftTitle} from './entrances.mjs'
 import {WARNING_SECONDS} from './skyfall.mjs'
 import {viewport} from './viewport.js'
 import {makeCover} from './ruin-layout.mjs'
@@ -15,7 +17,7 @@ const sides={A:'#67dbff',B:'#ff986f'}
 export const tint=p=>sides[p.team]||colors[p.slot-1]
 export const name=p=>(p.team?p.team+' · ':'')+(p.bot?'AI '+p.slot:p.slot+'P')
 const floors={street:'지상',inside:'실내',roof:'옥상',tunnel:'지하',fall:'낙하'}
-const floorOf=p=>p.level||(p.y<-.15?'tunnel':p.y>1?'roof':buildingAt(p.x,p.z)?'inside':'street')
+const floorOf=p=>p.level||(p.y<-.15?'tunnel':p.y>1?'roof':buildingAt(p.x,p.z)||lobbyAt(p.x,p.z)?'inside':'street')
 export const floorLabel=p=>p.riding>0?'층 이동':floors[floorOf(p)]
 const sameLevel=(p,q)=>Math.abs((p.y||0)-(q.y||0))<1.25
 const range=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z,(p.y||0)-(q.y||0))
@@ -64,7 +66,7 @@ function abilityButton(button,ability,blocked,remaining=0,active=''){
  badge.hidden=!active
  say(badge,active)
 }
-const jump={name:'점프',color:'#b1c6ff',description:'스틱으로 방향을 잡고 높이 뛰어요.',icon:'M3 20H21M5 10L12 3L19 10M12 4V16'}
+const jump={name:'점프',color:'#b1c6ff',description:'제자리에서 뛰거나 스틱 방향으로 점프해요.',icon:'M3 20H21M5 10L12 3L19 10M12 4V16'}
 function abilities(p,s){
  const skill=SKILLS[p.avatar]
  const blocked=!!s.wait||!!p.car||p.riding>0||p.level==='fall'
@@ -72,7 +74,7 @@ function abilities(p,s){
  const left=p.skillLeft>0?'발동 '+Math.ceil(p.skillLeft)+'초':''
  const action=second?{...skill,name:p.carry?'내려놓기':'한 번 더'}:skill
  abilityButton($('skill'),action,blocked||p.jumping&&!p.jumpReady,second?0:p.cooldown,left)
- abilityButton($('jump'),s.event?.id==='moon'?jump:null,blocked||p.jumping||p.carry)
+ abilityButton($('jump'),jump,blocked||p.jumping&&!p.jumpReady||p.carry||p.mods?.chicken||p.mods?.bubble)
 }
 function eventNotice(s,p,playing,phone){
  const panel=$('cityEvent'),e=s.event||s.upcoming
@@ -116,7 +118,7 @@ export function teamLobby(roster,slot){
 export const carFor=(p,s)=>p.car?s.cars.find(c=>c.id===p.car):null
 export const healthPercent=hp=>Math.round(10000*clamp(hp/MAX_HP,0,1))/100
 export function healthColor(hp,vehicle=false){
- if(!vehicle)return hp<=1?'#ff584e':hp<=2?'#ffb843':'#cdfe4e'
+ if(!vehicle)return hp<=1?'#ff584e':hp<=3?'#ffb843':'#cdfe4e'
  return hp<=25?'#ff645a':hp<=50?'#ffbb49':'#63deff'
 }
 function healthRow(row,amount,bar,value,vehicle=false){
@@ -227,6 +229,32 @@ export function radar(plan){
    const {x,z,w,d,heldBy}=moved.get(i)||b
    if(!heldBy)ctx.fillRect(x-w/2-.5,z-d/2-.5,w+1,d+1)
   }
+  for(const b of BUILDINGS){
+   if(dist(b,p)*d>195||!accessible(b,s))continue
+   ctx.fillStyle='#a7fd6f40';ctx.fillRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d)
+   ctx.strokeStyle='#caff80';ctx.lineWidth=3/d
+   ctx.strokeRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d)
+  }
+  for(const l of LOBBIES){
+   if(dist(l,p)*d>190)continue
+   ctx.beginPath()
+   for(const [u,v] of [[-l.w/2,0],[l.w/2,0],[l.w/2,l.d],[-l.w/2,l.d]]){
+    const q=lobbyPoint(l,u,v)
+    ctx.lineTo(q.x,q.z)
+   }
+   ctx.closePath()
+   ctx.fillStyle='#a7fd6f66';ctx.fill();ctx.strokeStyle='#caff80';ctx.lineWidth=3/d;ctx.stroke()
+  }
+  ctx.strokeStyle='#ff4b4f';ctx.lineWidth=4/d
+  ctx.strokeRect(BOUNDS.minX,BOUNDS.minZ,BOUNDS.maxX-BOUNDS.minX,BOUNDS.maxZ-BOUNDS.minZ)
+  // Bright wedges point through each opening, including the south door.
+  for(const door of streetDoors){
+   if(dist(door,p)*d>165||!accessible(door.b,s))continue
+   ctx.save();ctx.translate(door.x,door.z);ctx.scale(1/d,1/d)
+   ctx.rotate(Math.atan2(-door.nx,door.nz))
+   ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(11,13);ctx.lineTo(-11,13);ctx.closePath()
+   ctx.fillStyle='#d9ff76';ctx.fill();ctx.strokeStyle='#11241b';ctx.lineWidth=3;ctx.stroke();ctx.restore()
+  }
   if(s.event?.id==='blessing')circle(s.event,s.event.r*d,'#54ffb280')
   if(s.event?.id==='bus')circle(s.event,10,'#33cbff')
   const clouds=s.smokes||[]
@@ -298,7 +326,14 @@ export function radar(plan){
   }
   for(const other of s.players)if(other.alive&&other.slot!==p.slot){
    const ally=p.team&&p.team===other.team
-   if(showsOnMap(p,other,clouds)||watch&&canSpot(p,other,clouds)){
+   if(ally&&!watch){
+    // A teammate stays visible at the map rim even beyond the current scale.
+    const k=Math.min(1,156/(d*dist(other,p)||1))
+    const point={x:p.x+(other.x-p.x)*k,z:p.z+(other.z-p.z)*k,y:other.y}
+    circle(point,17,'#063036')
+    if(sameLevel(p,point))circle(point,12,'#52ffe4')
+    else marker(point,'#52ffe4',12)
+   }else if(showsOnMap(p,other,clouds)||watch&&canSpot(p,other,clouds)){
     if(other.marked>0){
      const k=Math.min(1,162/(d*Math.max(.1,dist(other,p))))
      const point={x:p.x+(other.x-p.x)*k,z:p.z+(other.z-p.z)*k}
@@ -327,7 +362,7 @@ export function radar(plan){
   }
  }
 }
-let expires=0,seen=new Set(),oldRound=-1,damagedUntil=0,hitUntil=0,previousHP,handle=-1,oldGear=null,lastBadge
+let expires=0,seen=new Set(),oldRound=-1,damagedUntil=0,hitUntil=0,previousHP,handle=-1,oldGear=null
 export function toast(s,ms=1750){
  expires=performance.now()+ms;say($('toast'),s)
 }
@@ -339,7 +374,7 @@ export function scoreboard(s){
  say(heading,s.teams?(s.winnerTeam?s.winnerTeam+'팀 승리':'무승부'):winner?name(winner)+'  최후의 생존자':'경기 종료')
  $('ranking').innerHTML=sorted.map(p=>'<div><b>'+(p.team?p.team+'팀':'#'+p.rank)+'</b><strong style="color:'+tint(p)+'">'+(p.bot?'AI '+p.slot:p.slot+'P')+'</strong><span>'+p.kills+' KO</span><span>'+p.hp+' HP</span></div>').join('')
 }
-export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,tagTone,owner}){
+export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,owner}){
  const now=performance.now()
  const hide=mode==='grid'||mode==='drone'||mode==='free'||mode==='broadcast'
  // The watched player can change while the local participant is waiting.
@@ -372,8 +407,6 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
  $('stage').hidden=false
  eventNotice(s,p,playing,phone)
  say($('field'),s.players.length===1?'연습':mode==='grid'?'모든 시점':mode==='drone'?'전경':mode==='free'?'자유 시점':playing?'광화문':'중계')
- if(s.wait!==lastBadge&&s.wait>0)tagTone('wait')
- lastBadge=s.wait
  for(const id of ['readout','map','zone'])$(id).hidden=hide||waiting
  $('cross').hidden=hide||!playing||!!p.car||!!s.wait
  $('keys').hidden=!playing||hasTouch
@@ -422,9 +455,11 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
    $('reload').classList.toggle('near',!charging&&canRefill&&p.ammo<=Math.ceil(p.capacity*.25))
    say($('reload').querySelector('span'),charging?p.reload.toFixed(1)+'초':'충전')
   }
-  $('lift').hidden=!!car||(!p.lift&&!(p.riding>0))
+  const available=(p.lift||p.riding>0)&&accessible(buildingAt(p.x,p.z),s)
+  $('lift').hidden=!!car||!available
   $('lift').disabled=p.riding>0
-  say($('lift').querySelector('span'),p.riding>0?p.riding.toFixed(1)+'초':'이동')
+  say($('lift').querySelector('span'),p.riding>0?p.riding.toFixed(1)+'초':destination(p))
+  if(available)$('lift').setAttribute('aria-label',p.riding>0?'엘리베이터 이동 중':liftTitle(p))
   drawMap(p,s,data,!playing)
  }
  let instruction=''
@@ -443,20 +478,21 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   $('car').hidden=!p.car&&!ready
   $('car').setAttribute('aria-label',p.car?'하차':ready?vehicleSpec(car).label+' 탑승':'탑승')
   say($('car').querySelector('span'),p.car?'하차':ready&&car.driver?'뺏기':'탑승')
-  const button=$('fire'),kind=p.car?'car':p.gear||'none'
+  const button=$('fire'),kind=p.car?'car':p.gear||'punch'
   if(button.dataset.kind!==kind){
    button.dataset.kind=kind
    button.style.setProperty('--aura',p.car?'#ffb970':p.gear?gear[p.gear][1]:'#d3fa42')
    $('hud').style.setProperty('--gear-color',gear[p.gear]?.[1]||'#d3fa42')
-   button.innerHTML=icon(kind==='none'?'fire':kind)+'<span>'+(p.car?'제동':'발사')+'</span><i></i>'
+   button.innerHTML=icon(kind)+'<span>'+(p.car?'제동':p.gear?'발사':'주먹')+'</span><i></i>'
   }
-  $('aim').hidden=$('take').hidden=$('heal').hidden=!!p.car
+  $('aim').hidden=!p.gear||!!p.car
+  $('take').hidden=$('heal').hidden=!!p.car
   if(p.carry)instruction=hasTouch?'다시 눌러 내려놓기':'X  내려놓기'
   else if(p.air==='glide')instruction=hasTouch?'스틱으로 착지 방향 조절':'WASD로 착지 방향 조절'
   else if(p.car)instruction=Math.abs(p.speed)<3?'정차 중  ·  '+(hasTouch?'하차':'F  내리기'):''
   else if(p.riding>0)instruction='엘리베이터  ·  '+p.riding.toFixed(1)+'초'
   else if(p.reload>0)instruction='충전 중  ·  '+p.reload.toFixed(1)+'초'
-  else if(p.lift)instruction=(hasTouch?'이동':'V')+'  ·  엘리베이터'
+  else if(p.lift&&accessible(buildingAt(p.x,p.z),s))instruction=(hasTouch?'':'V  ·  ')+liftTitle(p)
   else if(d<3.5)instruction=(hasTouch?'줍기':'E')+'  ·  '+gear[item.type][0]
   else if(ready)instruction=(hasTouch?'':'F  ·  ')+vehicleSpec(car).label+(car.driver?' 빼앗기':' 탑승')
   else if(!p.gear||p.capacity&&!p.ammo&&!p.reserve){
@@ -504,7 +540,7 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
   if(e.slot===p.slot){
    if(playing&&e.type==='skill'){
     const ability=SKILLS.find(q=>q.id===e.ability)
-    if(ability)toast(ability.name+'  ·  '+ability.description,1550)
+    if(ability)toast(ability.name+'  ·  '+(e.effect||ability.description),1550)
    }
    const msg={heal:'HP 회복',car:p.car?'탈것 탑승':'하차',take:(gear[e.item]?.[0]||'장비')+' 획득',lift:floorLabel(p)+' 도착',fall:'낙하 피해  −'+e.damage+' HP'}
    if(!hide&&msg[e.type])toast(msg[e.type],950)
@@ -516,12 +552,11 @@ export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,ta
     if(lastTrigger===e.time)continue
     lastTrigger=e.time
    }
-   if(e.type===p.gear&&!p.car&&!$('controls').hidden){
+   if(e.type===(p.gear||'punch')&&!p.car&&!$('controls').hidden){
     const ring=$('fire').querySelector('i')
-    const delay=(GEAR[e.type]?.delay??.3)*1000
+    const delay=(GEAR[e.type]?.delay??PUNCH_DELAY)*1000
     ring?.animate([{opacity:1,transform:'scale(.8)'},{opacity:0,transform:'scale(1.23)'}],delay)
    }
-   tagTone(e.type,!!(e.target||e.car),e.ability)
   }
  }
  if(now>expires)say($('toast'),'')

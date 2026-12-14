@@ -24,7 +24,7 @@ const arena = (client, type, fields) => client.emit('arena', {type, ...fields});
 const flush = client => client.timeout(3000).emitWithAck('ping_rtt', 0);
 const seat = (frame, slot) => frame.players.find(p => p.slot === slot);
 
-test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획득, 관전 화면 재접속과 대기실 복귀', {timeout: 30000}, async t => {
+test('광화문 14인 서버 경기에서 준비, 독립 조작, 보급품 획득, 관전 화면 재접속과 대기실 복귀', {timeout: 30000}, async t => {
   await new Promise(resolve => httpServer.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + httpServer.address().port;
   const clients = [];
@@ -48,10 +48,10 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
   const display = {role:'display',game:'seoul'};
   screen.emit('join', display);
   const {code,max} = await until(screen,'room');
-  assert.equal(max,10);
+  assert.equal(max,14);
   const host = rooms.get(code);
   assert.ok(host.arena);
-  const expected = Array.from({length:10}, (_, i) => i);
+  const expected = Array.from({length:max}, (_, i) => i);
   const publicChoices = [];
   screen.on('arena:avatar',n=>publicChoices.push(n));
   await t.test('중계 화면은 캐릭터를 고르거나 준비할 수 없다', async () => {
@@ -59,7 +59,8 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
     const empty = until(screen,'arena:lineup');
     arena(screen,'loaded');
     const lobby = await defaults;
-    assert.equal(lobby.bots,false);
+    assert.equal(lobby.bots,true);
+    assert.equal(lobby.joinableCount,max);
     assert.equal('avatars' in lobby,false);
     assert.deepEqual(await empty,[]);
     arena(screen,'avatar',{avatar:9});
@@ -79,8 +80,8 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
     return phone;
   };
   const controller = i => ({role:'controller',room:code,token:'royale-player-'+i});
-  const fullRoster = until(screen,'arena:roster',r => r.seats.length === 10);
-  for(let i = 1; i <= 10; i++){
+  const fullRoster = until(screen,'arena:roster',r => r.seats.length === max);
+  for(let i = 1; i <= max; i++){
     const phone = makePhone();
     phones.push(phone);
     phone.emit('join',controller(i));
@@ -91,8 +92,8 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
   const seats = phones.map((_,i)=>i+1);
   assert.deepEqual((await fullRoster).seats,seats);
   const extra = make();
-  extra.emit('join', controller(11));
-  assert.equal((await until(extra,'room_full')).max,10);
+  extra.emit('join', controller(max+1));
+  assert.equal((await until(extra,'room_full')).max,max);
 
   // A loaded display alone cannot start while a connected phone is still loading.
   const pending = until(screen,'arena:notice');
@@ -100,7 +101,7 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
   arena(screen,'start');
   assert.ok(await pending);
   assert.equal(host.lastState.phase,'lobby');
-  const loaded = until(screen,'arena:roster',r => r.loaded.length === 11);
+  const loaded = until(screen,'arena:roster',r => r.loaded.length === max+1);
   const personal = phones.map(phone=>until(phone,'arena:avatar'));
   arena(phones[0],'ready',{enabled:true}); // Ignored until this phone has loaded.
   for(const phone of phones) arena(phone,'loaded');
@@ -111,7 +112,7 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
   arena(screen,'start');
   assert.match(await notReady,/준비/);
   assert.equal(host.lastState.phase,'lobby');
-  await t.test('참가자는 자기 자리만 변경하고, 같은 캐릭터를 중복 선택할 수 없다', async () => {
+  await t.test('참가자는 자기 자리만 변경하고, 같은 캐릭터를 중복 선택할 수 있다', async () => {
     const otherChoices = [];
     const listen = n=>otherChoices.push(n);
     phones[9].on('arena:avatar',listen);
@@ -123,10 +124,12 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
     arena(phones[0],'avatar',{direction:-1,slot:2});
     expected[0] = 13;
     assert.equal(await choice,13);
-    const taken = until(phones[9],'arena:notice');
-    arena(phones[9],'avatar',{avatar:13});
-    await taken;
     assert.deepEqual(otherChoices,[]);
+    const taken = until(phones[9],'arena:avatar');
+    arena(phones[9],'avatar',{avatar:13});
+    assert.equal(await taken,13);
+    expected[9]=13;
+    assert.deepEqual(otherChoices,[13]);
     assert.deepEqual(publicChoices,[]);
     phones[9].off('arena:avatar',listen);
     const validated = until(phones[9],'arena:avatar');
@@ -184,17 +187,18 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
     arena(phones[1],'avatar',{direction:-1});
     assert.equal(await next,0); // 1P vacated 0.
     const wrapped = until(phones[1],'arena:avatar');
-    arena(phones[1],'avatar',{direction:-1}); // Skip reserved 1P, wrapping past 0.
-    assert.equal(await wrapped,12);
+    arena(phones[1],'avatar',{direction:-1});
+    assert.equal(await wrapped,13);
     const back = until(phones[1],'arena:avatar');
     arena(phones[1],'avatar',{direction:1});
     assert.equal(await back,0);
     const original = until(phones[1],'arena:avatar');
     arena(phones[1],'avatar',{direction:1});
     assert.equal(await original,1);
-    const reserved = until(phones[1],'arena:notice');
+    const reserved = until(phones[1],'arena:avatar');
     arena(phones[1],'avatar',{avatar:13});
-    await reserved;
+    assert.equal(await reserved,13);
+    expected[1]=13;
     phones[0] = makePhone();
     const rejoined = until(phones[0],'assigned');
     const restored = until(phones[0],'arena:roster');
@@ -208,13 +212,13 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
     assert.deepEqual((await loaded).ready,[]);
   });
   await t.test('전원이 준비해도 시작은 현재 중계 화면에서만 할 수 있다', async () => {
-    const partial = until(screen,'arena:roster',r=>r.ready.length===9);
+    const partial = until(screen,'arena:roster',r=>r.ready.length===max-1);
     for (const phone of phones.slice(1)) arena(phone,'ready',{enabled:true});
     assert.deepEqual((await partial).ready,seats.slice(1));
     const pending = until(screen,'arena:notice');
     arena(screen,'start');
     assert.match(await pending,/준비/);
-    const lineup = until(screen,'arena:lineup',rows=>rows.length===10);
+    const lineup = until(screen,'arena:lineup',rows=>rows.length===max);
     arena(phones[0],'ready',{enabled:true});
     const everyone = seats.map(slot=>({slot,avatar:expected[slot-1]}));
     assert.deepEqual(await lineup,everyone);
@@ -253,7 +257,7 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
     const denied = until(screen,'arena:notice');
     arena(screen,'start');
     assert.match(await denied,/준비/);
-    const complete = until(screen,'arena:roster',r=>r.ready.length===10);
+    const complete = until(screen,'arena:roster',r=>r.ready.length===max);
     arena(phones[0],'ready',{enabled:true});
     assert.deepEqual((await complete).ready,seats);
   });
@@ -261,16 +265,20 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
   const maps = until(phones[9],'arena:map');
   const onPhones = phones.map(p => until(p,'arena:state'));
   // Fix only the initial draw for the two scripted pickup routes below.
-  const draw = t.mock.method(Math,'random',() => 1732.5/2147483647);
+  const draw = t.mock.method(Math,'random',() => 337.5/2147483647);
   arena(screen,'start');
   const first = await initial;
   draw.mock.restore();
+  if (!process.env.ROOM_PLAY_LIMIT_MS) {
+    assert.equal(host.limits.playMs,0);
+    assert.ok(!host.limitTimer && !host.hardTimer);
+  }
   assert.equal(first.wait,3);
   assert.equal(first.keyboard,false);
-  assert.ok(first.players.every(p=>p.gear===null && p.hp===3 && p.alive && !p.bot));
+  assert.ok(first.players.every(p=>p.gear===null && p.hp===5 && p.alive && !p.bot));
   assert.deepEqual(first.players.map(p=>p.slot),seats);
   assert.deepEqual(first.players.map(p=>p.avatar),expected);
-  assert.ok((await Promise.all(onPhones)).every(frame => frame.round === first.round && frame.players.length===10));
+  assert.ok((await Promise.all(onPhones)).every(frame => frame.round === first.round && frame.players.length===max));
   const map = await maps;
   assert.ok(map.loot.length>=10 && map.cover.length>0);
   assert.ok(first.cars.length===16 && first.cars.every(c=>c.hp===100 && !c.driver && !c.speed));

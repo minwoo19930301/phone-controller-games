@@ -79,7 +79,7 @@ function assign(cost){
 
 export function placeBalloons({width,height,players,previous=[]}){
  if(!players.length||!(width>0&&height>0))return []
- if(players.length>10)throw new RangeError('At most ten players fit on the broadcast')
+ if(players.length>14)throw new RangeError('At most fourteen players fit on the broadcast')
  const candidates=ports(width,height,players.length)
  const anchors=players.map(p=>({
   slot:p.slot,

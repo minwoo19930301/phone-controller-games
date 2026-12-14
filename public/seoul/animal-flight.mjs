@@ -5,6 +5,7 @@ import {clamp,dist} from './drive.mjs'
 
 const {sin,cos,atan2,abs,hypot,max,min}=Math
 const profiles={
+  jump:{height:1,duration:.6,distance:3},
   rabbit:{height:2.6,duration:.8,distance:7},
   monkey:{height:5,duration:1.05,distance:16},
   glide:{height:6,duration:6.6,distance:135},
@@ -58,7 +59,7 @@ export function flight({floor,players,collapsed=new Map(),event=()=>null}){
     if(h.height<.25||h.duration<=0)return false
     if(kind==='glide'){
       h.safe.y=floorY(p.x,p.z,0)
-      const target=roofAhead(p,h.yaw,collapsed)
+      const target=!opts.short&&roofAhead(p,h.yaw,collapsed)
       if(target){
         h.target=target
         h.yaw=atan2(target.x-p.x,p.z-target.z)
@@ -100,7 +101,8 @@ export function flight({floor,players,collapsed=new Map(),event=()=>null}){
     if(count<=0)return
     const dt=(end-h.last)/count
     const aim=heading(p,time),base=h.distance/h.duration
-    const stationary=h.kind==='bubble'||(h.kind==='balloon'||h.kind==='moon')&&aim===null
+    const regular=h.kind==='jump'
+    const stationary=h.kind==='bubble'||(regular||h.short||h.kind==='balloon'||h.kind==='moon')&&aim===null
     if(!h.target&&h.kind!=='monkey'&&aim!==null)h.yaw=aim
     let speed=stationary?0:base
     for(let i=1;i<=count;i++){
@@ -114,18 +116,39 @@ export function flight({floor,players,collapsed=new Map(),event=()=>null}){
       // The base of an arc may change height (a second jump, a roof edge or
       // a sloped ramp). Retain the launch height until passing the apex.
       const target=h.target&&!collapsed.has(h.target.id)?h.target.h:floorY(x,z,p.y)
-      const blend=h.target?f:max(0,2*f-1)
+      // An ordinary jump cannot use the assisted landing of an animal
+      // skill to descend a building safely. Hand off to the room's fall.
+      const drop=regular&&target<h.start.y-2
+      const blend=drop?0:h.target?f:max(0,2*f-1)
       let y=h.start.y+(target-h.start.y)*blend+4*h.height*f*(1-f)
       const ceiling=ceilingY(p.x,p.z,p.y,collapsed)-1.8
       y=min(y,ceiling)
-      if(!floor(x,z,.4,y)&&!aboveLamp(x,z,y)){
+      const blocked=regular?!safe(p,x,z,y):!floor(x,z,.4,y)&&!aboveLamp(x,z,y)
+      if(blocked){
         // Allow vertical travel while stopped by a wall. A jump pad can
         // ascend beside a facade, then travel over it once above the roof.
         x=p.x;z=p.z;speed=0
-        if(!floor(x,z,.4,y)&&!aboveLamp(x,z,y)){land(p,h,time);return}
+        const blocked=regular?!safe(p,x,z,y):!floor(x,z,.4,y)&&!aboveLamp(x,z,y)
+      if(blocked){land(p,h,time);return}
         if(h.target){h.target=null;h.distance=0}
       }
       const ground=floorY(x,z,y)
+      if(regular&&ground<h.start.y-2){
+        // Clear the same narrow lip as walking off the roof, without
+        // dropping into the facade or a parked vehicle.
+        const b=buildingAt(h.start.x,h.start.z)
+        if(b){
+          if(abs(x-b.x)>=b.w/2)x=b.x+Math.sign(x-b.x)*(b.w/2+.66)
+          if(abs(z-b.z)>=b.d/2)z=b.z+Math.sign(z-b.z)*(b.d/2+.66)
+        }
+        if(!b||!safe(p,x,z,ground)){
+          speed=0;p.y=y
+          continue
+        }
+        p.fall={from:h.start.y,to:ground,v:0,x,z}
+        Object.assign(p,{x,z,y,hop:null,speed:0})
+        return
+      }
       if(abs(ground-floorY(x,z,p.y))>.5&&y<ground-.05){land(p,h,time);return}
       if(safe(p,x,z,ground))h.safe={x,z,y:ground}
       p.x=x;p.z=z;p.y=max(ground,y)
@@ -134,14 +157,15 @@ export function flight({floor,players,collapsed=new Map(),event=()=>null}){
     if(end>=h.at+h.duration-1e-7)land(p,h,time)
   }
 
-  function jump(p,time){
+  function jump(p,time,speed=5){
     if(canRebound(p,time)){
       if(time<p.hop.at+.1)return '뛰어오른 뒤 한 번 더 누르세요'
       if(!launch(p,time,'rabbit',{duration:.7}))return '위쪽이 너무 좁아요'
       return
     }
-    if(event()?.id!=='moon'||p.hop)return '달 중력 시간에 점프할 수 있어요'
-    if(!launch(p,time,'moon'))return '뛸 공간을 확보하세요'
+    if(p.hop)return '착지 후 다시 뛸 수 있어요'
+    const moon=event()?.id==='moon'
+    if(!launch(p,time,moon?'moon':'jump',moon?{}:{distance:speed*profiles.jump.duration}))return '뛸 공간을 확보하세요'
   }
   return {launch,hop,jump}
 }

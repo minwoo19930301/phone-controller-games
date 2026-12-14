@@ -2,6 +2,7 @@ import * as T from 'three'
 import {GEAR,MAX_HP} from './arena.mjs'
 import {tint} from './hud.js'
 import {statusTag} from './status-tag.js'
+import {createPlayerMarks} from './player-marks.mjs'
 import {sceneProgress,paint} from './loading.mjs'
 import {makeHoodGirl,loadHoods,hoodNames} from './hoods.js'
 import {createBroadcast} from './broadcast.js'
@@ -26,7 +27,7 @@ import {createStride} from './stride.js'
 import {colors,$} from './shell.js'
 import {lobbyStage,opening} from './lineup.js'
 
-function runner(w,n,cast,decoy=false){
+function runner(w,n,cast,decoy=false,source=null){
  const color=colors[n-1]
  const human=makeHoodGirl(n,cast)
  const root=new T.Group(),flag=decoy?null:statusTag(n+'P',color,MAX_HP),shade=w.contact(1.4,1.22)
@@ -57,7 +58,7 @@ function runner(w,n,cast,decoy=false){
     human.update(Math.min(dt,.1))
    }else if(pose.action)human.update(Math.min(dt,.1))
    else stride(p,dt,{cut:cut||!!mounted||pose.reset,facing})
-   human.animateHood(dt,pose.action?{...p,speed:Math.max(p.speed||0,1.6)}:p)
+   human.animateHood(dt,pose.action||p.punch?{...p,speed:Math.max(p.speed||0,1.6)}:p)
   }
   previouslyHidden=hidden;mounted=ride
   if(!decoy){
@@ -76,8 +77,8 @@ function runner(w,n,cast,decoy=false){
   root.removeFromParent()
   hold({gear:null},0,0,{},true)
   human.detachHood();human.dispose()
-  if(decoy){
-   // Only the copied pose palettes belong to this echo.
+  if(decoy||source){
+   // Copies own their bone palettes, while geometry and textures are shared.
    const palettes=new Set()
    for(const a of cast)if(a)a.model.traverse(m=>{if(m.skeleton)palettes.add(m.skeleton)})
    for(const palette of palettes)palette.dispose()
@@ -89,7 +90,7 @@ function runner(w,n,cast,decoy=false){
    obj.material.dispose()
   }
  }
- return {slot:n,root,human,flag,locator,update,release:motion.release,dispose}
+ return {slot:n,root,human,flag,locator,source,update,release:motion.release,dispose}
 }
 export async function createView(progress,initialAvatar){
  const tasks=sceneProgress(mobile?1:hoodNames.length,progress)
@@ -99,6 +100,7 @@ export async function createView(progress,initialAvatar){
  tasks.stage(.3)
  await paint()
  const stage=lobbyStage(),lobby=stage.scene
+ const playerMarks=createPlayerMarks($('hud'),heightOf)
  // Only complete originals are admitted to the private carousel. Keep
  // animating the previous choice while its replacement is being decoded.
  function preview(slot,index){
@@ -151,9 +153,9 @@ export async function createView(progress,initialAvatar){
  const drivers=[],vehicles=[],people=new Map(),cars=new Map()
  const sunLamp=new T.SpotLight(0xffe6c3,0,52,.61,.81,1.44)
  scene.add(sunLamp,sunLamp.target)
- let broadcast,wasLive=false
+ let broadcast,feedMode='',lastShadow=-1
  const swarm=lensSwarm(scene)
- const powers=createPowerVisuals(scene,cast,mobile),shadowCasters=[]
+ const powers=createPowerVisuals(scene,drivers,mobile),shadowCasters=[]
  let lastRound,elapsed=0,phase=0,minute=-1,rows=0,active=false
  function changeLight(mode,reflect=true){
   const sun=w.sky.set(mode)
@@ -243,8 +245,9 @@ export async function createView(progress,initialAvatar){
   const multiple=cells.length>1,live=mode==='broadcast'&&!!packet
   if(roaming!==(mode==='free'))setFreeLook(mode==='free')
   if(roaming){c.aspect=viewport.width/viewport.height;fly.update(c,dt)}
-  if(wasLive&&!live)broadcast.clear()
-  wasLive=live
+  const grid=mode==='grid'&&cells.length>2,feeds=grid||live?mode:''
+  if(feedMode&&(feeds!==feedMode||cut))broadcast.clear()
+  feedMode=feeds
   if(!packet&&active){objects.hide();cover=[]}
   active=!!packet
   if(phase===3&&minute!==Math.floor(Date.now()/60000))changeLight(3)
@@ -297,6 +300,10 @@ export async function createView(progress,initialAvatar){
     cast.request(wanted.sort((a,b)=>a.distance-b.distance).map(a=>a.index))
    }
   }
+  // A shared character still needs independent animation, blink, neck and
+  // hand bones. The first visible seat uses the original, all others share
+  // its textures and immutable vertex data, each with its own pose palette.
+  const occupiedSkins=new Set()
   for(const raw of data.players){
    const id=raw.slot
    const p=smooth(people.get(id),raw,dt,cut,data.time)
@@ -312,7 +319,21 @@ export async function createView(progress,initialAvatar){
    // Stand-ins are for live opponents only, never for the lobby lineup.
    if(!packet&&!cast[p.avatar])continue
    if(p.alive&&near(p,142)){
-    const a=drivers[id]??=runner(w,id,cast)
+    const index=p.avatar??id-1
+    const source=occupiedSkins.has(index)?cast[index]||null:null
+    occupiedSkins.add(index)
+    if(drivers[id]&&drivers[id].source!==source){
+     drivers[id].dispose()
+     drivers[id]=null
+    }
+    if(!drivers[id]){
+     if(source){
+      const copy=[]
+      copy[index]=echoCast(source)
+      drivers[id]=runner(w,id,copy,false,source)
+     }else drivers[id]=runner(w,id,cast)
+    }
+    const a=drivers[id]
     const tip=a.update(p,dt,elapsed,data,cut,vehicles[p.car])
     if(tip)origins.set(id,tip)
    }
@@ -325,9 +346,9 @@ export async function createView(progress,initialAvatar){
    if(!near(raw,142))continue
    const owner=people.get(raw.slot),index=raw.avatar??owner?.avatar
    if(!owner)continue
-   const n=copyCounts.get(index)||0,key=index*3+n
+   const n=copyCounts.get(raw.slot)||0,key=raw.slot*4+n
    if(n>=3)continue
-   copyCounts.set(index,n+1)
+   copyCounts.set(raw.slot,n+1)
    let echo=echoes.get(key)
    if(!echo||echo.source!==cast[index]){
     echo?.actor.dispose()
@@ -342,19 +363,21 @@ export async function createView(progress,initialAvatar){
    echo.actor.update(p,dt,elapsed,data,fresh)
    echo.id=raw.id;echo.p=p;runners.push(echo)
   }
-  if(cast.request)for(const [key,echo] of echoes)if(!runners.includes(echo)){
+  for(const [key,echo] of echoes)if(!runners.includes(echo)){
    echo.actor.dispose();echoes.delete(key)
   }
   powers.frame(packet,people,elapsed,cut,runners)
   w.plaza(elapsed);abandoned.update(elapsed,w.sky.sun.intensity)
   const first=packet?people.get(cells[0]?.slot)||data.players[0]:lobby.players[0]||opening
-  if(live)broadcast??=createBroadcast(r)
+  if(feeds)broadcast??=createBroadcast(r)
   const studio=live?broadcast.prepare(data,people,c,dt,elapsed):null
   const point=roaming?c.position:studio||first
   w.sky.follow(point.x,point.z)
-  r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=!mobile&&mode!=='drone'
+  r.shadowMap.autoUpdate=false
+  r.shadowMap.needsUpdate=r.shadowMap.enabled&&mode!=='drone'&&(!feeds||cut||elapsed-lastShadow>=1/15)
+  if(r.shadowMap.needsUpdate)lastShadow=elapsed
   r.setScissorTest(false);r.setViewport(0,0,viewport.width,viewport.height);r.clear()
-  r.setScissorTest(multiple)
+  r.setScissorTest(multiple&&!grid)
   let updated=false
   function paint({x,y,width,height,slot},entry){
    const high=live&&!entry,overhead=mode==='drone'
@@ -375,18 +398,21 @@ export async function createView(progress,initialAvatar){
    // Remember the main lens before the small first-person feeds reuse it.
    if(!entry&&(!multiple||slot===cells[0].slot))mainPose.copy(c,false)
    const scoped=aiming&&!!GEAR[eye.gear]?.zoom
-   const held=packet&&!overhead&&pov===1&&eye.alive&&!eye.car&&eye.gear&&!scoped&&!hasForm(eye)&&!eye.carry&&!eye.rope
+   const held=packet&&!overhead&&pov===1&&eye.alive&&!eye.car&&(eye.gear||eye.punch||!entry)&&!scoped&&!hasForm(eye)&&!eye.carry&&!eye.rope
    const grip=held&&(entry?(feedHands[slot]??=createFirstPerson()):hands)
    if(held){
     const tip=grip.pose(eye,packet,elapsed,c)
-    if(!entry)origins.set(slot,tip)
+    if(!entry&&tip)origins.set(slot,tip)
    }
    if(packet&&!updated){objects.update(packet,elapsed,origins);updated=true}
-   if(!entry){
+   if(!entry&&!grid){
     r.setScissor(x,viewport.height-y-height,width,height);r.setViewport(x,viewport.height-y-height,width,height)
    }
-   for(const [model,range] of w.landmarks)model.visible=high||overhead||roaming||dist(eye,model.position)<(mobile?Math.min(quality===0?220:320,range):entry||multiple?Math.min(220,range):range)
+   for(const [model,range] of w.landmarks)model.visible=high||overhead||roaming||dist(eye,model.position)<(mobile?Math.min(320,range):entry||multiple?Math.min(220,range):range)
    const visible=powers.prepare(viewer,c,pov===1,high?studio:null)
+   if(!entry)playerMarks(mode==='solo'&&!multiple&&packet?{
+    viewer,packet,people,cars,visible,camera:c,width,height,aiming,scoped,world,cover,collapsed
+   }:null)
    // Use this viewport's projected height, not a global distance setting.
    // Keep the lobby, focused owner and zoom views at full character detail.
    const projection=active&&!aiming?height*.86*c.projectionMatrix.elements[5]:Infinity
@@ -406,7 +432,7 @@ export async function createView(progress,initialAvatar){
     }
     const range=c.position.distanceTo(obj.root.position)
     if(mobile&&obj.root.visible)obj.human.detail(own?Infinity:projection*(p.size||1)*obj.root.scale.y/range)
-    obj.flag.visible=active&&!p.disguise&&!p.cloaked&&!copyCounts.has(p.avatar)&&mode!=='solo'&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
+    obj.flag.visible=active&&!p.disguise&&!p.cloaked&&!copyCounts.has(p.slot)&&mode!=='solo'&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
     const size=clamp(range*(mobile?.176:.113),1.07,overhead?42:54)
     fitTag(obj.flag,obj.root.position,overhead?14:heightOf(p)+.18,size,width,height)
    }
@@ -442,12 +468,18 @@ export async function createView(progress,initialAvatar){
    shadowCasters.length=0
    powers.restore()
   }
-  for(const cell of cells)paint(cell)
+  if(grid)broadcast.composite(paint,budget.safe,cells)
+  else for(const cell of cells)paint(cell)
   if(live){
    for(const p of data.players)drivers[p.slot]?.root.scale.setScalar(1)
    for(const a of data.cars)vehicles[a.id].car.scale.setScalar(1)
-   broadcast.composite(paint)
+   broadcast.composite(paint,budget.safe)
   }
  }
- return {draw,setMap,setFreeLook,resize,preview,lineup:stage.lineup,light:()=>changeLight(phase+1),plan:w.plan}
+ function restoreGraphics(){
+  broadcast?.clear()
+  r.shadowMap.enabled=false
+  resize(rows||1)
+ }
+ return {draw,setMap,setFreeLook,restoreGraphics,resize,preview,lineup:stage.lineup,light:()=>changeLight(phase+1),plan:w.plan}
 }
