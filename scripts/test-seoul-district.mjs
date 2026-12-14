@@ -185,7 +185,7 @@ test('3칸 체력과 탈락 보상은 빈손과 장비 소지자 모두에게 �
     assert.ok(reward&&reward.unlock>reward.born)
     assert.ok(dist(reward,player(game,2))<.1)
     if(equipped)assert.equal(reward.ammo,ammo)
-    else assert.ok(['heal','shield'].includes(reward.type))
+    else assert.equal(reward.type,'heal')
     game.step(.5)
     game.action(3,'take')
     assert.equal(game.snapshot().loot.length,1)
@@ -193,7 +193,8 @@ test('3칸 체력과 탈락 보상은 빈손과 장비 소지자 모두에게 �
     assert.equal(game.snapshot().loot.length,0)
     const p=player(game,3)
     if(equipped)assert.deepEqual([p.gear,p.ammo],['spark',ammo])
-    else assert.ok(p.heals||p.shield)
+    else assert.equal(p.heals,1)
+    assert.ok(game.snapshot().effects.some(e=>e.type==='take'&&e.slot===3&&e.item===reward.type))
   }
 })
 
@@ -220,7 +221,8 @@ test('AI는 걷는 동안 한 틱 만에 뒤돌지 않고 제한된 회전 속�
 test('극광 저격기는 시작할 때 1개, 최초 획득 35초 뒤 다른 위치에 한 번만 추가된다',()=>{
   const scopes=g=>g.snapshot().loot.filter(i=>i.type==='aurora')
   for(let seed=0;seed<32;seed++)assert.equal(scopes(createArena(plan,seats,{seed})).length,1)
-  const g=createArena(plan,[1],{bots:false,seed:2})
+  // This seed keeps a straight, unobstructed path to the initial pickup.
+  const g=createArena(plan,[1],{bots:false,seed:23})
   const [site]=scopes(g),p=player(g)
   const yaw=Math.atan2(site.x-p.x,p.z-site.z)
   for(let i=0;i<55&&!player(g).gear;i++)move(g,{yaw,y:1,run:true},.1)

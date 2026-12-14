@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {SKILLS} from '../public/seoul/powers.mjs'
+import {SKILLS,scoutMarks} from '../public/seoul/powers.mjs'
 import {createArena} from '../public/seoul/arena.mjs'
 import {BUILDINGS,buildingAt,levelHit} from '../public/seoul/levels.mjs'
 import {actions,status,reveal} from '../public/seoul/animal-actions.mjs'
@@ -178,4 +178,43 @@ test('점프 전용 키는 달 중력 이벤트에서만 켜지고 중복 발동
   assert.ok(p.y>1.5&&p.y<=2.01)
   rules.hop(p,2)
   assert.ok(!p.hop&&p.y===0)
+})
+
+test('기린이 확인한 위치는 본인과 같은 편에만 공유하고 돌아서면 마지막 지점에서 6초 후 사라진다',()=>{
+ const g=createArena(plan,[1,2,3],{bots:false,teams:true,seed:25,
+  starts:[[0,230,0],[0,160,0],[0,185,0]],pickups:[],avatars:[index('giraffe'),index('cat'),index('bear')]})
+ const read=slot=>{
+  const {players}=state(g)
+  return scoutMarks(players.find(p=>p.slot===slot),players)
+ }
+ assert.deepEqual(read(1),[])
+ g.action(1,'skill');g.step(.9)
+ const [pin]=read(1)
+ assert.equal(read(1).length,1)
+ assert.ok(pin.left>5.5&&pin.x===0&&pin.z===160)
+ assert.deepEqual(read(3),[pin])
+ assert.deepEqual(read(2),[])
+ g.input(1,{yaw:Math.PI})
+ g.input(2,{y:1,run:true});g.step(.4)
+ assert.notEqual(player(g,2).z,pin.z)
+ assert.equal(read(1)[0].z,pin.z)
+ assert.ok(read(1)[0].left<pin.left)
+ g.step(5.7)
+ assert.deepEqual(read(1),[])
+ assert.deepEqual(read(3),[])
+})
+
+test('정찰 중 등 뒤, 건물에 가린 상대와 둔갑한 여우는 새 위치로 표시하지 않는다',()=>{
+ for(const [start,end,hidden] of [
+  [[0,230,Math.PI],[0,160,0],false],
+  [[-52,155,0],[-52,120,0],false],
+  [[0,230,0],[0,160,0],true],
+  [[0,280,0],[0,110,0],false]
+ ]){
+  const g=match('giraffe',start,end,{avatars:[index('giraffe'),index('fox')]})
+  if(hidden)g.action(2,'skill')
+  g.action(1,'skill');g.step(.85)
+  assert.ok(player(g).neck>0)
+  assert.equal(player(g).scouted,undefined)
+ }
 })

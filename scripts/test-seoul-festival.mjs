@@ -22,7 +22,7 @@ function run(g,input,n=1,i=1){
   g.input(i,{})
 }
 
-test('24종 모두 빈 슬롯에 들어오고 유효한 발동 한 번에만 소비된다',()=>{
+test('직접 지정한 과거 아이템 24종이 모두 빈 슬롯에 들어오고 유효한 발동 한 번에만 소비된다',()=>{
   for(const id of Object.keys(ITEMS)){
     const g=match(id)
     assert.equal(actor(g).item,id)
@@ -180,7 +180,11 @@ test('풍선 보급·달 점프·현상금·침수·폭주 버스에 실제 경�
     const g=match(null,[],{seed,starts:[first,[36,125,0]]})
     g.action(1,'jump');assert.ok(!actor(g).jumping)
     g.step(20);assert.equal(state(g).event.id,id)
-    if(id==='festival')assert.ok(state(g).loot.some(i=>i.dropAt>25&&i.unlock===i.dropAt))
+    if(id==='festival'){
+      const drops=state(g).loot
+      assert.equal(drops.length,2)
+      assert.ok(drops.every(i=>i.type==='heal'&&i.dropAt>25&&i.unlock===i.dropAt))
+    }
     if(id==='moon'){g.action(1,'jump');g.step(.85);assert.ok(actor(g).y>7)}
     if(id==='bounty')assert.ok(actor(g).marked>19)
     if(id==='flood'||id==='bus'){g.step(6.2);assert.equal(actor(g).hp,2)}

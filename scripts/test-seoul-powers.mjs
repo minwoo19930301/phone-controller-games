@@ -1,8 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {SKILLS,ITEMS,isItem,canSpot,showsOnMap,seesThrough} from '../public/seoul/powers.mjs'
-import {createArena} from '../public/seoul/arena.mjs'
+import {SKILLS,canSpot,showsOnMap,seesThrough} from '../public/seoul/powers.mjs'
+import {createArena,GEAR} from '../public/seoul/arena.mjs'
 import {BUILDINGS} from '../public/seoul/levels.mjs'
 
 const catalog=readFileSync(new URL('../public/seoul/avatars/catalog.js',import.meta.url),'utf8')
@@ -14,7 +14,6 @@ const match=(first,second,opts={})=>createArena(plan,[1,2],{bots:false,seed:25,
   starts:[[36,132,0],[36,127,Math.PI]],pickups:[],avatars:[index(first),index(second)],...opts})
 const state=g=>g.snapshot({includeCover:false})
 const player=(g,n=1)=>state(g).players.find(p=>p.slot===n)
-const powers=g=>state(g).loot.filter(l=>isItem(l.type))
 
 test('각 후드와 능력의 순서가 같고 같은 버튼을 연타해도 한 번만 발동한다',()=>{
   assert.deepEqual(SKILLS.map(s=>s.id),avatars.map(a=>a.slug))
@@ -41,20 +40,26 @@ test('각 후드와 능력의 순서가 같고 같은 버튼을 연타해도 한
   }
 })
 
-test('탐색과 재보급에서 24종을 중복 없이 나눠 뽑고 폭격 단계에서도 계속 보급한다',()=>{
-  assert.equal(Object.keys(ITEMS).length,24)
+test('세 단계와 추가 보급에서 장비와 힐팩만 나오고 별도 특수 아이템을 쓸 수 없다',()=>{
   for(let seed=0;seed<16;seed++){
     const g=createArena(plan,[1],{seed,bots:false})
-    const check=(stage,n)=>{
-      assert.equal(state(g).stage,stage)
-      const regular=powers(g).filter(i=>!i.dropAt)
-      assert.equal(regular.length,10*n)
-      assert.equal(new Set(regular.slice(0,24).map(i=>i.type)).size,Math.min(24,10*n))
+    const check=stage=>{
+      const s=state(g)
+      assert.equal(s.stage,stage)
+      assert.ok(s.loot.some(i=>i.type==='heal'))
+      for(const i of s.loot){
+        if(i.type==='heal')continue
+        assert.ok(Object.hasOwn(GEAR,i.type),i.type)
+        assert.ok(i.ammo>0&&i.reserve>0)
+      }
+      assert.ok(s.players.every(p=>!p.item&&!p.bonusLife))
+      assert.equal(g.action(1,'power'),undefined)
+      assert.ok(!state(g).effects.some(e=>e.type==='power'))
     }
-    check(1,1);g.step(54.9);check(1,1)
-    g.step(.1);check(2,2);g.step(45.1);check(3,2)
+    check(1);g.step(54.9);check(1)
+    g.step(.1);check(2);g.step(45.1);check(3)
     assert.ok(state(g).strikes.length)
-    g.step(10);check(3,3)
+    g.step(10);check(3)
   }
 })
 
@@ -112,7 +117,7 @@ test('추가 목숨 사용은 한 번뿐이고 기본 부활과 각각 소모된
   g.step(.2);g.action(1,'power')
   assert.equal(player(g).respawns,2)
   assert.ok(player(g).bonusLife&&!player(g).item)
-  assert.equal(powers(g).length,1)
+  assert.equal(state(g).loot.filter(i=>i.type==='life').length,1)
   for(let i=0;i<3;i++){
     g.input(2,{fire:true});g.step(.07);g.input(2,{})
     if(i<2)g.step(1)

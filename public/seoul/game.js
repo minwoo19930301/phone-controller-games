@@ -1,5 +1,5 @@
 import {budget,rememberLoss,setQuality,mobile} from './quality.mjs'
-import {MAX_HP} from './arena.mjs'
+import {MAX_HP,GEAR} from './arena.mjs'
 import {viewport,syncViewport} from './viewport.js'
 import {hoodNames} from './hoods.js'
 import {hoodPreview} from './hood-preview.mjs'
@@ -24,7 +24,7 @@ const srv=/^\d+$/.test(query.get('srv'))?query.get('srv'):null
 const roomKey=srv===null?'seoul-room':'seoul-room-'+srv
 const socket=io({query:srv===null?{}:{srv},autoConnect:false,transports:['websocket','polling'],tryAllTransports:true})
 let seat=0,code=(query.get('room')||'').toUpperCase().trim()
-let roster={seats:[],loaded:[],ready:[],bots:false,phase:'lobby',round:0}
+let roster={seats:[],loaded:[],ready:[],bots:false,difficulty:'normal',phase:'lobby',round:0}
 let world,drawMap,ready=false,joined=false,loadPromise,latest=null,arena=null,inputs
 let focus=1,mode='lobby',camera=0,cells=[],key='',pending=false,solo=false,choiceAt=0
 let graphicsLost=false,warningTimer,clock=0,misses=0,afterMatch=0
@@ -139,6 +139,7 @@ if(phone){
   if(ready&&roster.phase==='lobby'){world.lineup(players);teamLobby(roster,0)}
  })
  $('teams').onclick=()=>dispatch({type:'teams',enabled:!roster.teams})
+ $('difficulty').onchange=e=>dispatch({type:'difficulty',level:e.target.value})
  $('bots').onclick=()=>dispatch({type:'bots',enabled:!roster.bots})
  $('start').onclick=()=>dispatch({type:'start'})
  $('leave').onclick=$('exit').onclick=()=>dispatch({type:'lobby'})
@@ -167,7 +168,9 @@ function refreshLobby(){
  }else{
   $('teams').setAttribute('aria-pressed',String(!!roster.teams))
   $('start').disabled=!finished||!joined
-  $('bots').setAttribute('aria-pressed',String(bots));say($('bots'),bots?'AI 채우기 켜짐':'AI 채우기 꺼짐')
+  $('bots').setAttribute('aria-pressed',String(bots));say($('bots'),bots?'AI 켜짐':'빈자리 AI 꺼짐')
+  $('difficulty').hidden=!bots
+  $('difficulty').value=roster.difficulty||'normal'
   $('start').innerHTML=(!bots&&seats.length<2?'연습 시작':'경기 시작')+' <span>↗</span>'
   say($('joinInfo'),!ready?'':!seats.length?'키보드·터치로 바로 플레이':finished?'모두 준비됐어요. 경기를 시작하세요.':'참가자 모두 휴대폰에서 준비를 눌러 주세요.')
  }
@@ -193,7 +196,9 @@ socket.on('arena:roster',r=>{
  refreshLobby()
 })
 socket.on('arena:map',data=>{
- arena={...data,cover:data.cover??arena?.cover??[]}
+ // A reconnect during a server rollout can still deliver an older map.
+ const loot=data.loot.filter(o=>o.type==='heal'||Object.hasOwn(GEAR,o.type))
+ arena={...data,loot,cover:data.cover??arena?.cover??[]}
  if(world)world.setMap(arena)
 })
 function switchTo(next){

@@ -12,7 +12,7 @@ export const SKILLS=Object.freeze([
   ['dog','발자국 추적','8초간 다른 참가자의 발자국을 따라갈 수 있어요.',8,27,'#ffcc78','M4 4L10 7L7 14L3 11ZM20 4L14 7L17 14L21 11ZM7 14V17Q12 23 17 17V14M10 13H14L12 16Z'],
   ['tiger','호랑이 발톱','정면 6m 안의 상대에게 마법으로 한 칸 피해를 줘요.',0,24,'#ff9158','M3 20Q4 8 10 4L5 18ZM9 21Q10 9 16 3L11 19ZM15 20Q16 9 22 4L17 18Z'],
   ['elephant','코끼리 물보라','주변 연막을 걷고 나와 12m 안의 팀원에게 보호막을 줘요.',0,35,'#9fcbff','M12 21Q0 20 12 3Q24 20 12 21ZM3 11L1 7M21 11L23 7M6 7L5 4M18 7L19 4'],
-  ['giraffe','쭉쭉 정찰','9초간 목을 길게 뻗어 엄폐물 너머를 살펴요.',9,21,'#ffda69','M12 22V4M6 10L12 4L18 10M2 17L6 13M18 13L22 17M3 20H21'],
+  ['giraffe','쭉쭉 정찰','9초간 멀리 있는 보급품을 찾아요. 발견한 상대는 6초간 팀 지도에 표시돼요.',9,21,'#ffda69','M12 22V4M6 10L12 4L18 10M2 17L6 13M18 13L22 17M3 20H21'],
   ['flamingo','날개 활공','8초 안에 옥상에서 뛰어내리면 날개를 펴고 활공해요.',8,23,'#ff95be','M3 21L16 8M7 17Q4 11 12 5Q17 1 22 3Q22 10 17 12H14L15 14Q13 18 7 17']
 ].map(([id,name,description,duration,cooldown,color,icon])=>Object.freeze({id,name,description,duration,cooldown,color,icon})))
 
@@ -45,6 +45,17 @@ export const ITEMS=Object.freeze({
 export const isItem=key=>Object.hasOwn(ITEMS,key)
 const friend=(a,b)=>a.slot===b.slot||!!a.team&&a.team===b.team
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,(a.y||0)-(b.y||0))
+export const SCOUT=Object.freeze({range:135,arc:Math.PI/4,memory:6})
+// These are last observations, never a lookup of the rival's current position.
+export function scoutMarks(viewer,players){
+  if(!viewer)return []
+  const marks=[]
+  for(const owner of players){
+    if(!owner.scouted?.length||!friend(viewer,owner))continue
+    for(const mark of owner.scouted)marks.push(mark)
+  }
+  return marks
+}
 export function inSmoke(a,b,clouds){
   if(!clouds?.length||distance(a,b)<1.8)return false
   const dx=b.x-a.x,dz=b.z-a.z

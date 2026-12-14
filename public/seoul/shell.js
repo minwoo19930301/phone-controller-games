@@ -1,9 +1,6 @@
-import {ITEMS} from './powers.mjs'
-
 export const $=id=>document.getElementById(id)
 export const colors=['#ff665b','#4db9ff','#ffd445','#6bdf70','#c29afa','#ff8bb8','#30e0ce','#ff993e','#b8f53c','#eeeef4']
 export const gear={
- ...Object.fromEntries(Object.entries(ITEMS).map(([id,o])=>[id,[o.name,o.color,o.icon]])),
  spark:['불꽃 분사기','#ff8040','M13 2C14 9 6 8 9 14L5 11C0 23 20 26 20 14C20 9 16 6 13 2Z M12 20Q9 17 13 13Q17 18 12 20'],
  prism:['빛의 석궁','#db9bff','M5 19L19 5M11 3Q20 4 21 13M11 3L9 15L21 13M8 19L5 16'],
  pulse:['파동구','#63e7ff','M7 4Q-1 12 7 20M17 4Q25 12 17 20M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0'],
@@ -13,13 +10,10 @@ export const gear={
  star:['별빛 왕관','#ff86ca','M3 8L8 13L12 4L16 13L21 8L19 18H5ZM6 21H18M3 4V5M21 4V5'],
  aurora:['극광 저격기','#60ebff','M12 2V7M12 17V22M2 12H7M17 12H22M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M11 12L12 10L13 12L12 14Z'],
  bloom:['생명 연꽃','#67f3a1','M12 20Q1 20 2 10Q12 11 12 20Q23 20 22 10Q12 11 12 20ZM8 12Q7 7 12 3Q17 7 16 12M12 20V15'],
- ammo:['충전팩','#ffdf78','M3 7H21V20H3ZM6 7V4H18V7M13 9L9 14H13L11 18L16 12H12Z'],
  heal:['힐팩','#60faac','M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z'],
- shield:['보호막','#5bbaff','M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6Z M8 12L11 15L16 9'],
  none:['맨손','#ffffff','M5 15V6a1.5 1.5 0 0 1 3 0V12V4a1.5 1.5 0 0 1 3 0V12V3a1.5 1.5 0 0 1 3 0V12V5a1.5 1.5 0 0 1 3 0V14L19 11Q22 10 21 13L18 19Q12 26 5 16Z']
 }
 const paths={
- empty:'M12 2 22 8V17L12 22 2 17V8ZM2 8 12 13 22 8M12 13V22',
  full:'M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15',
  reload:'M4 10A8 8 0 1 1 5 16M4 4V10H10M12 8V12L15 14',
  lift:'M3 21V3H21V21ZM7 10L12 6L17 10M7 14L12 18L17 14',
@@ -57,7 +51,12 @@ export function mount(phone){
     ${phone?'<button class="primary" id="ready" aria-pressed="false" disabled>준비하기</button>':`
     <button class="primary" id="start" disabled>경기 시작 ${icon('next')}</button>
     <button id="teams" type="button" aria-pressed="false" title="개인전과 팀전 전환"><span>개인전</span><span>A/B 팀전</span></button>
-    <button id="bots"  aria-pressed="false">빈자리 AI</button>`}
+    <div id="botSettings">
+     <button id="bots" type="button" aria-controls="difficulty" aria-pressed="false">빈자리 AI 꺼짐</button>
+     <select id="difficulty" aria-label="AI 난이도" title="AI 난이도" hidden>
+      <option value="easy">쉬움</option><option value="normal" selected>보통</option><option value="hard">어려움</option>
+     </select>
+    </div>`}
    </div>
    <p id="joinInfo"></p>
    <button id="tutorial">조작법과 경기 규칙 ↗</button>
@@ -130,11 +129,11 @@ export function mount(phone){
    <button id="cam" aria-label="시점 전환">${icon('camera')}</button>
   </div>
   <div id="watch" hidden><span></span><button id="cycle">다음 선수 ${icon('next')}</button></div>
-  <div id="abilities" hidden role="group" aria-label="동물 능력과 특수 아이템">
-   ${abilityButton('jump','J')}${abilityButton('skill','X')}${abilityButton('power','T')}
+  <div id="abilities" hidden role="group" aria-label="동물 고유 능력과 점프">
+   ${abilityButton('jump','J')}${abilityButton('skill','X')}
   </div>
   <footer id="ribbon" hidden></footer>
-  <div id="keys">WASD 이동　 Z 걷기　 Shift 질주　 Q 조준　 Space 발사　 E 줍기　 R 충전　 V 엘리베이터　 H 힐팩　 F 승하차　 C 시점</div>
+  <div id="keys">WASD 이동　 Z 걷기　 Shift 질주　 Q 조준　 Space 발사　 E 줍기　 X 고유 능력　 R 충전　 V 엘리베이터　 H 힐팩　 F 승하차　 C 시점</div>
  </section>
  <nav id="tools">
   ${phone?'<button id="saving" aria-controls="qualityOptions" aria-expanded="false">화질 자동</button><div id="qualityOptions" role="group" aria-label="화질 선택" hidden><button data-quality="auto">자동</button><button data-quality="high">고화질</button><button data-quality="saving">절약</button></div>':''}
@@ -154,19 +153,17 @@ export function mount(phone){
    ${phone?'<p>오른쪽 위 화질 버튼에서 선택하세요. <b>자동</b>은 기기 성능에 맞춰 해상도를 조절해요. 선명하게 보려면 <b>고화질</b>, 폰이 뜨겁거나 화면이 끊기면 <b>절약</b>을 선택하세요.</p>':''}
    <p>휴대폰에서 캐릭터를 고르고 준비를 누르세요. 전원이 준비되면 메인 화면에서만 경기를 시작할 수 있어요.</p>
    <p>메인 화면에서 개인전과 A/B 팀전을 전환해요. 팀전에서는 참가자를 두 팀에 고르게 배정해요. 준비한 뒤에도 내 팀이 달라질 수 있으니 화면에서 팀 색과 글자를 확인하세요.</p>
-   <p><b>1단계 탐색</b>부터 곳곳에서 특수 아이템을 찾을 수 있어요. <b>55초에 2단계</b>부터 55초마다 새 아이템이 보급돼요. 총 24종 중 한 번에 10개씩 나와요. <b>100초부터 3단계</b>로 넘어가 폭격이 시작돼요.</p>
-   <p>휴대폰에서 캐릭터를 고를 때 동물의 능력과 재사용 시간을 확인하세요. 경기 중에는 오른쪽 위의 두 버튼을 써요. 왼쪽은 동물 능력, 오른쪽은 주운 특수 아이템이에요. 운전하거나 층을 옮길 때, 떨어지는 동안에는 사용할 수 없어요.</p>
-   <p>경기 시작 20초 후부터 32초마다 도시 이벤트가 바뀌어요. 시작 5초 전 예고가 뜨고 20초간 이어져요. 달의 중력에서는 <b>점프</b> 버튼이나 J 키를 쓰세요. 현상금 대상과 가짜 보급품을 주운 상대의 위치는 지도에 금색으로 표시돼요.</p>
-   <p>특수 아이템은 빈칸에 하나씩 자동으로 들어와요. 귀환 장치는 같은 버튼을 다시 눌러 돌아와요. 효과가 남아 있는 동안 다음 아이템을 주울 수 있지만 사용하려면 효과가 끝날 때까지 기다려야 해요.</p>
-   <ul class="item-guide">${Object.entries(ITEMS).map(([id,o])=>`<li style="--item:${o.color}">${icon(id)} <b>${o.name}</b><span>${o.description}</span></li>`).join('')}</ul>
+   <p><b>1단계 탐색</b>에서 장비와 힐팩을 찾으세요. 경기 시작 55초 후에는 <b>2단계 재보급</b>이 시작되고, 100초가 지나면 <b>3단계 폭격</b>이 시작돼요.</p>
+   <p>동물마다 <b>고유 능력</b>이 하나씩 있어요. 캐릭터를 고를 때 효과와 재사용 시간을 확인하세요. 경기 중에는 휴대폰 오른쪽의 능력 버튼이나 X 키를 누르세요. 재사용 시간이 지나면 다시 쓸 수 있어요. 차량이나 엘리베이터에 타고 있을 때와 추락 중에는 능력을 쓸 수 없어요.</p>
+   <p>경기 시작 20초 후부터 32초마다 도시 이벤트가 바뀌어요. 시작 5초 전 예고가 뜨고 20초간 이어져요. 달의 중력에서는 <b>점프</b> 버튼이나 J 키를 쓰세요. 현상금 대상은 미니맵에 금색으로 표시돼요. 풍선 축제 때는 하늘에서 힐팩이 내려와요.</p>
    <p>장비와 힐팩은 가까이 가면 자동으로 주워요. 다른 장비로 바꾸려면 줍기를 누르세요. 오른쪽에서 조준을 누르면 시야가 확대돼요. 발사 버튼을 눌러 쏘고, 누른 채로 밀어 방향을 조절하세요. 조준을 다시 누르면 원래 시점으로 돌아가요. 부서진 벽과 버려진 차량 뒤에 숨을 수 있어요.</p>
    <div class="gear-guide">${['spark','prism','pulse','frost','arc','gravity','star','bloom','aurora'].map((id,i)=>`<span style="color:${gear[id][1]}">${icon(id)} ${gear[id][0]} <small>${['연속 불꽃','긴 사거리','에너지 파동','주변 감속','연쇄 번개','주변을 한곳으로','부채꼴 별빛','체력 흡수','4배 확대'][i]}</small></span>`).join('')}</div>
-   <p>미니맵의 삼각형은 위층이나 아래층에 있는 대상을 가리켜요. 장비 옆 숫자는 지금 쓸 수 있는 횟수와 예비 횟수예요. 다 쓰면 예비분으로 자동 충전해요. 충전을 눌러 미리 채우거나, 광장의 노란 충전팩으로 예비분을 보충하세요. 엘리베이터 근처에서 이동 버튼을 누르면 층을 옮길 수 있어요.</p>
+   <p>미니맵의 삼각형은 위층이나 아래층에 있는 대상을 가리켜요. 장비 옆 숫자는 지금 쓸 수 있는 횟수와 예비 횟수예요. 다 쓰면 예비분으로 자동 충전해요. 예비분까지 다 쓰면 새 장비를 찾아보세요. 엘리베이터 근처에서 이동 버튼을 누르면 층을 옮길 수 있어요.</p>
    <p>첫 보급 지점 여섯 곳 중 한 곳에는 반드시 극광 저격기가 있어요. 누군가 처음 주우면 35초 뒤 다른 곳에 한 번 더 나타나요. 조준하면 4배로 확대돼요.</p>
    <p><b>첫 폭격은 경기 시작 100초 뒤예요.</b> 4.5초 전부터 미니맵에 빨간 원이 나타나요. 원 안에 있다면 화살표를 따라 밖으로 이동하세요. 건물 붕괴 경보가 뜨면 즉시 건물에서 나오세요. 시간이 지날수록 폭격 간격이 짧아져요.</p>
    <p>체력은 3칸이고 힐팩 하나로 한 칸을 회복해요. 붉은 테두리와 화살표가 피해를 받은 방향을 알려 줘요. 위는 앞, 아래는 뒤예요.</p>
-   <p><b>부활 기회는 기본 1회예요.</b> 쓰러지면 5초 뒤 맨손으로 체력 3칸을 채워 돌아오고 3초간 보호받아요. ${ITEMS.life.name}을 사용하면 한 경기에서 한 번 더 부활할 수 있어요. 기회를 다 쓰고 쓰러지면 다른 선수를 관전해요. AI는 부활하지 않아요.</p>
-   <p>선수가 쓰러진 자리에는 항상 장비나 보급품이 남아요. 빈손이었던 선수도 힐팩이나 보호막을 남겨요.</p>
+   <p><b>부활 기회는 한 번이에요.</b> 쓰러지면 5초 뒤 맨손으로 체력 3칸을 채워 돌아오고 3초간 보호받아요. 기회를 다 쓰고 쓰러지면 다른 선수를 관전해요. AI는 부활하지 않아요.</p>
+   <p>선수가 쓰러진 자리에도 장비나 힐팩이 남아요.</p>
    <p>멈춰 있는 차량에 가까이 가면 다른 선수가 탄 차도 빼앗을 수 있어요.</p>
    <p>차에 타면 내 HP 아래에 차량 HP가 표시돼요. 빠르게 달리는 차와 부딪히면 선수와 차량 모두 피해를 입어요. 차량 HP가 0이 되면 자동으로 내리고 차는 폭발해 잔해로 남아요.</p>
    <dl><dt>휴대폰</dt><dd>가로로 들고 빈 곳을 쓸어 시점을 돌려요. 왼쪽 아래 스틱을 살짝 밀면 걷고, 중간은 조깅, 끝까지 밀면 전력 질주해요.</dd>
@@ -175,7 +172,7 @@ export function mount(phone){
    <dt>드래그 · ← →</dt><dd>직접 플레이 시 시점 회전</dd>
    <dt>Q · Space · E · G</dt><dd>조준 전환 · 발사 또는 제동 · 줍기 · 장비 내려놓기</dd>
    <dt>R · V</dt><dd>장비 충전 · 엘리베이터 이용</dd>
-   <dt>X · T</dt><dd>동물 능력 · 특수 아이템 사용</dd>
+   <dt>X · J</dt><dd>동물 고유 능력 · 달의 중력 이벤트 중 점프</dd>
    <dt>F · H · C</dt><dd>승하차 · 힐팩 · 시점 전환</dd>
    <dt>중계 화면</dt><dd>말풍선에 각 선수의 1인칭 시점과 행동이 나와요. 한 번 누르면 위에서 따라가고, 다시 누르면 전체로 돌아와요. AI 시점도 켤 수 있어요.</dd></dl>
    <p>AI를 끄고 혼자 시작하면 연습할 수 있어요. 연습에서도 폭격과 부활 규칙은 같아요.</p>

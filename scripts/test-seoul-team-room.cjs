@@ -48,7 +48,9 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   const {code} = await joined;
   const initial = roster(display, r=>r.loaded.includes(0));
   send(display,'loaded');
-  assert.equal((await initial).teams,false);
+  const defaults = await initial;
+  assert.equal(defaults.teams,false);
+  assert.equal(defaults.difficulty,'normal');
 
   async function joinPhone(i) {
     const phone = open();
@@ -61,6 +63,7 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
     return phone;
   }
   const a=await joinPhone(1), b=await joinPhone(2), c=await joinPhone(3);
+  a.emit('arena',{type:'difficulty',level:'hard'});
   send(a,'teams',true);
   send(a,'start');
   await flush(a);
@@ -69,11 +72,19 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   const unchanged = await firstReady;
   assert.equal(unchanged.teams,false);
   assert.equal(unchanged.phase,'lobby');
+  assert.equal(unchanged.difficulty,'normal');
+  for(const level of ['easy','normal','hard']){
+    const changed = roster(c,r=>r.difficulty===level);
+    display.emit('arena',{type:'difficulty',level});
+    await changed;
+  }
+  display.emit('arena',{type:'difficulty',level:'bogus'});
   const teamOn = roster(c,r=>r.teams);
   send(display,'teams',true);
   const lobby = await teamOn;
   assert.deepEqual(lobby.teamBySlot,{1:'A',2:'B',3:'A'});
   assert.deepEqual(lobby.ready,[1]);
+  assert.equal(lobby.difficulty,'hard');
   assert.equal('avatars' in lobby,false);
   const absent = roster(display,r=>!r.seats.includes(2));
   b.disconnect();
@@ -91,6 +102,8 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   send(display,'start');
   const match = await playing;
   assert.equal(match.teams,true);
+  assert.equal(match.difficulty,'hard');
+  display.emit('arena',{type:'difficulty',level:'easy'});
   assert.equal(match.players.length,10);
   for (const team of ['A','B']) assert.equal(match.players.filter(p=>p.team===team).length,5);
   assert.equal(match.players.find(p=>p.slot===3).team,'B');
@@ -100,13 +113,16 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   a.disconnect();
   const ongoing = await disconnect;
   assert.equal(ongoing.teams,true);
+  assert.equal(ongoing.difficulty,'hard');
   assert.equal(ongoing.teamBySlot[3],'B');
   await joinPhone(1);
   const restored = next(display,'arena:state');
   assert.equal((await restored).players.find(p=>p.slot===3).team,'B');
   const reset = roster(c,r=>r.phase==='lobby');
   send(display,'lobby');
-  assert.deepEqual((await reset).ready,[]);
+  const rematch = await reset;
+  assert.deepEqual(rematch.ready,[]);
+  assert.equal(rematch.difficulty,'hard');
   const solo = roster(c,r=>!r.teams);
   send(display,'teams',false);
   assert.deepEqual((await solo).teamBySlot,{});

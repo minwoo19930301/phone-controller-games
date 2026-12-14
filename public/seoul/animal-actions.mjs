@@ -1,5 +1,5 @@
 // Room-only rules. The client requests an action, never a duration or target.
-import {SKILLS,inSmoke} from './powers.mjs'
+import {SKILLS,SCOUT,inSmoke} from './powers.mjs'
 import {dist,clamp,wrap} from './drive.mjs'
 import {BUILDINGS,ceilingY} from './levels.mjs'
 import {flight,canRebound} from './animal-flight.mjs'
@@ -18,6 +18,7 @@ export function reveal(p){
 }
 export function status(p,time){
   return {
+    ...(p.observations?.size?{scouted:[...p.observations.values()].map(({x,z,until})=>({x,z,left:left(until,time)}))}:{}),
     avatar:p.avatar,skillLeft:left(p.skillUntil,time),cooldown:left(p.skillReady,time),
     item:p.item,buff:p.buffUntil>time+1e-7?p.buff:null,buffLeft:left(p.buffUntil,time),bonusLife:p.bonusLife,
     cloaked:hidden(p,time),sight:active(p,'owl',time)?46:0,
@@ -173,6 +174,22 @@ export function actions(ctx){
     p.momentum={x:dx/dt,z:dz/dt}
     return {dx,dz}
   }
+  // Sample from the lifted head four times per second. A new sighting
+  // refreshes a fixed map pin; losing sight never follows a moving player.
+  function survey(p,time){
+    if(p.neck<.55||time<p.nextSurvey)return
+    p.nextSurvey=time+.25
+    const eye={x:p.x,y:p.y+p.neck,z:p.z}
+    const dx=sin(p.a),dz=-cos(p.a)
+    for(const q of players){
+      if(q===p||!q.alive||q.ride||sameTeam(p,q)||hidden(q,time))continue
+      const d=dist(p,q)
+      if(d>SCOUT.range||(q.x-p.x)*dx+(q.z-p.z)*dz<d*cos(SCOUT.arc))continue
+      if(ctx.visible&&!ctx.visible(p,q)||inSmoke(eye,q,smokes)||!clear(eye,q,1.5))continue
+      p.observations??=new Map()
+      p.observations.set(q.slot,{x:Math.round(q.x*10)/10,z:Math.round(q.z*10)/10,until:time+SCOUT.memory})
+    }
+  }
   function tick(time,dt){
     for(const p of players){
       if(!p.alive)continue
@@ -183,9 +200,13 @@ export function actions(ctx){
       const grounded=!p.ride&&!p.car&&!p.fall&&!p.hop
       if(grounded&&active(p,'penguin',time)&&dist(p,p.lastIce)>1.45)ice(p,time)
       if(grounded&&active(p,'turtle',time))bump(p,time)
+      if(p.observations?.size)for(const [slot,mark] of p.observations){
+        if(mark.until<=time||!players.some(q=>q.slot===slot&&q.alive))p.observations.delete(slot)
+      }
       if(active(p,'giraffe',time)&&grounded){
         const room=(ceilingY(p.x,p.z,p.y,collapsed)-p.y)/size(p,time)-1.9
         p.neck=Math.round(max(0,min(4.6,room,(p.neck||0)+dt*9,(p.skillUntil-time)*10))*100)/100
+        survey(p,time)
       }else p.neck=0
     }
   }
@@ -194,6 +215,7 @@ export function actions(ctx){
     if(p.hop)hop(p,time,true)
     if(p.carry)drop(p,time,true)
     p.skillUntil=0;p.slipUntil=0;p.neck=0
+    p.observations?.clear();p.nextSurvey=0
     p.momentum=null;p.bumps=null;p.lastIce=null;p.disguise=null
   }
   return {skill,jump,launch,hop,steer,tick,cancel}

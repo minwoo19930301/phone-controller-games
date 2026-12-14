@@ -10,7 +10,7 @@ export const EVENTS={
   bus:['폭주 버스','세종대로와 지하도 중앙을 피하세요'],
   smog:['미세먼지 경보','짙은 황사로 멀리 보기 어려워요'],
   moon:['달의 중력','점프 버튼으로 높이 뛰어요'],
-  festival:['풍선 축제','풍선 아래 희귀 아이템이 내려와요'],
+  festival:['풍선 축제','풍선을 따라 힐팩이 내려와요'],
   bounty:['현상금','선두의 위치가 지도에 공개돼요'],
   blessing:['이순신 장군의 가호','동상 주변에서 체력을 회복해요']
 }
@@ -23,20 +23,19 @@ export function drawDeck(list,seed){
   }
 }
 
-export function cityEvents({players,loot,cars,place,floor,loseHP,emit,seed,starts}){
+export function cityEvents({players,loot,cars,place,floor,loseHP,emit,seed}){
   const draw=drawDeck(Object.keys(EVENTS),seed^0xa21f08cb)
-  const rare=drawDeck(['lucky','rewind','reflect','clone','giant','balloon','bees','portal','magnet','swap'],seed^0x853cd331)
   let at=20,current=null,next=draw()
   const victims=new Set()
   function drop(at){
-    // Place some supplies near live runners even if they have left their district.
-    for(const [i,[x,z]] of starts.entries()){
-      const runner=players.find(p=>p.alive&&p.slot===i+1)
+    // One pack per remaining player keeps small matches uncluttered.
+    for(const [i,runner] of players.entries()){
+      if(!runner.alive)continue
       for(let n=0;n<40;n++){
         const a=(n+i)*2.4,r=8+n*.45
-        const u=Math.round((runner?.x??x)+Math.cos(a)*r),v=Math.round((runner?.z??z)+Math.sin(a)*r)
+        const u=Math.round(runner.x+Math.cos(a)*r),v=Math.round(runner.z+Math.sin(a)*r)
         if(!floor(u,v,.8)||groundY(u,v)!==0||buildingAt(u,v,1)||loot.some(q=>dist(q,{x:u,z:v})<2.6))continue
-        const item=place(rare(),u,v)
+        const item=place('heal',u,v)
         item.unlock=item.dropAt=at+6+i*.55
         break
       }

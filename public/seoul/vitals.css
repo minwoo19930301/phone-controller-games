@@ -272,16 +272,12 @@ body:not(.touch) #identity{flex-wrap:wrap;row-gap:.24em}
 #skillIcon svg{width:1.95em;height:1.95em}
 #skillTiming{font-size:.83em;justify-self:end;color:#d1dfe2;font-variant-numeric:tabular-nums}
 #skillDescription{grid-column:2/4;font-size:.92em;font-weight:620;color:white;word-break:keep-all}
-.item-guide{list-style:none;padding:0;display:grid;gap:.6em}
-.item-guide li{display:grid;grid-template-columns:auto 5em 1fr;align-items:center;gap:.4em;color:var(--item);font-size:.93em}
-.item-guide span{color:#e3ecee;word-break:keep-all}
 #stage{font-weight:850;font-size:.92em;color:#d3fa95;white-space:nowrap}
 #stage[data-index="2"]{color:#6cfce0}
 #stage[data-index="3"]{color:#ff9d77}
 @media(max-width:1280px){#score #field{display:none}}
 
-/* Above the existing right-hand controls on touch screens. The gap between
-   the two buttons stays available for camera gestures. */
+/* A single animal skill, joined by a jump only during the moon event. */
 #abilities{
  position:absolute;right:max(66px,var(--gap));bottom:var(--lower);
  display:flex;align-items:flex-end;gap:.6em;
@@ -297,18 +293,18 @@ body:not(.touch) #identity{flex-wrap:wrap;row-gap:.24em}
 #abilities button:enabled:active{color:#06131d;background:var(--ability)}
 #abilities :is(i,b){display:grid;place-items:center;height:1.95em}
 #abilities svg{height:100%;width:1.95em}
-#abilities b{font-size:1.18em;height:1.62em}
+#abilities b{font-size:.96em;height:1.95em;letter-spacing:-.03em}
 #abilities b:empty,#abilities .cooling i{display:none}
-#abilities .cooling{color:#dae3ec;background:#0a1520de;border-color:#a0a9b8}
-#abilities .running{border-color:var(--ability);color:var(--ability);box-shadow:0 0 0 2px #fff6}
+#abilities .cooling{opacity:1;color:#dae3ec;background:#0a1520ed;border-color:#a0a9b8}
+#abilities .cooling kbd{visibility:hidden}
+#abilities .running{opacity:1;border-color:var(--ability);color:var(--ability);box-shadow:0 0 0 2px #fff6}
 #abilities small{
  position:absolute;bottom:calc(100% + .38em);left:50%;transform:translateX(-50%);
  padding:.29em .45em;font-size:.96em;color:#03131c;border-radius:.35em;
- background:var(--effect,var(--ability));box-shadow:0 1px 3px #0017
+ background:var(--ability);box-shadow:0 1px 3px #0017
 }
 #abilities kbd{position:absolute;left:.45em;top:.25em;font:800 1em race;color:#c9d4da}
 #abilities button:disabled:not(.cooling):not(.running){opacity:.6}
-#abilities .empty{border-style:dashed}
 .touch #abilities{
  --u:var(--pad-unit);
  bottom:calc(max(18px,calc(var(--sh)*.057),var(--safe-b)) + 3.74*var(--u));

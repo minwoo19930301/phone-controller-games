@@ -74,7 +74,8 @@ test('폐허 배치는 대기실과 경기에서 같고 모든 시작점에 통�
   assert.deepEqual(cover,makeCover(plan))
   assert.deepEqual(cover,make([1],8913).snapshot().cover)
   assert.deepEqual(new Set(cover.map(b=>b.kind)),new Set(['wall','slab','barrier','wreck']))
-  assert.ok(['heal','shield','ammo'].every(type=>loot.some(i=>i.type===type)))
+  assert.ok(loot.some(i=>i.type==='heal'))
+  assert.ok(loot.every(i=>i.type==='heal'||GEAR[i.type]))
   const gap=(x,z,b)=>Math.max(Math.abs(b.x-x)-b.w/2,Math.abs(b.z-z)-b.d/2)
   for(const b of cover){
     assert.ok(b.h>=1.6&&b.h<=3&&Math.max(b.w,b.d)<=6)

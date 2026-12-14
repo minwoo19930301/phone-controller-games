@@ -3,8 +3,8 @@
 import { district, Driver, clamp, dist, wrap, vehicleBody as carBody, vehicleKind } from './drive.mjs'
 import { makeCover } from './ruin-layout.mjs'
 import {itemActions,sizeOf} from './item-actions.mjs'
-import {cityEvents,drawDeck} from './city-events.mjs'
-import {ITEMS,SKILLS,isItem,inSmoke} from './powers.mjs'
+import {cityEvents} from './city-events.mjs'
+import {SKILLS,isItem,inSmoke} from './powers.mjs'
 import {actions,active,hidden,reveal,status} from './animal-actions.mjs'
 import {createSkyfall} from './skyfall.mjs'
 import { BUILDINGS, buildingAt, liftAt, groundY, floorY, levelHit, sightBlocked } from './levels.mjs'
@@ -55,7 +55,16 @@ const supplies = [
   [18,340],[-2,362],[27,366],[48,381],[13,396],[2,407],[35,426],[47,451],
   [-5,471],[33,483],[56,492],[3,510],[21,534],[38,564],[-5,582],[46,605],[17,622]
 ]
-export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random()*4294967296), teams=false, starts, pickups, respawns=1, avatars=[]}={}) {
+// Timing is in seconds. Difficulty changes the NPC's decisions, keeping
+// movement caps, line of sight, health and shared resource rules identical.
+const botLevels={
+  easy:   {grace:18,search:12,pace:1,   react:1.15,memory:1.05,healAt:1,escape:1.2},
+  normal: {grace:11,search:7, pace:.72, react:.72, memory:1.7, healAt:2,escape:.85},
+  hard:   {grace:7, search:4, pace:.5,  react:.42, memory:2.4, healAt:2,escape:.58}
+}
+export function createArena(plan, slots, {bots=true, difficulty='normal', seed=Math.floor(Math.random()*4294967296), teams=false, starts, pickups, respawns=1, avatars=[]}={}) {
+  if(typeof difficulty!=='string'||!Object.hasOwn(botLevels,difficulty))difficulty='normal'
+  const ai=botLevels[difficulty]
   if (!maps.has(plan)) maps.set(plan,district(plan))
   const map=maps.get(plan)
   let randomState=seed>>>0
@@ -91,7 +100,11 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     (levelHit(x,z,r,y,vehicle,collapsed)??map.hit(x,z,r))||covered(x,z,r,y)
   const floor=(x,z,r=.4,y=0)=>!solid(x,z,r,y)&&!(y>1&&collapsed.has(buildingAt(x,z)?.id))&&!cars.some(c=>abs(c.y-y)<1.65&&carBody(x,z,c,r))
   const traffic={area:map.area,hit:(x,z,r,c)=>solid(x,z,r,c?.y||0,true),actors:[]}
+  // Only explicitly scripted encounters can opt in to the legacy inventory.
+  // All live supplies, including event and elimination drops, pass this gate.
+  const scripted=Array.isArray(pickups)
   function place(type,x,z,y=0,charges){
+    if(!scripted&&type!=='heal'&&!Object.hasOwn(GEAR,type))return
     const item={id:nextId++,type,x:cents(x),z:cents(z),y:cents(y)}
     if(GEAR[type])Object.assign(item,charges||{ammo:capacities[type],reserve:capacities[type]})
     loot.push(item)
@@ -148,13 +161,12 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       ammo:0,reserve:0,refill:0,ride:null,fall:null,
       respawns:humans.has(slot)&&respawns?1:0,respawnAt:0,protectedUntil:0,
       car:null,alive:true,shield:0,speed:0,rank:0,readyAt:0,slowUntil:0,healAt:0,
-      control:{},inputAt:-1,ignore:0,nextThink:.7+rand()*.7,brain:null,
-      seekUntil:12+rand()*11,tap:false,swapAt:0,alertAt:18
+      control:{},inputAt:-1,ignore:0,nextThink:(.7+rand()*.7)*ai.pace,brain:null,
+      seekUntil:ai.search*(1+rand()*.9),tap:false,swapAt:0,alertAt:ai.grace
     })
   }
   const later=[]
-  if(pickups){
-    // Authored scenarios use the same item and inventory rules as random matches.
+  if(scripted){
     for(const item of pickups)place(item.type,item.x,item.z,item.y)
   }else{
     const pool=[]
@@ -163,7 +175,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       const y=groundY(x,z)
       if(!free(x,z,y))continue
       if(i%3===2)pool.push({x,z,y})
-      else place(rand()<.5?'heal':'shield',x,z,y)
+      else place('heal',x,z,y)
     }
     for(const b of BUILDINGS)for(const spot of b.loot)pool.push(spot)
     for(const [x,z] of [[34.4,362],[40.7,378],[54,140],[-14,236],[28,474],[55,540],[-23,116],[45,574],[26,87],[33,312]]){
@@ -191,37 +203,11 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       choose(q=>q.z>=lo&&q.z<hi)
     }
     while(bag.length>keys.length-6&&sites.length)choose(()=>true)
-    for(const at of [22,43,64,86])choose(()=>true,at)
+    for(const at of [22,43,55,86])choose(()=>true,at)
     shuffle(sites)
-    for(const q of sites.slice(0,9))place('ammo',q.x,q.z,q.y)
-    refillSites.push(...sites.slice(9),...pool.filter(q=>!sites.includes(q)))
+    refillSites.push(...sites,...pool.filter(q=>!sites.includes(q)))
   }
-  const nextPower=drawDeck(Object.keys(ITEMS),seed^0x635f00d)
-  let stage=1,supplyRound=0,nextSupply=55
-  function supplyPowers(){
-    // One per starting district. Repeat the draw independently of the
-    // simulation so movement, pickups and AI timing cannot bias the result.
-    let state=(seed^Math.imul(++supplyRound,0x924ad7b1))>>>0
-    const random=()=> (state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296
-    for(const [x,z,yaw] of spawns){
-      const type=nextPower()
-      candidate:for(let i=0;i<90;i++){
-        const a=yaw+(random()-.5)*(i<30?1.45:2*PI)
-        const d=stage===1?7.5+random()*6:14+random()*20
-        const q={x:cents(x+sin(a)*d),z:cents(z-cos(a)*d)}
-        if(!floor(q.x,q.z,.75)||groundY(q.x,q.z)!==0||buildingAt(q.x,q.z,1)||covered(q.x,q.z,1.1,0))continue
-        if(players.some(p=>p.alive&&within(p,q,4))||loot.some(item=>within(item,q,3))||
-            [...later,...refillSites].some(item=>within(item,q,2)))continue
-        if(stage===1){
-          if(!clear({x,z},q,.9))continue
-          for(let r=.5;r<d;r+=.5)if(!floor(x+sin(a)*r,z-cos(a)*r,.54))continue candidate
-        }
-        place(type,q.x,q.z)
-        break
-      }
-    }
-  }
-  if(!authored)supplyPowers()
+  let stage=1
   const practice=players.length<2
   const get=slot=>players.find(p=>p.slot===slot)
   const contenders=()=>players.filter(p=>p.alive||p.respawnAt)
@@ -229,11 +215,11 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     id:nextId++,type,time:cents(time),slot:p.slot,target:to.slot||null,
     x:cents(p.x),z:cents(p.z),y:cents(p.y||0),tx:cents(to.x),tz:cents(to.z),ty:cents((to.y||0)+1.18),...(c?{car:c.id}:{}),...extra
   })
-  const city=cityEvents({players,loot,cars,place,floor,loseHP,emit,seed,starts:spawns})
+  const city=cityEvents({players,loot,cars,place,floor,loseHP,emit,seed})
   const visible=(p,q)=>dist(p,q)<=({rain:44,smog:26,blackout:32}[city.current?.id]??Infinity)
   const shared={players,smokes,emit,clear,floor,take,loseHP,sameTeam,maxHP:MAX_HP,cars,cover,fields,addField,
     collapsed,changedCover,loot,event:()=>city.current}
-  const talent=actions(shared)
+  const talent=actions({...shared,visible})
   const items=itemActions({...shared,place,talent,seed,solid,visible})
   const detected=(p,q)=>visible(p,q)&&!hidden(q,time)&&!inSmoke(p,q,smokes)
   const currentInput=p=>time-p.inputAt<.45
@@ -324,7 +310,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       p.ammo=choice.ammo;p.reserve=choice.reserve
     }
     if(!p.ammo)reload(p)
-    emit(choice.type==='shield'?'shield':'take',p,choice,null,isItem(choice.type)?{item:choice.type}:undefined)
+    emit(choice.type==='shield'?'shield':'take',p,choice,null,{item:choice.type})
     return true
   }
   function leave(p,forced=false){
@@ -388,7 +374,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
       if(!p.car&&(city.current?.id==='moon'||p.hop?.kind==='rabbit'))return talent.jump(p,time)
       return
     }
-    if(type==='skill'||type==='power'){
+    if(type==='skill'||scripted&&type==='power'){
       if(p.car)return '차에서 내린 뒤 사용할 수 있어요'
       return type==='skill'?talent.skill(p,time):items.power(p,time)
     }
@@ -420,8 +406,8 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     const mark=item=>Object.assign(item,{born:cents(time),unlock:cents(time+.78),from:p.slot})
     if(lost)mark(lost)
     const contents=Array(p.heals).fill('heal')
-    if(p.item)contents.push(p.item)
-    if(!contents.length&&!lost)contents.push(rand()<.5?'heal':'shield')
+    if(scripted&&p.item)contents.push(p.item)
+    if(!contents.length&&!lost)contents.push('heal')
     for(const [i,type] of contents.entries()){
       let x=p.x,z=p.z
       if(lost||i)for(let j=0;j<8;j++){
@@ -710,7 +696,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
   function sidestep(p) {
     if(p.car||!p.brain?.y||p.speed>.2){p.stuckAt=0;return}
     p.stuckAt ||= time
-    if(time-p.stuckAt<1.2)return
+    if(time-p.stuckAt<ai.escape)return
     p.stuckAt=0
     let best=0,escape
     for(let i=0;i<16;i++){
@@ -733,8 +719,8 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
   // a few times per second. A staggered cadence avoids per-tick path queries.
   function think(p) {
     if(time<p.nextThink)return p.brain||{}
-    p.nextThink=time+.18+rand()*.15
-    if(p.hp<=1)useHeal(p)
+    p.nextThink=time+.12+(.06+rand()*.15)*ai.pace
+    if(p.hp<=ai.healAt)useHeal(p)
     const escape=sidestep(p)
     if(escape)return p.brain=escape
     const nearest=list=>{
@@ -755,25 +741,30 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     const other=seen.find(q=>q.slot===p.tracking)||nearest(seen)
     // Memory stores a position, never a live reference to an unseen player.
     if(other){
-      if(p.tracking!==other.slot)p.reactAt=time+1.15+rand()*.8
-      p.memory={x:other.x,z:other.z,until:time+1.05+rand()*.37}
+      if(p.tracking!==other.slot)p.reactAt=time+ai.react*(1+rand()*.7)
+      p.memory={x:other.x,z:other.z,until:time+ai.memory+rand()*.37}
     }
     p.tracking=other?.slot||null
     const skill=(p.ammo||p.reserve)?GEAR[p.gear]:null
     if(p.gear&&!p.ammo)reload(p)
     const danger=sky.visible.find(s=>s.at>time&&s.at-time<3&&within(p,s,s.r+1))
     const storm=!!danger
-    const finds=loot.filter(i=>!isItem(i.type)&&i.id!==p.ignore&&closeHeight(p,i)&&within(p,i,48)&&
-      (!GEAR[i.type]||i.ammo+i.reserve)&&clear(p,i,.45))
-    const gear=!skill&&nearest(finds.filter(i=>GEAR[i.type]||p.gear&&i.type==='ammo'))
-    const supply=skill && (time<p.seekUntil||p.hp<=1||!p.reserve) && nearest(finds.filter(i=>
-      i.type==='shield'&&p.shield<15 || i.type==='heal'&&p.heals<1||i.type==='ammo'&&!p.reserve))
+    const needHeal=p.heals<1&&(time<p.seekUntil||p.hp<=ai.healAt)
+    const reachable=i=>i.id!==p.ignore&&closeHeight(p,i)&&within(p,i,48)&&clear(p,i,.45)
+    const gear=!skill&&nearest(loot.filter(i=>GEAR[i.type]&&(i.ammo||i.reserve)&&reachable(i)))
+    const supply=!gear&&needHeal&&nearest(loot.filter(i=>i.type==='heal'&&reachable(i)))
     if(!p.patrol||time>=p.patrol.until||dist(p,p.patrol)<3){
       const a=p.a+(rand()-.5)*2.6,r=15+rand()*42
       p.patrol={x:clamp(p.x+sin(a)*r,-60,68),z:clamp(p.z-cos(a)*r,45,630),until:time+3+rand()*5}
     }
     const trail=skill&&p.memory?.until>time?p.memory:null
-    const goal=storm ? {x:p.x+(p.x-danger.x)*2,z:p.z+(p.z-danger.z)*2} : gear || supply || trail || p.patrol
+    // Keep the same destination for a short time when a pickup is behind a
+    // corner. A stale location expires and cannot track a moving object.
+    if(gear||supply){
+      const target=gear||supply
+      p.waypoint={x:target.x,z:target.z,until:time+ai.memory}
+    }else if(p.waypoint&&(time>=p.waypoint.until||within(p,p.waypoint,2)))p.waypoint=null
+    const goal=storm ? {x:p.x+(p.x-danger.x)*2,z:p.z+(p.z-danger.z)*2} : gear || supply || trail || p.waypoint || p.patrol
     const distance=dist(p,goal)
     if(p.car){
       const delta=wrap(bearing(p,goal)-p.a)
@@ -796,8 +787,11 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
         p.error=(rand()-.5)*.56
       }
       p.heading=angle+p.error
-      const fire=abs(wrap(p.a-angle))<.38&&time>=(p.castAt||0)&&rand()<.56
-      if(fire)p.castAt=time+1.65+rand()*1.3
+      // A failed input while the previous action is still running should
+      // not consume the NPC's next decision window.
+      const available=!p.refill&&time>=p.readyAt&&time>=(p.castAt||0)
+      const fire=available&&abs(wrap(p.a-angle))<.38&&rand()<.56
+      if(fire)p.castAt=time+(1.65+rand()*1.3)*ai.pace
       const y=dist(p,other)>skill.range*.6?.45:0
       return p.brain={x:.24*sin(time*.96+p.slot),y,fire}
     }
@@ -911,7 +905,6 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
     while(effects.length&&effects[0].time<time-.4)effects.shift()
     for(let i=smokes.length-1;i>=0;i--)if(time+1e-7>=smokes[i].until)smokes.splice(i,1)
     if(stage===1&&time>=55-1e-7)stage=2
-    if(!authored&&time>=nextSupply-1e-7&&nextSupply<=220){supplyPowers();nextSupply+=55}
     if(stage===2&&time>=100-1e-7)stage=3
     for(const p of players)if(p.respawnAt&&time>=p.respawnAt)revive(p)
     city.tick(time)
@@ -952,7 +945,7 @@ export function createArena(plan, slots, {bots=true, seed=Math.floor(Math.random
   }
   function snapshot({includeCover=true}={}) {
     return {
-      phase,time:cents(time),winner,teams,winnerTeam,stage,
+      phase,time:cents(time),winner,teams,winnerTeam,stage,difficulty,
       ...items.snapshot(time),event:city.current?{...city.current}:null,upcoming:city.upcoming(time),
       smokes:smokes.map(s=>({...s})),
       players:players.map(p=>({

@@ -289,7 +289,7 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
     assert.equal(seat(frame,1).a,seat(first,1).a);
   }
   const changes = until(screen,'arena:map',m=>m.loot.length<=map.loot.length-2);
-  const collecting = until(phones[4],'arena:state',f=>seat(f,1).shield && seat(f,10).heals);
+  const collecting = until(phones[4],'arena:state',f=>seat(f,1).heals && seat(f,10).heals);
   // Controllers drive their own slots only. An extra slot field is ignored.
   const heading = (slot,x,z) => Math.atan2(x-seat(first,slot).x,seat(first,slot).z-z);
   const run = () => {
@@ -313,7 +313,8 @@ test('광화문 10인 서버 경기에서 준비, 독립 조작, 보급품 획�
     const delta = Math.hypot(now.x-before.x,now.z-before.z);
     if (i===1 || i===10) {
       assert.ok(delta>3.8);
-      assert.ok(map.loot.some(item=>item.type===(i===1?'shield':'heal') && !after.loot.some(left=>left.id===item.id)));
+      const [x,z] = i===1 ? [20,145] : [-35,102];
+      assert.ok(map.loot.some(item=>item.type==='heal' && item.x===x && item.z===z && !after.loot.some(left=>left.id===item.id)));
     } else {
       assert.equal(delta,0);
       assert.equal(now.gear,null);
