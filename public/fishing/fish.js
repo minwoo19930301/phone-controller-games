@@ -79,7 +79,8 @@ function acquire(id, detail) {
       geometry.computeBoundingSphere();
       geometry.boundingSphere.radius += .12;
     }
-    cache.set(key, {key, refs:0, body, head, fan, skin, fin, box});
+    const mouth = new THREE.Vector3(.5,shape.section(0).c,0);
+    cache.set(key, {key, refs:0, body, head, fan, skin, fin, box, mouth});
   }
   const asset = cache.get(key);
   asset.refs++;
@@ -124,7 +125,7 @@ export function makeFish(species, detail = false) {
   group.name = id;
   let disposed = false;
   group.userData = {
-    species:id, detail, uniforms:U, bounds:asset.box,
+    species:id, detail, uniforms:U, bounds:asset.box, mouth:asset.mouth,
     dispose() {
       if (disposed) return;
       disposed=true;

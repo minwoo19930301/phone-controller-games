@@ -1799,6 +1799,12 @@ export function createScene(cvEl) {
     const y = (d.yawV != null ? d.yawV : d.yaw + L.lean) * RD;
     tv.dir.set(-Math.sin(y) * Math.cos(e), Math.sin(e), Math.cos(y) * Math.cos(e));
     const lure = d.lure;
+    // Reproject the actual jaw after this frame's pose and scale. This keeps
+    // the line on upturned mouths and at the base of the sailfish's bill.
+    if (lure?.mouth) {
+      const fish = fishVis.get(lure.fishId)?.g;
+      if (fish) fish.localToWorld(tv.c.copy(fish.userData.mouth)).toArray(lure.mouth);
+    }
     let pullTo = null;
     if (d.pull) pullTo = tv.pull.set(d.pull[0], d.pull[1], d.pull[2]);
     R.rod.pose(L.hand, tv.dir, d.bend || 0, pullTo, d.spin || 0);

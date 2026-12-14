@@ -13,7 +13,7 @@ export function rarityLabel(el, tier) {
   el.textContent = t(RARITY_NAMES[tier]);
 }
 
-export function createGuide(view) {
+export function createGuide(view, initial) {
   const dialog = byId('fishGuide'), trigger = byId('guideOpen'), tank = byId('tank');
   const rows = byId('speciesList'), records = new Map();
   const buttons = [];
@@ -120,5 +120,9 @@ export function createGuide(view) {
     return Object.assign(rect,{x:r.left,y:r.top,w:r.width,h:r.height,yaw,pitch});
   }
   read();refresh();
+  if (Object.hasOwn(SPECIES,initial)) {
+    current=initial;
+    open();
+  }
   return {get open(){return dialog.open;}, close, record, inset};
 }

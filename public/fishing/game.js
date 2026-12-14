@@ -63,7 +63,7 @@ const settings = createSettings({
 });
 let A = assistFor(settings.difficulty());
 const view = createScene($('cv'));
-const guide = createGuide(view);
+const guide = createGuide(view,params.get('guide'));
 const pond = createPond({ count: FISH_N, now: performance.now() / 1000, inView: (x, y, z, r) => view.inView(x, y, z, r), assist: A });
 
 // 화면 크기에 맞춰 HUD 를 키우고 줄입니다(1600×900 기준).
@@ -1182,6 +1182,7 @@ function renderData(a, now, dt) {
   const lu = d.lure;
   lu.bait = null;
   lu.mouth = null;
+  lu.fishId = a.fish?.id;
   lu.under = 0;
   lu.skate = 0;
   lu.tilt = 0;
