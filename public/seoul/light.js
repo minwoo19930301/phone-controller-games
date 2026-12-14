@@ -1,11 +1,12 @@
 import * as T from 'three'
 import {imageMap} from './city.js'
 import {sunDirection,seoulNow} from './sun.mjs'
+import {mobile,lean} from './quality.mjs'
 export function lighting(scene,renderer,city,heights){
  const sun=new T.DirectionalLight(0xffebd6,2.8)
  const skyLight=new T.HemisphereLight(0xdde9ff,0xb79377,1.2)
  const low=innerWidth<780
- sun.castShadow=!low
+ sun.castShadow=!mobile&&!low
  const sh=sun.shadow
  const resolution=matchMedia('(pointer:coarse)').matches?1024:2048
  sh.mapSize.set(resolution,resolution)
@@ -14,7 +15,7 @@ export function lighting(scene,renderer,city,heights){
  sh.bias=-.00009;sh.normalBias=.037;sh.radius=3
  scene.add(skyLight,sun,sun.target)
  const fog=scene.fog=new T.FogExp2(0xcad8e3,.0018)
- const env=imageMap('/golf/nature/kloppenheim_06_puresky.webp')
+ const env=imageMap(mobile?'/seoul/mobile/sky.webp':'/golf/nature/kloppenheim_06_puresky.webp')
  const sky=new T.Mesh(new T.SphereGeometry(2000,48,22),new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,
   uniforms:{pano:{value:env},light:{value:new T.Vector3()},horizon:{value:new T.Color()},day:{value:1}},
@@ -40,11 +41,13 @@ export function lighting(scene,renderer,city,heights){
  }))
  sky.renderOrder=-50;sky.frustumCulled=false;scene.add(sky)
  // SRTM is a surface model. Suppress distant low buildings to reveal the true ridgeline.
- const terrain=new T.PlaneGeometry(12800,12800,200,200).rotateX(-Math.PI/2)
+ const stride=lean?4:mobile?2:1,steps=200/stride
+ const terrain=new T.PlaneGeometry(12800,12800,steps,steps).rotateX(-Math.PI/2)
  const pos=terrain.getAttribute('position'),cl=new Float32Array(pos.count*3)
  for(let i=0;i<pos.count;i++){
   const x=pos.getX(i),z=pos.getZ(i),d=Math.hypot(x,z)
-  const ht=Math.max(0,heights[i]-43)
+  const src=(Math.floor(i/(steps+1))*201+i%(steps+1))*stride
+  const ht=Math.max(0,heights[src]-43)
   const blend=T.MathUtils.smoothstep(d,560,1200)
   pos.setY(i,(ht-4)*blend-10*(1-blend))
   const rock=T.MathUtils.smoothstep(ht,220,465)
@@ -52,8 +55,8 @@ export function lighting(scene,renderer,city,heights){
   tint.toArray(cl,3*i)
  }
  terrain.setAttribute('color',new T.BufferAttribute(cl,3));terrain.computeVertexNormals()
- const mountain=imageMap('/golf/nature/leafy_grass.webp',60)
- const terrainMat=new T.MeshStandardMaterial({map:mountain,vertexColors:true,roughness:1,color:new T.Color(6,5,6)})
+ const mountain=mobile?null:imageMap('/golf/nature/leafy_grass.webp',60)
+ const terrainMat=new T.MeshStandardMaterial({map:mountain,vertexColors:true,roughness:1,color:mobile?new T.Color(.55,.72,.48):new T.Color(6,5,6)})
  terrainMat.onBeforeCompile=shader=>{
   shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
     float range=1.-exp(-.000000065*vFogDepth*vFogDepth);

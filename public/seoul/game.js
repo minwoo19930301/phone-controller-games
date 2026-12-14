@@ -1,3 +1,4 @@
+import {budget,rememberLoss,toggleSaving,mobile} from './quality.mjs'
 import {MAX_HP} from './arena.mjs'
 import {viewport,syncViewport} from './viewport.js'
 import {hoodNames} from './hoods.js'
@@ -25,11 +26,11 @@ let seat=0,code=(query.get('room')||'').toUpperCase().trim()
 let roster={seats:[],loaded:[],ready:[],bots:false,phase:'lobby',round:0}
 let world,drawMap,ready=false,joined=false,loadPromise,latest=null,arena=null,inputs
 let focus=1,mode='lobby',camera=0,cells=[],key='',pending=false,solo=false,choiceAt=0
-let warningTimer,clock=0,misses=0,afterMatch=0
+let graphicsLost=false,warningTimer,clock=0,misses=0,afterMatch=0
 const me=()=>latest?.players.find(p=>p.slot===(phone?seat:1)&&!p.bot)
 const actor=()=>latest?.players.find(p=>p.slot===focus)
 const interactive=()=>phone?!latest?.keyboard:!!latest?.keyboard&&(mode==='solo'||mode==='broadcast')
-const canPlay=()=>!!(ready&&joined&&latest?.phase==='playing'&&!latest.wait&&interactive()&&me()?.alive&&$('manual').hidden&&!$('confirm').open)
+const canPlay=()=>!!(ready&&joined&&!graphicsLost&&(!mobile||!document.hidden)&&latest?.phase==='playing'&&!latest.wait&&interactive()&&me()?.alive&&$('manual').hidden&&!$('confirm').open)
 function fitScreen(){
  if(syncViewport(hasTouch&&(phone?!!seat:solo))){
   inputs?.reset()
@@ -91,7 +92,7 @@ socket.on('room',async r=>{
 })
 socket.on('assigned',p=>{
  if(p.game!=='seoul'){socket.disconnect();connection('다른 게임의 방이에요','광화문 중계 화면의 방 코드를 입력하세요.',true);return}
- misses=0;personalAvatar=null;seat=p.slot;joined=true;$('connect').hidden=true
+ misses=0;personalAvatar=null;seat=p.slot;joined=true;$('connect').hidden=!graphicsLost
  fitScreen()
  loading.resume()
  if(ready)dispatch({type:'loaded'})
@@ -279,6 +280,10 @@ function setLayout(){
  }
 }
 function loop(now){
+ if(graphicsLost||mobile&&document.hidden||!budget.draw(now,latest?.phase==='playing')){
+  requestAnimationFrame(loop)
+  return
+ }
  const dt=clampStep((now-clock)/1000);clock=now
  if(latest){
   const watching=(phone||solo)&&(!interactive()||!me()?.alive)&&!['free','drone','grid'].includes(mode)
@@ -310,7 +315,7 @@ function boot(){
  return loadPromise??=(async()=>{
   loading.progress(10,'경기장 불러오는 중',phone?code+'  ·  '+seat+'P 연결 완료':'')
   await paint()
-  world=await createView(loading.progress)
+  world=await createView(loading.progress,()=>personalAvatar??Math.max(0,seat-1))
   loading.progress(98,'화면 준비 중',latest?'경기 상황을 확인하고 있어요.':'내 캐릭터를 확인하고 있어요.')
   await paint()
   drawMap=radar(world.plan)
@@ -324,7 +329,7 @@ function boot(){
    }
    pending=true
   }
-  if(joined)dispatch({type:'loaded'})
+  if(joined&&!graphicsLost)dispatch({type:'loaded'})
   requestAnimationFrame(loop)
  })().catch(e=>{
   console.error(e)
@@ -361,7 +366,39 @@ $('full').onclick=async()=>{
   else notice('브라우저 메뉴에서 홈 화면에 추가하면 전체 화면으로 열 수 있어요.')
  }catch{notice('브라우저에서 전체 화면을 허용해 주세요.')}
 }
-$('city').addEventListener('webglcontextlost',()=>loadError('그래픽 연결이 끊겼어요. 다시 불러와 주세요.'))
+if(phone){
+ const button=$('saving')
+ function label(){
+  button.setAttribute('aria-pressed',String(budget.manual))
+  say(button,budget.manual?'화질 절약':'화질 자동')
+ }
+ label()
+ button.onclick=()=>{
+  toggleSaving();label()
+  notice(budget.manual?'절약 모드  ·  화면 해상도와 초당 프레임을 낮춰요.':'자동 모드  ·  기기 성능에 맞춰 화면을 조절해요.')
+ }
+}
+document.addEventListener('visibilitychange',()=>{budget.reset();clock=0})
+// Three restores its own WebGL objects on this same canvas. Keep the socket
+// joined while it does so, including the seat and most recent server frame.
+$('city').addEventListener('webglcontextlost',e=>{
+ if(!mobile)return loadError('그래픽 연결이 끊겼어요. 다시 불러와 주세요.')
+ e.preventDefault()
+ graphicsLost=true;inputs.reset();budget.lower();rememberLoss()
+ connection('화면을 복구하고 있어요','경기는 계속 진행 중이에요. 복구가 늦어지면 다시 불러와 주세요.')
+})
+$('city').addEventListener('webglcontextrestored',()=>{
+ if(!graphicsLost)return
+ requestAnimationFrame(()=>{
+  if($('city').getContext('webgl2')?.isContextLost())return
+  graphicsLost=false;clock=0;pending=!!latest
+  if(!joined)return
+  $('connect').hidden=true
+  if(!ready){loading.resume();return}
+  if(!roster.loaded.includes(seat))dispatch({type:'loaded'})
+  notice('화면 복구 완료  ·  가벼운 화질로 계속합니다.')
+ })
+})
 addEventListener('resize',fitScreen)
 if(phone&&!/^[A-Z0-9]{4}$/.test(code))connection('광화문 배틀로얄','큰 화면의 방 코드를 입력하세요.',true)
 else{

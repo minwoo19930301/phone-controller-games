@@ -12,6 +12,7 @@ function browser(file){
   .replaceAll("from './arena.mjs'","from '"+new URL('../public/seoul/arena.mjs',import.meta.url).href+"'")
   .replaceAll("from './relics.js'",()=>"from '"+browser('seoul/relics.js')+"'")
   .replaceAll("from './drive.mjs'","from '"+new URL('./drive.mjs',url).href+"'")
+  .replaceAll("from './quality.mjs'","from '"+new URL('./quality.mjs',url).href+"'")
  return 'data:text/javascript;base64,'+Buffer.from(src).toString('base64')
 }
 const {makeHuman}=await import(browser('common/human.js'))

@@ -2,10 +2,11 @@
 // facades. Mipmaps keep the fissures stable in distant broadcast views.
 import * as T from 'three'
 
+import {mobile,lean} from './quality.mjs'
 let shared
 export function weatherMask(){
  if(shared)return shared
- const size=1024
+ const size=lean?256:mobile?384:1024
  let seed=2181
  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
  const sheet=document.createElement('canvas')
@@ -39,7 +40,7 @@ export function weatherMask(){
    fault(a,b,angle+(rand()<.5?-1:1)*(.47+rand()*.96),length*(.16+rand()*.36),width*.51,depth-1)
   }
  }
- for(let i=0;i<13;i++)fault(rand()*size,rand()*size,rand()*Math.PI*2,94+rand()*310,1+rand()*2.1,2)
+ for(let i=0;i<13;i++)fault(rand()*size,rand()*size,rand()*Math.PI*2,(94+rand()*310)*size/1024,(1+rand()*2.1)*size/1024,2)
  for(const [colour,scale,off] of [['#470000',5.8,0],['#008000',1.8,1.15],['#ff0000',1,0]]){
   g.strokeStyle=colour
   for(const [path,width] of paths){
@@ -68,7 +69,8 @@ export function weatherMask(){
  const map=new T.DataTexture(new Uint8Array(pixels.buffer),size,size)
  map.wrapS=map.wrapT=T.RepeatWrapping
  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter
- map.generateMipmaps=true;map.anisotropy=4;map.needsUpdate=true
+ map.generateMipmaps=true;map.anisotropy=mobile?1:4;map.needsUpdate=true
+ if(mobile)sheet.width=sheet.height=1
  shared={value:map}
  return shared
 }

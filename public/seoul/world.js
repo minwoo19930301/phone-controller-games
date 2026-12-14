@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {mobile,budget,resolution} from './quality.mjs'
+import {viewport} from './viewport.js'
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {statusTag} from './status-tag.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {addPlaza} from './plaza.js'
@@ -10,16 +13,17 @@ import {lighting} from './light.js'
 import {festival} from './festival.js'
 const color=id=>[0x126bbd,0xdf4025,0xf8b723,0x1ba491,0xc9cdd1,0x61457d,0x172834][id-1]
 export async function init(canvas,progress){
- const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
- renderer.toneMapping=T.ACESFilmicToneMapping;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
- renderer.setPixelRatio(Math.min(1.65,devicePixelRatio,Math.sqrt((matchMedia('(pointer:coarse)').matches?920000:2180000)/innerWidth/innerHeight)))
- renderer.setSize(innerWidth,innerHeight,false)
+ const renderer=new T.WebGLRenderer({canvas,antialias:!mobile,powerPreference:mobile?'low-power':'high-performance'})
+ renderer.toneMapping=T.ACESFilmicToneMapping;renderer.shadowMap.enabled=!mobile;renderer.shadowMap.type=T.PCFSoftShadowMap
+ // Allocate directly at the final landscape dimensions, even before
+ // the room map arrives. Never allocate a full native-resolution phone frame.
+ renderer.setDrawingBufferSize(viewport.width,viewport.height,resolution(viewport.width,viewport.height,devicePixelRatio,budget.level))
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(57,innerWidth/innerHeight,.12,7200)
- const loader=new GLTFLoader()
+ const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
  let completed=0
  async function fetchData(f,fmt){const r=await fetch('/seoul/'+f); if(!r.ok)throw Error(f);return r[fmt]()}
  const [plan,region,gate,sejong,yi,coupe]=await Promise.all([
-  fetchData('./plan.json','json'),fetchData('./relief.bin','arrayBuffer'),...['gate','sejong','yi','coupe'].map(n=>loader.loadAsync('/seoul/'+n+'.glb').then(g=>g.scene))
+  fetchData('./plan.json','json'),fetchData('./relief.bin','arrayBuffer'),...['gate','sejong','yi','coupe'].map(n=>loader.loadAsync('/seoul/'+(mobile?'mobile/':'')+n+'.glb').then(g=>g.scene))
  ].map(task=>task.then(value=>{progress?.(++completed/10);return value})))
  await paint()
  const city=buildCity(scene,plan),levels=buildLevels(scene,city)
@@ -39,6 +43,7 @@ export async function init(canvas,progress){
    o.castShadow=o.receiveShadow=true
    const m=o.material
    if(!m.emissive||monuments.includes(m))return
+   if(mobile)m.metalness=Math.min(.37,m.metalness)
    // Keep texture and vertex-painted details under the warm architectural wash.
    m.onBeforeCompile=shader=>{
     shader.uniforms.wash=city.night
@@ -69,19 +74,27 @@ export async function init(canvas,progress){
   }
   return taxiRoof.clone()
  }
+ const contacts=new Map()
  function contact(rx,rz){
-  const c=document.createElement('canvas');c.width=c.height=128
-  const g=c.getContext('2d'),gr=g.createRadialGradient(64,64,0,64,64,64)
-  gr.addColorStop(0,'#000e'); gr.addColorStop(.62,'#000b');gr.addColorStop(1,'#0000')
-  g.fillStyle=gr;g.fillRect(0,0,128,128)
-  const obj=new T.Mesh(new T.PlaneGeometry(rx,rz),new T.MeshBasicMaterial({map:new T.CanvasTexture(c),transparent:true,depthWrite:false}))
+  const opacity=rx===1.4?.52:1
+  if(!contacts.has(opacity)){
+   const c=document.createElement('canvas');c.width=c.height=mobile?64:128
+   const g=c.getContext('2d')
+   if(mobile)g.scale(.5,.5)
+   const gr=g.createRadialGradient(64,64,0,64,64,64)
+   gr.addColorStop(0,'#000e');gr.addColorStop(.62,'#000b');gr.addColorStop(1,'#0000')
+   g.fillStyle=gr;g.fillRect(0,0,128,128)
+   contacts.set(opacity,new T.MeshBasicMaterial({map:new T.CanvasTexture(c),transparent:true,depthWrite:false,opacity}))
+  }
+  const obj=new T.Mesh(new T.PlaneGeometry(rx,rz),contacts.get(opacity))
   obj.rotation.x=-Math.PI/2;obj.position.y=.055
   return obj
  }
  // Capture street-level reflections with geometry in the correct direction.
- const cube=new T.WebGLCubeRenderTarget(128,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
- const capture=new T.CubeCamera(1,3900,cube)
+ const cube=!mobile&&new T.WebGLCubeRenderTarget(128,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
+ const capture=!mobile&&new T.CubeCamera(1,3900,cube)
  function reflect(x,z){
+  if(!capture)return
   const scissor=renderer.getScissorTest(),view=renderer.getViewport(new T.Vector4())
   renderer.setScissorTest(false);renderer.shadowMap.enabled=false
   capture.position.set(x,2.5,z);capture.update(renderer,scene)
@@ -100,6 +113,7 @@ export async function init(canvas,progress){
   car.traverse(o=>{
    if(o.isMesh){
     o.castShadow=true;o.receiveShadow=true
+    if(mobile)o.material.metalness=Math.min(.32,o.material.metalness)
     if(o.material.name==='Paint'){
      o.material=o.material.clone()
      if(id>1)o.material.color.set(color(id))
@@ -113,6 +127,10 @@ export async function init(canvas,progress){
   car.add(shade,tag);scene.add(car)
   let roll=0,sign
   const paint=finish.filter(([,m])=>m.name==='Paint').map(([,m])=>[m,m.color.clone()])
+  if(mobile)car.addEventListener('removed',()=>{
+   for(const [material] of paint)material.dispose()
+   shade.geometry.dispose();burned.dispose()
+  })
   function update(p,dt) {
    if(p.taxi&&!sign){
     sign=roofSign();car.add(sign)

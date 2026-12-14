@@ -5,6 +5,7 @@ import {trafficModels} from './traffic.js'
 import {groundY,TUNNEL,buildingAt} from './levels.mjs'
 import {busAt} from './bus-route.mjs'
 
+import {mobile,lean} from './quality.mjs'
 const {sin,cos,PI}=Math
 const TAU=2*PI,clamp=T.MathUtils.clamp
 const clock=(s,id)=>s?.event?.id===id
@@ -34,7 +35,7 @@ function effects(scene){
  const line=instances('안내등',new T.BoxGeometry(),512)
  const disk=instances('착지 지점',new T.CylinderGeometry(1,1,1,16),170,false)
  const mist=instances('얼음·에너지',new T.CylinderGeometry(1,1,1,18),230,true,.42)
- const ring=instances('파동',new T.TorusGeometry(1,.041,4,26),168)
+ const ring=instances('파동',new T.TorusGeometry(1,.041,mobile?3:4,mobile?16:26),168)
  const star=instances('빛 입자',new T.OctahedronGeometry(),290)
  const bulb=instances('경광등',new T.SphereGeometry(1,8,5),140)
  const halo=(c,x,y,z,r)=>ring(c,x,y,z,r,r,r,PI/2)
@@ -133,7 +134,7 @@ function rainCurtain(){
  let seed=77391
  const rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296)
  const trails=[]
- for(let i=0;i<1100;i++){
+ for(let i=0;i<(lean?340:mobile?640:1100);i++){
   const x=rand()*36-18,y=rand()*24,z=rand()*36-18
   trails.push(x,y,z,x+.048,y-.52,z-.026)
  }
@@ -211,7 +212,15 @@ export function festival(scene,renderer,sky,city){
   const beacon=new T.Mesh(new T.CylinderGeometry(.166,.187,.22,10),flare)
   beacon.position.set(side*.93,3.26,-4.25);bus.add(beacon)
  }
- trafficModels().then(models=>bus.add(models.bus))
+ // A round may never draw a bus. Use its five-second warning to build
+ // the model away from the first room render on a phone.
+ let loaded=false
+ function loadBus(){
+  if(loaded)return
+  loaded=true
+  trafficModels().then(models=>bus.add(models.bus))
+ }
+ if(!mobile)loadBus()
  for(const m of [moon,rain,water,bus]){m.visible=false;scene.add(m)}
  const hemi=scene.children.find(o=>o.isHemisphereLight)
  const dome=scene.children.find(o=>o.material?.uniforms?.horizon)?.material.uniforms
@@ -245,6 +254,7 @@ export function festival(scene,renderer,sky,city){
   rain.material.uniforms.time.value=water.material.uniforms.time.value=t
   if(water.visible)water.material.uniforms.rise.value=.17+1.17*T.MathUtils.smoothstep(s.time-e.at,0,6)
   bus.visible=e?.id==='bus'
+  if(mobile&&(bus.visible||s?.upcoming?.id==='bus'))loadBus()
   if(bus.visible){
    if(s.time!==previous){seen=t;previous=s.time}
    const age=clamp(s.time-e.at+Math.min(.1,t-seen),0,20)

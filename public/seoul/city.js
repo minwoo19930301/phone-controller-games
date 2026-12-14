@@ -4,16 +4,18 @@ import {surfaceMaps,cladding,shopAtlas,publicArt} from './facades/finish.js'
 import {weatherMask,weatherFloor} from './weathering.js'
 import {buildingAt,TUNNEL} from './levels.mjs'
 import {addGrove} from '../golf/nature.js'
+import {mobile} from './quality.mjs'
+import {drawing,signBatch,phoneWalls,phoneGrove} from './scene-budget.js'
 const PI=Math.PI, C=v=>new T.Color(v)
 export const imageMap=(path,tile=1,linear=false)=>{
  const map=new T.TextureLoader().load(path)
- map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;map.repeat.set(tile,tile)
+ map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=mobile?2:8;map.repeat.set(tile,tile)
  if(!linear)map.colorSpace=T.SRGBColorSpace
  return map
 }
 function canvas(w,h,draw){
- const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h)
- const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8
+ const g=drawing(w,h),c=g.canvas;draw(g,w,h)
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=mobile?1:8
  return t
 }
 function seeded(n){return ()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296)}
@@ -48,9 +50,13 @@ export function buildCity(scene,plan) {
  const rand=seeded(416),pick=a=>a[Math.floor(rand()*a.length)]
  const base=new T.Group();scene.add(base)
  const boxes=new Map(),unit=new T.Object3D()
+ const panels=mobile?signBatch(base):null
  const stone=new T.MeshStandardMaterial({roughness:.84}),steel=new T.MeshStandardMaterial({metalness:.48,roughness:.36})
  const glow=new T.MeshBasicMaterial(),flat=new T.MeshStandardMaterial({roughness:.91})
+ const trim=new T.MeshStandardMaterial({metalness:.58,roughness:.34})
+ const roofExtras=new T.MeshStandardMaterial({roughness:.76})
  function box(x,y,z,w,h,d,color,yaw=0,mat=stone,roll=0){
+  if(mobile&&(mat===trim||mat===roofExtras))mat=steel
   if(!boxes.has(mat))boxes.set(mat,[])
   boxes.get(mat).push([x,y,z,w,h,d,color,yaw,roll])
  }
@@ -66,8 +72,8 @@ export function buildCity(scene,plan) {
   m.position.set(x,y,z);m.rotation.y=yaw;base.add(m);return m
  }
  // Street paving with a contiguous curb edge around the union of the carriageways.
- const concrete=imageMap('/burger/finish/concrete_tiles_02-Diffuse.webp',.23)
- const grout=imageMap('/burger/finish/concrete_tiles_02-nor_gl.webp',.23,true)
+ const concrete=imageMap(mobile?'/seoul/mobile/pavement.webp':'/burger/finish/concrete_tiles_02-Diffuse.webp',.23)
+ const grout=mobile?null:imageMap('/burger/finish/concrete_tiles_02-nor_gl.webp',.23,true)
  const ground=new Batch(),roads=new Batch(),curb=new Batch()
  ground.patch([[-680,-360],[680,-360],[680,1150],[-680,1150]],[],0,C(0xfafafa))
  const paving=ground.finish(base,new T.MeshStandardMaterial({map:concrete,normalMap:grout,normalScale:new T.Vector2(.48,.48),roughness:.83}))
@@ -81,9 +87,9 @@ export function buildCity(scene,plan) {
    if(d>1.5)box((x+u)*.5,.076,(z+v)*.5,d,.138,.24,0xbbbab0,Math.atan2(z-v,u-x),flat)
   }
  }
- const asp=imageMap('/burger/finish/clean_asphalt-Diffuse.webp',.17)
- const norm=imageMap('/burger/finish/clean_asphalt-nor_gl.webp',.17,true)
- const rough=imageMap('/burger/finish/clean_asphalt-Rough.webp',.17,true)
+ const asp=imageMap(mobile?'/seoul/mobile/asphalt.webp':'/burger/finish/clean_asphalt-Diffuse.webp',.17)
+ const norm=mobile?null:imageMap('/burger/finish/clean_asphalt-nor_gl.webp',.17,true)
+ const rough=mobile?null:imageMap('/burger/finish/clean_asphalt-Rough.webp',.17,true)
  const pavement=new T.MeshStandardMaterial({map:asp,normalMap:norm,roughnessMap:rough,normalScale:new T.Vector2(.27,.27),roughness:.95,color:0xe2e2e2})
  // Pool the light from the two rows of street lamps at pavement level.
  const night={value:0},wearMap=weatherMask(),cutDeck={value:0}
@@ -156,11 +162,9 @@ export function buildCity(scene,plan) {
   paintArrow(axis(z-44)-1.5-3.3*lane,z-44,PI+.027)
  }
  // City blocks use the source footprint, with height or floor count where present.
- const textures=surfaceMaps(imageMap)
- const rooms=shopAtlas(canvas)
- const roofs=new Batch(),wallSets=Array.from({length:8},()=>new Batch()),glass=[]
- const trim=new T.MeshStandardMaterial({metalness:.58,roughness:.34})
- const roofExtras=new T.MeshStandardMaterial({roughness:.76})
+ const textures=mobile?null:surfaceMaps(imageMap)
+ const rooms=mobile?null:shopAtlas(canvas)
+ const roofs=new Batch(),wallSets=Array.from({length:mobile?1:8},()=>new Batch()),glass=[]
  const illuminated=new T.MeshStandardMaterial({roughness:.4,emissive:0xffdca1})
  glass.push(illuminated)
  const detailRand=seeded(1139)
@@ -174,10 +178,11 @@ export function buildCity(scene,plan) {
   const xs=loop.map(p=>p[0]),zs=loop.map(p=>p[1])
   const x=(Math.min(...xs)+Math.max(...xs))/2,z=(Math.min(...zs)+Math.max(...zs))/2
   const ex=Math.max(...xs)-Math.min(...xs),ez=Math.max(...zs)-Math.min(...zs)
-  const near=Math.abs(x)<172||Math.abs(z-637)<80
+  const near=mobile?Math.abs(x)<120&&z>5&&z<690:Math.abs(x)<172||Math.abs(z-637)<80
   const hero=name.includes('KT')?2:name.includes('교보')?6:name.includes('대한민국역사')?7:name.includes('세종문화')?5:null
   const k=hero??Math.floor(rand()*6)
   const tone=C(hero===null?pick([0xfffdfa,0xf0ebe6,0xcfdae0,0xbecad5,0xc4bfb8,0xf2f4fc]):0xffffff)
+  if(mobile)tone.multiply(C([0x889799,0xb8afa4,0x606e76,0xab9b87,0xb2aba9,0xc6b79f,0x8a544a,0xe7dfd2][k]))
   const count=Math.max(1,Math.round(h/(k===7?4:3.78)))
   const level=h/count
   for(let j=0;j<loop.length;j++){
@@ -185,7 +190,7 @@ export function buildCity(scene,plan) {
    if(len<.01)continue
    const bays=Math.max(1,Math.round(len/[2.4,2.65,2.92,2.1,2.64,3.42,2.06,3.03][k]))
    const material=k===6&&Math.abs(v-b)<8?2:k
-   wallSets[material].wall(a,b,u,v,-.05,h+.05,tone,bays,count)
+   wallSets[mobile?0:material].wall(a,b,u,v,-.05,h+.05,tone,bays,count)
    if(!near||h<=11||len<5)continue
    const tx=(u-a)/len,tz=(v-b)/len,nx=tz,nz=-tx,angle=Math.atan2(-tz,tx)
    const part=(s,y,q,w,height,depth,col,mat=trim)=>
@@ -194,7 +199,7 @@ export function buildCity(scene,plan) {
    part(len*.5,level,.23,len+.19,.41,1.05,0x626b72,steel)
    const street=Math.abs(x)<135&&z>20&&z<710&&len>9&&
       ((x>0?nx<-.3:nx>.3)||Math.abs(nz)>.85)
-   if(!street)continue
+   if(!street||mobile&&hero===null)continue
    const step=len/bays
    const pier=[0x738589,0xada592,0x51656e,0xa69983,0x7b7878,0x9c9279,0x643a32,0xd9d9d3][k]
    const span=k===2||k===7?1:2
@@ -229,7 +234,7 @@ export function buildCity(scene,plan) {
   roofs.patch(loop,[],h,C(pick([0x7b8480,0x999c97,0x9e9a91,0x63797a])),.1)
   if(h>13&&ex>11&&ez>9){
    box(x,h+1.4,z,ex*.34,2.8,ez*.32,0x868b87)
-   if(near){
+   if(near&&!mobile){
     box(x+1,h+4.9,z,.12,5,.12,0x697070,0,steel)
     box(x+1,h+7.4,z,.21,.24,.21,0xe54e39,0,glow)
     box(x,h+2.85,z,ex*.34+.5,.2,ez*.32+.5,0x566568,0,roofExtras)
@@ -246,9 +251,9 @@ export function buildCity(scene,plan) {
    }
   }
  }
- roofs.finish(base,new T.MeshStandardMaterial({...textures[1],normalScale:new T.Vector2(.3,.3),color:new T.Color(2,2,2)}))
+ roofs.finish(base,mobile?new T.MeshLambertMaterial():new T.MeshStandardMaterial({...textures[1],normalScale:new T.Vector2(.3,.3),color:new T.Color(2,2,2)}))
  wallSets.forEach((walls,k)=>{
-  const m=cladding(k,textures,night,rooms,wearMap)
+  const m=mobile?phoneWalls(night,wearMap):cladding(k,textures,night,rooms,wearMap)
   glass.push(m);walls.finish(base,m,true)
  })
  // Sejong Center's deeply recessed front colonnade, overhang and granite stairs.
@@ -297,10 +302,11 @@ export function buildCity(scene,plan) {
  box(-38.66,23.15,374,.51,.28,78,0xb2a685)
 
  // Garden ribbon west of Sejong-daero with a stone walking spine down the centre.
- const greens=new Batch(),plants={oak:[],canopy:[],redpine:[],pine:[],gorse:[]}
+ const trees=[],greens=new Batch(),plants={oak:[],canopy:[],redpine:[],pine:[],gorse:[]}
  function tree(x,z,h,k='oak'){
   const scale={oak:8.8,canopy:8.1,redpine:10.3,pine:12.6,gorse:2.06}
   if(buildingAt(x,z,2.4))return
+  if(mobile){trees.push({x,z,h,kind:k,r:rand()*PI,tint:rand()});return}
   plants[k].push({x,y:.04,z,s:h/scale[k],r:rand()*PI,tint:rand()})
  }
  function bed(x,z,w,d){
@@ -329,8 +335,8 @@ export function buildCity(scene,plan) {
  }
  for(const [x,z] of plan.trees)if(Math.abs(x)>75)tree(x,z,4+rand()*5,'oak')
  for(const z of [612,660])for(let x=-430;x<460;x+=15)if(Math.abs(x)>82)tree(x,z+rand()*2,5+rand()*3,'canopy')
- greens.finish(base,new T.MeshStandardMaterial({map:imageMap('/golf/nature/leafy_grass.webp',.22),roughness:1}))
- const foliage=[]
+ greens.finish(base,mobile?new T.MeshLambertMaterial({color:0x758461}):new T.MeshStandardMaterial({map:imageMap('/golf/nature/leafy_grass.webp',.22),roughness:1}))
+ const foliage=mobile?[phoneGrove(base,trees)]:[]
  for(const [kind,list] of Object.entries(plants)){
   const o=addGrove(base,kind,list)
   if(o){o.castShadow=kind!=='gorse';foliage.push(o.material)}
@@ -370,8 +376,23 @@ export function buildCity(scene,plan) {
   box(x,.43,z,.2,.86,.2,0x494947,0,steel)
   box(x,.74,z,.22,.09,.22,0xffca45)
  }
+ if(mobile){
+  // Include all flat exhibition art and traffic signs, after the damaged
+  // signs have received their final rotation.
+  for(const o of base.children.slice()){
+   if(o.geometry?.type!=='PlaneGeometry'||!o.material.map?.isCanvasTexture)continue
+   const {width,height}=o.geometry.parameters
+   o.scale.set(width,height,1);o.updateMatrix()
+   panels.add(o.material.map,o.matrix);base.remove(o)
+   o.geometry.dispose();o.material.dispose()
+  }
+  panels.finish()
+ }
  for(const [m,list] of boxes){
-  const mesh=new T.InstancedMesh(new T.BoxGeometry(),m,list.length)
+  // Paving edges already have upright faces in the curb batch. Only the
+  // top face of each road marking or curb cap can be seen from the street.
+  const geometry=mobile&&m===flat?new T.PlaneGeometry().rotateX(-PI/2).translate(0,.5,0):new T.BoxGeometry()
+  const mesh=new T.InstancedMesh(geometry,m,list.length)
   list.forEach(([x,y,z,w,h,d,color,yaw,roll],i)=>{
    unit.position.set(x,y,z);unit.scale.set(w,h,d);unit.rotation.set(0,yaw,roll);unit.updateMatrix()
    mesh.setMatrixAt(i,unit.matrix);mesh.setColorAt(i,C(color))

@@ -5,6 +5,7 @@ import {gear} from './shell.js'
 import {isItem} from './powers.mjs'
 import {powerModel,posePower,cargoBalloon} from './power-pickups.js'
 import {GEAR} from './arena.mjs'
+import {lean,mobile,phone} from './quality.mjs'
 
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
 const unit=new T.Object3D()
@@ -12,8 +13,9 @@ const matrix=(x,y,z,w,h,d,a=0)=>{
  unit.position.set(x,y,z);unit.scale.set(w,h,d);unit.rotation.set(0,a,0);unit.updateMatrix();return unit.matrix
 }
 export function glyph(type,color){
- const c=document.createElement('canvas');c.width=c.height=160
+ const c=document.createElement('canvas');c.width=c.height=lean?80:mobile?112:160
  const g=c.getContext('2d')
+ if(mobile)g.scale(c.width/160,c.height/160)
  g.translate(80,80)
  const special=isItem(type)
  g.fillStyle=special?'#13162a':'#061718';g.beginPath()
@@ -140,7 +142,7 @@ function particles(scene) {
  const shine=batch(new T.PlaneGeometry(),880,'glow',true,true)
  const ray=batch(new T.CylinderGeometry(1,1,1,5,1,true),860,'streak')
  const crystal=batch(new T.OctahedronGeometry(),1152,'ice')
- const ring=batch(new T.TorusGeometry(1,.034,3,32),260,'halo')
+ const ring=batch(new T.TorusGeometry(1,.034,3,lean?20:32),260,'halo')
  const field=batch(new T.CylinderGeometry(.39,.21,1,18,1,true),72,'field')
  const shell=batch(new T.SphereGeometry(1,16,12),32,'bubble')
  const cross=batch(new T.ShapeGeometry(aidShape()),140,'flat',true)
@@ -463,7 +465,7 @@ function animate(scene){
   events.clear();protection.clear()
   fx.begin();fx.finish()
  }
- function step(packet,elapsed,origins,drops){
+ function step(packet,elapsed,origins,drops,focus){
   if(round!==packet.round){reset();round=packet.round}
   const age=elapsed??packet.time
   for(const p of packet.players){
@@ -508,6 +510,9 @@ function animate(scene){
    }
   }
   for(const {x,y,z,type,id,born} of drops.values()){
+   // Decorative shimmer is smaller than the marker at this range. Keep
+   // airborne drops, ground cases, rewards and all player effects intact.
+   if(focus&&born==null&&(x-focus.x)**2+(z-focus.z)**2>focus.limit)continue
    const col=colors[type],q=frac(age*.84+id*.43)
    if(born!=null){
     const life=packet.time-born
@@ -572,12 +577,26 @@ function miniature(type){
 export function props(scene){
  const load=cases(scene),drops=new Map()
  const icons={}
- for(const type of Object.keys(gear)){
-  icons[type]=new T.SpriteMaterial({map:glyph(type,gear[type][1]),transparent:true,depthWrite:false,toneMapped:false})
+ function icon(type){
+  return icons[type]??=new T.SpriteMaterial({map:glyph(type,gear[type][1]),transparent:true,depthWrite:false,toneMapped:false})
  }
+ function previewFor(type){
+  if(!models.has(type))models.set(type,miniature(type))
+  return models.get(type).clone()
+ }
+ if(!mobile)for(const type of Object.keys(gear))icon(type)
  const skyfall=aerial(scene)
  const visual=animate(scene),models=new Map()
- let balloon,lastTime=0
+ let balloon,lastTime=0,focus=null
+ function showMarker(item){
+  item.marker=new T.Sprite(icon(item.type))
+  item.marker.renderOrder=5
+  scene.add(item.marker)
+ }
+ function showPreview(item){
+  item.preview=previewFor(item.type)
+  scene.add(item.preview)
+ }
  function groundBoxes(){
   load(Array.from(drops.values()).filter(item=>!item.air))
  }
@@ -596,23 +615,25 @@ export function props(scene){
    item.life=item.born==null?Infinity:Math.max(0,packet.time-item.born)
   }
   if(landed)groundBoxes()
-  visual.step(packet,elapsed,origins,drops)
+  visual.step(packet,elapsed,origins,drops,focus)
  }
  function setMap(data){
   const left=new Map(data.loot.map(i=>[i.id,i.type]))
   for(const [id,item] of drops){
    if(left.get(id)===item.type)continue
    if(item.air)scene.remove(item.air)
-   scene.remove(item.marker,item.preview);drops.delete(id)
+   if(item.marker)scene.remove(item.marker)
+   if(item.preview)scene.remove(item.preview)
+   drops.delete(id)
   }
   for(const {id,x,y=0,z,type,born,dropAt} of data.loot){
    let item=drops.get(id)
    if(!item){
-    if(!models.has(type))models.set(type,miniature(type))
-    const marker=new T.Sprite(icons[type]),preview=models.get(type).clone()
-    marker.renderOrder=5
-    item={id,x,z,type,marker,preview,power:isItem(type)}
-    scene.add(marker,preview);drops.set(id,item)
+    item={id,x,z,type,power:isItem(type)}
+    drops.set(id,item)
+    // On phones a map update must not allocate every model and 2D canvas
+    // in the district. Both are created on entering their visible range.
+    if(!mobile){showMarker(item);showPreview(item)}
    }
    item.x=x;item.y=item.base=y;item.z=z;item.born=born;item.dropAt=dropAt
    if(dropAt>lastTime&&!item.air){
@@ -627,17 +648,30 @@ export function props(scene){
  }
  function follow(x,z,t,overview=false){
   // Re-evaluate for each split-screen camera. Distant drops use a single glyph.
+  if(phone&&!overview){
+   focus??={limit:(lean?98:135)**2}
+   focus.x=x;focus.z=z
+  }else focus=null
   for(const item of drops.values()){
-   const {marker,preview,id}=item,d=Math.hypot(x-item.x,z-item.z)
+   const {id}=item,d=Math.hypot(x-item.x,z-item.z)
    const reward=item.born!=null,power=item.power
-   preview.visible=d<(reward?36:power?29:22)&&!overview
-   marker.visible=overview&&(item.air||reward&&item.life<3)?d<155:d<(power?92:reward?84:72)&&!overview
-   if(!marker.visible)continue
+   const nearby=d<(reward?36:power?29:22)&&!overview
+   const visible=overview&&(item.air||reward&&item.life<3)?d<155:d<(power?92:reward?84:72)&&!overview
+   if(!visible){
+    if(item.marker)item.marker.visible=false
+    if(item.preview)item.preview.visible=false
+    continue
+   }
+   if(!item.marker)showMarker(item)
+   if(nearby&&!item.preview)showPreview(item)
+   const {marker,preview}=item
+   marker.visible=true
+   if(preview)preview.visible=nearby
    const lift=reward?Math.sin(Math.min(1,item.life/.78)*PI)*1.07+.28:0
    const bob=lift+sin(t*2.35+id)*.068
    marker.position.set(item.x,item.y+(power?1.91:1.72)+bob,item.z)
    marker.scale.setScalar(overview?4.6:power?Math.max(.64,.041*d):Math.max(reward?.6:.47,.029*d))
-   if(preview.visible){
+   if(nearby){
     preview.position.set(item.x,item.y+1.02+bob,item.z)
     const support=!GEAR[item.type]
     const yaw=support?Math.atan2(x-item.x,z-item.z)+.52*sin(t*1.32+id):t*1.32+id
@@ -647,7 +681,7 @@ export function props(scene){
   }
  }
  function hide(){
-  setMap({cover:[],loot:[]});skyfall.hide();visual.reset();lastTime=0
+  setMap({cover:[],loot:[]});skyfall.hide();visual.reset();lastTime=0;focus=null
  }
  return {setMap,update,follow,hide}
 }

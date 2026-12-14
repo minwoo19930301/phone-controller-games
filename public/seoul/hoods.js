@@ -7,6 +7,8 @@ import {makeHuman} from '/common/human.js'
 import {createRetarget} from './retarget.js'
 import {SPEED} from './arena.mjs'
 import {avatars} from './avatars/catalog.js'
+import {SKILLS} from './powers.mjs'
+import {mobile,lean} from './quality.mjs'
 
 export const hoodNames=avatars.map(a=>a.label)
 
@@ -92,7 +94,7 @@ async function loadAvatar(loader,{slug}){
 // Some WebViews reject ImageBitmap options. Retry the same embedded blob
 // via an image element before GLTFLoader silently drops that material's map.
 function phoneTextures(parser){
- const limit=256,bitmaps=parser.textureLoader
+ const limit=lean?192:256,bitmaps=parser.textureLoader
  const fallback=new T.ImageLoader(parser.options.manager)
  if(bitmaps.isImageBitmapLoader){
   bitmaps.setOptions({premultiplyAlpha:'none',resizeWidth:limit,resizeQuality:'high'})
@@ -123,12 +125,83 @@ function phoneTextures(parser){
  return {name:'SeoulPhoneTextures'}
 }
 
-// Seats are unique on the server. Keep a single instance per character per
-// scene, including across rematches and AI swaps. Bound parallel decodes.
-export async function loadHoods(onAvatar){
+// The owner and its echoes share GPU buffers. Drop only the owner's assets,
+// after its last echo has been retired; never dispose the global ink pass.
+function discard(avatar){
+ avatar.detach?.()
+ const owned=new Set()
+ avatar.model.traverse(m=>{
+  if(!m.isMesh||m.material===ink||m.userData.restHead!==undefined)return
+  owned.add(m.geometry);owned.add(m.material)
+  if(m.material.map)owned.add(m.material.map)
+  if(m.skeleton)owned.add(m.skeleton)
+ })
+ for(const resource of owned){
+  resource.dispose()
+  if(resource.isTexture)resource.image?.close?.()
+ }
+}
+
+// Store the latest demand, not every tap. Loading the carousel in sequence
+// would otherwise leave a phone finishing all 14 decodes after the user stops.
+function phoneCast(loader){
+ const cast=[],pending=new Set(),retry=new Map(),recent=new Set()
+ cast.proxies=new Map()
+ let wanted=[]
+ function remember(i){
+  recent.delete(i);recent.add(i)
+ }
+ function trim(){
+  const budget=Math.max(wanted.length,lean?3:5)
+  for(const i of recent){
+   if(recent.size<=budget)break
+   if(wanted.includes(i))continue
+   discard(cast[i]);delete cast[i];recent.delete(i)
+  }
+ }
+ async function read(i){
+  pending.add(i)
+  try{
+   const actor=await loadAvatar(loader,avatars[i])
+   if(wanted.includes(i)){
+    cast[i]=actor;remember(i)
+   }else discard(actor)
+  }catch{
+   // A failed remote skin must not drop the whole match. Keep the small
+   // animated stand-in and retry while this character is still in range.
+   retry.set(i,performance.now()+3500)
+  }finally{
+   pending.delete(i);trim()
+  }
+ }
+ // Start at most one new decode per displayed frame. Decoding each GLB
+ // already expands up to 17 separate images in parallel.
+ cast.request=indices=>{
+  wanted=[...new Set(indices)].filter(i=>avatars[i])
+  for(const i of wanted)if(cast[i])remember(i)
+  trim()
+  if(pending.size>=(lean?1:2))return
+  const next=wanted.find(i=>!cast[i]&&!pending.has(i)&&!(retry.get(i)>performance.now()))
+  if(next!=null)read(next)
+ }
+ cast.first=async i=>{
+  wanted=[avatars[i]?i:0]
+  await read(wanted[0])
+ }
+ return cast
+}
+
+// Seats are unique on the server. Desktop keeps every skin resident for
+// simultaneous broadcast views. Phones only wait for their private choice.
+export async function loadHoods(onAvatar,initialAvatar){
  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
- const mobile=matchMedia('(pointer:coarse)').matches
- if(mobile)loader.register(phoneTextures)
+ if(mobile){
+  loader.register(phoneTextures)
+  const cast=phoneCast(loader)
+  await cast.first(initialAvatar?.()??0)
+  onAvatar?.()
+  return cast
+ }
  const cast=[]
  let cursor=0
  async function load(){
@@ -138,21 +211,95 @@ export async function loadHoods(onAvatar){
    onAvatar?.()
   }
  }
- await Promise.all(Array.from({length:mobile?2:3},load))
+ await Promise.all(Array.from({length:3},load))
  return cast
 }
 
+// A close opponent must remain visible and animated even if the GLB is
+// still in flight. Build this little hood directly on the existing solver
+// bones, with no image downloads or duplicate skeleton. All actors share
+// its geometry and palette. It is detached when the actual skin arrives.
+let bead
+const pastels=new Map()
+function waitingHood(h,index){
+ bead??=new T.SphereGeometry(1,9,6)
+ const color=SKILLS[index]?.color||'#c4a3ff'
+ function add(parent,c,x,y,z,w,r,d){
+  if(!pastels.has(c))pastels.set(c,new T.MeshBasicMaterial({color:c}))
+  const mesh=new T.Mesh(bead,pastels.get(c))
+  mesh.castShadow=true
+  mesh.position.set(x,y,z);mesh.scale.set(w,r,d);parent.add(mesh)
+  return mesh
+ }
+ const b=h.bones,navy=0x302744
+ add(b.head,color,0,.06,-.018,.214,.203,.193)
+ add(b.head,0xffebdf,0,.037,.085,.156,.134,.113)
+ add(b.spine,color,0,.067,0,.18,.29,.132)
+ add(b.hips,navy,0,.018,0,.205,.157,.156)
+ for(const [sd,s] of [['L',1],['R',-1]]){
+  add(b.head,navy,.058*s,.046,.192,.015,.026,.012)
+  add(b.head,color,.135*s,.219,-.012,.066,.068,.052)
+  add(b['foot'+sd],color,0,-.025,.048,.068,.055,.126)
+  for(const [from,to,rad] of [['arm','fore',.077],['fore','hand',.062],['thigh','shin',.083],['shin','foot',.066]]){
+   const span=b[to+sd].position
+   const limb=add(b[from+sd],from==='arm'?color:navy,span.x/2,span.y/2,span.z/2,rad,span.length()*.62,rad)
+   limb.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),span.clone().normalize())
+  }
+ }
+}
+
+// Far below one screen pixel, overlapping transparent face layers shimmer
+// as the phone moves. Hide the fine makeup and the duplicate hood outline
+// together. Keep the actual face, irises, outfit and full hair silhouette.
+function detailPasses(model){
+ const fine=[]
+ model.traverse(m=>{
+  if(m.isMesh&&(m.material===ink||/EyeHighlight|EyeExtra|FaceEyeline|FaceEyelash|FaceBrow|AccessoryNeck/.test(m.material.name)))fine.push(m)
+ })
+ return fine
+}
+
 export function makeHoodGirl(slot,cast){
- const h=makeHuman({tier:'mid',seed:59+slot,pose:'idle',shadowBlob:false,
+ const h=makeHuman({tier:'mid',seed:59+slot,pose:'idle',shadowBlob:false,rigOnly:true,
   build:{age:'adult',height:1.705,bodyType:'average'}})
- // Only use the game's motion/IK solver. Never display its placeholder mesh.
- h.skin.visible=false
- let active,move,time=slot*1.43
+ h.skin.removeFromParent()
+ let active,move,waiting,time=slot*1.43
+ let fine,small
+ h.detail=pixels=>{
+  if(!active)return
+  // Separate entry/exit thresholds prevent toggling near the boundary.
+  const near=pixels>(small?49:40)
+  if(small===!near)return
+  small=!near
+  fine??=detailPasses(active.model)
+  for(const mesh of fine)mesh.visible=near
+ }
+ function detach(){
+  if(active){
+   h.root.remove(active.model)
+   active.detach=null;active=move=fine=null;small=undefined
+  }
+  if(waiting!=null){
+   if(cast.proxies?.get(waiting)===h.skin)cast.proxies.delete(waiting)
+   h.skin.removeFromParent()
+   h.skin.traverse(o=>{if(o.isBone)for(const m of [...o.children])if(m.geometry===bead)o.remove(m)})
+   waiting=null
+  }
+ }
+ h.detachHood=detach
  h.animateHood=(dt,p)=>{
   const index=p.avatar??(slot-1),next=cast[index]
+  if(!next){
+   if(waiting!==index){
+    detach();waiting=index;waitingHood(h,index);h.root.add(h.skin)
+    cast.proxies?.set(index,h.skin)
+    h.root.name=hoodNames[index]+' '+slot
+   }
+   return
+  }
   if(next!==active||next.model.parent!==h.root){
-   if(active)h.root.remove(active.model)
-   active=next
+   detach();next.detach?.()
+   active=next;active.detach=detach
    h.root.name=hoodNames[index]+' '+slot
    h.root.add(active.model)
    active.bones.hips.position.copy(active.rest)

@@ -5,10 +5,11 @@ import { BUILDINGS, TUNNEL, TUNNEL_BLOCKS, LOBBY_HEIGHT, DECK_BOTTOM, buildingAt
 import { weatherMask } from './weathering.js'
 import { createCollapse } from './collapse.js'
 
+import {mobile,lean} from './quality.mjs'
+import {drawing} from './scene-budget.js'
+
 function signAtlas(root,owner) {
- const c=document.createElement('canvas')
- c.width=1024;c.height=1024
- const g=c.getContext('2d'), pos=[],uv=[],idx=[],rows=new Map(),owners=[]
+ const g=drawing(1024,1024,lean?384:512),c=g.canvas,pos=[],uv=[],idx=[],rows=new Map(),owners=[]
  function panel(text,color,x,y,z,w,h,yaw=0){
   if(!rows.has(text)){
    const i=rows.size
@@ -32,7 +33,7 @@ function signAtlas(root,owner) {
  }
  function finish(){
   const geo=new T.BufferGeometry(),map=new T.CanvasTexture(c)
-  map.colorSpace=T.SRGBColorSpace;map.anisotropy=8
+  map.colorSpace=T.SRGBColorSpace;map.anisotropy=mobile?1:8
   geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
   geo.setIndex(idx)

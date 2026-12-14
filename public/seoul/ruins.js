@@ -2,6 +2,7 @@
 // long side of the server's footprint. Crumbs outside it are ankle-height.
 import * as T from 'three'
 import {scrapBodies} from './traffic.js'
+import {mobile,lean} from './quality.mjs'
 const {abs,min,max,sin,cos,PI,floor}=Math
 const stone=[0xa49886,0xa39789,0x948776,0xb1a995,0x746d60]
 const rust=[0x643c29,0x67432e,0x49372c,0x8f5332]
@@ -14,7 +15,7 @@ function surface(size,paint){
  const tex=new T.CanvasTexture(c)
  tex.wrapS=tex.wrapT=T.RepeatWrapping
  tex.colorSpace=T.SRGBColorSpace
- tex.anisotropy=4
+ tex.anisotropy=mobile?1:4
  return tex
 }
 // Aggregate, formwork stains and spidering fractures in one repeating tile.
@@ -96,10 +97,18 @@ class Batch{
   if(this.p.length===0)return
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(this.p,3))
-  if(this.c.length)g.setAttribute('color',new T.Float32BufferAttribute(this.c,3))
+  if(this.c.length)g.setAttribute('color',mobile?
+   new T.BufferAttribute(Uint8Array.from(this.c,c=>Math.round(min(1,c)*255)),3,true):
+   new T.Float32BufferAttribute(this.c,3))
   g.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2))
   g.setIndex(this.idx)
-  if(this.c.length)g.computeVertexNormals()
+  if(this.c.length){
+   g.computeVertexNormals()
+   if(mobile){
+    const normal=Int8Array.from(g.attributes.normal.array,n=>Math.round(n*127))
+    g.setAttribute('normal',new T.BufferAttribute(normal,3,true))
+   }
+  }
   const m=new T.Mesh(g,mat)
   m.receiveShadow=!!this.c.length;m.castShadow=cast
   parent.add(m)
@@ -144,6 +153,30 @@ function construct(group,entry,seed,scrap){
   loft(ring(0,0),ring(length*.65,0),tint)
   loft(ring(length*.65,0),ring(length,angle*length),tint)
  }
+ // Keep each phone obstacle on its original pivot and footprint. Large
+ // planes and a broken cap replace hundreds of tiny facing bricks.
+ function lowWall(){
+  const cap=h*.29,n=max(2,Math.round(l/1.13)),pitch=l/n
+  block(0,0,0,l,h-cap,b,choose(stone),.13)
+  for(let i=0;i<n;i++){
+   const u=-l/2+(i+.5)*pitch
+   block(u,h-cap-.025,0,pitch-.025,i===0?cap*.54:cap,b,choose(stone),.24,(r()-.5)*.09)
+  }
+  for(const s of [-1,1])box(0,h-cap-.03,s*b*.5,l-.14,.053,.018,0x615a4f)
+ }
+ function lowWreck(){
+  const paint=choose([0x9d8d7e,0x716e63,0x984e30,0x5e6c70])
+  box(0,h*.42,0,l*.97,h*.69,b*.83,paint,0,-.025)
+  box(.11,h*.51,-b*.33,l*.62,h*.82,b*.28,0x323638)
+  box(.07,h*.52,-b*.464,l*.55,h*.73,.092,paint)
+  box(0,h*.49,b*.42,l*.94,h*.58,.14,0x292629)
+  for(const u of [-1.48,1.43])for(const y of [.4,h-.4]){
+   const ring=(radius,z)=>Array.from({length:8},(_,i)=>[u+cos(i*PI/4)*radius,y+sin(i*PI/4)*radius,z])
+   loft(ring(.343,b*.36),ring(.343,b*.493),0x252321)
+   face(ring(.167,b*.496),0x6d635c)
+  }
+  for(const y of [.31,h-.31])box(0,y,b*.459,2.37,.092,.047,choose(rust))
+ }
  function brickwork(){
   const courses=4+floor(r()*2),rise=h/courses
   const lean=r()<.5?1:-1
@@ -164,10 +197,11 @@ function construct(group,entry,seed,scrap){
   const height=h-.11
   block(0,0,0,l,height*.67,b,choose(stone),.14)
   block(0,height*.55,0,l*.99,height*.43,b*.975,0xa29f97,.27,slope)
-  for(let i=0;i<6;i++){
+  for(let i=0;i<(mobile?2:6);i++){
    const u=(r()-.5)*l*.87,len=.3+r()*.47
    rod(u,height*.92+u*slope,r()*.35,len,.024)
   }
+  if(mobile)return
   draw=detail
   for(const side of [-1,1])for(let j=0;j<3;j++){
    const u=(r()-.5)*l*.85
@@ -190,6 +224,7 @@ function construct(group,entry,seed,scrap){
     const t=z+s*.024
     face([[u,y-.208,t],[u+.265,y-.208,t],[u+.49,y+.208,t],[u+.225,y+.208,t]],choose([0xd99e39,0xeebe56,0xf2b337]))
    }
+   if(mobile)continue
    draw=detail
    for(let i=0;i<35;i++)box((r()-.5)*(l-.18),y+(r()-.5)*.38,z+s*.026,.02+r()*.105,.003+r()*.017,.007,c)
    draw=main
@@ -244,14 +279,16 @@ function construct(group,entry,seed,scrap){
    box(cab+1.75,.77,s*.74,.14,.2,.3,s<0?0x665747:0xcab998)
    box(tail+.12,.57,s*.884,.19,.28,.15,0x692b21)
    for(const wheel of [tail+1,cab+1.05]){
-    const ring=(radius,z)=>Array.from({length:14},(_,i)=>{
-     const q=i*PI/7
+    const sides=mobile?8:14
+    const ring=(radius,z)=>Array.from({length:sides},(_,i)=>{
+     const q=i*PI*2/sides
      return [wheel+radius*cos(q),max(.027,.36+radius*sin(q)),z*s]
     })
     loft(ring(.392,half-.18),ring(.392,half+.094),coal)
     loft(ring(.227,half+.086),ring(.227,half+.108),0x6b5546)
     loft(ring(.079,half+.11),ring(.079,half+.119),trim)
    }
+   if(mobile)continue
    draw=detail
    for(let j=0;j<15;j++){
     const u=tail+.14+j*.208
@@ -271,6 +308,7 @@ function construct(group,entry,seed,scrap){
   box(nose-.065,.49,0,.14,.224,b*.934,trim,0,.14)
   box(nose-.091,.856,0,.053,.37,1.01,coal)
   box(nose-.264,1.246,0,.6,.068,b*.834,choose(rust),-.018,-.22)
+  if(mobile)return
   draw=detail
   for(let j=0;j<4;j++)box(nose-.04,.744+j*.071,0,.047,.029,.94,0x6e6355)
   for(const s of [-1,1]){
@@ -278,14 +316,14 @@ function construct(group,entry,seed,scrap){
    box(tail+.014,1.04,s*.52,.095,.042,.28,0x7a6651)
   }
  }
- if(kind==='wall')brickwork()
+ if(kind==='wall')mobile?lowWall():brickwork()
  else if(kind==='slab')slab()
- else if(kind==='wreck')entry.tipped?rolled():wreck()
+ else if(kind==='wreck')entry.tipped?(mobile?lowWreck():rolled()):wreck()
  else barricade()
- draw=detail
+ if(!mobile)draw=detail
  // Scatter broken paving near the foot of the structure, then trail off
  // to smaller fragments. The edges remain traversable.
- for(let i=0;i<39;i++){
+ for(let i=0;i<(lean?3:mobile?6:39);i++){
   const end=i%5===0,side=r()<.5?-1:1,q=r()**2
   const u=end?side*(l/2+.83*q):(r()-.5)*(l+.68)
   const v=end?(r()-.5)*b:side*(b/2+q*1.94)
@@ -299,13 +337,13 @@ function construct(group,entry,seed,scrap){
   })
   loft(rock(k,0),rock(k*.61,k*.6),col,.65)
  }
- for(let i=0;i<8;i++){
+ for(let i=0;i<(mobile?0:8);i++){
   const u=l*(r()-.5),v=(b*.5+1.2*r())*(i%2===0?-1:1)
   box(u,.067,v,.16+r()*.42,.065+r()*.125,.12+r()*.21,choose(chips),r()*PI,(r()-.5)*.41)
  }
  const a=l*.86+1.33,c=b*.99+1.54
  // Torn material and dry grass accumulate at the seams of the ruins.
- if(kind!=='wreck'){
+ if(!mobile&&kind!=='wreck'){
   for(let cl=0;cl<5;cl++){
    const u=(r()-.5)*l,v=(r()<.5?-1:1)*(b*.5+r()*.53)
    for(let j=0;j<13;j++){
@@ -316,7 +354,7 @@ function construct(group,entry,seed,scrap){
    }
   }
  }
- for(let i=0;i<7;i++){
+ for(let i=0;i<(mobile?0:7);i++){
   const u=(r()-.5)*l*1.32,v=(r()<.5?-1:1)*(b*.5+.52+r()*2.54)
   const length=.05+r()*.19
   box(u,.043,v,length,.009,length*.71,choose([0xab9d88,0x655441,0x6e5942,0xb8b39f]),r()*PI,.068)
@@ -337,6 +375,7 @@ function dust(scene,anchors){
   }
  })
  const r=rangeSeed(628),plumes=[]
+ if(mobile)return drift(scene,anchors,cloud,r)
  for(const anchor of anchors){
   const {x,z}=anchor
   const root=new T.Group();root.position.set(x,0,z);scene.add(root)
@@ -370,14 +409,57 @@ function dust(scene,anchors){
  return {update,follow}
 }
 
+// Billboards share one translucent draw. Their positions still track
+// raised or relocated wrecks. Each camera gets its own distance test.
+function drift(scene,anchors,map,r){
+ const plumes=anchors.map(p=>({p,phase:r(),pace:.042+.023*r(),h:9+r()*12,dark:r()<.54}))
+ const count=lean?3:4,g=new T.PlaneGeometry(),unit=new T.Object3D(),tint=new T.Color()
+ const m=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false})
+ m.onBeforeCompile=shader=>{
+  shader.vertexShader='varying float fade;\n'+shader.vertexShader
+   .replace('#include <project_vertex>',`
+    vec4 mvPosition=modelViewMatrix*vec4(instanceMatrix[3].xyz,1.);
+    mvPosition.xy+=position.xy*instanceMatrix[0][0]*vec2(1.,1.34);
+    float dist=length(mvPosition.xyz);
+    fade=instanceMatrix[1][1]*smoothstep(5.,13.,dist)*(1.-smoothstep(72.,136.,dist));
+    gl_Position=projectionMatrix*mvPosition;
+   `)
+  shader.fragmentShader='varying float fade;\n'+shader.fragmentShader
+   .replace('#include <map_fragment>','#include <map_fragment>\n diffuseColor.a*=fade;')
+ }
+ const mesh=new T.InstancedMesh(g,m,count*anchors.length)
+ mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+ for(const [i,{dark}] of plumes.entries()){
+  tint.setHex(dark?0x4f4945:0x847668)
+  for(let j=0;j<count;j++)mesh.setColorAt(i*count+j,tint)
+ }
+ mesh.frustumCulled=false;mesh.visible=false
+ scene.add(mesh)
+ return {
+  update(t,sun){
+   let i=0
+   for(const {p,phase,pace,h} of plumes){
+    for(let j=0;j<count;j++){
+     const k=(phase+j/count+t*pace)%1
+     unit.position.set(p.x+k*k*5+sin(t*.37+j)*k,(p.y||0)+1.48+h*k,p.z+cos(t*.43+j)*k)
+     unit.scale.set(1.9+10*k,(.61-.32*k)*(1-k*k)*min(1,k*11)*min(1,.45+sun*.32),1)
+     unit.updateMatrix();mesh.setMatrixAt(i++,unit.matrix)
+    }
+   }
+   mesh.instanceMatrix.needsUpdate=true
+  },
+  follow(p,far){mesh.visible=!far}
+ }
+}
+
 export function ruins(scene,cover){
- const tile=surface(512,concrete)
+ const tile=surface(mobile?256:512,concrete)
  const masonry=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,
-  map:tile,bumpMap:tile,bumpScale:.033,roughness:.93})
+  map:tile,bumpMap:mobile?null:tile,bumpScale:.033,roughness:.93})
  const gravel=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:tile})
- const shadow=new T.MeshBasicMaterial({map:surface(256,ground),transparent:true,
+ const shadow=new T.MeshBasicMaterial({map:surface(mobile?128:256,ground),transparent:true,
   opacity:.89,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
- const sections=new Map(),scrap=scrapBodies()
+ const sections=new Map(),scrap=mobile?[]:scrapBodies()
  const positions=cover.map(o=>({...o})),pieces=[]
  const parts=['main','detail','contact']
  for(const entry of positions){

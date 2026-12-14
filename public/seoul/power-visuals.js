@@ -11,9 +11,11 @@ const fract=x=>x-Math.floor(x)
 
 // One sprite atlas for the matching phone/arena crests. White paths are
 // coloured by the effect, and keep their dark backing against bright paving.
-function crests(){
+function crests(mobile){
  const sheet=document.createElement('canvas'),g=sheet.getContext('2d')
- sheet.width=768;sheet.height=128*crestRows
+ const side=mobile?64:128
+ sheet.width=side*6;sheet.height=side*crestRows
+ g.scale(side/128,side/128)
  for(const [i,skill] of all.entries()){
   g.save();g.translate(i%6*128,Math.floor(i/6)*128);g.scale(5,5)
   g.translate(.8,.8);g.strokeStyle='#fff';g.lineCap=g.lineJoin='round';g.lineWidth=1.95
@@ -46,7 +48,7 @@ function vapour(){
 
 // One instanced draw for all smoke and one for every active animal effect.
 // The reused attributes are rebuilt for each camera's permitted subjects.
-function sprites(scene,smoke){
+function sprites(scene,smoke,mobile){
  const shape=new T.PlaneGeometry(),g=new T.InstancedBufferGeometry()
  g.setIndex(shape.index);g.setAttribute('position',shape.attributes.position)
  const limit=smoke?480:1800
@@ -57,7 +59,7 @@ function sprites(scene,smoke){
  const start=attr('startFx'),end=attr('endFx'),color=attr('tintFx')
  const mat=new T.ShaderMaterial({
   depthWrite:false,transparent:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false,
-  uniforms:{tile:{value:smoke?vapour():crests()},timeFx:{value:0}},
+  uniforms:{tile:{value:smoke?vapour():crests(mobile)},timeFx:{value:0}},
   defines:smoke?{VAPOUR:1}:{CREST_ROWS:crestRows+'.0'},
   vertexShader:`
    attribute vec4 startFx,endFx,tintFx;
@@ -191,6 +193,14 @@ function nightEyes(scene,cast){
    echo.renderOrder=11
    echo.frustumCulled=false;group.add(echo)
   })
+  // A rematch can retire an echo or evict an out-of-range phone skin.
+  // Trace meshes borrow the source geometry and skeleton. Unlink only.
+  function forget(){
+   model.removeEventListener('removed',forget)
+   group.removeFromParent()
+   cache.delete(model)
+  }
+  model.addEventListener('removed',forget)
   cache.set(model,group)
   return group
  }
@@ -200,8 +210,9 @@ function nightEyes(scene,cast){
   mat.uniforms.pulse.value=time
   for(const p of people){
    if(p.disguise||!seesThrough(viewer,p))continue
-   const model=cast[p.avatar??p.slot-1]?.model
-   if(model)(cache.get(model)||trace(model)).visible=true
+   const index=p.avatar??p.slot-1
+   const model=cast[index]?.model||cast.proxies?.get(index)
+   if(model?.parent)(cache.get(model)||trace(model)).visible=true
   }
   for(const {p,model} of runners){
    if(seesThrough(viewer,p))(cache.get(model)||trace(model)).visible=true
@@ -325,7 +336,7 @@ function burst(add,e,p,t,scale,own){
 }
 
 export function createPowerVisuals(scene,cast,mobile){
- const magic=sprites(scene,false),cloud=sprites(scene,true),reveal=nightEyes(scene,cast)
+ const magic=sprites(scene,false,mobile),cloud=sprites(scene,true,mobile),reveal=nightEyes(scene,cast)
  const smokeTint=new T.Color(0x9199a7),haze=new T.Color(0x7e8999)
  const saved=new T.Color(),events=new Map(),visible=new Set(),veil=new T.Vector3()
  const tracks=new Map()
@@ -340,7 +351,7 @@ export function createPowerVisuals(scene,cast,mobile){
   if(!data)return
   // Remember spaced footfalls locally. Never publish a trail to the map,
   // a spectator, or a different player's first-person view.
-  for(const p of players){
+  if(players.some(p=>SKILLS[p.avatar]?.id==='dog'))for(const p of players){
    let trail=tracks.get(p.slot)
    if(!trail){trail=[];tracks.set(p.slot,trail)}
    while(trail.length&&trail[0].t<data.time-8)trail.shift()

@@ -1,6 +1,7 @@
 // Original enchanted sporting relics. All coordinates are local to the
 // character's right fist. The positive Z axis points towards the arena.
 import * as T from 'three'
+import {mobile} from './quality.mjs'
 
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const X=vec(1),Y=vec(0,1),Z=vec(0,0,1),PI=Math.PI,TAU=2*PI
@@ -45,8 +46,10 @@ class Batch{
  constructor(pivot){
   this.pivot=point(pivot)
   this.position=[];this.normal=[];this.color=[];this.finish=[]
+  this.indices=mobile?[]:null
  }
- vertex(p,n,m){
+ vertex(p,n,m,emit=true){
+  if(this.indices&&emit)this.indices.push(this.position.length/3)
   const t=this.pivot
   this.position.push(p.x-t.x,p.y-t.y,p.z-t.z)
   this.normal.push(n.x,n.y,n.z)
@@ -61,7 +64,13 @@ class Batch{
   if(rot)geo.applyQuaternion(rot)
   const p=geo.attributes.position,n=geo.attributes.normal
   center=point(center)
-  for(let i=0;i<(geo.index?.count||p.count);i++){
+  if(this.indices&&geo.index){
+   // Preserve the generator's shared vertices (notably for torus rings)
+   // without welding flat facets that intentionally have distinct normals.
+   const start=this.position.length/3,v=vec(),normal=vec()
+   for(let i=0;i<p.count;i++)this.vertex(v.fromBufferAttribute(p,i).add(center),normal.fromBufferAttribute(n,i),m,false)
+   for(let i=0;i<geo.index.count;i++)this.indices.push(start+geo.index.getX(i))
+  }else for(let i=0;i<(geo.index?.count||p.count);i++){
    const j=geo.index?geo.index.getX(i):i
    this.vertex(vec().fromBufferAttribute(p,j).add(center),vec().fromBufferAttribute(n,j),m)
   }
@@ -117,7 +126,13 @@ class Batch{
  }
  build(){
   const geo=new T.BufferGeometry()
-  for(const name of ['position','normal','color','finish'])geo.setAttribute(name,new T.Float32BufferAttribute(this[name],3))
+  if(this.indices){
+   geo.setIndex(this.indices)
+   geo.setAttribute('position',new T.Float32BufferAttribute(this.position,3))
+   geo.setAttribute('normal',new T.BufferAttribute(Int16Array.from(this.normal,v=>Math.round(v*32767)),3,true))
+   geo.setAttribute('color',new T.BufferAttribute(Uint16Array.from(this.color,v=>Math.round(v*65535)),3,true))
+   geo.setAttribute('finish',new T.Float16BufferAttribute(Uint16Array.from(this.finish,T.DataUtils.toHalfFloat),3))
+  }else for(const name of ['position','normal','color','finish'])geo.setAttribute(name,new T.Float32BufferAttribute(this[name],3))
   geo.computeBoundingSphere()
   return geo
  }
@@ -480,6 +495,9 @@ function shimmer(color){
  return new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,color,depthWrite:false,toneMapped:false,blending:T.AdditiveBlending}))
 }
 export async function loadRelics(){
+ // Controller sessions may never encounter most kinds. Keep their startup
+ // independent of the size of the catalog, and build each encountered kind once.
+ if(mobile)return
  for(const kind of Object.keys(art)){
   prepare(kind)
   prepare(kind,true)
@@ -490,7 +508,9 @@ export function makeRelic(type,{static:fixed=false}={}){
  if(!Object.hasOwn(data,type))throw new TypeError('Unknown arcade relic')
  const spec=data[type],root=new T.Group(),mat=enamel(),pieces={}
  root.name=spec.title
- for(const {id,pivot,geo} of prepare(type,fixed)){
+ // The mobile preview uses the same buffers as the held model, with each
+ // part at its authored rest transform. No second merged copy per type.
+ for(const {id,pivot,geo} of prepare(type,fixed&&!mobile)){
   const mesh=pieces[id]=new T.Mesh(geo,mat)
   mesh.name=id;mesh.position.copy(pivot);mesh.receiveShadow=true
   root.add(mesh)

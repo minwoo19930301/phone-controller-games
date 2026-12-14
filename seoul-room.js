@@ -108,6 +108,9 @@ function arenaRoom(room, io, onPhase) {
     const slot = socket.data.slot || 0;
     loaded.delete(slot);
     ready.delete(slot);
+    // Preload only the private skin, including a returning player's choice.
+    // The separate loaded acknowledgement still gates readiness.
+    if (slot) socket.emit('arena:avatar', avatars[slot-1]);
     status();
     if (frame) {
       socket.emit('arena:map', staticMap);

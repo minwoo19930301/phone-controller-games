@@ -18,6 +18,7 @@ import {createPowerVisuals} from './power-visuals.js'
 import {animalMotion,echoCast,hasForm,heightOf,lensSwarm} from './animal-motion.js'
 import {SKILLS,canSpot} from './powers.mjs'
 import {smooth} from './render-motion.mjs'
+import {mobile,budget,resolution} from './quality.mjs'
 import {viewport} from './viewport.js'
 import {loadRelics} from './relics.js'
 import {createGrip,createFirstPerson} from './grip.js'
@@ -25,19 +26,19 @@ import {createStride} from './stride.js'
 import {colors,$} from './shell.js'
 import {lobbyStage,opening} from './lineup.js'
 
-function runner(w,n,cast){
+function runner(w,n,cast,decoy=false){
  const color=colors[n-1]
  const human=makeHoodGirl(n,cast)
- const root=new T.Group(),flag=statusTag(n+'P',color,MAX_HP),shade=w.contact(1.4,1.22)
+ const root=new T.Group(),flag=decoy?null:statusTag(n+'P',color,MAX_HP),shade=w.contact(1.4,1.22)
  const body=new T.Group(),motion=animalMotion(body,human,cast)
- body.add(human.root,shade);root.add(body,flag);w.scene.add(root)
+ body.add(human.root,shade);root.add(body);if(flag)root.add(flag);w.scene.add(root)
  const stride=createStride(human),hold=createGrip(human)
- const locator=new T.Mesh(new T.RingGeometry(.51,.58,40),new T.MeshBasicMaterial({color,toneMapped:false,side:T.DoubleSide,transparent:true,opacity:.94}))
- locator.rotation.x=-Math.PI/2;locator.position.y=.046;root.add(locator)
- const guard=new T.Mesh(new T.TorusGeometry(.53,.014,5,48),new T.MeshBasicMaterial({color:0x53ceff}))
- guard.rotation.x=-Math.PI/2;guard.position.y=.16;body.add(guard)
- shade.position.y=.017;shade.material.opacity=.52
- let mounted=null
+ const locator=decoy?null:new T.Mesh(new T.RingGeometry(.51,.58,40),new T.MeshBasicMaterial({color,toneMapped:false,side:T.DoubleSide,transparent:true,opacity:.94}))
+ if(locator){locator.rotation.x=-Math.PI/2;locator.position.y=.046;root.add(locator)}
+ const guard=decoy?null:new T.Mesh(new T.TorusGeometry(.53,.014,5,48),new T.MeshBasicMaterial({color:0x53ceff}))
+ if(guard){guard.rotation.x=-Math.PI/2;guard.position.y=.16;body.add(guard)}
+ shade.position.y=.017
+ let mounted=null,previouslyHidden=false
  function update(p,dt,t,data,cut,vehicle){
   const plaza=p.z>114&&p.z<604&&p.x> -29&&p.x<Math.min(11+.027*p.z,59.7-.068*p.z)
   const ride=vehicle&&(vehicle.kind==='bike'||vehicle.kind==='buggy')?vehicle:null
@@ -47,29 +48,53 @@ function runner(w,n,cast){
   const facing=p.aim?p.a:(p.face??p.a)
   const pose=motion.begin(p,t,facing,cut)
   if(ride)human.root.rotation.y=Math.PI
-  const tip=hold(p.car||hasForm(p)||pose.action?{...p,gear:null}:p,dt,t,data,cut)
-  if(ride){
-   if(ride!==mounted||cut)human.pose('idle',human.time,{instant:true,samplePose:riderPose(ride.kind)})
-   human.update(Math.min(dt,.1))
-  }else if(pose.action)human.update(Math.min(dt,.1))
-  else stride(p,dt,{cut:cut||!!mounted||pose.reset,facing})
-  mounted=ride
-  human.animateHood(dt,pose.action?{...p,speed:Math.max(p.speed||0,1.6)}:p)
-  const hue=tint(p)
-  flag.setHP(p.hp??MAX_HP,p.team?p.team+' '+n+'P':n+'P',hue)
-  locator.material.color.set(hue)
-  guard.visible=p.shield>0&&!p.car&&!p.disguise
+  const hidden=!!((p.car&&!ride)||hasForm(p))
+  cut||=previouslyHidden
+  const tip=hold(p.car||hidden||pose.action?{...p,gear:null}:p,dt,t,data,cut)
+  if(!hidden){
+   if(ride){
+    if(ride!==mounted||cut)human.pose('idle',human.time,{instant:true,samplePose:riderPose(ride.kind)})
+    human.update(Math.min(dt,.1))
+   }else if(pose.action)human.update(Math.min(dt,.1))
+   else stride(p,dt,{cut:cut||!!mounted||pose.reset,facing})
+   human.animateHood(dt,pose.action?{...p,speed:Math.max(p.speed||0,1.6)}:p)
+  }
+  previouslyHidden=hidden;mounted=ride
+  if(!decoy){
+   const hue=tint(p)
+   flag.setHP(p.hp??MAX_HP,p.team?p.team+' '+n+'P':n+'P',hue)
+   locator.material.color.set(hue)
+   guard.visible=p.shield>0&&!p.car&&!p.disguise
+  }
   shade.visible=!p.car&&!p.air&&!p.jumping
   human.root.visible=!p.car||!!ride
   motion.dress(p,t,data,facing)
   return tip
  }
- return {root,human,flag,locator,update,release:motion.release}
+ function dispose(){
+  motion.release()
+  root.removeFromParent()
+  hold({gear:null},0,0,{},true)
+  human.detachHood();human.dispose()
+  if(decoy){
+   // Only the copied pose palettes belong to this echo.
+   const palettes=new Set()
+   for(const a of cast)if(a)a.model.traverse(m=>{if(m.skeleton)palettes.add(m.skeleton)})
+   for(const palette of palettes)palette.dispose()
+  }
+  shade.geometry.dispose() // Contact material and map belong to the world.
+  for(const obj of [flag,locator,guard])if(obj){
+   if(!obj.isSprite)obj.geometry.dispose()
+   obj.material.map?.dispose()
+   obj.material.dispose()
+  }
+ }
+ return {slot:n,root,human,flag,locator,update,release:motion.release,dispose}
 }
-export async function createView(progress){
- const tasks=sceneProgress(hoodNames.length,progress)
+export async function createView(progress,initialAvatar){
+ const tasks=sceneProgress(mobile?1:hoodNames.length,progress)
  const [w,cast]=await Promise.all([
-  init($('city'),tasks.map),loadHoods(tasks.avatar),loadRelics().then(tasks.props)
+  init($('city'),tasks.map),loadHoods(tasks.avatar,initialAvatar),loadRelics().then(tasks.props)
  ])
  tasks.stage(.3)
  await paint()
@@ -117,10 +142,9 @@ export async function createView(progress){
  const sunLamp=new T.SpotLight(0xffe6c3,0,52,.61,.81,1.44)
  scene.add(sunLamp,sunLamp.target)
  let broadcast,wasLive=false
- const mobile=matchMedia('(pointer:coarse)').matches
  const swarm=lensSwarm(scene)
  const powers=createPowerVisuals(scene,cast,mobile),shadowCasters=[]
- let lastRound,elapsed=0,phase=0,minute=-1,ratio=0,rows=0,active=false
+ let lastRound,elapsed=0,phase=0,minute=-1,rows=0,active=false
  function changeLight(mode,reflect=true){
   const sun=w.sky.set(mode)
   phase=w.sky.mode;minute=Math.floor(Date.now()/60000)
@@ -130,10 +154,15 @@ export async function createView(progress){
   if(reflect)w.reflect(33,154)
  }
  changeLight(0,false)
+ let quality=budget.level
  function resize(count=1){
-  const dpr=Math.min(mobile?1.85:1.65,devicePixelRatio,Math.sqrt((mobile?1260000:count>=5?1570000:2220000)/viewport.width/viewport.height))
-  if(ratio!==dpr){ratio=dpr;r.setPixelRatio(dpr)}
-  r.setSize(viewport.width,viewport.height,false);rows=count
+  quality=budget.level
+  const {width,height}=viewport
+  const dpr=resolution(width,height,devicePixelRatio,quality,count)
+  if(r.getPixelRatio()!==dpr||r.domElement.width!==Math.floor(width*dpr)||r.domElement.height!==Math.floor(height*dpr)){
+   r.setDrawingBufferSize(width,height,dpr)
+  }
+  rows=count
  }
  function position(p,kind,view,offset,pitch,aiming){
   const tiny=c.aspect<1,car=p?.car
@@ -217,9 +246,14 @@ export async function createView(progress){
    if(movedCover.length)abandoned.sync(cover)
   }
   const views=live?data.players.length+1:cells.length
-  if(rows!==views)resize(views)
+  if(rows!==views||budget.level!==quality)resize(views)
   for(const obj of drivers)if(obj){obj.release();obj.root.visible=false}
   for(const obj of vehicles)if(obj)obj.car.visible=false
+  if(cut&&mobile){
+   for(let i=1;i<vehicles.length;i++)if(vehicles[i]&&!data.cars.some(v=>v.id===i)){
+    scene.remove(vehicles[i].car);vehicles[i]=null;cars.delete(i)
+   }
+  }
   const focus=live?data.players.filter(p=>p.alive):data.players.filter(p=>cells.some(cell=>cell.slot===p.slot))
   const near=(p,d)=>!active||live||roaming||mode==='drone'||focus.some(q=>dist(q,p)<d)
   for(const raw of data.cars){
@@ -232,9 +266,29 @@ export async function createView(progress){
    p.y=raw.heldBy?raw.y:floorY(p.x,p.z,raw.y??0)
    cars.set(i,p);v.update(p,dt)
   }
+  if(cast.request){
+   // Lead walking and vehicle movement beyond the 140 m draw distance.
+   // Prioritize this phone, then the closest approaching players. Discard
+   // previous-round slots before deciding which skins still need residency.
+   if(cut){
+    for(const a of drivers)if(a&&!data.players.some(p=>p.slot===a.slot)){
+     a.dispose();drivers[a.slot]=null;people.delete(a.slot)
+    }
+   }
+   const wanted=[]
+   for(const a of [data.players,data.decoys||[]])for(const p of a){
+    if(p.alive===false||!near(p,182))continue
+    const distance=focus.reduce((n,q)=>Math.min(n,dist(q,p)),Infinity)
+    wanted.push({index:p.avatar??p.slot-1,distance})
+   }
+   cast.request(wanted.sort((a,b)=>a.distance-b.distance).map(a=>a.index))
+   if(!packet&&$('hoodIndex')){
+    const pending=lobby.players.some(p=>!cast[p.avatar])
+    if($('hoodIndex').classList.contains('waiting')!==pending)$('hoodIndex').classList.toggle('waiting',pending)
+   }
+  }
   for(const raw of data.players){
    const id=raw.slot
-   const a=drivers[id]??=runner(w,id,cast)
    const p=smooth(people.get(id),raw,dt,cut,data.time)
    if(p.car&&cars.has(p.car)){
     // A seat has one transform. The avatar, wheels and camera must not each
@@ -246,6 +300,7 @@ export async function createView(progress){
    }
    people.set(id,p)
    if(p.alive&&near(p,142)){
+    const a=drivers[id]??=runner(w,id,cast)
     const tip=a.update(p,dt,elapsed,data,cut,vehicles[p.car])
     if(tip)origins.set(id,tip)
    }
@@ -257,21 +312,26 @@ export async function createView(progress){
   for(const raw of data.decoys||[]){
    if(!near(raw,142))continue
    const owner=people.get(raw.slot),index=raw.avatar??owner?.avatar
-   if(!owner||!cast[index])continue
+   if(!owner)continue
    const n=copyCounts.get(index)||0,key=index*3+n
    if(n>=3)continue
    copyCounts.set(index,n+1)
    let echo=echoes.get(key)
-   if(!echo){
-    const copy=[];copy[index]=echoCast(cast[index])
-    echo={actor:runner(w,raw.slot,copy),model:copy[index].model}
+   if(!echo||echo.source!==cast[index]){
+    echo?.actor.dispose()
+    const copy=[]
+    if(cast[index])copy[index]=echoCast(cast[index])
+    const actor=runner(w,raw.slot,copy,true)
+    echo={actor,source:cast[index],model:copy[index]?.model??actor.human.skin}
     echoes.set(key,echo)
    }
    const fresh=cut||echo.id!==raw.id
    const p=smooth(echo.p,{...raw,alive:true,hp:owner.hp,face:raw.a,avatar:index,gear:owner.gear},dt,fresh,data.time)
    echo.actor.update(p,dt,elapsed,data,fresh)
-   echo.actor.flag.visible=echo.actor.locator.visible=false
    echo.id=raw.id;echo.p=p;runners.push(echo)
+  }
+  if(cast.request)for(const [key,echo] of echoes)if(!runners.includes(echo)){
+   echo.actor.dispose();echoes.delete(key)
   }
   powers.frame(packet,people,elapsed,cut,runners)
   w.plaza(elapsed);abandoned.update(elapsed,w.sky.sun.intensity)
@@ -280,7 +340,7 @@ export async function createView(progress){
   const studio=live?broadcast.prepare(data,people,c,dt,elapsed):null
   const point=roaming?c.position:studio||first
   w.sky.follow(point.x,point.z)
-  r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=mode!=='drone'
+  r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=!mobile&&mode!=='drone'
   r.setScissorTest(false);r.setViewport(0,0,viewport.width,viewport.height);r.clear()
   r.setScissorTest(multiple)
   let updated=false
@@ -313,10 +373,14 @@ export async function createView(progress){
    if(!entry){
     r.setScissor(x,viewport.height-y-height,width,height);r.setViewport(x,viewport.height-y-height,width,height)
    }
-   for(const [model,range] of w.landmarks)model.visible=high||overhead||roaming||dist(eye,model.position)<(entry||multiple?Math.min(220,range):range)
+   for(const [model,range] of w.landmarks)model.visible=high||overhead||roaming||dist(eye,model.position)<(mobile?Math.min(quality===0?220:320,range):entry||multiple?Math.min(220,range):range)
    const visible=powers.prepare(viewer,c,pov===1,high?studio:null)
+   // Use this viewport's projected height, not a global distance setting.
+   // Keep the lobby, focused owner and zoom views at full character detail.
+   const projection=active&&!aiming?height*.86*c.projectionMatrix.elements[5]:Infinity
    for(const a of data.players){
     const p=people.get(a.slot),d=dist(eye,p),obj=drivers[a.slot]
+    if(!obj)continue
     const own=a.slot===slot&&!overhead&&!high&&!roaming&&active
     const featured=high&&studio.visible.has(a.slot)
     obj.root.scale.setScalar(featured?studio.scales.get(a.slot):1)
@@ -329,6 +393,7 @@ export async function createView(progress){
      obj.root.traverseVisible(m=>{if(m.castShadow){m.castShadow=false;shadowCasters.push(m)}})
     }
     const range=c.position.distanceTo(obj.root.position)
+    if(mobile&&obj.root.visible)obj.human.detail(own?Infinity:projection*(p.size||1)*obj.root.scale.y/range)
     obj.flag.visible=active&&!p.disguise&&!p.cloaked&&!copyCounts.has(p.avatar)&&mode!=='solo'&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
     const size=clamp(range*(mobile?.176:.113),1.07,overhead?42:54)
     fitTag(obj.flag,obj.root.position,overhead?14:heightOf(p)+.18,size,width,height)
@@ -336,6 +401,7 @@ export async function createView(progress){
    for(const {actor,p} of runners){
     actor.root.visible=canSpot(viewer,p,data.smokes)&&(high||overhead||roaming||dist(eye,p)<(entry||multiple?65:140))
     actor.root.scale.setScalar(high?studio.scales.get(p.slot)||1:1)
+    if(mobile&&actor.root.visible)actor.human.detail(projection*actor.root.scale.y/c.position.distanceTo(actor.root.position))
    }
    for(const a of data.cars){
     const {car,tag}=vehicles[a.id]
@@ -366,7 +432,7 @@ export async function createView(progress){
   }
   for(const cell of cells)paint(cell)
   if(live){
-   for(const p of data.players)drivers[p.slot].root.scale.setScalar(1)
+   for(const p of data.players)drivers[p.slot]?.root.scale.setScalar(1)
    for(const a of data.cars)vehicles[a.id].car.scale.setScalar(1)
    broadcast.composite(paint)
   }

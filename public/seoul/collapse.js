@@ -3,6 +3,7 @@
 import * as T from 'three'
 import {BUILDINGS} from './levels.mjs'
 import {weatherMask} from './weathering.js'
+import {mobile,lean} from './quality.mjs'
 
 const settle=4,fade=5.4
 const ramp=(a,b,t)=>T.MathUtils.smoothstep(t,a,b)
@@ -93,7 +94,7 @@ function decode(buffer){
 function aggregate(){
  const rng=random(487),pos=[],col=[],tex=[]
  const chip=new T.IcosahedronGeometry(1).attributes.position,rod=new T.BoxGeometry().toNonIndexed().attributes.position
- const count=matchMedia('(pointer:coarse)').matches?220:390
+ const count=lean?160:mobile||matchMedia('(pointer:coarse)').matches?220:390
  const v=new T.Vector3(),obj=new T.Object3D(),color=new T.Color()
  for(let i=0;i<count;i++){
   const steel=i%11===1,shape=steel?rod:chip
@@ -140,7 +141,7 @@ function plumeTexture(){
 }
 
 function cloud(map,b){
- const count=matchMedia('(pointer:coarse)').matches?18:30
+ const count=lean?12:mobile||matchMedia('(pointer:coarse)').matches?18:30
  const rng=random(843+b.id.charCodeAt(0)),geo=new T.InstancedBufferGeometry()
  const quad=new T.PlaneGeometry()
  geo.index=quad.index;geo.attributes=quad.attributes;geo.instanceCount=count
@@ -185,9 +186,21 @@ function cloud(map,b){
 
 export function createCollapse(root,intact){
  const fragments=new Map(),hidden=new Set()
- let asset,bed,map,mat
- fetch('/seoul/collapse.bin').then(r=>r.arrayBuffer()).then(bytes=>{asset=decode(bytes)})
-  .catch(()=>{}) // The stone pile still marks the blocked footprint offline.
+ let asset,bed,map,mat,requested=false
+ function preload(){
+  requested=true
+  fetch('/seoul/collapse.bin').then(r=>r.arrayBuffer()).then(bytes=>{asset=decode(bytes)})
+   .catch(()=>{}) // The stone pile still marks the blocked footprint offline.
+ }
+ if(!mobile)preload()
+ // A hidden skinned mesh still walks its bone hierarchy on scene updates.
+ // Release its live rig after the shared static ruin has taken over.
+ function retire(site){
+  if(!mobile||!site.rig)return
+  site.rig.removeFromParent()
+  site.rig.skeleton.dispose()
+  site.rig=null
+ }
  function make(b){
   mat??=masonry();map??=plumeTexture();bed??=aggregate()
   const group=new T.Group(),base=new T.Mesh(bed,mat),dust=cloud(map,b)
@@ -202,13 +215,16 @@ export function createCollapse(root,intact){
   return site
  }
  return function collapse(packet){
+  // No building can fall before the last stage. Keep the decode buffers
+  // out of mobile startup; allow a generous lead before the first cue.
+  if(!requested&&(packet?.time>=75||packet?.collapsed?.length||packet?.strikes?.length))preload()
   let changed=false
   for(const b of BUILDINGS){
    const entry=packet?.collapsed?.find(c=>c.id===b.id)
    const age=entry?packet.time-entry.at:-1
    let site=fragments.get(b.id)
    if(age<0){
-    if(hidden.delete(b.id)){site.group.visible=false;site.last=-1;changed=true}
+    if(hidden.delete(b.id)){retire(site);site.group.visible=false;site.last=-1;changed=true}
     continue
    }
    if(!hidden.has(b.id)){hidden.add(b.id);changed=true}
@@ -223,6 +239,7 @@ export function createCollapse(root,intact){
    site.dust.material.uniforms.clock.value=t
    if(!asset)continue
    const active=t<settle
+   if(!active)retire(site)
    if(site.rig)site.rig.visible=active
    if(site.ruin)site.ruin.visible=!active
    if(active&&!site.rig){

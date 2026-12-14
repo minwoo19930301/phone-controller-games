@@ -4,6 +4,7 @@
 // https://news.seoul.go.kr/traffic/archives/1706
 // Vehicle shapes, graphics and plate numbers are illustrative. No fetched images.
 import * as T from 'three';
+import {mobile} from './quality.mjs';
 
 const tau = Math.PI * 2;
 const mix = (a, b, t) => a + (b - a) * t;
@@ -20,9 +21,9 @@ const amber = 0xff9c36;
 // LED boards. White edges are left unpainted only where a badge needs alpha.
 function graphics() {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
+  canvas.width = canvas.height = mobile ? 512 : 1024;
   const c = canvas.getContext('2d');
+  if (mobile) c.scale(.5, .5);
   const rects = {};
   const fill = (color, ...rect) => { c.fillStyle = color; c.fillRect(...rect); };
   function text(label, x, y, height, color, width) {

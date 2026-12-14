@@ -3012,9 +3012,12 @@ export function makeHuman(opts = {}) {
   F.legsMat = F.colors.tights ? 'tights' : 'skin';
   if (F.bottomKind === 'skirt' && !F.colors.tights) F.legsMat = 'skin';
   const rig = makeRig(F.S);
-  const B = buildGeometry(F, rig);
-  const look = lookTable(F, tier);
-  if (F.portrait) {
+  // A retargeted character supplies its own skin. Keep the identical rig,
+  // solvers and sockets without building a second, permanently hidden mesh.
+  const rigOnly = opts.rigOnly === true;
+  const B = rigOnly ? null : buildGeometry(F, rig);
+  const look = rigOnly ? null : lookTable(F, tier);
+  if (F.portrait && look) {
     // Ambient contact under the jaw and subtle contrast in folds.
     look.skin.vary = p => 1-.35*smooth(F.S.height-.32,F.S.height-.17,p.y);
     look.collar.color.multiplyScalar(1.55);
@@ -3023,7 +3026,7 @@ export function makeHuman(opts = {}) {
     look.top.vary = p => .97+.051*Math.sin(114*p.y+Math.sin(36*p.x));
     look.pants.vary = p => .96+.055*Math.sin(67*p.y+1.7*Math.sin(26*p.z));
   }
-  const { geo, classes } = B.build(look, CLASS_ORDER);
+  const { geo, classes } = B ? B.build(look, CLASS_ORDER) : { geo: null, classes: [] };
   const faceKey = Object.entries(F.ex).filter(([, v]) => v).map(([k2, v]) => k2 + v).join(',') || 'n';
   const matKeys = [];
   const materials = classes.map((cls) => {
@@ -3055,13 +3058,13 @@ export function makeHuman(opts = {}) {
   const boneList = BONE_NAMES.map((n) => bones[n]);
   const inverses = BONE_NAMES.map((n) => new THREE.Matrix4().makeTranslation(-BIND[n].x, -BIND[n].y, -BIND[n].z));
   const skeleton = new THREE.Skeleton(boneList, inverses);
-  const skin = new THREE.SkinnedMesh(geo, materials.length === 1 ? materials[0] : materials);
+  const skin = rigOnly ? new THREE.Group() : new THREE.SkinnedMesh(geo, materials.length === 1 ? materials[0] : materials);
   skin.name = 'human-' + tier;
   skin.castShadow = tier !== 'far';
   skin.receiveShadow = tier === 'hero';
   skin.frustumCulled = false;
   skin.add(bones.root);
-  skin.bind(skeleton, new THREE.Matrix4());
+  if (!rigOnly) skin.bind(skeleton, new THREE.Matrix4());
   root.add(skin);
   let blob = null;
   if (opts.shadowBlob !== false) {
@@ -3472,11 +3475,12 @@ export function makeHuman(opts = {}) {
       return lastP;
     },
     measure() {
+      if (rigOnly) return { triangles: 0, vertices: 0, materials: 0, bones: BONE_NAMES.length, groups: 0 };
       const idx = geo.index.count / 3;
       return { triangles: idx, vertices: geo.attributes.position.count, materials: materials.length, bones: BONE_NAMES.length, groups: geo.groups.length };
     },
     dispose() {
-      geo.dispose();
+      geo?.dispose();
       matKeys.forEach(releaseMat);
       if (blob) {
         releaseMat('blob');

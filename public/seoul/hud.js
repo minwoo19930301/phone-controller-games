@@ -1,3 +1,4 @@
+import {mobile} from './quality.mjs'
 import {EVENTS} from './city-events.mjs'
 import {incoming,screenHit} from './incoming.mjs'
 import {GEAR,MAX_HP} from './arena.mjs'
@@ -207,9 +208,10 @@ export function layout(mode,focus,players){
 }
 export function radar(plan){
  const atlas=document.createElement('canvas')
- atlas.width=1520;atlas.height=1990
+ const scale=mobile?1:2
+ atlas.width=760*scale;atlas.height=995*scale
  const g=atlas.getContext('2d')
- g.scale(2,2);g.translate(380,160)
+ g.scale(scale,scale);g.translate(380,160)
  g.fillStyle='#15272b';g.fillRect(-380,-160,760,995)
  g.fillStyle='#345d49';g.fillRect(-33,112,53,493)
  const path=pts=>{g.beginPath();for(const [x,z] of pts)g.lineTo(x,z)}

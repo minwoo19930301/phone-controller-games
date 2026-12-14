@@ -4,6 +4,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {clamp,wrap,vehicleSpec} from './drive.mjs'
 import {floorY} from './levels.mjs'
 import {statusTag} from './status-tag.js'
+import {mobile} from './quality.mjs'
 
 const {PI,sin,cos}=Math
 const tire=0x161a21,seat=0x30343a,steel=0x89949c,alloy=0xd5dde3,black=0x121922,glass=0x183542
@@ -17,9 +18,19 @@ const scorched=new T.MeshStandardMaterial({color:0x282421,roughness:.86,metalnes
 function batch(){
  const parts=[]
  function add(color,shape,x,y,z,rx=0,ry=0,rz=0){
-  if(shape.index)shape=shape.toNonIndexed()
+  if(!mobile&&shape.index)shape=shape.toNonIndexed()
   const c=new T.Color(color),n=shape.getAttribute('position').count
-  const rgb=new T.BufferAttribute(new Float32Array(n*3),3)
+  if(mobile){
+   // Paint and lights don't sample UVs. Preserve shared vertices on curved
+   // parts and add sequential indices only where the source has none.
+   shape.deleteAttribute('uv')
+   if(!shape.index){
+    const ids=new Uint16Array(n)
+    for(let i=0;i<n;i++)ids[i]=i
+    shape.setIndex(new T.BufferAttribute(ids,1))
+   }
+  }
+  const rgb=mobile?new T.BufferAttribute(new Uint16Array(n*3),3,true):new T.BufferAttribute(new Float32Array(n*3),3)
   for(let i=0;i<n;i++)rgb.setXYZ(i,c.r,c.g,c.b)
   shape.setAttribute('color',rgb)
   parts.push(shape.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x,y,z))
@@ -36,6 +47,12 @@ function batch(){
  }
  function mesh(mat=metal){
   const result=new T.Mesh(mergeGeometries(parts),mat)
+  if(mobile){
+   const g=result.geometry
+   const src=g.attributes.normal.array,normals=new Int16Array(src.length)
+   for(let i=0;i<src.length;i++)normals[i]=Math.round(src[i]*32767)
+   g.setAttribute('normal',new T.BufferAttribute(normals,3,true))
+  }
   result.castShadow=result.receiveShadow=mat===metal
   return result
  }
@@ -165,15 +182,30 @@ function van(b,l,paint){
  for(let i=-4;i<=4;i++)b.box(steel,.016,.012,2.283,i*.159,2.253,.822)
 }
 const shapes={bike,van,buggy}
+const bodies=new Map(),tyres=new Map()
 function customModel(w,id,kind){
  const spec=vehicleSpec(kind)
- const car=new T.Group(),b=batch(),l=batch(),wheels=[]
+ const car=new T.Group(),wheels=[]
  const paint=kind==='bike'?(id===2?0xef462b:0x339ef4):kind==='buggy'?(id===4?0xff9e11:0x40bc96):0xe9f0e9
- shapes[kind](b,l,paint)
- const frame=b.mesh(),lights=l.mesh(lamps)
+ const key=kind+paint
+ let body=bodies.get(key)
+ if(!body){
+  const b=batch(),l=batch()
+  shapes[kind](b,l,paint)
+  body=[b.mesh(),l.mesh(lamps)]
+  if(mobile)bodies.set(key,body)
+ }
+ // Clones share GPU geometry, but damage, light visibility and wheel
+ // rotation must remain per vehicle, including for duplicate paint jobs.
+ const [frame,lights]=mobile?body.map(mesh=>mesh.clone()):body
  const shade=w.contact(spec.width*3.27,spec.length*2.79)
  car.add(frame,lights,shade)
- const proto=wheel(spec.wheel,kind==='bike'?.171:kind==='van'?.267:.356,kind==='buggy')
+ if(mobile)car.addEventListener('removed',()=>shade.geometry.dispose())
+ let proto=tyres.get(kind)
+ if(!proto){
+  proto=wheel(spec.wheel,kind==='bike'?.171:kind==='van'?.267:.356,kind==='buggy')
+  if(mobile)tyres.set(kind,proto)
+ }
  for(const x of kind==='bike'?[0]:kind==='van'?[-.955,.955]:[-.866,.866]){
   for(const z of [-spec.axle,spec.axle]){
    const part=proto.clone()
@@ -199,6 +231,12 @@ function customModel(w,id,kind){
 export function makeVehicle(w,id,kind){
  const spec=vehicleSpec(kind)
  const model=shapes[kind]?customModel(w,id,kind):w.makeCar(id)
+ if(mobile)model.car.addEventListener('removed',()=>{
+  // A reused slot may change model next round. Only the tag is unique;
+  // other cars can still be using the same wheels, lights and paint.
+  model.tag.material.map.dispose()
+  model.tag.material.dispose()
+ })
  let previous,steer=0
  function update(p,dt){
   const angular=previous===undefined?0:wrap(p.a-previous)/Math.max(dt,.003)

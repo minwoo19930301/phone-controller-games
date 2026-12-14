@@ -13,8 +13,15 @@ export const heightOf=p=>p.car?1.95:((hasForm(p)?p.disguise==='tree'?4.4:p.disgu
 // The source VRM meshes share textures and geometry. Each runner needs its
 // own bone palette, blink weights, pose solver and walk cycle.
 export function echoCast(source){
- const model=clone(source.model),bones={},faces=[]
+ const model=clone(source.model),bones={},faces=[],palettes=new Map()
+ // SkeletonUtils clones the same palette once for each material primitive.
+ // Merge identical palettes within this echo, never across different poses.
  model.traverse(obj=>{
+  if(obj.isSkinnedMesh){
+   const key=obj.skeleton.boneInverses
+   if(palettes.has(key))obj.skeleton=palettes.get(key)
+   else palettes.set(key,obj.skeleton)
+  }
   if(obj.userData.humanoid)bones[obj.userData.humanoid]=obj
   if(obj.morphTargetInfluences)faces.push(obj.morphTargetInfluences)
  })
@@ -24,7 +31,7 @@ export function echoCast(source){
   bones.neck.remove(extension)
  }
  const tail=bones.hips.children.find(o=>o.isMesh&&o.name==='hips')
- return {...source,model,bones,faces,tail}
+ return {...source,model,bones,faces,tail,detach:null}
 }
 
 function motion(p){
@@ -71,7 +78,7 @@ export function animalMotion(body,human,cast){
  let head,rest=0,collar
  function release(){
   if(head){head.position.y=rest;head=null}
-  if(collar)collar.visible=false
+  if(collar)collar.removeFromParent()
  }
  function begin(p,t,facing,cut){
   release()
@@ -99,7 +106,7 @@ export function animalMotion(body,human,cast){
    if(form==='carapace')obj.rotation.z=.048*sin(10*t)
   }
   if(p.car||p.disguise)return
-  if(!form&&p.neck>0){
+  if(!form&&p.neck>0&&cast[p.avatar]){
    const {bones,model}=cast[p.avatar]
    head=bones.head;rest=head.position.y
    head.position.y+=p.neck/model.scale.y
@@ -111,7 +118,8 @@ export function animalMotion(body,human,cast){
   }
   if(p.rope&&!form){
    const v=part('vine')
-   const {leftHand,rightHand}=cast[p.avatar].bones
+   const leftHand=cast[p.avatar]?.bones.leftHand||human.bones.handL
+   const rightHand=cast[p.avatar]?.bones.rightHand||human.bones.handR
    leftHand.getWorldPosition(v.position)
    rightHand.getWorldPosition(otherHand)
    body.worldToLocal(v.position.lerp(otherHand,.5))

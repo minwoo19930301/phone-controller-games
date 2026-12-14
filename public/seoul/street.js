@@ -7,6 +7,9 @@ import * as T from 'three';
 import { buildingAt } from './levels.mjs';
 import { addGrove } from '../golf/nature.js';
 
+import {mobile,lean} from './quality.mjs'
+import {drawing,signBatch} from './scene-budget.js'
+
 const font = '"Pretendard Variable","Apple SD Gothic Neo",Arial,sans-serif';
 const axis = z => 26 + .027*z;
 const steel = 0x313e46, zinc = 0x8b9497, stone = 0xb7b4aa, oak = 0x996d45;
@@ -16,9 +19,7 @@ const faceWest = -Math.PI/2;
 // All type, stop diagrams, wayfinding and editorial graphics are generated
 // once. Repeated signage is instanced by texture, not by individual glyph.
 function printed(w,h,base,draw) {
-  const canvas = document.createElement('canvas');
-  canvas.width=w; canvas.height=h;
-  const c=canvas.getContext('2d');
+  const c=drawing(w,h,lean?192:256), canvas=c.canvas;
   const fill=(color,...rect)=>{ c.fillStyle=color; c.fillRect(...rect); };
   const txt=(value,x,y,size,color=white,width=w,weight=780)=>{
     c.font=weight+' '+size+'px '+font;
@@ -32,7 +33,7 @@ function printed(w,h,base,draw) {
   draw(fill,txt,disk);
   const map=new T.CanvasTexture(canvas);
   map.colorSpace=T.SRGBColorSpace;
-  map.anisotropy=4;
+  map.anisotropy=mobile?1:4;
   return new T.MeshStandardMaterial({map,emissiveMap:map,emissive:0xffffff,emissiveIntensity:.24,roughness:.51});
 }
 
@@ -263,7 +264,7 @@ export function streetFurniture(scene) {
     box(x,h*.5,z,w,h,d,stone,granite);
     box(x,h-.04,z,w+.074,.105,d+.074,0xd1cbbd,granite);
     box(x,h+.014,z,w-.153,.041,d-.141,0x49382a,granite);
-    for(let j=0;j<Math.floor(d*w*1.95);j++){
+    for(let j=0;j<Math.floor(d*w*(lean?.69:mobile?1.03:1.95));j++){
       const offx=(random()-.5)*(w-.32),offz=(random()-.5)*(d-.34);
       const size=.448+random()*.596;
       const item={x:x+offx,y:h+.086,z:z+offz,s:size,r:random()*Math.PI,tint:random()};
@@ -293,9 +294,14 @@ export function streetFurniture(scene) {
       rod(x,.844,zz,.166,.049,zinc);
     }
   }
-  const plants=[addGrove(root,'shrub',shrub),addGrove(root,'tuft',understory)];
+  const panels=mobile?signBatch(root):null;
+  const plants=mobile?[addGrove(root,'shrub',shrub.concat(understory))]:[addGrove(root,'shrub',shrub),addGrove(root,'tuft',understory)];
   for(const item of plants)if(item)item.castShadow=true;
   for(const [mat,list] of cassettes)for(const [geometry,entries] of list){
+    if(mobile&&geometry===quad&&mat.map){
+      for(const [matrix] of entries)panels.add(mat.map,matrix);
+      continue;
+    }
     const batch=new T.InstancedMesh(geometry,mat,entries.length);
     entries.forEach(([matrix,color],i)=>{
       batch.setMatrixAt(i,matrix);
@@ -306,5 +312,6 @@ export function streetFurniture(scene) {
     batch.computeBoundingSphere();
     root.add(batch);
   }
+  panels?.finish();
   return root;
 }

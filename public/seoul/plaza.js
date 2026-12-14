@@ -4,13 +4,15 @@ import * as T from 'three'
 import {buildingAt} from './levels.mjs'
 import {weatherFloor} from './weathering.js'
 
+import {mobile,lean} from './quality.mjs'
+import {drawing} from './scene-budget.js'
+
 function print(w,h,draw){
- const c=document.createElement('canvas')
- c.width=w;c.height=h
- draw(c.getContext('2d'),w,h)
+ const g=drawing(w,h),c=g.canvas
+ draw(g,w,h)
  const map=new T.CanvasTexture(c)
  map.wrapS=map.wrapT=T.RepeatWrapping
- map.colorSpace=T.SRGBColorSpace;map.anisotropy=8
+ map.colorSpace=T.SRGBColorSpace;map.anisotropy=mobile?1:8
  return map
 }
 
@@ -32,7 +34,7 @@ export function addPlaza(scene){
   }
  }
  const box=put(new T.BoxGeometry(),stone)
- const border=put(new T.BoxGeometry(),stone,false)
+ const border=mobile?box:put(new T.BoxGeometry(),stone,false)
  const steel=put(new T.BoxGeometry(),metal)
  const windowPane=put(new T.BoxGeometry(),glass,false)
  const drum=put(new T.CylinderGeometry(.5,.5,1,24),stone)
@@ -61,12 +63,12 @@ export function addPlaza(scene){
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
   geo.setIndex(idx);geo.computeVertexNormals()
   const mat=new T.MeshStandardMaterial({map,roughness,metalness,polygonOffset:true,polygonOffsetFactor:-.35,polygonOffsetUnits:-1})
-  if(bump){mat.bumpMap=map;mat.bumpScale=bump}
+  if(bump&&!mobile){mat.bumpMap=map;mat.bumpScale=bump}
   const mesh=new T.Mesh(geo,mat);mesh.name=name;mesh.receiveShadow=true;root.add(mesh)
   return mesh
  }
  function grit(g,w,h,amount){
-  const im=g.getImageData(0,0,w,h),data=im.data
+  const im=g.getImageData(0,0,g.canvas.width,g.canvas.height),data=im.data
   for(let i=0;i<data.length;i+=4){
    const d=(rand()+rand()-1)*amount
    data[i]+=d;data[i+1]+=d;data[i+2]+=d
@@ -177,7 +179,7 @@ export function addPlaza(scene){
   grit(g,w,h,26)
  })
  const inscribed=put(new T.CylinderGeometry(.5,.5,1,36,1,true),new T.MeshStandardMaterial({
-  map:brass,bumpMap:brass,bumpScale:.12,metalness:.64,roughness:.44
+  map:brass,bumpMap:mobile?null:brass,bumpScale:.12,metalness:.64,roughness:.44
  }))
  for(const side of [-1,1])for(let i=0;i<3;i++){
   const z=313.8+i*5,x=8.61+(z-336.48)*.022+side*4.7
@@ -228,7 +230,7 @@ export function addPlaza(scene){
   if(buildingAt(x,z,Math.max(w,d)/2))return
   box(x,.157,z,w,.263,d,0x9d9991)
   border(x,.29,z,w-.2,.016,d-.2,0x544633)
-  for(let j=0;j<Math.floor(w*d*6.5);j++){
+  for(let j=0;j<Math.floor(w*d*(lean?1.45:mobile?2.7:6.5));j++){
    const a=x+(rand()-.5)*(w-.35),b=z+(rand()-.5)*(d-.35),h=.28+rand()*.56
    const tint=pick([0x748437,0x7d9649,0x64763b,0x99a956]),yaw=rand()*6
    for(const turn of [0,Math.PI/2])frond(a,.27+h*.5,b,.74,h,1,tint,yaw+turn)
@@ -298,14 +300,15 @@ export function addPlaza(scene){
  const wet=strip('명량분수',[cz-11.5,cz+11.5].map(z=>[cx-6.37,cx+6.37,z,(cx-6.37)/10,(cx+6.37)/10,-z/10]),slab,.044,.19,.29,.025)
  wet.material.color.setHex(0xa2acac)
  const points=[],attrs=[]
- const disc=put(new T.CylinderGeometry(.5,.5,1,12),metal,false)
+ const disc=put(new T.CylinderGeometry(.5,.5,1,mobile?7:12),metal,false)
  function nozzle(x,z,arc){
-  disc(x,.052,z,.265,.015,.265,0xc4c6c3)
+  if(!mobile)disc(x,.052,z,.265,.015,.265,0xc4c6c3)
   disc(x,.062,z,.17,.01,.17,0x3e484b)
-  disc(x,.069,z,.064,.01,.064,0x90989a)
+  if(!mobile)disc(x,.069,z,.064,.01,.064,0x90989a)
   const phase=(z-cz)*.51+(x-cx)*.27
-  for(let k=0;k<107;k++){
-   points.push(x,.073,z);attrs.push((k+rand())/107,phase,rand(),arc)
+  const droplets=lean?18:mobile?34:107
+  for(let k=0;k<droplets;k++){
+   points.push(x,.073,z);attrs.push((k+rand())/droplets,phase,rand(),arc)
   }
  }
  for(let j=-9;j<=9;j++)for(let k=-3;k<=3;k++)nozzle(cx+1.24*k,cz+j*1.07,0)
