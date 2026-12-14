@@ -1,19 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {frameBudget,limitedDevice,resolution} from '../public/seoul/quality.mjs'
+import {frameBudget,initialLevel,limitedDevice,resolution} from '../public/seoul/quality.mjs'
 
-test('메모리 정보가 없는 휴대폰도 보수적인 화질로 시작한다',()=>{
+test('메모리를 모르는 기기는 텍스처만 절약하고 해상도는 중간 이상으로 시작한다',()=>{
  for(const [gb,n] of [[undefined,8],[4,12],[8,4],[undefined,undefined],[2,6]])assert.ok(limitedDevice(gb,n))
  assert.equal(limitedDevice(8,8),false)
+ assert.equal(initialLevel(undefined,6),2)
+ assert.equal(initialLevel(undefined,undefined),2)
+ assert.equal(initialLevel(2,8),0)
+ assert.equal(initialLevel(4,8),1)
+ assert.equal(initialLevel(8,2),1)
+ assert.equal(initialLevel(8,8),3)
 })
 
 test('가로·세로·고해상도에서 버퍼 상한을 지키며 큰 화면 배율은 유지한다',()=>{
  for(const [width,height] of [[820,398],[390,844],[2048,1536],[360,640],[1920,1080]]){
-  for(const [level,limit] of [225000,390000,720000].entries()){
+  for(const [level,limit] of [225000,540000,860000,1240000,1560000].entries()){
    const d=resolution(width,height,3,level)
    assert.ok(Math.floor(d*width)*Math.floor(d*height)<=limit)
    assert.equal(d,resolution(height,width,3,level))
+   if(width===820)assert.ok(Math.floor(d*width)*Math.floor(d*height)>limit*.99)
+   assert.ok(resolution(width,height,1,level)<=1)
   }
   for(const n of [1,6])assert.equal(resolution(width,height,3,-1,n),
     Math.min(1.65,Math.sqrt((n>4?1570000:2220000)/width/height)))
@@ -22,7 +30,7 @@ test('가로·세로·고해상도에서 버퍼 상한을 지키며 큰 화면 �
 
 test('60·90·120Hz에서 의도한 프레임 제한이 추가 화질 저하를 유발하지 않는다',()=>{
  for(const hz of [60,90,120]){
-  for(const [level,target] of [24,30,45].entries()){
+  for(const [level,target] of [24,30,30,45].entries()){
    const b=frameBudget(level)
    let frames=0
    for(let i=0;i<hz*10;i++)if(b.draw(1000*i/hz,true))frames++
@@ -35,19 +43,45 @@ test('60·90·120Hz에서 의도한 프레임 제한이 추가 화질 저하를 
  assert.equal(desktop.level,-1)
 })
 
-test('한 번의 지연이나 화면 복귀는 무시하고 지속 지연에 두 단계로 대응한다',()=>{
- const b=frameBudget(2)
+function simulate(start){
+ const b=frameBudget(start)
  let t=0
- const play=(step,n)=>{for(let i=0;i<n;i++)b.draw(t+=step,true)}
- play(16,20);play(300,1);play(16,170);play(3000,1)
- assert.equal(b.level,2)
- play(40,68);assert.equal(b.level,1)
- b.save(true);assert.equal(b.level,0)
- b.save(false);assert.equal(b.level,1)
- play(60,47);assert.equal(b.level,0)
- play(16,300);assert.equal(b.level,0)
- const restored=frameBudget(2)
- restored.lower();restored.save(true);restored.save(false);assert.equal(restored.level,0)
+ b.draw(0,false)
+ return {b,play(step,n,playing=true){for(let i=0;i<n;i++)b.draw(t+=step,playing)}}
+}
+
+test('로비, 일시적 지연과 화면 복귀로 화질을 내리지 않는다',()=>{
+ const {b,play}=simulate(3)
+ play(70,400,false);play(16,20);play(900,1);play(16,170);play(3000,1)
+ play(50,90)
+ assert.equal(b.level,3)
+ b.reset();play(16,200)
+ assert.equal(b.level,3)
+})
+
+test('계속 느릴 때만 한 단계씩 낮추고 안정화 후 천천히 회복한다',()=>{
+ const {b,play}=simulate(3)
+ play(40,125);assert.equal(b.level,2)
+ play(50,100);assert.equal(b.level,1)
+ play(80,100);assert.equal(b.level,1)
+ play(80,4);assert.equal(b.level,0)
+ play(20,650);assert.equal(b.level,0)
+ play(20,50);assert.equal(b.level,1)
+ play(20,700);assert.equal(b.level,2)
+ play(20,700);assert.equal(b.level,3)
+ play(20,700);assert.equal(b.level,3)
+})
+
+test('고화질과 절약은 고정되며 자동 복귀, 저사양 상한과 그래픽 복구가 우선된다',()=>{
+ for(const [start,high,ceiling] of [[0,1,0],[1,2,2],[2,4,3],[3,4,3]]){
+  const {b,play}=simulate(start)
+  b.select('high');play(90,300);assert.equal(b.level,high)
+  b.select('saving');play(16,1200);assert.equal(b.level,0)
+  b.select('auto');assert.equal(b.level,start)
+  play(16,2000);assert.equal(b.level,ceiling)
+  b.lower();b.select('high');b.select('auto');play(16,2000)
+  assert.ok(b.safe);assert.equal(b.mode,'saving');assert.equal(b.level,0)
+ }
 })
 
 test('휴대폰 전용 경량 모델의 압축 스트림, 재질과 움직이는 바퀴가 유효하다',()=>{

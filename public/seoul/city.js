@@ -4,18 +4,18 @@ import {surfaceMaps,cladding,shopAtlas,publicArt} from './facades/finish.js'
 import {weatherMask,weatherFloor} from './weathering.js'
 import {buildingAt,TUNNEL} from './levels.mjs'
 import {addGrove} from '../golf/nature.js'
-import {mobile} from './quality.mjs'
+import {mobile,lean} from './quality.mjs'
 import {drawing,signBatch,phoneWalls,phoneGrove} from './scene-budget.js'
 const PI=Math.PI, C=v=>new T.Color(v)
 export const imageMap=(path,tile=1,linear=false)=>{
  const map=new T.TextureLoader().load(path)
- map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=mobile?2:8;map.repeat.set(tile,tile)
+ map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=lean?2:mobile?4:8;map.repeat.set(tile,tile)
  if(!linear)map.colorSpace=T.SRGBColorSpace
  return map
 }
 function canvas(w,h,draw){
  const g=drawing(w,h),c=g.canvas;draw(g,w,h)
- const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=mobile?1:8
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=lean?1:mobile?2:8
  return t
 }
 function seeded(n){return ()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296)}
@@ -72,7 +72,7 @@ export function buildCity(scene,plan) {
   m.position.set(x,y,z);m.rotation.y=yaw;base.add(m);return m
  }
  // Street paving with a contiguous curb edge around the union of the carriageways.
- const concrete=imageMap(mobile?'/seoul/mobile/pavement.webp':'/burger/finish/concrete_tiles_02-Diffuse.webp',.23)
+ const concrete=imageMap(lean?'/seoul/mobile/pavement.webp':'/burger/finish/concrete_tiles_02-Diffuse.webp',.23)
  const grout=mobile?null:imageMap('/burger/finish/concrete_tiles_02-nor_gl.webp',.23,true)
  const ground=new Batch(),roads=new Batch(),curb=new Batch()
  ground.patch([[-680,-360],[680,-360],[680,1150],[-680,1150]],[],0,C(0xfafafa))
@@ -87,7 +87,7 @@ export function buildCity(scene,plan) {
    if(d>1.5)box((x+u)*.5,.076,(z+v)*.5,d,.138,.24,0xbbbab0,Math.atan2(z-v,u-x),flat)
   }
  }
- const asp=imageMap(mobile?'/seoul/mobile/asphalt.webp':'/burger/finish/clean_asphalt-Diffuse.webp',.17)
+ const asp=imageMap(lean?'/seoul/mobile/asphalt.webp':'/burger/finish/clean_asphalt-Diffuse.webp',.17)
  const norm=mobile?null:imageMap('/burger/finish/clean_asphalt-nor_gl.webp',.17,true)
  const rough=mobile?null:imageMap('/burger/finish/clean_asphalt-Rough.webp',.17,true)
  const pavement=new T.MeshStandardMaterial({map:asp,normalMap:norm,roughnessMap:rough,normalScale:new T.Vector2(.27,.27),roughness:.95,color:0xe2e2e2})

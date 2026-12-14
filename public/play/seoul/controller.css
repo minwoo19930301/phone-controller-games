@@ -86,7 +86,10 @@ button#cam{right:calc(var(--edge) + var(--unit)*.32);bottom:var(--base);width:ca
 .landscape #teamBadge{padding:.25em .55em}
 
 .phone #tools #saving{font-weight:800;white-space:nowrap;font-size:.94em;padding-inline:.73em}
-.phone #tools #saving[aria-pressed=true]{color:#0d211a;background:var(--lime)}
+.phone #tools #saving::after{content:"";border:4px solid transparent;border-top-color:currentColor;margin-top:4px}
+.phone #tools #qualityOptions{display:flex;position:absolute;top:calc(100% + 6px);right:46px;gap:3px;padding:4px;background:#091010f5;border:1px solid #ffffff42;border-radius:9px;box-shadow:0 4px 12px #0006}
+.phone #tools #qualityOptions button{font-size:12px;height:40px;padding:0 10px;min-width:45px;border:none}
+.phone #tools #qualityOptions [aria-pressed=true],.phone #tools #saving[aria-expanded=true]{color:#0d211a;background:var(--lime)}
 @media(max-width:640px),(max-height:360px){
  .phone #tools #saving{font-size:10px;padding-inline:6px}
  .phone #score #live{display:none}

@@ -49,7 +49,7 @@ function mix(ctx,noise){
   voice(o,t,len,level,attack,pan,bus)
  }
  let offset=0
- function air(t,hz,len,level,pan=0,attack=.004,bus=limiter,end=hz){
+ function air(t,hz,len,level,pan=0,attack=.004,{bus=limiter,end=hz}={}){
   const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter()
   src.buffer=noise;src.loop=true
   filter.type='bandpass';filter.frequency.value=hz;filter.Q.value=.82
@@ -97,10 +97,10 @@ function mix(ctx,noise){
     bow(t,38,pan*.42,.063,.006*Math.sign(pan),step*34)
     if(upper)bow(t+.23,upper,-pan,.039,.009,step*31)
     const rising=bar%3===1
-    air(t,rising?190:460,step*28,.091,pan,step*12,score,rising?740:180)
+    air(t,rising?190:460,step*28,.091,pan,step*12,{bus:score,end:rising?740:180})
     if(bar%4===0){
      note(t,73,49,2.7,.096,0,'sine',.11,score)
-     air(t,128,2.8,.135,-pan,.19,score)
+     air(t,128,2.8,.135,-pan,.19,{bus:score})
     }
    }
    // Close the space above the drone with a quiet semitone and, near the
@@ -164,28 +164,28 @@ function mix(ctx,noise){
   }else if(type==='skill'||type==='power'){
    const key=e.ability
    if(['bear','tiger','turtle'].includes(key)){
-    air(t,490,.53,.65*level,pan,.014,83)
+    air(t,490,.53,.65*level,pan,.014,{end:83})
     note(t,137,45,.41,.24*level,pan,'triangle')
     if(key==='turtle')metal(t+.025,190,pan,.42*level)
    }else if(['owl','dog','scan','giraffe'].includes(key)){
     const f=key==='owl'?370:493
     for(const delay of [0,.155]){
      note(t+delay,f,f*.82,.45,.105*level,pan,'sine',.05)
-     air(t+delay,f*2,.42,.19*level,pan,.038,f)
+     air(t+delay,f*2,.42,.19*level,pan,.038,{end:f})
     }
    }else if(['panda','life','flamingo'].includes(key)){
     for(const [i,n] of [50,57,62].entries())note(t+i*.084,hz(n),hz(n),.81,.088*level,pan,'triangle',.05)
    }else{
     const fade=['fox','cloak','smoke'].includes(key)
-    air(t,fade?1250:310,fade?1.16:.43,.58*level,-pan,.055,fade?142:1720)
-    air(t+.064,285,.64,.42*level,pan,.036,90)
+    air(t,fade?1250:310,fade?1.16:.43,.58*level,-pan,.055,{end:fade?142:1720})
+    air(t+.064,285,.64,.42*level,pan,.036,{end:90})
    }
   }else if(type==='strike'){
    const weight=e.building?1.25:1
-   air(t,920,.26,.64*level,pan,.008,140)
+   air(t,920,.26,.64*level,pan,.008,{end:140})
    note(t,103,31,1.15,.29*level*weight,pan,'sine')
-   air(t+.04,172,1.6,.91*level*weight,pan,.05,48)
-   if(e.building)for(let j=0;j<5;j++)air(t+.27+j*.22,740-j*75,.94,.34*level,pan,.12,145)
+   air(t+.04,172,1.6,.91*level*weight,pan,.05,{end:48})
+   if(e.building)for(let j=0;j<5;j++)air(t+.27+j*.22,740-j*75,.94,.34*level,pan,.12,{end:145})
   }else if(type==='revive'){
    note(t,164,246,.44,.11,pan)
    note(t+.18,329,330,.62,.085,pan)
@@ -246,7 +246,7 @@ function mix(ctx,noise){
    motor.osc.frequency.setTargetAtTime(53+speed*106+2*Math.sin(17*t),t,.09)
    motor.gain.gain.setTargetAtTime((.06+speed*.087)*level,t,.065)
    if(speed>.08&&t>=road){
-    air(t,490+speed*440,.81,speed*.25*level,side(driver.x),.18,bed)
+    air(t,490+speed*440,.81,speed*.25*level,side(driver.x),.18,{bus:bed})
     road=t+.2
    }
    if(!driver)stopMotor(t+.33)
@@ -261,6 +261,18 @@ function mix(ctx,noise){
   stopMotor(t+.09)
  }
  return {music,motion,effect,count,win,stop,get now(){return ctx.currentTime+.008}}
+}
+
+// Audio is optional. A driver or cue failure must never interrupt rendering
+// or the next network snapshot. Report once per output and keep later cues.
+function protectAudio(){
+ let reported=false
+ return fn=>(...args)=>{
+  try{return fn(...args)}catch(error){
+   if(!reported)console.warn('Seoul audio unavailable',error)
+   reported=true
+  }
+ }
 }
 
 // Neither display nor controller may open the audio device before a gesture.
@@ -294,12 +306,13 @@ function output(){
   if(ctx?.state!=='running'||!soundEnabled()||document.hidden)return
   return stage??=mix(ctx,noise)
  }
- return {unlock,quiet,current}
+ const protect=protectAudio()
+ return {unlock:protect(unlock),quiet:protect(quiet),current,protect}
 }
 
 // A phone only plays the accepted events for its player.
 export function createPlayerAudio(){
- const {unlock,quiet,current}=output()
+ const {unlock,quiet,current,protect}=output()
  function cue(type,hit=false,ability){
   const stage=current()
   if(!stage)return
@@ -307,11 +320,11 @@ export function createPlayerAudio(){
   else if(type==='win')stage.win(stage.now)
   else stage.effect({type,x:10,target:hit,ability},stage.now,.85)
  }
- return {unlock,cue,lobby:quiet}
+ return {unlock,cue:protect(cue),lobby:quiet}
 }
 
 export function createBroadcastAudio(){
- const {unlock,quiet,current}=output()
+ const {unlock,quiet,current,protect}=output()
  let round,wait,over,seen=0,lastCue={}
  function lobby(){
   quiet()
@@ -346,5 +359,5 @@ export function createBroadcastAudio(){
   stage.music(t,s.time)
   stage.motion(s.players,t)
  }
- return {unlock,frame,lobby}
+ return {unlock,frame:protect(frame),lobby}
 }

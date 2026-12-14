@@ -137,7 +137,7 @@ export function mount(phone){
   <div id="keys">WASD 이동　 Z 걷기　 Shift 질주　 Q 조준　 Space 발사　 E 줍기　 R 충전　 V 엘리베이터　 H 힐팩　 F 승하차　 C 시점</div>
  </section>
  <nav id="tools">
-  ${phone?'<button id="saving" aria-label="그래픽 절약 모드" aria-pressed="false">화질 자동</button>':''}
+  ${phone?'<button id="saving" aria-controls="qualityOptions" aria-expanded="false">화질 자동</button><div id="qualityOptions" role="group" aria-label="화질 선택" hidden><button data-quality="auto">자동</button><button data-quality="high">고화질</button><button data-quality="saving">절약</button></div>':''}
   <button id="day" title="조명 전환 (L)">${icon('sun')}<span>오후</span></button>
   <button id="help" aria-label="조작법">?</button>
   <button id="full" aria-label="전체 화면">${icon('full')}</button>
@@ -151,7 +151,7 @@ export function mount(phone){
  <section class="modal" id="manual" hidden>
   <article><button id="close" aria-label="닫기">${icon('close')}</button>
    <h2>광장에서 살아남기</h2>
-   ${phone?'<p>기기 성능에 맞춰 화면 해상도를 조절해요. 휴대폰이 뜨겁거나 화면이 끊기면 오른쪽 위 <b>화질 자동</b>을 눌러 절약 모드로 바꾸세요. 같은 버튼을 다시 누르면 자동 모드로 돌아와요.</p>':''}
+   ${phone?'<p>오른쪽 위 화질 버튼에서 선택하세요. <b>자동</b>은 기기 성능에 맞춰 해상도를 조절해요. 선명하게 보려면 <b>고화질</b>, 폰이 뜨겁거나 화면이 끊기면 <b>절약</b>을 선택하세요.</p>':''}
    <p>휴대폰에서 캐릭터를 고르고 준비를 누르세요. 전원이 준비되면 메인 화면에서만 경기를 시작할 수 있어요.</p>
    <p>메인 화면에서 개인전과 A/B 팀전을 전환해요. 팀전에서는 참가자를 두 팀에 고르게 배정해요. 준비한 뒤에도 내 팀이 달라질 수 있으니 화면에서 팀 색과 글자를 확인하세요.</p>
    <p><b>1단계 탐색</b>부터 곳곳에서 특수 아이템을 찾을 수 있어요. <b>55초에 2단계</b>부터 55초마다 새 아이템이 보급돼요. 총 24종 중 한 번에 10개씩 나와요. <b>100초부터 3단계</b>로 넘어가 폭격이 시작돼요.</p>

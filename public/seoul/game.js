@@ -1,4 +1,4 @@
-import {budget,rememberLoss,toggleSaving,mobile} from './quality.mjs'
+import {budget,rememberLoss,setQuality,mobile} from './quality.mjs'
 import {MAX_HP} from './arena.mjs'
 import {viewport,syncViewport} from './viewport.js'
 import {hoodNames} from './hoods.js'
@@ -280,10 +280,10 @@ function setLayout(){
  }
 }
 function loop(now){
- if(graphicsLost||mobile&&document.hidden||!budget.draw(now,latest?.phase==='playing')){
-  requestAnimationFrame(loop)
-  return
- }
+ // Queue before invoking HUD or renderer code so an isolated bad frame
+ // cannot permanently stop the controller while the match continues.
+ requestAnimationFrame(loop)
+ if(graphicsLost||mobile&&document.hidden||!budget.draw(now,latest?.phase==='playing'&&!latest.wait))return
  const dt=clampStep((now-clock)/1000);clock=now
  if(latest){
   const watching=(phone||solo)&&(!interactive()||!me()?.alive)&&!['free','drone','grid'].includes(mode)
@@ -308,7 +308,6 @@ function loop(now){
  // Wait for both the server's private avatar and the first rendered frame.
  if(loading.active&&joined&&roster.loaded.includes(seat)&&
     (roster.phase==='lobby'?personalAvatar!==null:latest))loading.finish()
- requestAnimationFrame(loop)
 }
 const clampStep=dt=>Math.max(.001,Math.min(.1,dt))
 function boot(){
@@ -366,17 +365,33 @@ $('full').onclick=async()=>{
   else notice('브라우저 메뉴에서 홈 화면에 추가하면 전체 화면으로 열 수 있어요.')
  }catch{notice('브라우저에서 전체 화면을 허용해 주세요.')}
 }
+function showQuality(){
+ if(!phone)return
+ const button=$('saving'),options=$('qualityOptions')
+ button.setAttribute('aria-expanded','false')
+ options.hidden=true
+ say(button,{auto:'화질 자동',high:'고화질',saving:'화질 절약'}[budget.mode])
+ for(const option of options.children)option.setAttribute('aria-pressed',String(option.dataset.quality===budget.mode))
+}
 if(phone){
- const button=$('saving')
- function label(){
-  button.setAttribute('aria-pressed',String(budget.manual))
-  say(button,budget.manual?'화질 절약':'화질 자동')
- }
- label()
+ const button=$('saving'),options=$('qualityOptions')
+ showQuality()
  button.onclick=()=>{
-  toggleSaving();label()
-  notice(budget.manual?'절약 모드  ·  화면 해상도와 초당 프레임을 낮춰요.':'자동 모드  ·  기기 성능에 맞춰 화면을 조절해요.')
+  if(budget.safe)return notice('화면 복구 후에는 이 탭에서 절약 모드로 유지해요.')
+  options.hidden=!options.hidden
+  button.setAttribute('aria-expanded',String(!options.hidden))
  }
+ for(const option of options.children)option.onclick=()=>{
+  setQuality(option.dataset.quality)
+  showQuality()
+  notice({auto:'자동  ·  화면이 부드러워지면 화질도 다시 올라가요.',saving:'절약  ·  해상도와 초당 프레임을 낮춰요.',high:'고화질  ·  해상도를 높게 유지해요.'}[budget.mode])
+ }
+ document.addEventListener('pointerdown',e=>{
+  if(!options.hidden&&!button.contains(e.target)&&!options.contains(e.target))showQuality()
+ },true)
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!options.hidden){showQuality();button.focus()}
+ })
 }
 document.addEventListener('visibilitychange',()=>{budget.reset();clock=0})
 // Three restores its own WebGL objects on this same canvas. Keep the socket
@@ -384,7 +399,7 @@ document.addEventListener('visibilitychange',()=>{budget.reset();clock=0})
 $('city').addEventListener('webglcontextlost',e=>{
  if(!mobile)return loadError('그래픽 연결이 끊겼어요. 다시 불러와 주세요.')
  e.preventDefault()
- graphicsLost=true;inputs.reset();budget.lower();rememberLoss()
+ graphicsLost=true;inputs.reset();budget.lower();rememberLoss();showQuality()
  connection('화면을 복구하고 있어요','경기는 계속 진행 중이에요. 복구가 늦어지면 다시 불러와 주세요.')
 })
 $('city').addEventListener('webglcontextrestored',()=>{
