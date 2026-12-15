@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>농구</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/common/touch.css">
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js","three/addons/":"/vendor/three-addons/"}}</script>
+<script type="module" src="i18n.js"></script>
+</head>
+<body>
+<canvas id="court"></canvas>
+<section id="lobby">
+  <main>
+    <div class="eyebrow"><i></i><i></i><i></i> METRO ARENA</div>
+    <h1 id="headline">농구</h1>
+    <p id="subtitle">5 대 5 · 빈자리는 AI가 채워요</p>
+    <div id="teams"></div>
+    <div id="settings"></div>
+    <div id="hint">폰에서 준비하고 큰 화면에서 시작해요</div>
+  </main>
+  <aside>
+    <strong>COURTSIDE <span>5×5</span></strong>
+    <img id="qr" alt="QR">
+    <b id="code">····</b>
+    <div id="url"></div>
+    <p>휴대폰 카메라로 참가</p>
+  </aside>
+  <div id="lang"></div>
+</section>
+<section id="hud" hidden>
+  <div id="board">
+    <div class="blue"><span>A</span><b id="sa">0</b></div>
+    <div class="time"><b id="clock"></b><small id="shot"></small></div>
+    <div class="orange"><b id="sb">0</b><span>B</span></div>
+  </div>
+  <div id="focus"></div><div id="cue"></div>
+  <div id="mini"><img id="miniQR" alt="QR"><b id="miniCode"></b></div>
+</section>
+<div id="status">코트를 준비하고 있어요</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="game.js"></script>
+</body></html>

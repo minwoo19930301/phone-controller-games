@@ -19,10 +19,28 @@ const GAMES = {
   baseball: {
     title: '홈런 더비',
     play: '/play/',
-    max: 4, // 한 명씩 치는 홈런 더비, 1:1 투타 대결이라 4명으로 둡니다(duel 순서도 4명까지).
-    fromController: ['swing', 'start_game', 'ready', 'throw', 'mode'],
-    fromDisplay: ['game_state', 'turn', 'pitch', 'result', 'role'],
-    volatile: []
+    max: 10,
+    fromController: ['swing', 'start_game', 'ready', 'throw', 'mode', 'field_move', 'field_pass', 'steal', 'bunt'],
+    fromDisplay: ['game_state', 'turn', 'pitch', 'result', 'role', 'field_frame'],
+    volatile: ['field_move'],
+    volatileDisplay: ['field_frame']
+  },
+  basketball: {
+    title: '농구',
+    play: '/play/basketball/',
+    max: 10,
+    fromController: ['move','stop','pass','shoot','sprint','defend','pick','calibrate','start_game','unready'],
+    fromDisplay: ['game_state','result'],
+    volatile: ['move']
+  },
+  claw: {
+    title: '인형 뽑기',
+    play: '/play/claw/',
+    max: 14,
+    fromController: ['move','stop','drop','start_game','unready'],
+    fromDisplay: ['game_state','prizes','cue'],
+    volatile: ['move'],
+    volatileDisplay: ['prizes']
   },
   // 골프: 니어핀·퍼팅·홀 플레이(티샷→어프로치→퍼팅)를 한 종목으로 합쳤습니다. 퍼팅 스트로크와 스윙 분석용 이벤트도 받습니다.
   golf: {
@@ -104,8 +122,8 @@ const GAMES = {
   rhythm: {
     title: '리듬 스텝',
     play: '/play/rhythm/',
-    max: 10,
-    fromController: ['step', 'release', 'pose', 'nav', 'pick', 'mode', 'calibrate', 'start_game'],
+    max: 14,
+    fromController: ['step', 'release', 'pose', 'nav', 'pick', 'mode', 'calibrate', 'start_game', 'unready'],
     fromDisplay: ['game_state', 'cue', 'judge', 'result', 'picker'],
     volatile: ['pose']
   },
@@ -713,7 +731,10 @@ io.on('connection', (socket) => {
     }
     const slot = Number(msg.slot);
     const target = PLAYER_SLOTS[slot] ? `${code}:slot:${slot}` : `${code}:controllers`;
-    io.to(target).emit(msg.event, msg.data || {});
+    // A delayed position sample is superseded by the next one. Keep state,
+    // scores and player actions reliable even when a phone falls behind.
+    const out = io.to(target);
+    (GAMES[room.game].volatileDisplay?.includes(msg.event) ? out.volatile : out).emit(msg.event, msg.data || {});
   }));
 
   // 큰 화면에서 시작을 누르는 순간에 방·명단·전원 준비를 다시 확인합니다.

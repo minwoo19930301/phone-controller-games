@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/common/touch.css">
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="style.css">
+<title>인형 뽑기</title><link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+</head><body data-phase="lobby">
+<canvas id="stage"></canvas>
+<div id="labels"></div>
+<main>
+ <a href="/">‹ 게임 목록</a>
+ <section id="intro">
+  <small>PLUSH RUSH</small>
+  <h1>인형 뽑기</h1>
+  <p>각자 집게를 움직여 인형을 모으세요.<br>왕관 곰은 300점!</p>
+  <div id="time"><button data-sec="60">60초</button><button data-sec="90" class="on">90초</button><button data-sec="120">120초</button></div>
+  <button id="solo" hidden>혼자 연습하기</button>
+  <div id="help" hidden>방향키로 이동 · 스페이스로 뽑기</div>
+ </section>
+ <section id="result" hidden>
+  <small>RESULT</small><h1 id="winner"></h1>
+  <div id="ranking"></div>
+  <button id="back">대기실로</button>
+ </section>
+ <div id="joining">
+  <a id="link" target="_blank" rel="noopener"><img id="qr" alt="QR"></a>
+  <div><strong id="room">····</strong><div id="count"></div><div id="guests"></div></div>
+ </div>
+</main>
+<div id="hud" hidden>
+ <div class="clock"><small>PLUSH RUSH</small><strong id="clock"></strong></div>
+ <div id="scores"></div>
+ <button id="exit" hidden>연습 종료</button>
+</div>
+<div id="status" role="status">서버 연결 중…</div>
+<script src="/socket.io/socket.io.js"></script><script src="/common/ready.js"></script>
+<script type="module" src="game.js"></script>
+</body></html>

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#091827">
+<title>농구</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/common/touch.css">
+<script defer src="/common/touch-guard.js"></script>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="pad.css">
+<script type="module" src="/basketball/i18n.js"></script>
+</head>
+<body>
+<section id="join">
+  <svg viewBox="0 0 108 108" width="106" fill="none" stroke="#0a1729" stroke-width="4.5" aria-hidden="true">
+    <circle cx="54" cy="54" r="49" fill="#ff833c"/>
+    <g transform="rotate(-28 54 54)"><path d="M54 5v98M5 54H103M22 17Q55 54 22 91M86 17Q53 54 86 91"/></g>
+  </svg>
+  <h1>농구</h1><p id="joinHint">왼쪽은 이동, 오른쪽은 패스와 슛</p>
+  <button id="joinBtn" class="cta">참가하기</button>
+</section>
+<section id="wait" hidden>
+  <div>
+    <div class="meta">METRO ARENA <b id="myRoom"></b></div>
+    <h1 id="waitTitle"></h1>
+    <p id="waitHint"></p>
+  </div>
+  <div class="picker">
+    <div class="teams"><button id="pickA">A <small></small></button><button id="pickB">B <small></small></button></div>
+    <button id="ready" class="cta">준비</button>
+  </div>
+</section>
+<section id="play" hidden>
+  <header><b id="me"></b><div id="score"></div><div id="left"></div></header>
+  <div id="call"></div>
+  <div id="area">
+    <div id="base"><div id="knob"></div></div>
+    <div class="moveText">이동</div>
+  </div>
+  <div id="pad">
+    <button id="sprint"><b>가속</b><span class="meter"><i id="energy"></i></span></button>
+    <button id="pass"><b>패스</b></button>
+    <button id="shoot"><b>슛</b><small id="shotHint">눌렀다 떼기</small><span class="meter"><i id="power"></i></span></button>
+    <button id="defend"><b>수비</b><small id="steal">스틸 · 블록</small></button>
+  </div>
+</section>
+<div id="banner" hidden></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="controller.js"></script>
+</body></html>

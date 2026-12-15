@@ -42,7 +42,7 @@ function median(arr) {
 export function createJudge(opts = {}) {
   const difficulty = opts.difficulty || 'normal';
   const input = opts.input === 'motion' ? 'motion' : 'pad';
-  const lanes = opts.lanes === 5 ? 5 : 4;
+  const lanes = [1, 2, 3].includes(opts.lanes) ? opts.lanes : ({ easy: 1, normal: 2, hard: 3 })[difficulty];
   const win = WINDOWS[input][difficulty] || WINDOWS[input].normal;
   const notes = (opts.notes || []).map((n, i) => ({
     ...n, i, done: false, j: null, err: 0,
@@ -62,8 +62,7 @@ export function createJudge(opts = {}) {
   };
   const autoSync = opts.autoSync !== false;
   // 방향을 봐주는 정도: 쉬움·보통 모션은 아무 방향이나(박자만 맞으면 GOOD), 어려움은 없음
-  const assist = input === 'motion' ? (difficulty === 'hard' ? null : 'any') : null;
-  const axisMate = (lane) => ({ 0: 3, 3: 0, 1: 2, 2: 1 })[lane];
+  const assist = input === 'motion' && difficulty !== 'hard';
 
   function addLife(d) {
     st.life = Math.max(0, Math.min(1, st.life + d));
@@ -135,14 +134,15 @@ export function createJudge(opts = {}) {
 
   /** 누름. t = 곡 시간(초). 판정 이벤트 또는 null(헛누름) */
   function step(lane, t) {
+    if (!Number.isInteger(lane) || lane < 0 || lane >= lanes || !Number.isFinite(t)) return null;
     st.steps += 1;
     const tt = t - st.offset;
     let n = nearest(lane, tt);
     let wrong = false;
     if (!n && assist) {
-      const cands = assist === 'any' ? [...Array(lanes).keys()].filter((l) => l !== lane) : [axisMate(lane)];
       let best = null;
-      for (const l of cands) {
+      for (let l = 0; l < lanes; l++) {
+        if (l === lane) continue;
         const c = nearest(l, tt);
         if (c && (!best || Math.abs(tt - c.t) < Math.abs(tt - best.t))) best = c;
       }
@@ -176,8 +176,9 @@ export function createJudge(opts = {}) {
   }
 
   /** 시간이 흐를 때마다: 지나간 노트는 MISS, 끝난 길게 누르기는 OK */
-  function update(t) {
-    const tt = t - st.offset;
+  function update(t, grace = 0) {
+    // Wait for in-flight controller events without widening any judgement window.
+    const tt = t - st.offset - grace;
     const out = [];
     while (missCursor < notes.length && notes[missCursor].t < tt - win[2] - 0.001) {
       const n = notes[missCursor++];

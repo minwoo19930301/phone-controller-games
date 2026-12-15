@@ -1,18 +1,18 @@
-// 리듬 스텝 큰 화면: DDR·펌프처럼 화살표 노트에 맞춰 밟는(누르는) 리듬 게임. 1~10명.
+// 리듬 스텝 큰 화면: DDR·펌프처럼 화살표 노트에 맞춰 밟는(누르는) 리듬 게임. 1~14명.
 // 사람마다 폰에서 입력을 고릅니다: 패드(폰 화면의 큰 화살표를 누름) 또는 모션(폰을 들고 위·아래·왼쪽·오른쪽으로 휙).
 // 노래는 큰 화면이 전용 음원으로 재생하고, 판정은 오디오 시계로 합니다.
 //   폰이 누른 실제 순간 = 도착 시각 − 폰이 잰 이벤트 지연(ago) − 폰 왕복/2 − 화면 왕복/2  (다른 종목과 같은 지연 보정)
 //   그 순간을 '스피커에서 그 소리가 나온 오디오 시각'으로 바꿔(getOutputTimestamp) 노트 시각과 비교합니다.
 // 단계: select(대기실 겸 CD 고르기, 모두 준비하면 서버가 start_game) → playing → over(결과, 잠시 뒤 다시 select)
-// 시험: ?bots=N, ?keys(키보드 1P), ?autostart(봇만 있을 때), ?song=<id>, ?difficulty=, ?input=, ?lanes=  / window.__rhythm
+// 시험: ?bots=N, ?keys(키보드 1P), ?autostart(봇만 있을 때), ?song=<id>, ?difficulty=, ?input=  / window.__rhythm
 import { createStage } from './stage.js';
-import { createHighways, newFx, LANE_GLYPH } from './highway.js';
+import { createHighways, newFx } from './highway.js';
 import { notesForLateJoin, rankFinishers } from './late-join.mjs';
 import { createJudge } from './judge.js';
 import { SONGS, getSong } from './album.mjs';
 import { beatToSec, secToBeat, songTitle, songComposer } from '/common/music/songs.js';
 import { createDeck } from './deck.js';
-import { genChart, chartInfo } from '/common/music/charts.js';
+import { genChart, chartInfo, laneCount, LANE_SPEC, KEYMAP } from './charts.mjs';
 import { createRhythmSounds } from './sounds.js';
 import { createDiscPicker, drawCover } from '/common/disc-picker.js';
 import { createSettings, fields, DIFF_LABEL, PLAYER_COLORS } from '/common/settings.js';
@@ -24,33 +24,24 @@ const params = new URLSearchParams(location.search);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const num = (v, d) => (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : d);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const MAX_SLOTS = 10; // 서버 GAMES.rhythm.max 와 같게
+const MAX_SLOTS = 14; // 서버 GAMES.rhythm.max 와 같게
 const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_SLOTS);
 const KEYS = params.has('keys');
 const AUTOSTART = params.has('autostart');
 const SONG_PARAM = params.get('song');
 
 // ---------- 조정 값 ----------
-const LEAD_S = 3.4; // 시작 전 카운트다운(초). 첫 노트가 아래에서 올라오는 것도 이 동안 보입니다.
+const LEAD_S = 3.4; // 시작 전 카운트다운(초). 첫 노트가 위에서 내려오는 것도 이 동안 보입니다.
 const OVER_MS = 18000; // 결과 화면을 보여 주는 시간. 그 뒤 노래 고르기로 돌아갑니다.
 const DRIVER_MS = 2600; // 폰으로 CD 를 넘긴 사람 표시 시간
 const SLOT_INFO = {};
 for (let s = 1; s <= MAX_SLOTS; s++) SLOT_INFO[s] = { name: `${s}P`, color: PLAYER_COLORS[s] || '#ffffff' };
 // 봇 설정(자리마다 다르게 해서 화면에 여러 입력 방식이 보이게)
-const BOT_CFG = {
-  1: { input: 'pad', lanes: 4, diff: 'normal', sd: 0.02 },
-  2: { input: 'motion', lanes: 4, diff: 'easy', sd: 0.045 },
-  3: { input: 'pad', lanes: 5, diff: 'hard', sd: 0.018 },
-  4: { input: 'pad', lanes: 4, diff: 'normal', sd: 0.028 },
-  5: { input: 'motion', lanes: 4, diff: 'normal', sd: 0.035 },
-  6: { input: 'pad', lanes: 5, diff: 'normal', sd: 0.024 },
-  7: { input: 'pad', lanes: 4, diff: 'hard', sd: 0.02 },
-  8: { input: 'motion', lanes: 4, diff: 'easy', sd: 0.04 },
-  9: { input: 'pad', lanes: 4, diff: 'easy', sd: 0.03 },
-  10: { input: 'pad', lanes: 5, diff: 'hard', sd: 0.022 }
-};
-const KEYMAP4 = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3, ArrowLeft: 0, ArrowDown: 1, ArrowUp: 2, ArrowRight: 3 };
-const KEYMAP5 = { KeyZ: 0, KeyQ: 1, KeyS: 2, KeyE: 3, KeyC: 4, KeyD: 0, KeyF: 1, Space: 2, KeyJ: 3, KeyK: 4 };
+const BOT_CFG = {};
+for (let i = 1; i <= MAX_SLOTS; i++) {
+  const diff = ['hard', 'normal', 'easy'][(i - 1) % 3];
+  BOT_CFG[i] = { input: 'pad', lanes: laneCount(diff), diff, sd: 0.022 };
+}
 const MODE_SVG = {
   pad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 7v10M7 12h10M9 9l3-3 3 3"/></svg>',
   motion: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="5" width="8" height="14" rx="2"/><path d="M4 9l-2 3 2 3M20 9l2 3-2 3M12 1v2M12 21v2"/></svg>'
@@ -147,24 +138,17 @@ function send(event, data, slot) {
   socket.emit('d2c', slot != null ? { event, slot, data } : { event, data });
 }
 
-// ---------- 설정: 각자 난이도·입력·패드 배치 ----------
+// ---------- 설정: 각자 난이도·입력 ----------
 const settings = createSettings({
-  game: 'rhythm',
+  game: 'rhythm', keys: false,
   fields: [
-    // 난이도 D 키: 대기실에서 모두의 난이도를 돌립니다. 경기 중에는 설정이 잠겨 D 는 레인 키로만 씁니다.
     fields.difficulty({ perPlayer: true, default: 'easy' }),
     fields.choice('input', '입력', [
       { value: 'pad', label: '패드' },
       { value: 'motion', label: '모션' }
-    ], { perPlayer: true, default: 'pad' }),
-    fields.choice('lanes', '패드 배치', [
-      { value: 4, label: '4키' },
-      { value: 5, label: '5키' }
-    ], { perPlayer: true, default: 4 })
+    ], { perPlayer: true, default: 'pad' })
   ],
-  onChange: (vals, change) => {
-    // 큰 화면에서 모두의 난이도를 바꾸면(D 키) CD 아래 난이도 칩도 맞춥니다
-    if (change && change.key === 'difficulty' && change.by === 'display' && picker && picker.difficulty !== change.value) picker.setDifficulty(change.value);
+  onChange: () => {
     renderRoster(); pushState(); sendPickerSoon();
   }
 });
@@ -294,8 +278,8 @@ const presentList = () => [...roster.values()].filter((P) => P.present).sort((a,
 function cfgOf(P) {
   if (P.bot) return BOT_CFG[P.slot];
   const input = P.keys ? 'pad' : settings.get('input', P.slot) || 'pad';
-  const lanes = input === 'motion' ? 4 : Number(settings.get('lanes', P.slot)) === 5 ? 5 : 4;
-  return { input, lanes, diff: settings.get('difficulty', P.slot) || 'easy' };
+  const diff = settings.get('difficulty', P.slot) || 'easy';
+  return { input, lanes: laneCount(diff), diff };
 }
 
 // ================================================================
@@ -305,13 +289,13 @@ const game = {
   phase: 'select', // select | playing | over
   song: null, chosen: null, chosenBy: null, lastSongId: null,
   players: [], beats: [], t0: null, startPerf: 0, ended: false, results: [], overTimer: null, countTimers: [],
-  idleBeat: 0
+  idleBeat: 0, round: 0
 };
 let previewStop = null;
 let picker = null; // 만드는 도중에도 onChange 가 불려서 미리 이름만 둡니다
 picker = createDiscPicker($('picker'), {
   songs: SONGS,
-  difficulty: settings.get('difficulty') || 'easy',
+  difficulties: [],
   storageKey: 'pcg-rhythm-picker',
   title: '노래 고르기',
   hint: '',
@@ -319,7 +303,6 @@ picker = createDiscPicker($('picker'), {
   stopOnSelect: false,
   previewSeconds: 15,
   startId: SONG_PARAM && getSong(SONG_PARAM) ? SONG_PARAM : undefined,
-  chartInfo: (s, d) => chartInfo(s, d, { lanes: 4, input: 'pad' }),
   preview: (s) => {
     if (!audioRunning() || game.phase !== 'select') return null;
     const stop = synth.preview(s);
@@ -336,7 +319,6 @@ picker = createDiscPicker($('picker'), {
     sendPickerSoon();
   },
   onSelect: (song) => { sounds.cdPick(); onPick(song, pickBy); },
-  onDifficulty: (d) => { if (game.phase === 'select') settings.set('difficulty', d, 'display'); }
 });
 let pickBy = 'display';
 stage.setHue(picker.song && picker.song.cover ? picker.song.cover.hue : 200);
@@ -357,7 +339,7 @@ function sendPicker() {
   for (const P of phones()) {
     const c = cfgOf(P);
     info[P.slot] = {};
-    for (const d of ['easy', 'normal', 'hard']) info[P.slot][d] = chartInfo(s, d, { lanes: c.lanes, input: c.input });
+    for (const d of ['easy', 'normal', 'hard']) info[P.slot][d] = chartInfo(s, d, { input: c.input });
   }
   send('picker', { song: songMeta(s), index: picker.index, total: picker.songs.length, chosen: game.chosen ? game.chosen.id : null, chosenBy: game.chosenBy, info });
 }
@@ -426,13 +408,12 @@ function renderRoster() {
   const box = $('roster');
   const song = picker ? picker.song : null;
   let html = '';
-  // 카드 수: 4장(예전과 같음). 4P 이상이 차면 다음 빈 자리 하나를 더 보여 주고, 5장이 넘으면 5장씩 두 줄로 놓습니다.
   let top = 0;
   for (const P of roster.values()) if (P.present && P.slot > top) top = P.slot;
   const shown = clamp(top >= 4 ? top + 1 : 4, 4, MAX_SLOTS);
-  box.style.setProperty('--cols', String(Math.min(shown, 5)));
+  box.style.setProperty('--cols', String(Math.min(shown, 7)));
   box.classList.toggle('many', shown >= 5);
-  box.classList.toggle('rows2', shown > 5);
+  box.classList.toggle('rows2', shown > 7);
   for (let s = 1; s <= shown; s++) {
     const P = roster.get(s);
     const c = SLOT_INFO[s].color;
@@ -441,8 +422,8 @@ function renderRoster() {
       continue;
     }
     const cfg = cfgOf(P);
-    const ci = song ? chartInfo(song, cfg.diff, { lanes: cfg.lanes, input: cfg.input }) : null;
-    const modeTxt = t(cfg.input === 'motion' ? '모션' : cfg.lanes === 5 ? '패드 5키' : '패드 4키');
+    const ci = song ? chartInfo(song, cfg.diff, { input: cfg.input }) : null;
+    const modeTxt = t(cfg.input === 'motion' ? '모션' : '패드');
     const who = t(P.bot ? '봇' : P.keys ? '키보드' : '');
     const ready = readySet.has(s);
     const tut = tutState[s];
@@ -453,7 +434,7 @@ function renderRoster() {
     else if (P.bot || P.keys) chip = `<span class="pc-chip">${who}</span>`;
     else chip = `<span class="pc-chip">${t('준비 전')}</span>`;
     const lanes = cfg.lanes;
-    const arrows = LANE_GLYPH[lanes].map((g, i) => `<i data-l="${i}">${g}</i>`).join('');
+    const arrows = LANE_SPEC[lanes].map((g, i) => `<i data-l="${i}" style="color:${g.color}">${g.glyph}</i>`).join('');
     const sub = cfg.input === 'motion' && P.motionOk ? t('동작 센서 연결됨') : '';
     html += `<div class="pc${ready ? ' ready' : ''}${P.connected ? '' : ' away'}" data-slot="${s}" style="--c:${P.color}">` +
       `<div class="pc-badge">${P.name}</div>` +
@@ -487,10 +468,11 @@ function pushState() {
   document.body.dataset.phase = game.phase;
   const players = {};
   for (const P of presentList()) {
-    const c = cfgOf(P);
     const inGame = game.players.find((p) => p.slot === P.slot);
+    const c = inGame || cfgOf(P);
     const tut = tutState[P.slot];
     players[P.slot] = { name: P.name, color: P.color, connected: P.connected, bot: P.bot, input: c.input, lanes: c.lanes, diff: c.diff,
+      fromTime: inGame?.fromTime, score: inGame?.judge.score, combo: inGame?.judge.st.combo, life: inGame?.judge.st.life,
       playing: Boolean(inGame && game.phase === 'playing' && !inGame.bot && !inGame.keys), tut: tut ? `${tut.step}/${tut.total}` : null };
   }
   send('game_state', {
@@ -500,6 +482,7 @@ function pushState() {
     song: songMeta(game.phase === 'select' ? picker && picker.song : game.song),
     chosen: game.chosen ? game.chosen.id : null,
     players,
+    round: game.round, songT: game.t0 == null ? null : songTimeAt(performance.now()), displayRtt: displayRtt(),
     started: game.t0 != null
   });
 }
@@ -519,14 +502,14 @@ function buildBeats(song) {
 
 function makeGamePlayer(P, song, fromTime = 0) {
   const c = cfgOf(P);
-  const chart = genChart(song, { difficulty: c.diff, lanes: c.lanes, input: c.input });
+  const chart = genChart(song, { difficulty: c.diff, input: c.input });
   // Notes before joining never count as misses and do not affect the score.
   const notes = notesForLateJoin(chart.notes, fromTime);
   const judge = createJudge({ notes, difficulty: c.diff, input: c.input, lanes: c.lanes });
   return {
     slot: P.slot, name: P.name, color: P.color, bot: P.bot, keys: P.keys, connected: P.connected,
     input: c.input, lanes: c.lanes, diff: c.diff, stars: chart.stars, chart, judge, fx: newFx(c.lanes), held: new Set(),
-    botNext: 0, botSd: P.bot ? BOT_CFG[P.slot].sd : 0
+    fromTime, botNext: 0, botSd: P.bot ? BOT_CFG[P.slot].sd : 0
   };
 }
 
@@ -542,6 +525,7 @@ function startGame() {
   const song = game.chosen || picker.song;
   stopPreview();
   picker.setEnabled(false);
+  game.round++;
   game.song = song;
   game.lastSongId = song.id;
   game.players = list.map((P) => makeGamePlayer(P, song));
@@ -635,7 +619,7 @@ function onJudged(p, ev) {
   if (ev.kind === 'judge' && ev.j !== 'miss') p.fx.comboPop = 1;
   if (!p.bot && !p.keys) {
     const st = p.judge.st;
-    send('judge', { j: ev.j, lane: ev.lane, c: st.combo, s: p.judge.score, l: Math.round(st.life * 100), early: ev.early ? 1 : 0, wrong: ev.wrongLane ? 1 : 0 }, p.slot);
+    send('judge', { t: ev.note.t, j: ev.j, lane: ev.lane, c: st.combo, s: p.judge.score, l: Math.round(st.life * 100), early: ev.early ? 1 : 0, wrong: ev.wrongLane ? 1 : 0 }, p.slot);
   }
   if (ev.j === 'perfect' && p.judge.st.combo > 0 && p.judge.st.combo % 25 === 0) stage.flash(p.color, 0.6);
   if (ev.kind === 'judge') {
@@ -650,7 +634,8 @@ function onJudged(p, ev) {
 function onRemoteStep(d) {
   if (!d) return;
   const slot = Number(d.slot);
-  const lane = Number(d.lane) | 0;
+  const lane = d.lane;
+  if (!Number.isInteger(lane)) return;
   const motion = d.motion === true && Number.isFinite(d.peak) && d.peak > 0;
   if (game.phase !== 'playing') {
     if ((settings.get('input', slot) === 'motion') !== motion) return;
@@ -670,7 +655,8 @@ function onRemoteRelease(d) {
   if (!d || game.phase !== 'playing') return;
   const p = game.players.find((x) => x.slot === Number(d.slot));
   if (!p || p.bot || p.keys || p.input !== 'pad' || game.t0 == null) return;
-  const lane = Number(d.lane) | 0;
+  const lane = d.lane;
+  if (!Number.isInteger(lane)) return;
   p.held.delete(lane);
   const lag = clamp(num(d.ago, 0), 0, 200) + clamp(num(d.rtt, 80), 0, 800) / 2 + displayRtt() / 2;
   for (const ev of p.judge.release(lane, songTimeAt(performance.now() - lag) - userOffset)) onJudged(p, ev);
@@ -737,7 +723,7 @@ function renderResults() {
   $('ovTitle').textContent = song ? songTitle(song) : t('결과');
   $('ovEyebrow').textContent = 'RESULT';
   const GC = { S: '#ffd23a', A: '#5ef0a0', B: '#7fd4ff', C: '#c9a6ff' };
-  // 5명부터는 카드를 작게 해서 5장씩 줄을 맞춥니다(1~4명은 예전 그대로)
+  $('ranks').classList.toggle('crowded', game.results.length > 8);
   $('ranks').classList.toggle('many', game.results.length >= 5);
   $('ranks').innerHTML = game.results.map((r, i) => {
     const s = r.s, p = r.p;
@@ -746,7 +732,7 @@ function renderResults() {
     if (s.perfectAll) tags.push('<span class="pfc">ALL PERFECT</span>');
     else if (s.fullCombo) tags.push('<span class="fc">FULL COMBO</span>');
     if (s.failed) tags.push(`<span class="fail">${t('클리어 실패')}</span>`);
-    tags.push(`<span class="mode">${t('{mode} · {diff}', { mode: p.input === 'motion' ? '모션' : p.lanes === 5 ? '패드 5키' : '패드', diff: DIFF_LABEL[p.diff] })}</span>`);
+    tags.push(`<span class="mode">${t('{mode} · {diff}', { mode: p.input === 'motion' ? '모션' : '패드', diff: DIFF_LABEL[p.diff] })}</span>`);
     return `<div class="rk${r.rank === 1 && game.results.length > 1 ? ' first' : ''}" style="--c:${p.color};--gc:${GC[s.grade]};animation-delay:${i * 0.12}s">` +
       `<div class="rk-top"><div class="rk-rank">${p.late ? '–' : t('{n}<small>위</small>', { n: r.rank })}</div><div class="rk-badge">${p.name}</div></div>` +
       `<div class="rk-grade">${s.grade}</div>` +
@@ -807,7 +793,7 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') { goSelect('그만두고 노래 고르기로 돌아왔어요'); return; }
     const p = keysPlayer();
     if (!p) return;
-    const map = p.lanes === 5 ? KEYMAP5 : KEYMAP4;
+    const map = KEYMAP[p.lanes];
     if (e.code in map) {
       e.preventDefault();
       const lane = map[e.code];
@@ -832,7 +818,7 @@ window.addEventListener('keyup', (e) => {
   if (game.phase !== 'playing') return;
   const p = keysPlayer();
   if (!p) return;
-  const map = p.lanes === 5 ? KEYMAP5 : KEYMAP4;
+  const map = KEYMAP[p.lanes];
   if (e.code in map) {
     const lane = map[e.code];
     p.held.delete(lane);
@@ -863,9 +849,13 @@ function frame(now) {
     const songT = songTimeAt(now);
     beatPos = game.t0 == null ? -LEAD_S * song.bpm / 60 : songT >= 0 ? secToBeat(song, songT) : songT * song.bpm / 60;
     if (game.t0 != null) {
+      if (now - lastStateSent > 900) {
+        lastStateSent = now;
+        send('cue', { type: 'sync', t: songTimeAt(performance.now()), round: game.round, displayRtt: displayRtt() });
+      }
       runBots(songT);
       for (const p of game.players) {
-        for (const ev of p.judge.update(songT - userOffset)) onJudged(p, ev);
+        for (const ev of p.judge.update(songT - userOffset, p.bot || p.keys ? 0 : .12)) onJudged(p, ev);
       }
       const len = song.lengthSec;
       $('sbProg').style.width = `${clamp(songT / len, 0, 1) * 100}%`;

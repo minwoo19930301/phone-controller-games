@@ -751,6 +751,27 @@ export function createScene(canvas) {
     return f;
   });
 
+  // Team defenders share the existing rigs. A ground ring identifies each position.
+  const rings=fielders.slice(0,4).map(()=> {
+    const ring=new THREE.Mesh(new THREE.RingGeometry(1.32,1.47,42),new THREE.MeshBasicMaterial({
+      color:0x56cbff,transparent:true,opacity:.86,depthWrite:false,toneMapped:false,side:THREE.DoubleSide
+    }));
+    ring.rotation.x=-Math.PI/2; ring.visible=false; scene.add(ring);
+    return ring;
+  });
+  const runnersInPlay=[];
+  function movePlayer(f,v,dt){
+    const p=f.p;
+    if(v.running!==f.running){
+      f.running=v.running;
+      p.setRun(v.running);
+      p.human.pose(v.running?'run':'idle',undefined,{speed:7.5});
+    }
+    p.frame.position.set(v.x,0,v.z);
+    p.frame.rotation.y=v.running?v.yaw:Math.atan2(-v.x,-v.z);
+    if(v.running)p.human.update(dt); else p.apply(v.holding?CATCH:READY,dt);
+  }
+
   // 투타 대결: 스트라이크 존 테두리와 지나간 공 자리 표시
   const zone = new THREE.Group();
   {
@@ -890,7 +911,7 @@ export function createScene(canvas) {
     // 떨어질 곳에 가장 가까운 야수가 달려갑니다.
     const last = path[path.length - 1];
     const land = new THREE.Vector3(last[0], 0, last[2]);
-    if (!opts.homer && !opts.foul) {
+    if (!opts.manual && !opts.homer && !opts.foul) {
       let best = null;
       for (const f of fielders) {
         const d = f.home.distanceTo(land);
@@ -1044,8 +1065,30 @@ export function createScene(canvas) {
       batter.apply(bp, dt);
     }
 
+    if(batter)batter.frame.visible=!v.routes;
+    for(const r of runnersInPlay)if(r)r.p.frame.visible=false;
+    if(v.routes)for(const [i,route] of v.routes.entries()){
+      const side=v.team.hi%2, index=side*4+i;
+      if(!runnersInPlay[index]){
+        const color=side?'#ff6961':'#57bbff';
+        const p=makePlayer({kind:'runner',tier:'mid',seed:150+index,color,cap:color,socks:color,number:11+i});
+        scene.add(p.frame); runnersInPlay[index]={p,running:false};
+      }
+      runnersInPlay[index].p.frame.visible=true;
+      movePlayer(runnersInPlay[index],route,dt);
+    }
     // 야수: 공이 떨어질 곳으로 가장 가까운 야수가 달려가 잡습니다.
-    for (const f of fielders) {
+    for (const [i,f] of fielders.entries()) {
+      if(i<4)rings[i].visible=!!v.team;
+      f.frame.visible=!v.team || i<4;
+      if(v.team){
+        if(i>=4)continue;
+        const player=v.team.field[i], holding=player.slot===v.team.play?.holder;
+        rings[i].position.set(player.x,.045,player.z);
+        rings[i].material.color.set(holding?'#ffda56':v.team.hi%2?'#57bbff':'#ff6961');
+        movePlayer(f,{...player,holding},dt);
+        continue;
+      }
       if (f.run) {
         const to = f.run.to;
         const pos = f.frame.position;
@@ -1097,8 +1140,8 @@ export function createScene(canvas) {
     ballShadow.position.set(ball.position.x, 0.03, ball.position.z);
     const sh = 1 + ball.position.y * 0.08;
     ballShadow.scale.set(sh, 1, sh);
-    halo.material.opacity = v.mode === 'hit' ? 0.8 : 0.45;
-    halo.scale.setScalar(v.mode === 'hit' ? 1.4 : 0.32);
+    halo.material.opacity = v.mode === 'field' ? 1 : v.mode === 'hit' ? 0.8 : 0.45;
+    halo.scale.setScalar(v.mode === 'field' ? 2.35 : v.mode === 'hit' ? 1.4 : 0.32);
 
     // 타이밍 링. v.cue = { x, y, u }: u 는 공을 놓은 순간 0, 홈플레이트를 지나는 순간 1
     if (v.cue && v.mode === 'pitch' && v.cue.u > -0.02 && v.cue.u < 1.3) {
@@ -1119,6 +1162,7 @@ export function createScene(canvas) {
     if (trail && v.hitI != null) {
       trail.geometry.instanceCount = Math.max(0, Math.min(trail.userData.n - 1, Math.floor(v.hitI / 2)));
     }
+    landMark.visible=!!v.landing;
     if (v.landing) {
       landMark.visible = true;
       landMark.position.set(v.landing[0], 0.06, v.landing[1]);
@@ -1132,6 +1176,13 @@ export function createScene(canvas) {
       tLook.copy(PITCH_LOOK);
       tFov = 26;
       k = 4;
+    } else if(v.mode==='field'){
+      const b=ball.position;
+      const pull=Math.min(1,b.z/80);
+      tLook.set(b.x*.67,Math.max(1,b.y*.44),18+b.z*.52);
+      tPos.set(b.x*.42+4,31+pull*13,Math.max(-33,b.z*.58-46));
+      tFov=48;
+      k=4.3;
     } else if (v.mode === 'hit') {
       const b = ball.position;
       followY += (b.y - followY) * Math.min(1, dt * 3);

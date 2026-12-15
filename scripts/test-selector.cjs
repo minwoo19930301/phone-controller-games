@@ -192,13 +192,15 @@ test('each game has a still and a looping gameplay preview for the selector', ()
   const games = [...page.matchAll(/<a class="card (\w+)"[^>]*>(.*?)<\/a>/gs)];
   const order=games.map(m=>m[1]);
   assert.ok(!order.includes('archery'));
-  assert.ok(order.includes('baseball'));
+  for (const game of ['baseball','basketball','rhythm','claw']) assert.ok(order.includes(game), game);
   for (const id of ['orchestra','pingpong','fishing']) {
     assert.ok(order.includes(id) && order.indexOf(id)<order.indexOf('baseball'));
   }
   for (const [,game,html] of games) {
     assert.ok(html.includes('src="/previews/' + game + '.jpg"'), game);
     assert.ok(html.includes('data-clip="/previews/' + game + '.gif"'), game);
+    const still = fs.readFileSync(base + '/previews/' + game + '.jpg');
+    assert.equal(still.readUInt16BE(0), 0xffd8, game);
     const clip = fs.readFileSync(base + '/previews/' + game + '.gif');
     assert.equal(clip.subarray(0,6).toString(), 'GIF89a', game);
     assert.ok(clip.includes('NETSCAPE2.0'), game);

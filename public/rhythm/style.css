@@ -183,7 +183,7 @@ body[data-phase="over"] #readyBar { display: none !important; }
 body:not([data-phase="select"]) .sound-chip { display: none; }
 
 /* 언어 고르기(대기실 오른쪽 아래: QR·CD·사람 카드를 가리지 않는 자리) */
-.langbox { position: absolute; right: 30px; bottom: 6px; z-index: 30; }
+.langbox { position: absolute; right: 150px; bottom: 6px; z-index: 30; }
 
 /* 폭이 좁은 큰 화면(1500px 이하)과 영어·일본어처럼 글자가 긴 언어: 사람 카드의 칩과 화살표를 아래 줄로 내려 글자가 잘리지 않게 합니다 */
 @media (max-width: 1500px) {
@@ -242,3 +242,34 @@ body:not([data-phase="select"]) .sound-chip { display: none; }
 .ranks.many .rk-counts span { font-size: 9px; letter-spacing: 0.04em; }
 .ranks.many .rk-counts b { font-size: 15px; }
 #over:has(.ranks.many) .over { gap: 8px; width: min(1700px, 96vw); }
+
+.roster.many .pc-state { grid-column:1/-1; }
+.roster.many .pc-badge { grid-row:1/span 2; }
+.roster.many .pc-sub:not(:empty) { display:none; }
+.roster.many .pc-diff .stars { display:none; }
+.roster.many .pc-arrows i { width:21px; height:20px; font-size:14px; }
+.ranks.crowded { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:column; grid-template-rows:repeat(7,minmax(0,1fr)); gap:1vh 1.1vw; }
+.ranks.crowded .rk { display:grid; grid-template-columns:20% 9% 28% 1fr; text-align:center; padding:0 1vw; height:9vh; border-radius:14px; }
+.ranks.crowded .rk-grade { font-size:min(4vw,5vh); grid-column:2; }
+.ranks.crowded .rk-top { grid-column:1; }
+.ranks.crowded .rk-score { grid-column:3; grid-row:1; font-size:min(2.2vw,3.5vh); }
+.ranks.crowded .rk-tags { grid-column:4; grid-row:1; }
+.ranks.crowded .rk-counts, .ranks.crowded .rk-acc { display:none; }
+.ranks.crowded .rk-rank { font-size:min(2vw,3vh); }
+.ranks.crowded .rk-badge { font-size:min(1.4vw,2.8vh); padding:3px 7px; }
+.ranks.crowded .rk-tags span { font-size:min(1.05vw,1.7vh); }
+@media(max-width:1100px) {
+  .roster.many .pc { grid-template-columns:30px minmax(0,1fr); padding:6px; gap:4px; }
+  .roster.many .pc-badge { width:30px; height:36px; font-size:16px; }
+  .roster.many .pc-mode svg { display:none; }
+  .roster.many .pc-arrows i { width:13px; height:17px; font-size:11px; }
+  .songbar { left:15px; transform:none; grid-template-columns:46px auto 16vw auto; }
+}
+
+body[data-phase="playing"] #pcg-sound {
+  left:14px !important; right:auto !important; top:21px !important; bottom:auto !important;
+}
+@media(max-width:1100px) {
+  .songbar { left:62px; }
+  .sb-txt { max-width:32vw; }
+}

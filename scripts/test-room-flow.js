@@ -129,15 +129,26 @@ async function main() {
     d.close();
   }
   // All other shared lobbies require a new host action.
-  for (const game of ['baseball','golf','putting','tennis','saber','pingpong','airhockey','kart','gun','rhythm','orchestra','photobooth','bowling','burger','mafia','draw','soccer']) {
+  for (const game of ['baseball','golf','putting','tennis','saber','pingpong','airhockey','kart','gun','rhythm','orchestra','photobooth','bowling','burger','mafia','draw','soccer','basketball','claw']) {
     const { d, code, room } = await display(game);
     assert.equal(room.game, game);
+    const capacity = { rhythm: 14, claw: 14, baseball: 10, basketball: 10 }[game];
+    if (capacity) assert.equal(room.max, capacity, game);
     const p = await phone(code, game + '-player-test');
     const vote = until(d, 'ready_state', s => s.ready.length === 1);
     ready(p);
     const st = await vote;
     assert.equal(st.startIn, 0);
     assert.equal(st.hostStart, true);
+    if (['basketball', 'claw', 'rhythm'].includes(game)) {
+      const cancel = until(d, 'ready_state', s => !s.ready.length);
+      p.emit('c2d', { event: 'unready' });
+      await cancel;
+      d.emit('ready_go');
+      const revote = until(d, 'ready_state', s => s.ready.length === 1);
+      ready(p);
+      await revote;
+    }
     p.emit('ready_go');
     await wait(35);
     assert.equal(d.starts, 0, game);

@@ -1,21 +1,23 @@
 // 리듬 스텝 폰 컨트롤러.
 // 사람마다 입력을 고릅니다.
-//   패드: 폰 화면 전체가 발판(4키 DDR ← ↓ ↑ →, 5키 펌프 ↙ ↖ ● ↗ ↘). 누르면 step, 떼면 release(길게 누르기).
+//   패드: 난이도에 따라 1~3개의 색상 키. 누르면 step, 떼면 release(길게 누르기).
 //   모션: 폰을 세워 든 채 위·아래·왼쪽·오른쪽으로 휙(motion.js). 한 번 휙 = 한 스텝.
 // 대기실에서는 폰 화면을 좌우로 밀어 큰 화면의 CD 를 넘기고, 탭하면 그 곡으로 정합니다(누가 고르는지 큰 화면에 뜸).
-// 난이도·입력·패드 배치는 공통 설정(phone-settings)의 '나만' 값이라 c2d settings 로 큰 화면에 보냅니다.
+// 난이도와 입력은 공통 설정(phone-settings)의 '나만' 값이라 c2d settings 로 큰 화면에 보냅니다.
 // 판정은 큰 화면이 오디오 시계로 합니다. 폰은 누른 순간부터 보낼 때까지 걸린 시간(ago)과 왕복 시간(rtt)을 같이 보냅니다.
 // 튜토리얼(rhythm-pad / rhythm-motion)은 저절로 시작하지 않고 '튜토리얼 다시 하기' 링크를 누를 때만 합니다(한 단계).
 // 모션은 자세 맞추기 없이 준비 한 번으로 됩니다(자세는 감지기가 늘 스스로 읽음). 다시 맞추기는 옵션 안에 남아 있습니다.
-// 시험: &debug(센서 값), ?tut=1, 키보드 D F J K / 화살표(패드), window.__rhythmPhone
+// 시험: &debug(센서 값), ?tut=1, 키보드 F Space J / 화살표(패드), window.__rhythmPhone
 import { requestMotionPermission } from '/common/motion.js';
-import { haptics } from '/common/haptics.js';
+import { LANE_SPEC, KEYMAP, laneCount, motionLane } from '/rhythm/charts.mjs';
+import { PLAYER_COLORS as COLORS } from '/common/settings.js';
+import { createRoll } from './roll.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
 import { drawCover } from '/common/disc-picker.js';
 import { songTitle, songComposer } from '/common/music/songs.js';
 import { t, lang, mountSwitcher } from '/common/i18n.js';
-import { createStepDetector, DIRS } from './motion.js';
+import { createStepDetector } from './motion.js';
 import { createPad } from './pad.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,18 +40,12 @@ const REFRACTORY_MS = { easy: 300, normal: 300, hard: 230 };
 const PAD_SLIDE_PX = { easy: Infinity, normal: Infinity, hard: 20 }; // 패드: 손가락이 이만큼 밀려야 옆 칸으로 칩니다(Infinity = 누른 칸 고정)
 const DIR_TO = { left: '왼쪽으로', down: '아래로', up: '위로', right: '오른쪽으로' };
 const PREF_KEY = 'pcg-rhythm-pref2'; // 쉬움이 기본이 되면서 예전에 저장된 '보통'이 이기지 않게 키를 바꿨습니다.
-// 이 폰이 고른 입력·배치·난이도(다음에 들어와도 그대로)
+// 이 폰이 고른 입력·난이도(다음에 들어와도 그대로)
 const SENS_KEY = 'pcg-rhythm-sens';
-const GLYPH = { 4: ['←', '↓', '↑', '→'], 5: ['↙', '↖', '●', '↗', '↘'] };
 const DIFF_LABEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const JTEXT = { perfect: 'PERFECT', great: 'GREAT', good: 'GOOD', miss: 'MISS', ok: 'OK!', ng: 'NG' };
-const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
 const GRADE_COL = { S: '#ffd23a', A: '#5ef0a0', B: '#7fd4ff', C: '#c9a6ff' };
-const KEYMAP = {
-  4: { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3, ArrowLeft: 0, ArrowDown: 1, ArrowUp: 2, ArrowRight: 3 },
-  5: { KeyZ: 0, KeyQ: 1, KeyS: 2, KeyE: 3, KeyC: 4, KeyD: 0, KeyF: 1, Space: 2, KeyJ: 3, KeyK: 4 }
-};
-
+const roll = createRoll($('chart'), rtt);
 if (ROOM) $('room').textContent = t('방 {c}', { c: ROOM });
 // 언어 고르기: 시작 화면에서만 보입니다(#vStart 안). 바꾸면 페이지를 다시 불러옵니다.
 mountSwitcher($('langBox'), { reload: true, compact: true });
@@ -66,11 +62,9 @@ if (!token) {
 }
 function loadJSON(k, d) { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch (e) { return d; } }
 function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-const pref = { input: null, lanes: null, difficulty: null, ...loadJSON(PREF_KEY, {}) };
+const pref = { input: null, difficulty: null, ...loadJSON(PREF_KEY, {}) };
 function savePref(k, v) { pref[k] = v; saveJSON(PREF_KEY, pref); }
 
-// 폰에서 나는 틱 소리는 큰 화면 음악과 엇박이 나서 끕니다(iPhone 은 번쩍임으로 대신).
-haptics.config({ sound: false });
 
 const socket = io({ autoConnect: false, transports: ['websocket', 'polling'], tryAllTransports: true });
 let me = null; // { slot, name, color }
@@ -103,19 +97,20 @@ function rtt() {
 function c2d(event, data) { if (socket.connected && me) socket.emit('c2d', { event, data }); }
 
 // ================================================================
-// 설정(나만 값): 입력·배치·난이도
+// 설정(나만 값): 입력·난이도
 // ================================================================
 const ps = createPhoneSettings();
 ps.attach(socket);
-const inputMode = () => (ps.get('input') === 'motion' ? 'motion' : 'pad');
-const lanesOf = () => (inputMode() === 'motion' ? 4 : Number(ps.get('lanes')) === 5 ? 5 : 4);
-const myDiff = () => ps.get('difficulty') || 'easy';
+const activePlayer = () => state.phase === 'playing' && myInfo();
+const inputMode = () => activePlayer()?.input || ps.get('input') || 'pad';
+const myDiff = () => activePlayer()?.diff || ps.get('difficulty') || 'easy';
+const lanesOf = () => laneCount(myDiff());
 let prefsPushed = false;
 ps.onChange((vals, info) => {
   // 들어온 뒤 처음 설정을 받으면, 이 폰이 전에 고른 값으로 맞춥니다.
   if (!prefsPushed && me && ps.state && !ps.isLocked()) {
     prefsPushed = true;
-    for (const k of ['input', 'lanes', 'difficulty']) {
+    for (const k of ['input', 'difficulty']) {
       if (pref[k] != null && String(ps.get(k)) !== String(pref[k])) ps.choose(k, pref[k]);
     }
   }
@@ -126,6 +121,7 @@ ps.onChange((vals, info) => {
 
 function choose(k, v) {
   if (ps.isLocked()) { toast('경기 중에는 바꿀 수 없어요'); return false; }
+  if (iAmReady()) return false;
   savePref(k, v);
   ps.choose(k, v);
   paint();
@@ -137,10 +133,9 @@ function choose(k, v) {
 // ================================================================
 let pad = null;
 function ensurePad() {
-  if (pad) { pad.setLanes(lanesOf()); return pad; }
+  if (pad) return pad;
   pad = createPad($('pads'), {
     lanes: lanesOf(),
-    color: me ? me.color : '#ff5a5f',
     onPress: (lane, info) => {
       if (view === 'vPlay' && myInfo()?.input === 'pad') sendStep(lane, info.t);
     },
@@ -278,22 +273,21 @@ function hint(text, ms = 1100) {
 /** 너무 약한 휙: '더 크게!' */
 function onWeakMotion() {
   if (view !== 'vPlay' || inputMode() !== 'motion') return;
-  haptics.tick({ noFlash: true, silent: true });
   hint('더 크게!');
 }
 function onMotionStep(step) {
   if (calRun || !motionLive() || (inputMode() !== 'motion' && !tutMotion.isRunning())) return;
   lastStep = step;
   flashDir(step.dir);
-  // 감지하자마자 짧게(판정은 큰 화면이 따로 보냄)
-  haptics.tick({ noFlash: true, silent: true });
   $('mbText').textContent = t('{d} 휙 ✓', { d: DIR_TO[step.dir] });
   if (tutMotion.isRunning()) {
     tutMotion.signal('step', step);
     return;
   }
   if (view !== 'vLobby' && !(view === 'vPlay' && myInfo()?.input === 'motion')) return;
-  sendStep(step.lane, step.t, { dir: step.dir, peak: step.peak, motion: true });
+  const lane = motionLane(lanesOf(), step.dir);
+  if (lane < 0) return;
+  sendStep(lane, step.t, { dir: step.dir, peak: step.peak, motion: true });
 }
 
 // ---------- 자세 맞추기 ----------
@@ -339,7 +333,6 @@ function finishCal(ok) {
   if (ok) {
     calibrated = true;
     det.reset();
-    haptics.success();
     c2d('calibrate', { motion: true });
     $('calT').textContent = '맞췄어요 ✓';
     setCalProg(1);
@@ -371,20 +364,19 @@ function miniPad(stage, api, onPad) {
   const lanes = lanesOf();
   const m = createPad(box, {
     lanes,
-    color: me ? me.color : '#ff5a5f',
     onPress: (lane) => onPad('press', lane, m),
     onRelease: (lane) => onPad('release', lane, m)
   });
   tutPadMini = m;
   return () => { m.destroy(); if (tutPadMini === m) tutPadMini = null; };
 }
-const padTarget = () => (lanesOf() === 5 ? 3 : 2); // 5키: ↗, 4키: ↑
+const padTarget = () => Math.floor(lanesOf()/2);
 const padSteps = [
   {
     title: '화살표 칸 누르기',
     body: '반짝이는 칸을 눌러요.',
     waitFor: 'pad',
-    check: (d) => d.lane === padTarget() || `${GLYPH[lanesOf()][padTarget()]} 칸!`,
+    check: (d) => d.lane === padTarget() || `${LANE_SPEC[lanesOf()][padTarget()].glyph} 칸!`,
     render: (stage, api) => {
       const off = miniPad(stage, api, (k, lane) => { if (k === 'press') api.signal('pad', { lane }); });
       const t = setInterval(() => tutPadMini && tutPadMini.judge(padTarget(), 'perfect'), 700);
@@ -436,7 +428,6 @@ function show(id) {
   view = id;
   for (const v of VIEWS) $(v).classList.toggle('on', v === id);
   document.body.dataset.view = id;
-  if (id === 'vPlay' && pad) pad.resize();
   if (pad) pad.setEnabled(id === 'vPlay' && myInfo()?.input === 'pad');
 }
 function message(t, b, spin = false) {
@@ -493,9 +484,8 @@ function paint() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', on ? 'true' : 'false');
   }
-  $('lanesRow').classList.toggle('hidden', im !== 'pad');
+  $('more').classList.toggle('hidden', im !== 'motion');
   $('sensRow').classList.toggle('hidden', im !== 'motion');
-  for (const b of document.querySelectorAll('#lanesSeg button')) b.classList.toggle('on', Number(b.dataset.l) === lanesOf());
   // 모션 상자
   const mo = im === 'motion';
   $('motionBox').classList.toggle('hidden', !mo);
@@ -522,10 +512,11 @@ function paint() {
     const k = b.dataset.d;
     b.classList.toggle('on', k === d);
     const ci = info && info[k];
-    b.querySelector('.st').textContent = ci ? `★${ci.stars}` : '';
+    b.setAttribute('aria-pressed', String(k === d));
+    b.querySelector('.st').innerHTML = LANE_SPEC[laneCount(k)].map(g => `<i style="--key:${g.color}">${g.glyph}</i>`).join('');
     b.querySelector('.nc').textContent = ci ? t('노트 {n}', { n: ci.count }) : '';
   }
-  for (const b of document.querySelectorAll('.diff, .mode, #lanesSeg button')) b.disabled = ps.isLocked();
+  for (const b of document.querySelectorAll('.diff,.mode')) b.disabled = ps.isLocked() || iAmReady();
   paintReady();
   tutPad.setLinkVisible(im === 'pad');
   tutMotion.setLinkVisible(im === 'motion');
@@ -534,7 +525,7 @@ function paintHeader() {
   const h = $('hdrMode');
   if (!me || mode !== 'in') { h.classList.add('hidden'); return; }
   const im = inputMode();
-  h.textContent = t('{mode} · {diff}', { mode: im === 'motion' ? '모션' : lanesOf() === 5 ? '패드 5키' : '패드 4키', diff: DIFF_LABEL[myDiff()] });
+  h.textContent = t('{mode} · {diff}', { mode: im === 'motion' ? '모션' : '패드', diff: DIFF_LABEL[myDiff()] });
   h.classList.remove('hidden');
 }
 let coverFor = null;
@@ -565,12 +556,11 @@ function paintReady() {
   btn.classList.toggle('done', ready);
   const needsMotion = inputMode() === 'motion' && !motionLive();
   btn.disabled = needsMotion && motionPerm === 'checking';
-  if (ready) for (const b of document.querySelectorAll('.mode')) b.disabled = true;
   const st = readySt;
   const others = st ? st.players.filter((s) => s !== (me && me.slot) && !st.ready.includes(s)) : [];
   if (ready) {
-    $('goT').textContent = '준비 완료 ✓';
-    $('goS').textContent = others.length ? t('{who} 기다리는 중', { who: others.map((s) => `${s}P`).join('·') }) : t('큰 화면에서 시작해요');
+    $('goT').textContent = '준비 완료 ✓ · 취소';
+    $('goS').textContent = others.length ? t('{n}명 준비 · 큰 화면에서 시작', {n: st.ready.length}) : t('큰 화면에서 시작해요');
   } else if (needsMotion) {
     $('goT').textContent = motionPerm === 'checking' ? '동작 센서 확인 중' : '준비';
     $('goS').textContent = '센서가 켜지면 준비할 수 있어요';
@@ -601,10 +591,8 @@ function paintPlay() {
   $('btnMotionRetry').classList.toggle('hidden', !motion || motionLive() || motionPerm === 'checking');
   if (!motion) {
     const p = ensurePad();
-    p.setLanes(mi && mi.lanes === 5 ? 5 : 4);
-    if (me) p.setColor(me.color);
+    p.setLanes(mi?.lanes || lanesOf());
     p.setEnabled(true);
-    p.resize();
   }
   $('moTip').textContent = motionLive() ? '화살표 쪽으로 휙' : motionPerm === 'checking' ? '동작 센서 확인 중' : '동작 센서를 켜 주세요';
 }
@@ -625,6 +613,7 @@ function scoreTick() {
 }
 function onJudge(d) {
   if (!d) return;
+  roll.judged(d);
   const j = d.j;
   hud.score = Number(d.s) || 0;
   hud.combo = Number(d.c) || 0;
@@ -640,7 +629,7 @@ function onJudge(d) {
   el.classList.add('pop');
   el.dataset.sub = '';
   if (pad && Number.isFinite(Number(d.lane))) pad.judge(Number(d.lane), j);
-  if (inputMode() === 'motion' && j !== 'miss') flashDir(DIRS[Number(d.lane)] || 'up');
+  if (inputMode() === 'motion' && j !== 'miss') flashDir(LANE_SPEC[lanesOf()][Number(d.lane)]?.dir || 'up');
 }
 // 큰 화면이 '맞는 노트가 없다'고 알려 줄 때(박자에서 멀리 누름): 짧은 안내
 let strayAt = 0;
@@ -648,7 +637,6 @@ function onStray() {
   const now = performance.now();
   if (now - strayAt < 1500 || view !== 'vPlay') return;
   strayAt = now;
-  haptics.tick({ noFlash: true, silent: true });
   hint(inputMode() === 'motion' ? '노트가 올 때 폰을 움직여요' : '노트가 올 때 눌러요');
 }
 let cdTimers = [];
@@ -663,7 +651,6 @@ function countdown(inSec) {
       if (!iPlay()) return;
       el.textContent = txt;
       el.className = 'cd on' + (txt === 'GO!' ? ' go' : '');
-      if (txt !== 'GO!') haptics.tick({ noFlash: true, silent: true });
     }, Math.max(0, (at - lag) * 1000)));
   }
   cdTimers.push(setTimeout(() => { el.className = 'cd'; }, (inSec + 0.6 - lag) * 1000));
@@ -766,12 +753,10 @@ function swipeAnim(dir) {
 }
 function navSong(d) {
   if (state.phase !== 'select') return;
-  haptics.tick({ noFlash: true, silent: true });
   c2d('nav', d);
 }
 function pickSong() {
   if (state.phase !== 'select') return;
-  haptics.play('good', 1, { noFlash: true, silent: true });
   c2d('pick', {});
   const c = $('songCard');
   c.classList.remove('picked');
@@ -785,7 +770,6 @@ function pickSong() {
 for (const b of document.querySelectorAll('.mode')) {
   b.addEventListener('click', () => {
     const m = b.dataset.mode;
-    haptics.unlock();
     if (inputMode() === m) {
       if (m === 'motion' && !motionLive()) readyMotion(null);
       return;
@@ -794,14 +778,12 @@ for (const b of document.querySelectorAll('.mode')) {
     if (m === 'motion') readyMotion(null);
   });
 }
-for (const b of document.querySelectorAll('#lanesSeg button')) b.addEventListener('click', () => choose('lanes', Number(b.dataset.l)));
 for (const b of document.querySelectorAll('.diff')) b.addEventListener('click', () => choose('difficulty', b.dataset.d));
 for (const b of document.querySelectorAll('#sens button')) {
   b.addEventListener('click', () => {
     sens = Number(b.dataset.s) || 1;
     saveJSON(SENS_KEY, sens);
     applyDiff();
-    haptics.tick({ noFlash: true, silent: true });
     paint();
   });
 }
@@ -809,9 +791,8 @@ $('btnMotionPerm').addEventListener('click', () => readyMotion(null));
 $('btnMotionRetry').addEventListener('click', enableSensors);
 $('btnRecal').addEventListener('click', openCal);
 $('btnGo').addEventListener('click', () => {
-  haptics.unlock();
   if (!me || state.phase !== 'select') return;
-  if (iAmReady()) { haptics.tick(); toast('준비 완료 · 큰 화면에서 시작해요'); return; }
+  if (iAmReady()) { c2d('unready', {}); return; }
   if (inputMode() === 'motion' && !motionLive()) {
     readyMotion(sendReady);
     return;
@@ -822,15 +803,14 @@ function sendReady() {
   if (!me || state.phase !== 'select' || iAmReady() || calRun) return;
   if (inputMode() === 'motion' && !motionLive()) return;
   c2d('start_game', {});
-  haptics.success();
   // 서버 확인 전에도 눌렀다는 것이 보이게
   if (readySt && !readySt.ready.includes(me.slot)) readySt = { ...readySt, ready: [...readySt.ready, me.slot] };
   paint();
 }
-$('btnNext').addEventListener('click', () => { c2d('nav', { next: 1 }); haptics.tick(); });
+$('btnNext').addEventListener('click', () => { c2d('nav', { next: 1 }); });
 $('btnMsg').addEventListener('click', () => location.reload());
 
-// 키보드(PC 에서 시험): 패드는 D F J K / 화살표
+// 키보드(PC 에서 시험): 패드는 F Space J / 화살표
 const keyHeld = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.repeat || view !== 'vPlay') return;
@@ -855,7 +835,6 @@ $('btnStart').addEventListener('click', () => {
   if (mode !== 'start') return;
   mode = 'connecting';
   $('btnStart').disabled = true;
-  haptics.unlock();
   // 지난번에 모션으로 했으면 지금(탭 안에서) 센서 권한을 같이 받습니다.
   if (pref.input === 'motion') enableSensors();
   if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
@@ -890,7 +869,6 @@ socket.on('assigned', (p) => {
   document.documentElement.style.setProperty('--c', p.color);
   tutPad.setColor(p.color);
   tutMotion.setColor(p.color);
-  if (pad) pad.setColor(p.color);
   $('me').textContent = p.name;
   mode = 'in';
   if (calibrated && motionLive()) c2d('calibrate', { motion: true });
@@ -918,7 +896,7 @@ socket.on('no_room', () => {
   }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', () => message('10명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', () => message('14명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => { mode = 'msg'; message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'); });
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 
@@ -933,7 +911,17 @@ socket.on('game_state', (s) => {
     if (iPlay()) { if (tutPad.isRunning()) tutPad.cancel(); if (tutMotion.isRunning()) tutMotion.cancel(); }
   }
   if (state.phase === 'select' && prev !== 'select') { lastResult = null; clearInterval(overTimer); }
-  if (state.started) banner('');
+  const player = myInfo();
+  if (player?.playing) {
+    hud.score = player.score || 0; hud.combo = player.combo || 0;
+    hud.life = Math.round((player.life ?? .6) * 100);
+    if (!hud.raf) hud.raf = requestAnimationFrame(scoreTick);
+    $('hCombo').textContent = String(hud.combo);
+    $('hLife').style.width = hud.life+'%';
+    $('hLife').classList.toggle('low',hud.life<25);
+  } else if (pad) pad.setEnabled(false);
+  roll.update(state, player);
+  if (state.started && displayOn) banner('');
   render();
 });
 socket.on('picker', (d) => {
@@ -942,6 +930,7 @@ socket.on('picker', (d) => {
 });
 socket.on('cue', (c) => {
   if (!c) return;
+  if (c.type === 'sync') { roll.sync(c.round, c.t, c.displayRtt); return; }
   if (c.type === 'start') { countdown(Number(c.in) || 3); banner(''); }
   else if (c.type === 'stray') onStray();
   else if (c.type === 'audio') banner('큰 화면을 한 번 클릭하면 노래가 시작돼요', 0, true);
@@ -954,7 +943,6 @@ socket.on('cue', (c) => {
 socket.on('judge', onJudge);
 socket.on('result', (r) => {
   lastResult = r || null;
-  if (r) haptics.play(r.failed ? 'fail' : 'success');
   render();
 });
 
@@ -962,7 +950,7 @@ socket.on('result', (r) => {
 // 시험용
 // ================================================================
 window.__rhythmPhone = {
-  ps, tutPad, tutMotion, haptics,
+  ps, tutPad, tutMotion, roll,
   get pad() { return pad; },
   state: () => ({ mode, view, phase: state.phase, me: me && me.slot, input: inputMode(), lanes: lanesOf(), diff: myDiff(), ready: iAmReady(),
     sensorsOn, gotMotion, live: motionLive(), calibrated, motionPerm, tut: anyTut() ? (tutPad.current() || tutMotion.current() || {}).title : null }),

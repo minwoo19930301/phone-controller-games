@@ -278,3 +278,82 @@ body[data-mode="duel"] .only-derby, body:not([data-mode="duel"]) .only-duel { di
 /* 소리가 막혀 있을 때만 보이는 작은 안내 */
 .sound-chip { align-self: flex-start; margin-top: 10px; padding: 5px 12px; border-radius: 999px; font-size: 13px; color: var(--dim); background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12); }
 .sound-chip.hidden { display: none; }
+
+/* Team roster and broadcast scorebug */
+body:not([data-mode="team"]) .only-team, body[data-mode="team"] .only-derby { display:none; }
+.wordmark.only-team { font-size:clamp(54px,7vw,105px); line-height:1.12; }
+.wordmark.only-team em { color:var(--gold); font-style:normal; }
+.modes { grid-template-columns:repeat(3,1fr); gap:8px; }
+.mode { padding:12px; column-gap:7px; }
+.mode.on b::after { display:none; }
+.slots { grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px; margin-bottom:16px; }
+.slot { height:59px; font-size:13px; }
+.slot b { font-size:20px; }
+.slot-st { font-size:11px; top:4px; right:4px; }
+body[data-mode="team"] .slot { display:grid; justify-items:center; align-content:center; gap:4px; padding:6px 2px; border-radius:10px; }
+body[data-mode="team"] .slot b { font:800 clamp(13px,1.3vw,20px) var(--sans); color:var(--c); }
+body[data-mode="team"] .slot small { font-size:12px; color:#d4deea; }
+body[data-mode="team"] .slot.ready small { color:#72f8a4; }
+body[data-mode="team"] .cpu { background:#051628aa; }
+body[data-mode="team"] .cpu b { opacity:.76; }
+body[data-mode="team"] .join { display:none; }
+body[data-mode="team"] .duel { transform-origin:top left; scale:.87; }
+body[data-mode="team"] .tracker { scale:.82; transform-origin:bottom left; }
+body[data-mode="team"] .call-main { font-size:min(9vh,9vw); }
+body[data-mode="team"] .call-sub { font-size:clamp(18px,2.8vh,32px); }
+body[data-mode="team"] .podium .r { display:flex; gap:20px; justify-content:center; min-width:480px; }
+@media(max-height:800px) {
+  .lobby .wordmark { font-size:min(8.5vh,7vw); }
+  .screen { padding:18px 3vw; }
+  .lobby .modes { margin-top:12px; }
+  .lobby .lede { margin:10px 0; font-size:17px; }
+  .lobby .mode { padding:9px; }
+  .lobby .hint { margin-top:8px; }
+  body[data-mode="team"] .duel { scale:.73; }
+}
+@media(max-width:940px) {
+  .lobby { flex-direction:row; gap:22px; }
+  .lobby .mode kbd { display:none; }
+  .lobby .mode { display:flex; flex-direction:column; }
+  .lobby .mode b { font-size:15px; }
+  .lobby .slot { font-size:11px; }
+  .lobby .qr-card { width:24vw; }
+}
+/* Keep the host's centred start button clear of the team cards. */
+.lobby { width:min(95vw,1750px); justify-content:space-between; gap:0; }
+.lobby-copy { flex:none; width:min(38vw,calc(47vw - 116px),710px); }
+.lobby .mode { display:flex; flex-direction:column; justify-content:center; align-items:center; white-space:nowrap; }
+.lobby .mode kbd { display:none; }
+.lobby .mode b { font-size:clamp(15px,1.42vw,22px); }
+.lobby .mode span { font-size:clamp(11px,.98vw,14px); }
+.lobby .pcgs-hint { display:none; }
+.lobby .pcgs-row { gap:7px; min-height:32px; }
+.lobby .pcgs-label { width:auto; }
+.lobby .pcgs-panel { padding:10px; }
+.lobby .pcgs-pill { padding:8px clamp(8px,1vw,16px); }
+.lobby .slot:not(.cpu) { min-width:0; }
+body:not([data-mode="team"]) .slot.on { display:flex; flex-direction:column; gap:3px; }
+body:not([data-mode="team"]) .slot-st { position:static; font-size:10px; }
+body:not([data-mode="team"]) .podium { max-height:48vh; overflow:auto; }
+body:not([data-mode="team"]) .podium:has(.r:nth-child(6)) .r { padding:6px;gap:8px; }
+body:not([data-mode="team"]) .podium:has(.r:nth-child(6)) b { font-size:24px; }
+body[data-mode="team"] .live { left:auto; right:3vw; bottom:15vh; transform:none; font-size:clamp(34px,6vh,72px); }
+body[data-mode="team"] .timing { scale:.82; transform-origin:left bottom; }
+body[data-mode="team"] .qr-card { width:clamp(200px,23vw,354px); padding:18px; }
+@media(max-width:1150px) {
+  .lobby .pcgs-panel kbd,.lobby .pcgs-pill .pcgs-dots { display:none; }
+  .lobby .pcgs-pill { padding:7px 8px; font-size:13px; }
+  .lobby .pcgs-label { font-size:13px; }
+  .lobby .slot { font-size:11px; }
+  .lobby .lede { font-size:15px; }
+  .lobby .wordmark.only-team { font-size:5.4vw; }
+  .lobby .qr-card { width:25vw; padding:15px; }
+}
+@media(max-width:920px){
+  .lobby-copy { width:42vw; }
+  .lobby .mode { padding:6px; }
+  .lobby .pcgs-label { display:none; }
+  .lobby .slot b { font-size:12px; }
+  .lobby .slot small { font-size:10px; }
+  .lobby .qr-code b { font-size:34px; }
+}

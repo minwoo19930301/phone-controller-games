@@ -10,7 +10,7 @@ const { createJudge } = await import(`data:text/javascript;base64,${Buffer.from(
 
 test('a late joiner is scored only on notes after joining', () => {
   const notes = [1, 2, 3, 4].map((t) => ({ t, lane: 0, lenSec: 0 }));
-  const judge = createJudge({ notes: notesForLateJoin(notes, 2.5), difficulty: 'normal', lanes: 4 });
+  const judge = createJudge({ notes: notesForLateJoin(notes, 2.5), difficulty: 'normal', lanes: 2 });
   judge.update(2.8);
   assert.equal(judge.summary().counts.miss, 0);
   assert.equal(judge.st.life, 0.6);
@@ -37,7 +37,11 @@ test('Rhythm has separate original masters and a playable score for every input 
     const data = await readFile(new URL('../public/common/music/'+path, import.meta.url));
     return import('data:text/javascript;base64,'+data.toString('base64'));
   };
-  const {genChart} = await moduleFrom('charts.js');
+  const source = await readFile(new URL('../public/rhythm/charts.mjs', import.meta.url), 'utf8');
+  const common = await readFile(new URL('../public/common/music/charts.js', import.meta.url));
+  const url = 'data:text/javascript;base64,' + common.toString('base64');
+  const {genChart, laneCount, LANE_SPEC, chartInfo} = await import('data:text/javascript;base64,' +
+    Buffer.from(source.replace('../common/music/charts.js', url)).toString('base64'));
   const {SONG_IDS} = await moduleFrom('songs.js');
   assert.ok(SONGS.length >= 6);
   assert.equal(new Set(SONGS.map(s=>s.id)).size, SONGS.length);
@@ -47,9 +51,26 @@ test('Rhythm has separate original masters and a playable score for every input 
     const mp3 = await readFile(new URL('../public/rhythm/tracks/'+song.id+'.mp3', import.meta.url));
     assert.ok(mp3.length > song.lengthSec*15000);
     assert.ok(song.previewBeat*60/song.bpm+15 < song.lengthSec);
-    for(const [input,lanes] of [['motion',4],['pad',4],['pad',5]]) {
+    for(const input of ['motion','pad']) {
+      let prev = 0;
       for(const difficulty of ['easy','normal','hard']) {
-        const chart = genChart(song,{lanes,input,difficulty});
+        const lanes = laneCount(difficulty);
+        const chart = genChart(song,{input,difficulty});
+        assert.equal(lanes, {easy:1,normal:2,hard:3}[difficulty]);
+        assert.equal(new Set(LANE_SPEC[lanes].map(g=>g.color)).size,lanes);
+        assert.equal(chartInfo(song,difficulty,{input}).count,chart.notes.length);
+        assert.ok(chart.count>prev, song.id+' '+input+' '+difficulty);
+        prev = chart.count;
+        const judge = createJudge(chart);
+        const ends = Array(lanes).fill(-1);
+        for (const note of chart.notes) {
+          assert.ok(note.t >= ends[note.lane]+.079);
+          ends[note.lane] = note.t + note.lenSec;
+          judge.update(note.t);
+          assert.equal(judge.step(note.lane,note.t)?.j,'perfect');
+        }
+        judge.update(song.lengthSec+1);
+        assert.equal(judge.summary().score, 1000000);
         assert.ok(chart.count>35);
         for(const [i,n] of chart.notes.entries()){
           assert.ok(n.lane>=0 && n.lane<lanes && n.t>=0 && n.t<song.lengthSec);
@@ -59,4 +80,14 @@ test('Rhythm has separate original masters and a playable score for every input 
       }
     }
   }
+});
+
+test('in-flight mobile inputs get delivery grace but retain the hard timing window', () => {
+  const judge = createJudge({notes:[{lane:2,t:1},{lane:1,t:2}], difficulty:'hard'});
+  judge.update(1.18, .12);
+  assert.equal(judge.step(2,1.02)?.j,'perfect');
+  judge.update(2.16, .12);
+  assert.equal(judge.step(1,2.15),null);
+  judge.update(2.26,.12);
+  assert.equal(judge.summary().counts.miss,1);
 });

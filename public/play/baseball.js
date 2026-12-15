@@ -1,3 +1,5 @@
+import { PLAYER_COLORS as COLORS } from '/common/settings.js';
+import { teamPad } from './baseball-field.js';
 import { speaker } from '/common/sound-output.js';
 // 홈런 더비 폰 컨트롤러: 타자 스윙 감지, 투타 대결 투구(조준·구질), 대기실(난이도·모드·준비), 처음 하는 사람 연습.
 // 공통 모듈: 진동·번쩍임(haptics), 난이도 알약(phone-settings), 연습(tutorial). ready.js 는 이 파일보다 먼저 일반 스크립트로 붙습니다.
@@ -27,6 +29,7 @@ function send(event, data) {
   return true;
 }
 // 난이도·모드: 큰 화면이 값을 갖고, 여기서는 알약 버튼으로 바꿉니다(경기 중에는 잠김).
+const updateTeam = teamPad(socket,send);
 const ps = createPhoneSettings({ socket });
 ps.attach(socket);
 // 큰 화면이 판정한 진동(맞힌 순간, 홈런, 삼진)을 받습니다.
@@ -51,7 +54,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function show(view) {
   curView = view;
-  for (const v of ['vStart', 'vMsg', 'vPlay', 'vPitch']) $(v).classList.toggle('hidden', v !== view);
+  for (const v of ['vStart', 'vMsg', 'vPlay', 'vPitch','vField']) $(v).classList.toggle('hidden', v !== view);
 }
 function message(title, body) {
   $('msgTitle').textContent = title;
@@ -863,7 +866,7 @@ function maybeTutorial() {
   if (!started || !me || tutBat.isRunning() || tutPitch.isRunning()) return;
   if (state.phase === 'playing') return;
   if (!tutSeen.has('bat') && tutBat.firstTime()) runTut(tutBat, 'bat');
-  else if (state.mode === 'duel' && !tutSeen.has('pitch') && tutPitch.firstTime()) runTut(tutPitch, 'pitch');
+  else if ((state.mode === 'duel'||state.mode==='team') && !tutSeen.has('pitch') && tutPitch.firstTime()) runTut(tutPitch, 'pitch');
 }
 async function runTut(t, name) {
   tutSeen.add(name);
@@ -876,7 +879,6 @@ async function runTut(t, name) {
 }
 
 // ---------- 준비(모두 준비해야 시작) ----------
-const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a' };
 let readySt = null;
 let readyPressed = false;
 function paintReady() {
@@ -912,17 +914,18 @@ function paintReady() {
 const LV_LABEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
 function render() {
   if (!me) return;
-  const duel = state.mode === 'duel';
+  const duel = (state.mode === 'duel'||state.mode==='team');
   // 머리줄: 방 코드 옆에 지금 난이도(경기 중에도 보임)
   const lv = ps.difficulty();
   $('lv').textContent = LV_LABEL[lv] || '';
   $('lv').dataset.lv = lv;
   role = duel && state.phase === 'playing' ? (state.roles && state.roles[me.slot]) || roleHint || 'wait' : null;
-  if (curView === 'vPlay' || curView === 'vPitch') show(role === 'pitch' ? 'vPitch' : 'vPlay');
+  updateTeam(state,me.slot,role);
+  if (['vPlay','vPitch','vField'].includes(curView)) show(role==='field'?'vField':role==='pitch'?'vPitch':'vPlay');
   const phase = state.phase;
   const myTurn = state.batter === me.slot;
   // 경기 중 내 차례가 오면 하던 연습은 닫습니다(다음 대기실에서 다시 떠요).
-  if (phase === 'playing' && (myTurn || role === 'pitch')) {
+  if (phase === 'playing' && (myTurn || role === 'pitch' || role==='field')) {
     if (tutBat.isRunning()) tutBat.cancel();
     if (tutPitch.isRunning()) tutPitch.cancel();
   }
@@ -930,6 +933,7 @@ function render() {
   document.body.classList.toggle('pre', pre);
   tutBat.setLinkVisible(pre);
   tutPitch.setLinkVisible(pre && duel);
+  if(role==='field')return;
   if (role === 'pitch') {
     renderPitch();
     return;
@@ -954,19 +958,19 @@ function render() {
   }
   if (phase === 'lobby') {
     if (!$('result').dataset.keep) $('result').textContent = '대기실';
-    $('hint').textContent = duel && playerCount < 2 ? '2명부터 할 수 있어요' : '';
+    $('hint').textContent = state.mode==='team'?'두 팀으로 나눠 2회까지 경기해요 · 빈자리는 AI가 맡아요':duel && playerCount < 2 ? '2명부터 할 수 있어요' : '';
   } else if (phase === 'over') {
-    $('result').textContent = '경기 끝';
+    $('result').textContent = state.team?'최종 '+state.team.runs.join(' : '):'경기 끝';
     $('hint').textContent = '';
   } else if (myTurn) {
     if (!$('result').dataset.keep) $('result').textContent = '내 차례!';
-    $('hint').textContent = '폰을 휘둘러요. 빠를수록 멀리 날아가요.';
+    $('hint').textContent = state.team?.bunt?'번트 자세 · 공을 자동으로 짧게 댑니다.':'폰을 휘둘러요. 빠를수록 멀리 날아가요.';
   } else if (duel) {
     if (!$('result').dataset.keep) $('result').textContent = state.batter ? `${nameOf(state.batter)} 타석` : '대기';
-    $('hint').textContent = '기다려요';
+    $('hint').textContent = role==='runner'?'다음 베이스가 비면 도루할 수 있어요.':state.team?.batNext===me.slot?'다음 타석을 준비하세요.':'기다려요';
   } else {
     $('result').textContent = state.batter ? `${state.batter}P 차례` : '대기';
-    $('hint').textContent = '기다려요';
+    $('hint').textContent = role==='runner'?'다음 베이스가 비면 도루할 수 있어요.':state.team?.batNext===me.slot?'다음 타석을 준비하세요.':'기다려요';
   }
 }
 
@@ -999,7 +1003,7 @@ socket.on('no_room', () => {
   }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', () => message('4명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', () => message('10명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 socket.on('display_status', ({ connected }) => {
@@ -1021,7 +1025,7 @@ socket.on('game_state', (s) => {
     $('powerLabel').textContent = '스윙 강도';
   }
   // 투타 대결은 공마다 상태가 자주 와서, 결과 글자는 시간이 지나야 지웁니다.
-  if (s.mode !== 'duel' || s.phase !== 'playing') delete $('result').dataset.keep;
+  if (s.mode === 'derby' || s.phase !== 'playing') delete $('result').dataset.keep;
   render();
   maybeTutorial();
   // 새 공을 기다리면 투수 폰을 짧게 울려 알립니다.
@@ -1039,7 +1043,7 @@ socket.on('role', (r) => {
 });
 socket.on('players', (p) => {
   playerCount = ((p && p.players) || []).filter((x) => x.connected).length;
-  if (state.mode === 'duel' && state.phase === 'lobby') render();
+  if ((state.mode === 'duel'||state.mode==='team') && state.phase === 'lobby') render();
 });
 socket.on('pitch', (p) => {
   $('result').dataset.keep = '1';
@@ -1064,7 +1068,7 @@ socket.on('result', (r) => {
   setTimeout(() => {
     if (k !== rKeep) return;
     delete $('result').dataset.keep;
-    if (state.mode === 'duel' || state.phase === 'lobby') render();
+    if ((state.mode === 'duel'||state.mode==='team') || state.phase === 'lobby') render();
   }, 2500);
 });
 

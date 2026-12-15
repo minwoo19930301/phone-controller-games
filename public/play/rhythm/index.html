@@ -25,9 +25,9 @@
     <div class="langbox" id="langBox"></div>
     <div class="logo">RHYTHM <span>STEP</span></div>
     <div class="intro-art" aria-hidden="true">
-      <div class="ia-pad"><i>↑</i><i>←</i><i>→</i><i>↓</i></div>
+      <div class="key-art"><i>←</i><i>↑</i><i>→</i></div>
     </div>
-    <p>화살표가 올라오면 같은 칸을 눌러요.</p>
+    <p>노트가 선에 닿을 때 같은 색을 눌러요.</p>
     <p class="note hidden" id="httpNote">http 주소라서 모션은 꺼질 수 있어요.</p>
     <button class="primary" id="btnStart">참가하기</button>
   </section>
@@ -43,7 +43,7 @@
         <button type="button" class="song-arrow prev" id="songPrev" aria-label="앞 곡">‹</button>
         <div class="song-cover"><div class="song-disc"></div><img id="songCover" alt=""></div>
         <div class="song-info">
-          <div class="song-k" id="songK">노래 고르기 · 1/27</div>
+          <div class="song-k" id="songK">노래 고르기</div>
           <b id="songTitle">…</b>
           <span id="songSub"></span>
           <div class="song-meta" id="songMeta"></div>
@@ -55,7 +55,7 @@
       <div class="sec-h">입력</div>
       <div class="modes" role="radiogroup" aria-label="입력">
         <button type="button" class="mode" data-mode="pad" role="radio">
-          <span class="mode-art pad"><i></i><i></i><i></i><i></i><em>↑</em><em>←</em><em>→</em><em>↓</em></span>
+          <span class="key-art"><i>←</i><i>↑</i><i>→</i></span>
           <b>패드</b>
         </button>
         <button type="button" class="mode" data-mode="motion" role="radio">
@@ -72,19 +72,13 @@
       </div>
       <details class="more" id="more">
         <summary>옵션</summary>
-        <div class="lanesrow" id="lanesRow">
-          <div class="seg" id="lanesSeg">
-            <button type="button" data-l="4"><b>4키</b></button>
-            <button type="button" data-l="5"><b>5키</b></button>
-          </div>
-        </div>
         <div class="mb-sens" id="sensRow"><span>감도</span><div class="seg small" id="sens"><button type="button" data-s="0.75">예민하게</button><button type="button" data-s="1">보통</button><button type="button" data-s="1.3">둔하게</button></div></div>
         <button type="button" class="ghost small" id="btnRecal">다시 맞추기</button>
       </details>
      </div>
      <div class="lb-col lb-right">
 
-      <div class="sec-h diff-h">난이도</div>
+      <div class="sec-h diff-h">내 난이도</div>
       <div class="diffs" id="diffs">
         <button type="button" class="diff" data-d="easy"><b>쉬움</b><span class="st"></span><span class="nc"></span></button>
         <button type="button" class="diff" data-d="normal"><b>보통</b><span class="st"></span><span class="nc"></span></button>
@@ -109,6 +103,7 @@
     </div>
     <div class="hud-j" id="hJudge"></div>
     <div class="hud-hint" id="hHint"></div>
+    <div class="roll"><canvas id="chart"></canvas></div>
     <div class="pads" id="pads"></div>
     <div class="motion hidden" id="motionView">
       <div class="cross" id="cross">

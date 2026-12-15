@@ -1,3 +1,4 @@
+import { TEAM, teamRoster, newTeam, teamRoles, teamNextHalf, assign, teamPitch, stealFrom, beginPlay, moveField, queuePass, fieldStep, runnerCoords } from './team.mjs';
 import { speaker } from '/common/sound-output.js';
 // 홈런 더비 큰 화면. 서버는 방과 이벤트만 중계하고, 판정은 모두 여기서 합니다.
 // 같은 화면에서 투타 대결(한 명은 폰으로 던지고 한 명은 치기)도 돌립니다. 규칙 숫자는 duel.js 에 있습니다.
@@ -76,9 +77,10 @@ const settings = createSettings({
       hard: '빠른 공 · 꺾이는 변화구 · 봐주기 없음'
     } }),
     fields.choice('mode', '모드', [
-      { value: 'derby', label: '홈런 더비', hint: '1~4명 · 10구씩 쳐서 홈런 수로 겨뤄요' },
-      { value: 'duel', label: '투타 대결', hint: '2~4명 · 한 명은 던지고 한 명은 쳐요' }
-    ], { default: 'derby' })
+      { value: 'team', label: '5대5 야구', hint: '두 팀으로 2회 경기 · 빈자리는 AI가 맡아요' },
+      { value: 'derby', label: '홈런 더비', hint: '1~10명 · 10구씩 쳐서 홈런 수로 겨뤄요' },
+      { value: 'duel', label: '투타 대결', hint: '2~10명 · 한 명은 던지고 한 명은 쳐요' }
+    ], { default: 'team' })
   ],
   onChange: (vals, change) => onSettings(vals, change)
 });
@@ -247,7 +249,7 @@ const lastSeen = {};
 const lagEst = {};
 let players = [];
 // 방 정원은 서버(GAMES.baseball.max)가 room·players 로 알려 줍니다. 대기실 자리 칸 수가 이 값을 따릅니다.
-let roomMax = 4;
+let roomMax = 10;
 const rtts = [];
 function displayRtt() {
   if (!rtts.length) return 40;
@@ -312,6 +314,25 @@ socket.on('throw', (d) => {
   lastSeen[d.slot] = performance.now();
   onThrow(d, false);
 });
+for (const event of ['field_move','field_pass','steal','bunt']) socket.on(event, data => {
+  const d=game.duel;
+  if (!d?.team || game.phase!=='playing' || !data) return;
+  const {slot}=data;
+  if(event==='field_move'){
+    const f=d.field.find(f=>f.slot===slot);
+    if(f) f.input={x:clamp(Number(data.x)||0,-1,1),z:clamp(Number(data.z)||0,-1,1),at:performance.now()};
+    return;
+  }
+  if(data.n!==game.pitch?.n) return;
+  if(event==='field_pass') { if(!game.hit?.landed)queuePass(d,slot,data.base);return; }
+  if(!['await','pitch'].includes(game.sub) || game.pitch?.resolved || performance.now()>game.pitch?.cross)return;
+  if(event==='bunt'&&slot===batter())d.bunt=!d.bunt;
+  if(event==='steal'){
+    const from=stealFrom(d,slot);
+    if(from)d.steal=d.steal===from?0:from;
+  }
+  pushState();
+});
 socket.on('mode', (d) => setMode(d && d.mode));
 
 // 봇에게는 보내지 않습니다(서버는 모르는 자리 번호를 방 전체로 보내기 때문).
@@ -349,6 +370,11 @@ function alive(slot) {
 }
 
 function playerInfo(slot) {
+  if (game.duel?.team && game.duel.order.includes(slot)) {
+    const side=game.duel.teams[0].includes(slot)?0:1;
+    const p=players.find(p=>p.slot===slot);
+    return {slot,name:p?.name||'AI '+(slot-110),connected:isBot(slot)||!!p?.connected,color:TEAM[side].color};
+  }
   return players.find((p) => p.slot === slot) || bots.find((b) => b.slot === slot) ||
     { slot, name: `${slot}P`, color: '#8a96a8', connected: false };
 }
@@ -392,6 +418,18 @@ function renderSlots() {
   const box = $('slots');
   box.innerHTML = '';
   const ready = new Set((readySt && readySt.ready) || []);
+  if (game.mode==='team') {
+    const sides=teamRoster(players.map(p=>p.slot));
+    sides.forEach((row,i)=>row.forEach(slot=>{
+      const p=players.find(p=>p.slot===slot), el=document.createElement('div');
+      el.className='slot '+(!p?'cpu':'on')+(ready.has(slot)?' ready':'');
+      el.style.setProperty('--c',TEAM[i].color);
+      const status=!p?'자동':!p.connected?'연결 대기':ready.has(slot)?'준비 완료':tutInfo.get(slot)?.done===false?'연습 중':'준비 전';
+      el.innerHTML='<b>'+TEAM[i].name+' · '+(p?slot+'P':'AI')+'</b><small>'+status+'</small>';
+      box.append(el);
+    }));
+    return;
+  }
   const spare = [...bots];
   const cards = [];
   for (let s = 1; s <= roomMax; s++) {
@@ -444,14 +482,15 @@ function renderMode() {
 
 // 큰 화면 1·2 키·모드 카드, 예전 폰의 'mode' 이벤트. 값은 설정(settings)에 두고 onSettings 가 반영합니다.
 function setMode(m) {
-  if ((m !== 'derby' && m !== 'duel') || game.phase === 'playing' || game.mode === m) return;
+  if (!['team','duel','derby'].includes(m) || game.phase === 'playing' || game.mode === m) return;
   settings.set('mode', m, 'display');
 }
 function applyMode(m) {
-  if ((m !== 'derby' && m !== 'duel') || game.phase === 'playing' || game.mode === m) return;
+  if (!['team','duel','derby'].includes(m) || game.phase === 'playing' || game.mode === m) return;
   // 경기 끝 화면에서 바꾸면 대기실로 돌아갑니다.
   if (game.phase === 'over') backToLobby();
   game.mode = m;
+  renderSlots();
   sfx.click(m === 'duel' ? 1.15 : 1, m === 'duel' ? 660 : 520);
   renderMode();
 }
@@ -485,7 +524,7 @@ for (const el of document.querySelectorAll('.mode')) {
 // ---------- 경기 진행 ----------
 const game = {
   phase: 'lobby',
-  mode: 'derby', // 'derby' 홈런 더비 | 'duel' 투타 대결
+  mode: 'team', // 팀 야구 · 홈런 더비 · 투타 대결
   duel: null, // 투타 대결 상태(duel.js 의 newDuel)
   order: [],
   turn: 0,
@@ -497,7 +536,7 @@ const game = {
   waitUntil: 0
 };
 // 이 화면에서 마지막으로 고른 모드로 엽니다(?mode=duel 로 시험할 수도 있음).
-game.mode = settings.get('mode') === 'duel' ? 'duel' : 'derby';
+game.mode = settings.get('mode') || 'team';
 
 function addToOrder(slot) {
   if (game.order.includes(slot)) return;
@@ -505,10 +544,10 @@ function addToOrder(slot) {
   game.scores[slot] = { hr: 0, longest: 0, total: 0, marks: [] };
 }
 
-const batter = () => (game.mode === 'duel' && game.duel ? (half(game.duel) || {}).bat : game.order[game.turn]);
+const batter = () => (game.mode !== 'derby' && game.duel ? (half(game.duel) || {}).bat : game.order[game.turn]);
 
 function pushState() {
-  if (game.mode === 'duel' && game.duel && game.phase !== 'lobby') {
+  if (game.mode !== 'derby' && game.duel && game.phase !== 'lobby') {
     pushDuelState();
     return;
   }
@@ -530,7 +569,7 @@ function lockForPlay() {
 
 function startGame(fromSlot) {
   if (game.phase === 'playing') return;
-  if (game.mode === 'duel') {
+  if (game.mode !== 'derby') {
     startDuel(fromSlot);
     return;
   }
@@ -752,7 +791,7 @@ function batted(pt, sw, mod = {}) {
 }
 
 function resolvePitch(now) {
-  if (game.mode === 'duel') {
+  if (game.mode !== 'derby') {
     resolveDuelPitch(now);
     return;
   }
@@ -809,7 +848,7 @@ function resolvePitch(now) {
 }
 
 function finishPitch(now) {
-  if (game.mode === 'duel') {
+  if (game.mode !== 'derby') {
     finishDuelPitch(now);
     return;
   }
@@ -852,8 +891,10 @@ function hideDuel() {
 
 function startDuel(fromSlot) {
   const real = players.filter((p) => p.connected).map((p) => p.slot);
-  const order = real.concat(bots.map((b) => b.slot)).slice(0, 4);
-  if (order.length < 2) {
+  const team=game.mode==='team';
+  const order = real.concat(bots.map((b) => b.slot)).slice(0,10);
+  if(team&&!order.length){callout('폰을 먼저 연결해 주세요','','miss',1600);return;}
+  if (!team && order.length < 2) {
     callout('투타 대결은 2명부터', '', 'miss', 2200);
     if (fromSlot) toSlot(fromSlot, 'result', { text: '2명부터 할 수 있어요' });
     return;
@@ -864,7 +905,7 @@ function startDuel(fromSlot) {
   game.phase = 'playing';
   game.order = [];
   game.scores = {};
-  game.duel = newDuel(order);
+  game.duel = team ? newTeam(real) : newDuel(order);
   game.pitch = null;
   game.hit = null;
   sentRoles = {};
@@ -908,7 +949,7 @@ function announceHalf() {
 function duelNext(now) {
   const d = game.duel;
   const h = half(d);
-  if (!alive(h.bat)) {
+  if (!d.team && !alive(h.bat)) {
     if (!game.pitch || game.pitch.waitingSince == null) {
       game.pitch = { waitingSince: now };
       callout(`${playerInfo(h.bat).name} 연결을 기다려요`, '', 'miss', 2500);
@@ -946,7 +987,7 @@ function duelAwait(now) {
     if (now >= pt.botAt) auto = '';
   } else if (!alive(h.pit)) {
     if (waited > AUTO_GONE_MS) auto = '자동 투구';
-  } else if (waited > AUTO_IDLE_MS) {
+  } else if (waited > (game.duel.team ? 10500 : AUTO_IDLE_MS)) {
     auto = '시간 초과 · 자동 투구';
   }
   if (auto == null) return;
@@ -955,7 +996,7 @@ function duelAwait(now) {
 
 // 투수 폰에서 온 공. d = { speed(km/h), type, side, aimX, aimY(-1~1, 포수 시점), ago, rtt, n }
 function onThrow(d, local) {
-  if (game.phase !== 'playing' || game.mode !== 'duel' || game.sub !== 'await' || !game.duel) return;
+  if (game.phase !== 'playing' || game.mode === 'derby' || game.sub !== 'await' || !game.duel) return;
   const h = half(game.duel);
   const wait = game.pitch;
   if (!h || !wait || d.slot !== h.pit) return;
@@ -1001,11 +1042,18 @@ function onThrow(d, local) {
 // 봇 타자: 존 안 공은 대부분, 존 밖 공은 가끔 휘두릅니다.
 function botSwing(pt, now) {
   const slot = batter();
-  if (!isBot(slot) || !pt || pt.release == null || now < pt.release || pt.resolved) return;
+  if ((!isBot(slot) && !(game.duel?.team && !alive(slot))) || !pt || pt.release == null || now < pt.release || pt.resolved) return;
   if (!pt.bot) {
     const miss = pt.duel ? zoneMiss(pt.endX, pt.endY) : 0;
     const chance = miss === 0 ? 0.85 : miss < 0.15 ? 0.45 : 0.12;
     pt.bot = { at: Math.random() < chance ? pt.cross + gauss() * 55 : Infinity };
+  }
+  if(game.duel?.team && pt.bot.at!==Infinity && now>=pt.bot.at) {
+    const at=pt.bot.at;
+    pt.bot.at=Infinity;
+    const err=(at-pt.cross)/1000;
+    pt.swing={at,err,hit:Math.abs(err)<assist().window,shown:now,power:.27+Math.random()*.48,anchor:Math.max(pt.cross,now)};
+    return;
   }
   if (now >= pt.bot.at) {
     pt.bot.at = Infinity;
@@ -1016,6 +1064,8 @@ function botSwing(pt, now) {
 function resolveDuelPitch(now) {
   const pt = game.pitch;
   pt.resolved = true;
+  const d=game.duel;
+  if(d.team && d.bunt) pt.swing={at:pt.cross,err:0,hit:true,shown:now,power:.09,anchor:now};
   const sw = pt.swing;
   const h = half(game.duel);
   const miss = zoneMiss(pt.endX, pt.endY);
@@ -1039,9 +1089,14 @@ function resolveDuelPitch(now) {
   const t = pt.type;
   const weak = 1 - Math.min(0.65, (miss / REACH) * 0.65);
   const b = batted(pt, sw, { q: t.contact * weak, la: t.la + (pt.endY - PAD.cy) * 15, noSweet: miss > 0 });
+  if (d.team && d.bunt) {
+    b.la=3;b.ev=39+Math.random()*13;b.spray=(Math.random()<.5?-1:1)*(22+Math.random()*26);
+    b.path=flight([pt.endX,pt.endY,.1],b.ev,b.la,b.spray);
+    const end=b.path.at(-1);b.dist=Math.hypot(end[0],end[2]);b.foul=Math.abs(b.spray)>45;b.homer=false;
+  }
   let path = b.path;
   let caught = false;
-  if (!b.foul && !b.homer && b.la >= 9) {
+  if (!d.team && !b.foul && !b.homer && b.la >= 9) {
     const c = catchPoint(path, FIELD_SPOTS);
     if (c.caught || (b.la > 50 && b.dist < 60)) {
       caught = true;
@@ -1056,7 +1111,13 @@ function resolveDuelPitch(now) {
   game.hit = { path, t0: now, dist, homer: b.homer, foul: b.foul, text: out.text, ev: b.ev, la: b.la, spray: b.spray,
     q: b.q, landed: false, outcome: out, caught };
   game.sub = 'hit';
-  view.startHit(path, { homer: b.homer, foul: b.foul, color: b.homer ? '#ffd23a' : p.color });
+  if(d.team&&!b.foul){
+    game.hit.bunt=d.bunt;
+    game.hit.fence=fenceDist(b.spray);
+    beginPlay(d,game.hit);
+    view.setRunners(null);
+  }
+  view.startHit(path, { manual:d.team, homer: b.homer, foul: b.foul, color: b.homer ? '#ffd23a' : p.color });
   view.resetFollow();
   const impact = clamp(b.ev / 180, 0, 1);
   sfx.crack(impact);
@@ -1065,9 +1126,10 @@ function resolveDuelPitch(now) {
   $('sEv').textContent = `${Math.round(b.ev)}km/h`;
   $('sLa').textContent = `${Math.round(b.la)}°`;
   setStatus('타구!', true);
-  const phoneText = b.foul ? '파울' : b.homer ? `홈런! ${Math.round(dist)}m` : out.text;
+  const phoneText = b.foul ? '파울' : b.homer ? `홈런! ${Math.round(dist)}m` : d.team?'인 플레이':out.text;
   toSlot(h.bat, 'result', { text: phoneText, contact: true, homer: b.homer, quality: impact });
   haptic(h.bat, 'hit', 0.2 + 0.8 * impact);
+  if(d.team)pushState();
 }
 
 // 친 공이 떨어지거나 잡힌 순간 결과를 반영합니다.
@@ -1091,7 +1153,7 @@ function duelApply(ev, now, sub, hit) {
   const h = half(d);
   const bat = playerInfo(h.bat);
   const pit = playerInfo(h.pit);
-  const r = applyPitch(d, ev);
+  const r = d.team ? teamPitch(d,{...ev,stealOut:game.pitch.kmh>95 && Math.random()<.32}) : applyPitch(d, ev);
   const count = `${d.b}볼 ${d.s}스트라이크 · ${d.o}아웃`;
   let line = sub || count;
   let kind = 'miss';
@@ -1123,7 +1185,7 @@ function duelApply(ev, now, sub, hit) {
   setStatus(r.runs ? `${r.text} · ${r.runs}점` : r.text);
   d.halfOver = r.halfEnd;
   if (r.paEnd) d.clearTrack = true;
-  view.setRunners(d.bases, bat.color);
+  if(!d.play)view.setRunners(d.bases, bat.color);
   if (!hit) {
     game.sub = 'after';
     game.waitUntil = now + (r.paEnd ? 1900 : 1300);
@@ -1136,6 +1198,14 @@ function finishDuelPitch(now) {
   game.hit = null;
   $('live').textContent = '';
   const d = game.duel;
+  if(d.team){
+    const rotate=d.clearTrack && !d.halfOver;
+    if(rotate)assign(d);
+    else { d.play=null;d.bunt=false;d.steal=0; }
+    view.clearHit();
+    view.setRunners(d.bases,TEAM[half(d).side].color);
+    if(rotate&&!d.halfOver) {announceHalf();return;}
+  }
   if (d.halfOver) {
     d.halfOver = false;
     endHalf(now);
@@ -1152,9 +1222,9 @@ function endHalf(now, why) {
   const d = game.duel;
   const h = half(d);
   const b = playerInfo(h.bat);
-  const runs = d.line[h.bat][h.inning] || 0;
+  const runs = d.line[d.team?h.side:h.bat][h.inning] || 0;
   const last = d.hi >= d.schedule.length - 1;
-  callout(last ? '경기 끝' : '공수 교대', why || `${b.name} 이번 이닝 ${runs}점`, 'miss', 1900);
+  callout(last ? '경기 끝' : '공수 교대', why || `${d.team?TEAM[h.side].name:b.name} 이번 이닝 ${runs}점`, 'miss', 1900);
   setStatus(last ? '경기 끝' : '공수 교대');
   game.sub = 'change';
   game.pitch = null;
@@ -1165,6 +1235,8 @@ function endHalf(now, why) {
 }
 
 function endDuel() {
+  clearTimeout(callTimer);
+  $('call').classList.remove('on');
   const d = game.duel;
   game.phase = 'over';
   game.sub = 'idle';
@@ -1174,6 +1246,17 @@ function endDuel() {
   $('join').classList.add('hidden');
   $('stats').classList.remove('on');
   $('timing').classList.remove('on');
+  if(d.team){
+    const [a,b]=d.totals;
+    const win=a.r===b.r?null:TEAM[Number(b.r>a.r)];
+    const label=win?win.name+' 승리':'무승부';
+    $('podium').innerHTML='<h2>'+label+'</h2>'+d.totals.map((st,i)=>`<div class="r" style="--c:${TEAM[i].color}"><b class="who">${TEAM[i].name}</b><strong>${st.r}점</strong><span>안타 ${st.h} · 홈런 ${st.hr} · 탈삼진 ${st.so}</span></div>`).join('');
+    view.drawBoard({big:label,sub:a.r+' : '+b.r,color:win?.color||'#ffcc45'});
+    view.fireworks(win?.color||'#ffcc45');
+    $('over').classList.remove('hidden');
+    settings.lock(false);board.hide(false);stopCrowd(1);sfx.cheer(true);sfx.applause();sfx.organ();pushState();
+    return;
+  }
   const ranked = ranking(d);
   const box = $('podium');
   box.innerHTML = '';
@@ -1207,8 +1290,8 @@ function endDuel() {
 function pushDuelState() {
   const d = game.duel;
   const h = game.phase === 'playing' ? half(d) : null;
-  const roles = {};
-  for (const s of d.order) roles[s] = !h ? 'wait' : s === h.bat ? 'bat' : s === h.pit ? 'pitch' : 'wait';
+  const roles = d.team&&h?teamRoles(d):{};
+  if(!d.team||!h)for (const s of d.order) roles[s] = !h ? 'wait' : s === h.bat ? 'bat' : s === h.pit ? 'pitch' : 'wait';
   const score = {};
   const names = {};
   for (const s of d.order) {
@@ -1220,7 +1303,9 @@ function pushDuelState() {
     event: 'game_state',
     data: {
       phase: game.phase,
-      mode: 'duel',
+      mode: game.mode,
+      team:d.team?{sides:d.teams,runs:d.totals.map(t=>t.r),attack:h?.side,bunt:d.bunt,steal:d.steal,
+        slots:d.field.map(f=>[f.slot,f.label]), batNext:h?d.teams[h.side][(d.batIndex[h.side]+1)%5]:null}:null,
       sub: game.sub,
       n: game.pitch && game.pitch.n != null ? game.pitch.n : null,
       batter: h ? h.bat : null,
@@ -1283,6 +1368,10 @@ function renderDuel() {
   if (!d) return;
   const h = half(d) || d.schedule[d.schedule.length - 1];
   const cols = Array.from({ length: RULES.INNINGS }, (_, i) => `<th>${i + 1}</th>`).join('');
+  if(d.team){
+    $('dHead').innerHTML=`<th class="inn">${h.inning+1}회${h.side?'말':'초'} · 5 VS 5</th>${cols}<th>R</th><th>H</th>`;
+    $('dRows').innerHTML=TEAM.map((team,i)=>`<tr class="${h.side===i?'now':''}"><td class="who"><i style="background:${team.color}"></i>${team.name}<em>${i===h.side?'공격':'수비'}</em></td>${d.line[i].map(r=>'<td>'+(r??'−')+'</td>').join('')}<td class="r">${d.totals[i].r}</td><td>${d.totals[i].h}</td></tr>`).join('');
+  }else {
   $('dHead').innerHTML = `<th class="inn">${h.inning + 1}회 · ${Math.min(d.pa + 1, RULES.MAX_PA)}번째 타석</th>${cols}<th>R</th><th>H</th>`;
   $('dRows').innerHTML = d.order.map((slot) => {
     const p = playerInfo(slot);
@@ -1292,6 +1381,7 @@ function renderDuel() {
     return `<tr class="${slot === h.bat ? 'now' : ''}"><td class="who"><i style="background:${p.color}"></i>${p.name}${tag}</td>` +
       `${cells}<td class="r">${st.r}</td><td>${st.h}</td></tr>`;
   }).join('');
+  }
   const dots = (sel, n) => document.querySelectorAll(`.bso .${sel} i`).forEach((el, i) => el.classList.toggle('on', i < n));
   dots('b', d.b);
   dots('s', d.s);
@@ -1308,7 +1398,7 @@ function drawDuelBoard() {
   const b = playerInfo(h.bat);
   const p = playerInfo(h.pit);
   view.drawBoard({ title: `INNING ${h.inning + 1} · ${p.name} PITCHING`, name: b.name, color: b.color,
-    sub: `${d.b}볼 ${d.s}스트라이크 ${d.o}아웃 · ${d.stats[h.bat].r}점` });
+    sub: `${d.b}볼 ${d.s}스트라이크 ${d.o}아웃 · ${d.team?d.totals[h.side].r:d.stats[h.bat].r}점` });
 }
 
 // ---------- 화면 글자 ----------
@@ -1325,7 +1415,7 @@ function callout(main, sub, kind, ms) {
 }
 
 function renderBoard() {
-  if (game.mode === 'duel' && game.duel) {
+  if (game.mode !== 'derby' && game.duel) {
     renderDuel();
     return;
   }
@@ -1390,10 +1480,35 @@ function pitcherP(now) {
 function cueAt(now) {
   const pt = game.pitch;
   if (game.phase !== 'playing' || game.sub !== 'pitch' || !pt || pt.release == null || pt.cross == null) return null;
-  if (!assist().ring[game.mode === 'duel' ? 1 : 0]) return null;
+  if (!assist().ring[game.mode !== 'derby' ? 1 : 0]) return null;
   return { x: pt.endX, y: pt.endY, u: (now - pt.release) / (pt.cross - pt.release) };
 }
 
+let lastTeamFrame=0,lastFieldSync=0;
+function stepTeam(d,now){
+  const dt=Math.min(.12,(now-lastTeamFrame)/1000);
+  lastTeamFrame=now;
+  if(!game.hit?.landed)moveField(d,dt,now);
+  const p=d.play;
+  if(p&&!game.hit.landed){
+    const held=p.holder;
+    const out=fieldStep(d,game.hit,(now-game.hit.t0)/1000,s=>!isBot(s)&&alive(s));
+    if(out){
+      game.hit.outcome=out;game.hit.fieldDone=true;
+      game.hit.caught=out.kind==='out';
+      if(out.outSlot||game.hit.caught)sfx.mitt();
+    } else if(!held&&p.holder){
+      $('live').textContent='';
+      sfx.mitt();setStatus(playerInfo(p.holder).name+' 포구 · 송구!',true);
+    }else if(p.passed)setStatus((p.passed.base===4?'홈':p.passed.base+'루')+' 송구!');
+  }
+  if(now-lastFieldSync>115){
+    lastFieldSync=now;
+    const snap=v=>Math.round(v*10)/10;
+    socket.emit('d2c',{event:'field_frame',data:{n:d.n,field:d.field.map(f=>[f.slot,snap(f.x),snap(f.z)]),
+      ball:p?.ball?.map(snap),target:p?[snap(p.x),snap(p.z)]:null,holder:p?.holder,pass:p?.passed?.base}});
+  }
+}
 let cutNext = false;
 function tick() {
   const now = performance.now();
@@ -1404,7 +1519,7 @@ function tick() {
   if (game.phase === 'playing') {
     mode = 'pitch';
     if (game.sub === 'idle' && now >= game.waitUntil) {
-      if (game.mode === 'duel') duelNext(now);
+      if (game.mode !== 'derby') duelNext(now);
       else nextPitch(now);
     } else if (game.sub === 'await') duelAwait(now);
     else if (game.sub === 'pitch') {
@@ -1412,27 +1527,30 @@ function tick() {
       botSwing(pt, now);
       // 스윙이 늦게 도착할 수 있으니(원거리 서버) 스윙이 없거나 너무 빠른 헛스윙이면 예상 지연만큼 더 기다립니다.
       const grace = assist().window * 1000 + 90 + (lagEst[batter()] ?? 300) + 60;
-      const decideAt = pt.swing && pt.swing.hit ? Math.max(pt.cross, pt.swing.shown) : pt.cross + grace;
+      const decideAt = game.duel?.bunt ? pt.cross : pt.swing && pt.swing.hit ? Math.max(pt.cross, pt.swing.shown) : pt.cross + grace;
       if (!pt.resolved && now >= decideAt) resolvePitch(now);
     } else if (game.sub === 'after' && now >= game.waitUntil) finishPitch(now);
     else if (game.sub === 'hit' && game.hit && game.hit.landed && now - game.hit.landedAt > 2600) finishPitch(now);
     else if (game.sub === 'change' && now >= game.waitUntil) {
-      if (nextHalf(game.duel)) announceHalf();
+      if (game.duel.team?teamNextHalf(game.duel):nextHalf(game.duel)) announceHalf();
       else endDuel();
     }
 
+    if(game.duel?.team && game.phase==='playing')stepTeam(game.duel,now);
     if (game.sub === 'hit' && game.hit) {
       const h = game.hit;
       mode = now - h.t0 > 120 ? 'hit' : 'pitch';
       hitI = Math.min(h.path.length - 1, Math.floor(((now - h.t0) / 1000) * 120 * 1.15));
-      ball = h.path[hitI];
-      if (!h.foul && !h.landed) $('live').innerHTML = `${Math.round(Math.hypot(ball[0], ball[2]))}<small>m</small>`;
-      if (hitI >= h.path.length - 1 && !h.landed) {
+      const play=game.duel?.play;
+      if(play)hitI=Math.min(h.path.length-1,Math.floor((now-h.t0)*.12));
+      ball = play?.ball||h.path[hitI];
+      if (!h.foul && !h.landed && !play?.passed && !play?.holder) $('live').innerHTML = `${Math.round(Math.hypot(ball[0], ball[2]))}<small>m</small>`;
+      if ((play?h.fieldDone:hitI >= h.path.length-1) && !h.landed) {
         h.landed = true;
         h.landedAt = now;
         $('live').textContent = '';
         const p = playerInfo(batter());
-        if (game.mode === 'duel') {
+        if (game.mode !== 'derby') {
           duelLanded(h);
         } else if (h.homer) {
           callout('HOME RUN', `${Math.round(h.dist)}m`, 'hr', 2600);
@@ -1448,13 +1566,28 @@ function tick() {
         renderBoard();
         pushState();
       }
-      if (h.landed && !h.foul && !h.homer && !h.caught) landing = [h.path[h.path.length - 1][0], h.path[h.path.length - 1][2]];
+      if(play&&!h.homer){
+        mode=now-h.t0>105?'field':'pitch';
+        if(!h.landed&&!play.holder&&!play.passed)landing=[play.x,play.z];
+      }else if (h.landed && !h.foul && !h.homer && !h.caught) landing = [h.path[h.path.length - 1][0], h.path[h.path.length - 1][2]];
     } else {
       ball = ballAt(now);
       $('timing').classList.remove('up');
     }
   }
+  const team=game.duel?.team&&game.phase==='playing'?game.duel:null;
+  const play=team?.play;
+  const routes=play?play.routes.map(r=>{
+    let progress=play.age/3.65;
+    if(game.hit.homer) progress=4*play.age/Math.max(1,play.flight);
+    if(game.hit.landed) {
+      const destination=game.hit.caught?0:r.to-r.from;
+      progress+=(destination-progress)*clamp((now-game.hit.landedAt)/1600,0,1);
+    }
+    return runnerCoords(r,progress);
+  }):null;
   view.frame(now, {
+    team, routes,
     mode,
     pitchP: game.phase === 'playing' ? pitcherP(now) : 0,
     ball,
@@ -1471,7 +1604,8 @@ requestAnimationFrame(tick);
 audio(); // 대기실에서 녹음을 미리 받도록 컨텍스트를 먼저 만듭니다(소리는 첫 입력 때 켜집니다)
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') startGame();
+  if (e.key === 'Enter' && !players.some(p=>p.connected) && bots.length) startGame();
+  if (e.code === 'Digit3' || e.code === 'Numpad3') setMode('team');
   // 한글 입력 상태에서도 되도록 e.code 로 봅니다.
   if (e.code === 'Digit1' || e.code === 'Numpad1') setMode('derby');
   if (e.code === 'Digit2' || e.code === 'Numpad2') setMode('duel');

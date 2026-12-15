@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="stylesheet" href="/common/touch.css">
+<script defer src="/common/touch-guard.js"></script>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="style.css"><link rel="icon" href="data:,">
+<title>인형 뽑기</title>
+</head><body>
+<header><strong id="seat">…</strong><b id="timer">PLUSH RUSH</b><span id="score"></span></header>
+<main>
+ <section id="screen"><canvas id="board" width="990" height="495"></canvas><strong id="message"></strong></section>
+ <div id="pad" hidden><span>이동</span><div id="knob"></div></div>
+ <button id="drop" hidden>뽑기</button>
+ <button id="ready" hidden>준비</button>
+</main>
+<aside id="status" role="status">서버 연결 중…</aside>
+<script src="/socket.io/socket.io.js"></script><script src="/common/ready.js"></script>
+<script type="module" src="controller.js"></script>
+</body></html>

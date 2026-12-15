@@ -54,20 +54,6 @@ p b { color: var(--fg); }
   filter: drop-shadow(0 6px 24px rgba(127, 212, 255, 0.35)); }
 .logo span { background: linear-gradient(90deg, var(--pink), var(--cyan) 55%, #5ef0a0); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .intro-art { display: flex; align-items: center; gap: 16px; margin: 6px 0 4px; }
-.ia-pad { position: relative; width: 104px; height: 104px; border-radius: 18px; overflow: hidden;
-  background: conic-gradient(from 45deg, color-mix(in srgb, var(--c) 40%, #0c0f1c) 0 25%, #0c0f1c 0 50%, color-mix(in srgb, var(--c) 40%, #0c0f1c) 0 75%, #0c0f1c 0);
-  border: 1.5px solid color-mix(in srgb, var(--c) 60%, transparent); box-shadow: 0 0 30px color-mix(in srgb, var(--c) 30%, transparent); }
-.ia-pad::before, .ia-pad::after { content: ""; position: absolute; left: 50%; top: 50%; width: 150%; height: 4px; background: var(--bg); transform: translate(-50%, -50%) rotate(45deg); }
-.ia-pad::after { transform: translate(-50%, -50%) rotate(-45deg); }
-.ia-pad i { position: absolute; z-index: 1; font-style: normal; font-weight: 900; font-size: 22px; color: #fff; text-shadow: 0 0 10px var(--c); }
-.ia-pad i:nth-child(1) { left: 50%; top: 8px; transform: translateX(-50%); animation: iap 2.4s infinite; }
-.ia-pad i:nth-child(2) { left: 9px; top: 50%; transform: translateY(-50%); animation: iap 2.4s 0.6s infinite; }
-.ia-pad i:nth-child(3) { right: 9px; top: 50%; transform: translateY(-50%); animation: iap 2.4s 1.2s infinite; }
-.ia-pad i:nth-child(4) { left: 50%; bottom: 8px; transform: translateX(-50%); animation: iap 2.4s 1.8s infinite; }
-@keyframes iap { 0%, 18%, 100% { opacity: 0.45; } 6% { opacity: 1; text-shadow: 0 0 16px #fff, 0 0 30px var(--c); } }
-.ia-or { font-size: 13px; font-weight: 800; color: var(--dim); }
-.ia-phone { width: 96px; height: 120px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.ia-phone rect { fill: color-mix(in srgb, var(--c) 30%, #0c0f1c); }
 #vStart .primary { margin-top: 10px; }
 .spin { width: 38px; height: 38px; border-radius: 50%; border: 3.5px solid rgba(255, 255, 255, 0.12); border-top-color: var(--c); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -122,19 +108,11 @@ p b { color: var(--fg); }
 .mode b { font-size: 19px; font-weight: 900; letter-spacing: -0.02em; }
 .mode small { grid-column: 2; font-size: 12px; font-weight: 700; color: var(--dim); }
 .mode-art { grid-row: 1 / span 2; width: 52px; height: 52px; border-radius: 13px; position: relative; display: block; background: #0c0f1c; border: 1.5px solid rgba(255, 255, 255, 0.16); overflow: hidden; }
-.mode-art.pad { background: conic-gradient(from 45deg, rgba(255, 255, 255, 0.14) 0 25%, transparent 0 50%, rgba(255, 255, 255, 0.14) 0 75%, transparent 0), #0c0f1c; }
-.mode-art.pad i { display: none; }
-.mode-art.pad em { position: absolute; font-style: normal; font-size: 12px; font-weight: 900; color: #fff; }
-.mode-art.pad em:nth-of-type(1) { left: 50%; top: 2px; transform: translateX(-50%); }
-.mode-art.pad em:nth-of-type(2) { left: 4px; top: 50%; transform: translateY(-50%); }
-.mode-art.pad em:nth-of-type(3) { right: 4px; top: 50%; transform: translateY(-50%); }
-.mode-art.pad em:nth-of-type(4) { left: 50%; bottom: 2px; transform: translateX(-50%); }
 .mode-art.mo svg { width: 100%; height: 100%; padding: 6px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .mode-art.mo svg rect { fill: rgba(255, 255, 255, 0.14); }
 .mode.on { background: linear-gradient(140deg, color-mix(in srgb, var(--c) 30%, rgba(12, 14, 28, 0.9)), rgba(12, 14, 28, 0.9)); border-color: var(--c);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent), 0 10px 30px rgba(0, 0, 0, 0.35); }
 .mode.on .mode-art { border-color: var(--c); }
-.mode.on .mode-art.pad { background: conic-gradient(from 45deg, color-mix(in srgb, var(--c) 55%, transparent) 0 25%, transparent 0 50%, color-mix(in srgb, var(--c) 55%, transparent) 0 75%, transparent 0), #0c0f1c; }
 .mode.on .mode-art.mo svg rect { fill: var(--c); }
 .mode.on::after { content: "✓"; position: absolute; right: 10px; top: 8px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
   background: var(--c); color: #0b0f17; font-size: 12px; font-weight: 900; }
@@ -316,7 +294,7 @@ p b { color: var(--fg); }
 .hud-hint.on { opacity: 1; }
 /* 소리 켜기 안내는 눈에 띄게 */
 .banner.big { padding: 16px 14px; font-size: 18px; font-weight: 900; background: rgba(255, 210, 58, 0.22); border: 1.5px solid rgba(255, 210, 58, 0.6); }
-/* 옵션(접힘): 4/5키·감도·다시 맞추기 */
+/* 옵션(접힘): 감도·다시 맞추기 */
 .more { border-radius: 14px; background: var(--glass); border: 1px solid var(--line); padding: 0 12px; }
 .more > summary { cursor: pointer; padding: 10px 0; font-size: 13px; font-weight: 800; color: var(--dim); list-style: none; }
 .more > summary::-webkit-details-marker { display: none; }
@@ -329,3 +307,57 @@ p b { color: var(--fg); }
 /* 글자가 긴 언어(モーション 등)가 오른쪽 위 체크 표시에 가려지지 않게 */
 .mode b { min-width: 0; font-size: 16px; white-space: nowrap; }
 .mode.on::after { top: auto; bottom: 8px; }
+
+/* Identical key order on setup, note field and multi-touch pad. */
+.key-art, .diff .st { display:flex; gap:4px; align-items:center; justify-content:center; }
+.key-art i, .diff .st i {
+  font:900 15px var(--sans); border-radius:6px; background:var(--key);
+  color:#090e22; display:grid; place-items:center; width:21px; height:23px;
+}
+.key-art i:first-child { --key:#ff659e; }
+.key-art i:nth-child(2) { --key:#50efbf; }
+.key-art i:last-child { --key:#65c5ff; }
+.intro-art .key-art { gap:7px; }
+.intro-art .key-art i {
+  width:61px; height:76px; border-radius:14px; font-size:34px;
+  box-shadow:inset 0 -6px #0003, 0 6px 32px color-mix(in srgb, var(--key) 25%, transparent);
+}
+.mode .key-art { gap:2px; }
+.mode .key-art i { width:14px; height:21px; font-size:11px; }
+.diff .st { margin:4px 0; gap:3px; }
+.diff.on:disabled,.mode.on:disabled { opacity:1; }
+.roll { position:relative; flex:1; min-height:0; border-radius:18px; overflow:hidden; }
+#chart { position:absolute; inset:0; width:100%; height:100%; }
+.pads, .tut-pad { display:flex; touch-action:none; }
+.pads { flex:none; height:clamp(75px,21dvh,195px); border-radius:16px; }
+.rhythm-key {
+  touch-action:none; flex:1; padding:0; color:#0d1230; margin:0 3px;
+  border-radius:16px; font:900 clamp(32px,9vmin,64px) var(--sans);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--key) 70%,white),var(--key) 35%,color-mix(in srgb,var(--key) 85%,#262349));
+  box-shadow:inset 0 2px 0 #fffb,inset 0 -8px 0 #0003;
+}
+.rhythm-key.down { filter:brightness(1.35); transform:translateY(4px); box-shadow:inset 0 4px 10px #0003; }
+.motion { flex:none; gap:6px; padding:8px 0; }
+.motion .cross { display:none; }
+.hud-j { top:7px; font-size:25px; }
+@media(max-height:550px) {
+  .hud-j { font-size:20px; }
+  .hud-hint { top:48px; font-size:14px; }
+  .roll { border-radius:9px; }
+  #vPlay { gap:4px; }
+  #vStart { gap:9px; }
+  .intro-art { margin:0; height:auto; }
+}
+
+/* Keep the global audio toggle clear of the entire rightmost key. */
+body[data-view="vPlay"] #pcg-sound {
+  bottom:auto !important; top:calc(env(safe-area-inset-top) + 8px) !important;
+  right:max(env(safe-area-inset-right),8px) !important;
+}
+body[data-view="vPlay"] header { padding-right:48px; }
+body[data-view="vPlay"] .room { overflow:hidden; white-space:nowrap; }
+@media(max-width:365px) {
+  .hud-score b { font-size:25px; }
+  .hud-combo b { font-size:23px; }
+  .hud-j { font-size:18px; }
+}

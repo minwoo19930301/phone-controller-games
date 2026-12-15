@@ -54,18 +54,18 @@ async function main() {
   assert.strictEqual(new URL(qr.url).origin, url);
   assert.strictEqual((await fetch(`${url}/api/qr?room=ZZZZ`)).status, 404);
 
-  // 4명까지 들어오고 5번째는 거절
+  // 10명까지 들어오고 11번째는 거절
   const phones = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 10; i++) {
     const c = mk();
     c.emit('join', { role: 'controller', room: roomA.code.toLowerCase(), token: `token-${i}-abcdef` });
     const a = await once(c, 'assigned');
     assert.strictEqual(a.slot, i + 1);
     phones.push(c);
   }
-  const fifth = mk();
-  fifth.emit('join', { role: 'controller', room: roomA.code, token: 'token-5-abcdef' });
-  await once(fifth, 'room_full');
+  const eleventh = mk();
+  eleventh.emit('join', { role: 'controller', room: roomA.code, token: 'extra-5-abcdef' });
+  await once(eleventh, 'room_full');
 
   // 없는 방
   const lost = mk();
@@ -110,14 +110,14 @@ async function main() {
   phones[3].disconnect();
   await wait(500);
   const late = mk();
-  late.emit('join', { role: 'controller', room: roomA.code, token: 'token-8-abcdef' });
+  late.emit('join', { role: 'controller', room: roomA.code, token: 'late-8-abcdef' });
   await once(late, 'room_full');
 
   // 경기가 끝나면 유예 시간 뒤 자리가 비고, 새 폰이 그 자리를 받음
   dA.emit('d2c', { event: 'game_state', data: { phase: 'over' } });
   await wait(500);
   const newbie = mk();
-  newbie.emit('join', { role: 'controller', room: roomA.code, token: 'token-9-abcdef' });
+  newbie.emit('join', { role: 'controller', room: roomA.code, token: 'new-9-abcdef' });
   assert.strictEqual((await once(newbie, 'assigned')).slot, 4);
 
   // 화면 새로고침: 같은 방 코드로 이어받고, 예전 화면은 쉼
@@ -125,7 +125,7 @@ async function main() {
   dA2.emit('join', { role: 'display', game: 'baseball', room: roomA.code });
   const [r2] = await Promise.all([once(dA2, 'room'), once(dA, 'display_replaced')]);
   assert.strictEqual(r2.code, roomA.code);
-  assert.strictEqual(r2.players.length, 4);
+  assert.strictEqual(r2.players.length, 10);
 
   // 골프 방: 컨트롤러 주소와 이벤트 목록이 종목별로 갈림
   const dG = mk();
