@@ -47,6 +47,20 @@ async function main() {
   assert.match(roomA.code, /^[A-HJ-NP-Z2-9]{4}$/);
   assert.deepStrictEqual(await (await fetch(url + '/api/load')).json(), { activeRooms: 2 });
 
+  // 열린 방 목록: 공개 값만, 30개 상한, CORS 허용
+  const listRes = await fetch(url + '/api/rooms', { headers: { Origin: 'https://example.org' } });
+  assert.strictEqual(listRes.headers.get('access-control-allow-origin'), '*');
+  assert.strictEqual(listRes.headers.get('cache-control'), 'no-store');
+  const list0 = await listRes.json();
+  assert.deepStrictEqual(list0.map((r) => r.code).sort(), [roomA.code, roomB.code].sort());
+  for (const r of list0) {
+    assert.deepStrictEqual(Object.keys(r).sort(), ['code', 'game', 'maxPlayers', 'players', 'started']);
+    assert.deepStrictEqual({ game: r.game, players: r.players, maxPlayers: r.maxPlayers, started: r.started }, { game: 'baseball', players: 0, maxPlayers: 10, started: false });
+  }
+  assert.doesNotMatch(JSON.stringify(list0), /displayKey|token/i);
+  assert.deepStrictEqual(await (await fetch(url + '/api/rooms?game=golf')).json(), []);
+  assert.deepStrictEqual((await (await fetch(`${url}/api/rooms?code=${roomB.code.toLowerCase()}`)).json()).map((r) => r.code), [roomB.code]);
+
   // QR 엔드포인트
   const qr = await fetch(`${url}/api/qr?room=${roomA.code}`).then((r) => r.json());
   assert.ok(qr.qr.startsWith('data:image/png'));
@@ -66,6 +80,10 @@ async function main() {
   const eleventh = mk();
   eleventh.emit('join', { role: 'controller', room: roomA.code, token: 'extra-5-abcdef' });
   await once(eleventh, 'room_full');
+  // 꽉 찬 방은 참여 목록에서 빠짐
+  assert.deepStrictEqual((await (await fetch(url + '/api/rooms?game=baseball')).json()).map((r) => r.code), [roomB.code]);
+  // 코드로 찾으면 꽉 찬 방도 알려 줌(자리를 잡아 둔 폰이 돌아올 수 있게)
+  assert.deepStrictEqual(await (await fetch(`${url}/api/rooms?code=${roomA.code}`)).json(), [{ code: roomA.code, game: 'baseball', players: 10, maxPlayers: 10, started: false }]);
 
   // 없는 방
   const lost = mk();
@@ -132,6 +150,8 @@ async function main() {
   dG.emit('join', { role: 'display', game: 'golf' });
   const roomG = await once(dG, 'room');
   assert.strictEqual(roomG.game, 'golf');
+  const golfList = await (await fetch(url + '/api/rooms?game=golf')).json();
+  assert.deepStrictEqual(golfList, [{ code: roomG.code, game: 'golf', players: 0, maxPlayers: 4, started: false }]);
   const qrG = await fetch(`${url}/api/qr?room=${roomG.code}`).then((r) => r.json());
   assert.ok(qrG.url.endsWith(`/play/golf/?room=${roomG.code}`));
   const g1 = mk();

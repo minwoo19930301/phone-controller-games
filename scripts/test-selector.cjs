@@ -58,107 +58,146 @@ test('with many servers only a random few are asked, and the fallback is one of 
   assert.equal(`${fallback.server}/api/load`, asked[0]);
 });
 
-function makePage(fetcher, pages = false) {
-  let click, navigated;
-  let nextTimer = 0;
-  const timers = new Map();
-  const fakeSetTimeout = (handler, ms) => { const id = ++nextTimer; timers.set(id, { handler, ms }); return id; };
-  const fakeClearTimeout = (id) => timers.delete(id);
-  const card = { href: pages ? "https://games.example/seoul/?srv=0" : `${servers[0]}/golf/`, addEventListener: (_, handler) => { click = handler; } };
+// 선택창 DOM 을 흉내 내서 '새 방 / 기존 방' 고르기 흐름을 검사합니다.
+function makePage(fetcher) {
+  let click;
   const elements = [];
+  const winEvents = {};
+  const beacons = [];
   function makeElement(tag) {
-    const element = { tag, style: {}, children: [], events: {}, setAttribute() {},
+    const element = { tag, style: {}, children: [], events: {}, attrs: {}, className: '', textContent: '', value: '', hidden: false,
+      setAttribute(k, v) { this.attrs[k] = v; },
       append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
       addEventListener(name, handler) { this.events[name] = handler; },
+      removeEventListener(name) { delete this.events[name]; },
       focus() { this.focused = true; }
     };
     elements.push(element);
     return element;
   }
-  const window = {
-    PCG_RENDER_SERVERS: pages ? undefined : servers,
-    PCG_SERVER_COUNT: pages ? servers.length : undefined,
-    document: { createElement: makeElement, body: { append() {} }, querySelectorAll: () => [card] },
-    location: { assign: (url) => { navigated = url; } },
-    addEventListener() {}
+  const card = {
+    href: 'https://games.example/golf/?srv=0',
+    querySelector: (sel) => (sel === '.ko' ? { textContent: '골프' } : null),
+    addEventListener: (_, handler) => { click = handler; }
   };
+  const window = {
+    PCG_RENDER_SERVERS: servers,
+    document: { createElement: makeElement, head: makeElement('head'), body: makeElement('body'), querySelectorAll: () => [card] },
+    location: { origin: 'https://games.example', hostname: 'games.example', search: '' },
+    addEventListener(name, handler) { winEvents[name] = handler; }
+  };
+  const noop = () => 0;
   vm.runInNewContext(fs.readFileSync(require.resolve('./selector-router'), 'utf8'), {
-    window, URL, AbortController, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+    window, URL, URLSearchParams, AbortController, Blob, Date, Math, Number, Array, Map, Promise, JSON, encodeURIComponent,
+    setTimeout: (fn, ms) => (ms === 180 ? (fn(), 0) : 0), clearTimeout: noop, setInterval: noop, clearInterval: noop,
+    navigator: { sendBeacon: (url, blob) => { beacons.push(blob); return true; } },
     fetch: fetcher
   });
-  const noticeTimer = () => [...timers.values()].find((entry) => entry.ms === 400);
-  return { click: (event) => click(event), elements, timers, noticeTimer, get navigated() { return navigated; } };
+  const byClass = (name) => elements.find((e) => e.className === name);
+  const iframe = elements.find((e) => e.tag === 'iframe');
+  return {
+    elements, byClass, iframe, winEvents, beacons,
+    click: (event = { button: 0, preventDefault() {} }) => click(event),
+    loadFrame() { iframe.events.load?.(); }
+  };
 }
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+const jsonResponse = (body) => ({ ok: true, json: async () => body });
 
-test('a fast lookup goes straight to the chosen server without showing any notice', async () => {
-  let prevented = false;
-  const page = makePage(async (url) => response(url.includes('second') ? 0 : 2));
-  await page.click({ button: 0, preventDefault() { prevented = true; } });
-  const dialog = page.elements[0];
-  assert.equal(prevented, true);
-  assert.equal(page.navigated, `${servers[1]}/golf/`);
-  assert.equal(dialog.hidden, true); // 안내가 한 번도 뜨지 않음
-  assert.notEqual(dialog.style.display, 'grid');
-  assert.equal(page.noticeTimer(), undefined); // 안내 타이머도 정리됨
-  assert.equal([...page.timers.values()].some((timer) => timer.ms === 2000), false); // 더 이상 2초를 기다리지 않음
-});
-
-test('a slow lookup shows one short line after about 400 ms and moves on the moment it resolves', async () => {
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const page = makePage(async (url) => { await gate; return response(url.includes('third') ? 0 : 3); });
-  const pending = page.click({ button: 0, preventDefault() {} });
-  await flush();
-  const dialog = page.elements[0];
-  const timer = page.noticeTimer();
-  assert.ok(timer, 'the notice is scheduled, not shown yet');
-  assert.equal(dialog.hidden, true);
-  timer.handler(); // 400 ms 가 지남
-  assert.equal(dialog.hidden, false);
-  assert.equal(dialog.style.display, 'grid');
-  const lines = page.elements.filter((element) => element.textContent);
-  assert.equal(lines.length, 1);
-  assert.match(lines[0].textContent, /연결하고 있어요/);
-  const bar = page.elements.find(e => e.id === 'server-wait-bar');
-  assert.ok(bar && bar.children.length === 1);
-  assert.ok(dialog.children[0].children.includes(bar));
-  assert.equal(page.elements.some((element) => element.tag === 'button'), false); // 확인 버튼 없음
-  assert.equal(page.navigated, undefined);
-  release();
-  await pending;
-  assert.equal(page.navigated, `${servers[2]}/golf/`);
-});
-
-test('an offline lookup falls back to the first configured server as soon as the lookup gives up', async () => {
-  const page = makePage(async () => { throw Error('offline'); });
-  await page.click({ button: 0, preventDefault() {} });
-  assert.equal(page.navigated, `${servers[0]}/golf/`);
-  assert.equal(page.noticeTimer(), undefined);
-});
-
-test('the lookup keeps its 1.8 s timeout (sleeping servers fall back after it)', async () => {
-  const sleeping = (url, { signal }) => new Promise((resolve, reject) => { signal.addEventListener('abort', () => reject(Error('timeout'))); });
-  const page = makePage(sleeping);
-  const pending = page.click({ button: 0, preventDefault() {} });
-  await flush();
-  const lookupTimers = [...page.timers.values()].filter((entry) => entry.ms === 1800);
-  assert.equal(lookupTimers.length, 3); // 후보 3대 모두 1.8초 제한
-  assert.equal(page.navigated, undefined);
-  for (const entry of lookupTimers) entry.handler();
-  await pending;
-  assert.equal(page.navigated, `${servers[0]}/golf/`);
-});
-
-test('Pages keeps the selected server number on the game URL and probes the same origin', async () => {
+test('clicking a game card opens the new/join chooser instead of launching', async () => {
   const asked = [];
-  const page = makePage(async url => {
-    asked.push(url);
-    return response(url === '/api/load?s=1' ? 0 : 1);
-  }, true);
-  await page.click({button: 0, preventDefault() {}});
+  const page = makePage(async (url) => { asked.push(url); return response(0); });
+  const event = { button: 0, prevented: false, preventDefault() { this.prevented = true; } };
+  page.click(event);
+  assert.equal(event.prevented, true);
+  const chooser = page.byClass('pcg-choose');
+  assert.equal(chooser.hidden, false);
+  assert.equal(page.byClass('pcg-title').textContent, '골프');
+  assert.equal(page.byClass('pcg-choices').hidden, false);
+  assert.equal(page.byClass('pcg-join').hidden, true);
+  assert.deepEqual(asked, []); // 고르기 전에는 서버를 깨우지 않음
+  // 새 탭 열기(수정 키)는 그대로 둠
+  const modified = { button: 0, metaKey: true, prevented: false, preventDefault() { this.prevented = true; } };
+  page.click(modified);
+  assert.equal(modified.prevented, false);
+});
+
+test('새 방 만들기 keeps the load-balanced server choice and opens the game in the iframe', async () => {
+  const asked = [];
+  const page = makePage(async (url) => { asked.push(url); return response(url === '/api/load?s=1' ? 0 : 2); });
+  page.click();
+  page.byClass('pcg-choice pcg-primary').events.click();
+  await flush(); await flush();
+  assert.equal(page.byClass('pcg-choose').hidden, true);
   assert.deepEqual(asked.sort(), ['/api/load?s=0', '/api/load?s=1', '/api/load?s=2']);
-  assert.equal(page.navigated, 'https://games.example/seoul/?srv=1');
+  assert.equal(page.iframe.src, `${servers[1]}/golf/`);
+  page.loadFrame();
+  assert.equal(page.elements.find((e) => e.tag === 'div' && e.children.includes(page.iframe)).hidden, false);
+});
+
+test('기존 방 참여하기 lists open rooms and clicking one routes to its exact server', async () => {
+  const asked = [];
+  const page = makePage(async (url) => {
+    asked.push(url);
+    return jsonResponse([{ code: 'ABCD', game: 'golf', players: 2, maxPlayers: 4, started: false, srv: 2 }]);
+  });
+  page.click();
+  page.byClass('pcg-choice').events.click();
+  await flush(); await flush();
+  assert.deepEqual(asked, ['/api/rooms?game=golf']);
+  assert.equal(page.byClass('pcg-join').hidden, false);
+  const list = page.byClass('pcg-list');
+  assert.equal(list.children.length, 1);
+  const roomBtn = list.children[0].children[0];
+  assert.match(roomBtn.children.map((c) => c.textContent).join(' '), /ABCD.*2\/4명/);
+  roomBtn.events.click();
+  assert.equal(page.iframe.src, `${servers[2]}/play/golf/?room=ABCD&code=ABCD`);
+  assert.equal(page.byClass('pcg-choose').hidden, true);
+  assert.deepEqual(asked, ['/api/rooms?game=golf']); // 방 서버는 이미 깨어 있으니 다시 묻지 않음
+});
+
+test('a typed room code is looked up on every server and opens that room, even for another game', async () => {
+  const asked = [];
+  const page = makePage(async (url) => {
+    asked.push(url);
+    if (url.startsWith('/api/rooms?code=QRST')) return jsonResponse([{ code: 'QRST', game: 'baseball', players: 0, maxPlayers: 10, started: false, srv: 0 }]);
+    return jsonResponse([]);
+  });
+  page.click();
+  page.byClass('pcg-choice').events.click();
+  await flush();
+  const input = page.byClass('pcg-code');
+  const form = page.byClass('pcg-form');
+  input.value = 'ab';
+  form.events.submit({ preventDefault() {} });
+  await flush();
+  assert.match(page.byClass('pcg-msg').textContent, /4자리/);
+  assert.equal(asked.some((u) => u.includes('code=')), false);
+  input.value = 'qrs!t';
+  input.events.input();
+  assert.equal(input.value, 'QRST');
+  form.events.submit({ preventDefault() {} });
+  await flush(); await flush();
+  assert.ok(asked.includes('/api/rooms?code=QRST'));
+  assert.equal(page.iframe.src, `${servers[0]}/play/?room=QRST&code=QRST`);
+});
+
+test('an unknown code shows a message and closing the chooser lets the next card click work', async () => {
+  const page = makePage(async () => jsonResponse([]));
+  page.click();
+  page.byClass('pcg-choice').events.click();
+  await flush();
+  page.byClass('pcg-code').value = 'ZZZZ';
+  page.byClass('pcg-form').events.submit({ preventDefault() {} });
+  await flush(); await flush();
+  assert.match(page.byClass('pcg-msg').textContent, /찾지 못했어요/);
+  assert.equal(page.iframe.src, undefined);
+  page.winEvents.keydown({ key: 'Escape' });
+  assert.equal(page.byClass('pcg-choose').hidden, true);
+  page.click();
+  assert.equal(page.byClass('pcg-choose').hidden, false);
+  assert.equal(page.byClass('pcg-choices').hidden, false);
 });
 
 test('Pages passes game modules, QR and socket connections to the room instance', async t => {

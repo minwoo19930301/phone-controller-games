@@ -358,6 +358,29 @@ app.get('/api/load', (req, res) => {
   res.json({ activeRooms });
 });
 
+// 선택창의 '기존 방 참여하기' 목록. 큰 화면이 붙어 있고 자리가 남은 방만 보여 줍니다.
+// 방 객체를 그대로 내보내지 않고 공개해도 되는 값만 골라 담습니다(displayKey·토큰 제외).
+const ROOM_LIST_MAX = 30;
+app.get('/api/rooms', (req, res) => {
+  const game = typeof req.query.game === 'string' ? req.query.game.trim().toLowerCase() : '';
+  const code = cleanCode(req.query.code);
+  const list = [];
+  for (const room of rooms.values()) {
+    if (list.length >= ROOM_LIST_MAX) break;
+    if (!room.displayId || room.closed) continue;
+    if (game && room.game !== game) continue;
+    if (code && room.code !== code) continue;
+    const maxPlayers = maxOf(room);
+    const players = room.slots.size;
+    // 목록에는 들어갈 수 있는 방만 둡니다. 코드로 찾을 때는 자리를 잡아 둔 사람이 돌아올 수 있게 꽉 찬 방도 알려 줍니다.
+    if (!code && (room.closeAt || room.lastRoundNotified || players >= maxPlayers)) continue;
+    list.push({ code: room.code, game: room.game, players, maxPlayers, started: !roomResting(room) });
+  }
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Cache-Control', 'no-store');
+  res.json(list);
+});
+
 function newCode() {
   for (;;) {
     let c = '';
