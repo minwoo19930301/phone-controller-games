@@ -20,7 +20,7 @@ test('the toss clears one metre and meets the paddle on descent after about 0.78
 });
 
 test('serve cues and input tolerance expand together without changing rally timing', () => {
-  for (const [window, lead] of [[0.4, 0.52], [0.3, 0.44], [0.12, 0.48]]) {
+  for (const [window, lead] of [[0.44, 0.56], [0.33, 0.47], [0.12, 0.48]]) {
     const rally = Object.freeze({ window, lead, perfect: 0.07, good: 0.16 });
     const serve = serveTiming(rally);
     assert.equal(serve.window, window + 0.1);

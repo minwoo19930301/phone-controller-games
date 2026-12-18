@@ -22,6 +22,20 @@ export function handZoneAt(ballRight, playerPosition = 0, dominantHand = 'right'
   const relative = (ballRight - positionMetres(playerPosition)) * (dominantHand === 'left' ? -1 : 1);
   return relative < -0.24 ? 'back' : relative > 0.04 ? 'fore' : 'any';
 }
+// Phones cannot measure where the player stands, so tilt steering is coarse.
+// On easy and normal the body slides part of the way toward the incoming ball,
+// like an auto-run. Steering still decides which side you lean to; the assist
+// only closes part of the gap, capped in metres. Hard keeps the raw position.
+// Automatic mode (null position) already follows the ball and stays null.
+export const TRACK = { easy: { pull: 0.6, max: 0.5 }, normal: { pull: 0.4, max: 0.32 }, hard: { pull: 0, max: 0 } };
+export function trackedPosition(ballRight, position, difficulty = 'normal') {
+  if (!Number.isFinite(position)) return position;
+  const t = TRACK[difficulty] ?? TRACK.normal;
+  if (!Number.isFinite(ballRight) || !t.pull) return position;
+  const body = positionMetres(position);
+  const shift = Math.max(-t.max, Math.min(t.max, (ballRight - body) * t.pull));
+  return Math.max(-1, Math.min(1, (body + shift) / CONTROL_WIDTH));
+}
 // Small misses remain playable, especially on easy; poor positioning is not
 // silently corrected to the other side of the table.
 export function reachQuality(ballRight, position, difficulty = 'normal') {

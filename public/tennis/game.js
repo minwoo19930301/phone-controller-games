@@ -17,19 +17,21 @@ const OVER_RAW = 1.25; // 폰 raw 힘이 이 값을 넘으면 너무 세게 친 
 //   window: 판정 창(경기 초)  perfect/good: 판정 글자 경계  squeeze: 압박 큰 공일수록 창이 좁아지는 정도
 //   pressure: 사람이 받는 공의 압박 배율  retoss: 토스를 놓쳐도 다시 올려 주는 횟수
 //   lateSnap: 늦게 친 스윙의 타점을 계획한 타점 쪽으로 당기는 한도(경기 초)  timingFloor: 판정 창 안의 최소 정확도
+//   track: 사람이 받는 공에서 '뛰어야 하는 거리'가 압박에 들어가는 배율. 폰은 몸 위치를 잴 수 없어 선수가 알아서 공 쪽으로 뛰므로,
+//     쉬움·보통은 먼 공도 거의 제자리 공처럼 받게 합니다(어려움은 예전 그대로 1).
 //   cpu: CPU 가 놓치는 확률(miss + missP·압박^missE), 타구 품질 q, 세기, 조준 폭
 const LEVEL = {
   easy: {
-    window: 0.45, perfect: 0.10, good: 0.22, squeeze: 0, pressure: 0.3, retoss: 4, lateSnap: 0.08, timingFloor: 0.4,
+    window: 0.5, perfect: 0.10, good: 0.22, squeeze: 0, pressure: 0.3, track: 0.35, retoss: 4, lateSnap: 0.08, timingFloor: 0.4,
     cpu: { miss: 0.11, missP: 0.6, missE: 1.4, q: [0.38, 0.4], serve: [0.3, 0.35], power: [0.25, 0.4], aim: 0.5 }
   },
-  // 보통 = 예전 쉬움과 비슷하게(창 ±0.3초)
+  // 보통 = 예전 쉬움보다 조금 넉넉하게(창 ±0.33초)
   normal: {
-    window: 0.30, perfect: 0.07, good: 0.16, squeeze: 0.15, pressure: 0.45, retoss: 3, lateSnap: 0.05, timingFloor: 0.3,
+    window: 0.33, perfect: 0.07, good: 0.16, squeeze: 0.15, pressure: 0.45, track: 0.6, retoss: 3, lateSnap: 0.05, timingFloor: 0.3,
     cpu: { miss: 0.06, missP: 0.55, missE: 1.5, q: [0.45, 0.42], serve: [0.38, 0.45], power: [0.3, 0.5], aim: 0.75 }
   },
   hard: {
-    window: WINDOW, perfect: 0.035, good: 0.08, squeeze: 0.5, pressure: 1, retoss: 1, lateSnap: Infinity, timingFloor: 0,
+    window: WINDOW, perfect: 0.035, good: 0.08, squeeze: 0.5, pressure: 1, track: 1, retoss: 1, lateSnap: Infinity, timingFloor: 0,
     cpu: { miss: 0.035, missP: 0.5, missE: 1.6, q: [0.5, 0.45], serve: [0.45, 0.5], power: [0.35, 0.55], aim: 1 }
   }
 };
@@ -38,7 +40,7 @@ let booted = false; // 아래 코드가 다 준비되기 전에 D 키가 눌려�
 const settings = createSettings({
   game: 'tennis',
   fields: [
-    fields.difficulty({ hints: { easy: '±0.45초 · 알아서 들어가요', normal: '±0.3초 · 조준은 살짝만', hard: '±0.14초 · 세게 치면 홈런' } })
+    fields.difficulty({ hints: { easy: '±0.5초 · 알아서 들어가요', normal: '±0.33초 · 조준은 살짝만', hard: '±0.14초 · 세게 치면 홈런' } })
   ],
   onChange: () => {
     if (!booted) return;
@@ -713,7 +715,8 @@ function doHit(m, pl, sw, th, p) {
       // 압박: 공 속도, 받는 사람이 뛰어야 하는 거리, 회전, 친 사람의 타이밍, 긴 랠리의 피로
       const spd = clamp((shot.speed - (serve ? 30 : 20)) / (serve ? 22 : 18), 0, 1);
       const body = bodyForContact(m, who, pc.p, handFor(m, who, pc.p));
-      const run = clamp((Math.hypot(body[0] - who.x, body[1] - who.z) - 1.2) / 4.5, 0, 1);
+      let run = clamp((Math.hypot(body[0] - who.x, body[1] - who.z) - 1.2) / 4.5, 0, 1);
+      if (who.kind === 'human' && !who.bot) run *= m.lv.track ?? 1;
       const spin = shot.kind === 'top' || shot.kind === 'slice' || shot.kind === 'kick' ? 0.15 * (sw.spinAmt ?? 0.6) : 0;
       let pressure = clamp(0.42 * spd + 0.28 * run + spin + 0.28 * (sw.q - 0.55) + 0.035 * Math.max(0, m.rallyLen - 5), 0, 1);
       if (who.kind === 'human') pressure *= m.lv.pressure;

@@ -10,9 +10,10 @@ import {
   castTarget, aimFor, newFight, stepFight, jumpThrow, botReel, lakeQ, bedDepth, laneFracs, assistFor, farReel
 } from './logic.js';
 import { JUNK, pickJunk, makeJunk } from './junk.js';
+import { createRecords } from './records.js';
 import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
-import { t as T, lang, mountSwitcher } from '/common/i18n.js'; // 말풍선·칩 글자는 DOM 에 넣기 전에 t() 로 바꿉니다
+import { t as T, lang, mountSwitcher, onLangChange } from '/common/i18n.js'; // 말풍선·칩 글자는 DOM 에 넣기 전에 t() 로 바꿉니다
 
 const SLOT_INFO = {
   1: { name: '1P', color: '#ff5a5f' },
@@ -38,6 +39,10 @@ const LAND_SHOW_MS = 1800; // 들어 올린 물고기를 보여 주는 시간
 const HEARTBEAT_MS = 5000;
 
 const $ = (id) => document.getElementById(id);
+// 역대 최고 기록판(서버 저장). 실패해도 조용히 넘어갑니다.
+const records = createRecords($('records'));
+records.load();
+onLangChange(() => records.render());
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const params = new URLSearchParams(location.search);
 const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_ANGLERS);
@@ -172,6 +177,8 @@ function newAngler(info) {
     slot: info.slot, name: info.name, color: info.color, bot: Boolean(info.bot), connected: info.connected !== false,
     state: 'ready', stateAt: performance.now(),
     count: 0, total: 0, best: null,
+    // 최고 기록판에서 이 자리를 한 줄로 묶는 값(같은 사람이 판을 다 채우지 않게). 자리를 새로 받으면 바뀝니다.
+    lbId: `${Date.now().toString(36)}-${info.slot}-${Math.random().toString(36).slice(2, 8)}`,
     pose: null, tilt: 0, aimYaw: 0, aimAt: -1e9, calibrated: false, e0: 25,
     rod: { elev: 24, yaw: 0, kickAt: -1e9, followAt: -1e9 },
     lure: { slot: info.slot, x: 0, z: 0, active: false, land: 0, twitch: 0, landAt: -99, twitchAt: -99, moving: false, fishId: null },
@@ -665,6 +672,12 @@ function landFish(a) {
   game.cards.push({ slot: a.slot, name: a.name, color: a.color, info, record });
   toast(a, T('{w}kg {fish}', { w: formatKg(info.weight), fish: T(info.name) }), 'got', 2400);
   renderBoard();
+  // 자기 최대어를 새로 낚았을 때만 역대 기록판에 올립니다. 10위 안에 들면 말풍선으로 알려 줍니다.
+  if (pb && !a.bot) {
+    records.submit({ id: a.lbId, name: a.name, weight: info.weight, fish: info.name, species: info.species }).then((rank) => {
+      if (rank && rank <= 10 && game.players.get(a.slot) === a) toast(a, T('최고 기록 {n}위!', { n: rank }), 'got', 2600);
+    });
+  }
 }
 
 function loseFish(a, why) {

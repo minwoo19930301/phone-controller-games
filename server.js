@@ -313,6 +313,38 @@ app.get('/api/clip/:id', (req, res) => {
   res.send(c.buf);
 });
 
+// ---------- 최고 기록판 ----------
+// GET /api/leaderboard/:game 은 상위 20개, POST 는 기록 하나를 올립니다(받는 종목은 leaderboard.js 의 BOARDS).
+// LEADERBOARD_FILE=memory 면 파일 없이 메모리에만 둡니다. 서버가 여러 대면 기록판도 서버마다 따로입니다.
+const { createLeaderboard, createRateLimit } = require('./leaderboard');
+const LB_FILE = process.env.LEADERBOARD_FILE === 'memory' ? null
+  : process.env.LEADERBOARD_FILE || path.join(__dirname, 'data', 'leaderboard.json');
+const leaderboard = createLeaderboard({ file: LB_FILE });
+const lbPerClient = createRateLimit({ limit: 12, windowMs: 60 * 1000 });
+const lbGlobal = createRateLimit({ limit: 240, windowMs: 60 * 1000 });
+// 프록시(Cloudflare·Render) 뒤라 소켓 주소는 모두 같을 수 있습니다. 앞단이 붙인 주소를 먼저 봅니다.
+// 이 값은 꾸밀 수 있으므로 전체 요청 제한(lbGlobal)을 함께 둡니다.
+function clientKey(req) {
+  const cf = req.get('cf-connecting-ip');
+  const xff = (req.get('x-forwarded-for') || '').split(',')[0].trim();
+  return String(cf || xff || req.socket.remoteAddress || '?').slice(0, 64);
+}
+app.get('/api/leaderboard/:game', (req, res) => {
+  const game = String(req.params.game);
+  if (!leaderboard.has(game)) return res.status(404).json({ error: 'unknown game' });
+  res.set('Cache-Control', 'no-store');
+  res.json({ game, entries: leaderboard.list(game) });
+});
+app.post('/api/leaderboard/:game', express.json({ limit: '2kb' }), (req, res) => {
+  const game = String(req.params.game);
+  if (!leaderboard.has(game)) return res.status(404).json({ error: 'unknown game' });
+  if (!lbGlobal('all') || !lbPerClient(clientKey(req))) return res.status(429).json({ error: 'too many requests' });
+  const out = leaderboard.submit(game, req.body);
+  if (!out.ok) return res.status(400).json({ error: out.error });
+  res.set('Cache-Control', 'no-store');
+  res.json({ game, rank: out.rank, entries: out.entries });
+});
+
 // 방 코드는 헷갈리는 글자(0/O, 1/I)를 뺀 4글자입니다.
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const rooms = new Map();

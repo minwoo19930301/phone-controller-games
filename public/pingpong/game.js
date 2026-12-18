@@ -11,7 +11,7 @@ import { createTutorialBoard } from '/common/tutorial-board.js';
 import { sendHaptic } from '/common/haptics.js';
 import '/pingpong/i18n.js';
 import { t, mountSwitcher } from '/common/i18n.js';
-import { TRIGGER_DPS, positionMetres, handAt, handZoneAt, reachQuality, validPose, faceHand, strokeSide } from './controls.mjs';
+import { TRIGGER_DPS, positionMetres, trackedPosition, handAt, handZoneAt, reachQuality, validPose, faceHand, strokeSide } from './controls.mjs';
 
 const WIN_POINTS = 7;
 const GRACE_MS = 230; // 판정 창이 닫힌 뒤, 늦게 도착하는 스윙을 기다리는 실제 시간
@@ -28,15 +28,17 @@ const GRACE_MS = 230; // 판정 창이 닫힌 뒤, 늦게 도착하는 스윙을
 //   rally: 긴 랠리(쉬움·보통) — 한 점 안에서 from 번째 타구부터 한 번 칠 때마다 실수 확률이 per 씩 붙습니다(CPU 포함).
 //     보정 덕에 둘 다 거의 다 넣으면 한 점이 끝나지 않아(봇끼리 90초에 158타·1점) 경기가 늘어지기 때문입니다. 어려움은 예전 그대로.
 // 쉬움·보통은 폰의 알림을 보고 한 번 휘두르면 판정 안에 들어오도록 창이 열리기 0.12~0.14초 전에 알립니다.
+// 창을 넓힐 때는 lead 도 같은 만큼 늘려 이 간격을 지킵니다(쉬움 0.4→0.44, 보통 0.3→0.33).
+// 기울여서 좌우를 정하는 폰은 몸 위치를 잴 수 없으므로, 쉬움·보통은 몸이 공 쪽으로 일부 따라갑니다(controls.mjs 의 trackedPosition).
 const TUNE = {
   easy: {
-    window: 0.4, perfect: 0.09, good: 0.22, lead: 0.52,
+    window: 0.44, perfect: 0.09, good: 0.22, lead: 0.56,
     assist: { nudge: 0.05, risk: 0.05, pressure: 0.08 },
     earlyFree: true, replace: true, rescue: true, hand: 'soft', handQ: 1, retoss: 3, rally: { from: 8, per: 0.03 },
     cpu: { miss: 0.26, smashMiss: 0.45, heavyMiss: 0.2, smash: 0.1, q: [0.3, 0.75], power: [0.25, 0.6], spinAmt: [0.1, 0.4] }
   },
   normal: {
-    window: 0.3, perfect: 0.07, good: 0.16, lead: 0.44,
+    window: 0.33, perfect: 0.07, good: 0.16, lead: 0.47,
     assist: { nudge: 0.1, risk: 0.12, pressure: 0.15 },
     earlyFree: true, replace: true, rescue: true, hand: 'soft', handQ: 1, retoss: 2, rally: { from: 8, per: 0.025 },
     cpu: { miss: 0.2, smashMiss: 0.4, heavyMiss: 0.16, smash: 0.2, q: [0.35, 0.8], power: [0.25, 0.65], spinAmt: [0.15, 0.5] }
@@ -568,7 +570,9 @@ function doHit(m, side, sw, th, p) {
   const zone = handZoneAt(ballRight, position, dominantHand);
   const want = handAt(ballRight, position, dominantHand);
   let q = sw.q;
-  const reach = human ? reachQuality(ballRight, position, game.diff) : 1;
+  // 쉬움·보통은 몸이 공 쪽으로 일부 따라간 위치로 거리를 잽니다. 포핸드/백핸드 판정(zone)은 폰이 정한 위치 그대로 둡니다.
+  const tracked = human ? trackedPosition(ballRight, position, game.diff) : position;
+  const reach = human ? reachQuality(ballRight, tracked, game.diff) : 1;
   q *= reach;
   let wrong = null;
   if (human && T.hand === 'strict' && !serve && zone !== 'any' && sw.hand !== 'auto' && sw.hand !== zone) {
@@ -608,8 +612,8 @@ function doHit(m, side, sw, th, p) {
   }
   if (plan) setPlan(m, recv, plan, 'incoming', { smash, w: shot.w });
   const contact = st.p.slice();
-  if (human && Number.isFinite(position)) {
-    const bodyX = positionMetres(position) * rightOf(side);
+  if (human && Number.isFinite(tracked)) {
+    const bodyX = positionMetres(tracked) * rightOf(side);
     contact[0] = clamp(contact[0], bodyX - 0.45, bodyX + 0.45);
   }
   startStroke(m, side, t0, shot.kind, hand, contact, dominantHand);
@@ -880,7 +884,8 @@ function updatePaddles(m, dtR, now) {
       pad.hand = measured || handFor(side, p.p, pl);
       const off = toWorld(side, [offset(0.17), 0.01, 0.0]);
       const desiredX = p.p[0] + off[0];
-      const bodyX = positionMetres(control.position) * rightOf(side);
+      // 들어오는 공 쪽으로 몸이 따라간 만큼 라켓도 더 멀리 뻗습니다(어려움은 따라가지 않음).
+      const bodyX = positionMetres(trackedPosition(p.p[0] * rightOf(side), control.position, game.diff)) * rightOf(side);
       target = [manual ? clamp(desiredX, bodyX - 0.4, bodyX + 0.4) : desiredX, p.p[1] + off[1], p.p[2] + off[2]];
       // 미리 아는 스윙(CPU·봇)은 백스윙부터 보여 줍니다.
       const known = p.cpu ? (p.cpuMiss ? 'none' : p.cpuSwing.spin) : p.botSwing && p.botAt != null ? p.botSwing.spin : null;

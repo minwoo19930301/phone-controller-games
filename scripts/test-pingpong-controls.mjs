@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { faceHand, poseAtPeak, strokeSide, validPose, swingPower, handAt, handZoneAt, positionMetres, reachQuality } from '../public/pingpong/controls.mjs';
+import { faceHand, poseAtPeak, strokeSide, validPose, swingPower, handAt, handZoneAt, positionMetres, reachQuality, trackedPosition } from '../public/pingpong/controls.mjs';
 
 test('left/right control clamps to the playable width', () => {
   assert.equal(positionMetres(-2), -0.9);
@@ -72,4 +72,21 @@ test('the swing uses the face at contact, including a held pose, before the foll
   assert.equal(poseAtPeak(samples.slice(0,2), 1400).hand, 'back');
   assert.equal(poseAtPeak(samples, 10), null);
   assert.equal(poseAtPeak([], 100), null);
+});
+
+test('easy and normal slide the body toward the ball; hard and automatic mode do not', () => {
+  assert.equal(trackedPosition(0.8, null, 'easy'), null);
+  assert.equal(trackedPosition(0.8, -0.3, 'hard'), -0.3);
+  const easy = trackedPosition(0.8, -0.3, 'easy');
+  const normal = trackedPosition(0.8, -0.3, 'normal');
+  assert.ok(easy > normal && normal > -0.3);
+  // The assist closes part of the gap only, never past the ball, and is capped in metres.
+  assert.ok(positionMetres(easy) < 0.8);
+  assert.ok(positionMetres(easy) - positionMetres(-0.3) <= 0.5 + 1e-9);
+  assert.equal(trackedPosition(-0.5, -0.5 / 0.9, 'easy'), -0.5 / 0.9);
+  assert.ok(trackedPosition(5, 0.9, 'easy') <= 1);
+  // A far ball that used to be "too far" becomes reachable on easy, still not on hard.
+  assert.ok(reachQuality(0.8, -0.3, 'normal') < 0.75);
+  assert.ok(reachQuality(0.8, trackedPosition(0.8, -0.3, 'easy'), 'easy') >= 0.95);
+  assert.ok(reachQuality(0.8, trackedPosition(0.8, -0.8, 'hard'), 'hard') < 0.75);
 });
