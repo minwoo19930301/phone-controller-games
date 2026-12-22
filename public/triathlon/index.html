@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1622">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/common/touch.css">
+<script src="/common/i18n-wait.js"></script>
+<title>철인 3종</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
+</script>
+<script type="module">import '/common/i18n-common.js'; import '/triathlon/i18n.js';</script>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="loading" class="loading">코스를 만들고 있어요</div>
+
+<div id="hud" class="hud hidden">
+  <div id="frames"></div>
+  <div id="tags" class="notranslate" translate="no"></div>
+  <div class="top">
+    <div class="stage-pill"><b id="stageName"></b><span id="time">0:00</span></div>
+    <div class="limit" id="limit"></div>
+  </div>
+  <ol class="ranks notranslate" translate="no" id="ranks"></ol>
+  <div class="join"><img id="qrMini" alt=""><div><span>참가</span><b id="codeMini">----</b></div></div>
+  <div class="map" id="map"><span class="seg sw"><em>수영</em></span><span class="seg ho"><em>말</em></span><span class="seg ru"><em>달리기</em></span></div>
+  <div class="banner notranslate" translate="no" id="banner"><b></b><span></span></div>
+</div>
+<div id="toasts" class="notranslate" translate="no"></div>
+
+<section id="lobby" class="screen">
+  <div class="langbox" id="langBox"></div>
+  <div class="copy">
+    <div class="eyebrow">1~10인 · 수영 · 말 · 달리기</div>
+    <h1 class="wordmark">TRI<br>ATHLON</h1>
+    <p class="lede">폰을 크게 저어 헤엄치고, 고삐를 흔들어 말을 몰고, 두 발로 결승까지 달려요.</p>
+    <ul class="legs">
+      <li><i>1</i><b>수영</b><span>크고 느긋하게 젓기</span></li>
+      <li><i>2</i><b>말 타기</b><span>양쪽을 잡고 박자 맞춰 흔들기</span></li>
+      <li><i>3</i><b>달리기</b><span>두 발 버튼 번갈아 누르기</span></li>
+    </ul>
+    <div class="roster"><span>참가</span><b id="playerCount">0 / 10</b></div>
+    <div class="slots notranslate" translate="no" id="slots"></div>
+    <div class="setbox" id="setBox"></div>
+    <div class="tutbox" id="tutBox"></div>
+  </div>
+  <div class="qr-card">
+    <img id="qr" alt="참가 QR">
+    <div class="qr-code"><span>방 코드</span><b id="code">----</b></div>
+    <div class="qr-url" id="url"></div>
+    <div class="qr-warn hidden" id="warn">http 주소라 폰 센서가 꺼져요. https로 열어 주세요.</div>
+  </div>
+  <div class="sound-chip hidden" id="soundChip">화면을 한 번 눌러 소리 켜기</div>
+</section>
+
+<section id="over" class="screen over hidden">
+  <div class="over-box">
+    <div class="eyebrow">최종 순위</div>
+    <div class="photo" id="photo"><img id="photoImg" alt="결승 사진"><span>결승 사진</span></div>
+    <div class="podium notranslate" translate="no" id="podium"></div>
+    <div class="rest notranslate" translate="no" id="rest"></div>
+    <div class="setbox" id="setBoxOver"></div>
+  </div>
+  <div class="join over-join"><img id="qrOver" alt=""><div><span>참가</span><b id="codeOver">----</b></div></div>
+</section>
+
+<section id="replaced" class="screen over hidden">
+  <div class="over-box"><h1 class="wordmark sm">다른 화면에서 열었어요</h1><p class="lede">마지막으로 연 화면에서 이어져요.</p></div>
+</section>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>

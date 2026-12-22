@@ -175,6 +175,14 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
       AR hide and seek. One player hides a lifelike object somewhere in the real room through the phone camera; everyone else walks around with theirs until it appears.
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="public/previews/triathlon.gif" alt="Triathlon" width="100%"><br>
+      <strong>Triathlon</strong> (<code>/triathlon/</code>) • 1–10P<br>
+      Swim, ride a horse, run. Shake the phone in big strokes, hold both grips and pump the reins in rhythm, then tap left and right to the line.
+    </td>
+    <td width="50%" valign="top"></td>
+  </tr>
 </table>
 
 ---

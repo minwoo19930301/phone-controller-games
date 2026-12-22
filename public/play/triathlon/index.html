@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="stylesheet" href="/common/touch.css">
+<script defer src="/common/touch-guard.js"></script>
+<meta name="theme-color" content="#0b1622">
+<title>철인 3종 컨트롤러</title>
+<script src="/common/i18n-wait.js"></script>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<style>
+  :root { --c: #3ab4ff; --bg: #0b1622; --fg: #f3f7fc; --dim: #9fb0c6; --line: rgba(255,255,255,.14); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; word-break: keep-all;
+    font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+  body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 12px);
+    background: radial-gradient(120% 55% at 50% 0%, color-mix(in srgb, var(--c) 24%, transparent), transparent 70%), var(--bg); }
+  .hidden { display: none !important; }
+  header { display: flex; align-items: center; gap: 10px; height: 40px; flex: none; }
+  .me { font-weight: 900; font-size: 18px; padding: 4px 14px; border-radius: 999px; background: var(--c); color: #0b0f17; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room { flex: 1; text-align: right; color: var(--dim); font-size: 13px; letter-spacing: .08em; }
+  .banner { flex: none; margin: 4px 0; padding: 8px 12px; border-radius: 12px; background: #5a2a2a; font-weight: 700; font-size: 14px; text-align: center; }
+  main { flex: 1; min-height: 0; position: relative; }
+  .view { position: absolute; inset: 0; display: none; flex-direction: column; }
+  .view.on { display: flex; }
+  .center { align-items: center; justify-content: center; text-align: center; gap: 14px; }
+  h1 { margin: 0; font-size: 26px; line-height: 1.3; }
+  p { margin: 0; color: var(--dim); line-height: 1.5; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  .primary { background: var(--c); color: #07101c; font-weight: 900; font-size: 22px; border-radius: 18px; padding: 18px 40px; width: min(100%, 360px); }
+  .primary small { display: block; font-size: 12px; font-weight: 700; }
+  .primary:disabled { opacity: .55; }
+  .ghost { background: transparent; border: 1px solid var(--line); border-radius: 12px; padding: 10px 18px; color: var(--dim); font-size: 14px; }
+  .big { font-size: 30px; font-weight: 900; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--dim); }
+  .setbox { width: min(100%, 360px); }
+  .legs { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; width: min(100%, 320px); text-align: left; }
+  .legs li { border: 1px solid var(--line); border-radius: 12px; padding: 9px 14px; font-weight: 800; }
+  .legs li span { display: block; font-weight: 500; font-size: 13px; color: var(--dim); }
+
+  .top { display: flex; align-items: baseline; justify-content: space-between; flex: none; padding: 4px 2px; }
+  .top b { font-size: 20px; }
+  .top .rank { font: 400 30px Anton, sans-serif; }
+  .top .rank small { font-size: 14px; color: var(--dim); margin-left: 4px; font-family: "Pretendard Variable", sans-serif; }
+  .prog { height: 10px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; flex: none; }
+  .prog i { display: block; height: 100%; width: 0; background: var(--c); transition: width .2s linear; }
+  .say { text-align: center; font-weight: 900; font-size: 24px; min-height: 34px; margin: 8px 0; flex: none; }
+  .say.bad { color: #ff8b7a; } .say.good { color: #8ef0a8; }
+
+  /* 수영 */
+  .pool { flex: 1; min-height: 0; position: relative; border-radius: 24px; border: 1px solid var(--line); overflow: hidden; background: linear-gradient(180deg, #0f3a57, #07202f); }
+  .water { position: absolute; left: 0; right: 0; bottom: 0; height: 8%; background: linear-gradient(180deg, color-mix(in srgb, var(--c) 85%, white), color-mix(in srgb, var(--c) 45%, #0b3350)); transition: height .18s ease-out; }
+  .water::before { content: ''; position: absolute; left: 0; right: 0; top: -13px; height: 14px; background: radial-gradient(14px 14px at 20px 14px, color-mix(in srgb, var(--c) 85%, white) 98%, transparent) repeat-x; background-size: 40px 14px; animation: wave 1.6s linear infinite; }
+  @keyframes wave { to { background-position: 40px 0; } }
+  .pool .lbl { position: absolute; top: 16px; left: 0; right: 0; text-align: center; font-weight: 800; text-shadow: 0 2px 6px #000; pointer-events: none; }
+  .pool .pct { position: absolute; inset: 0; display: grid; place-items: center; font: 400 84px Anton, sans-serif; text-shadow: 0 4px 20px rgba(0,0,0,.6); pointer-events: none; }
+  .pool .pct span { text-align: center; } .pool .pct b { display: block; font-weight: 400; line-height: 1; } .pool .pct small { display: block; margin-top: 10px; font: 800 16px/1 "Pretendard Variable", sans-serif; }
+  .pool .glide { position: absolute; bottom: 16px; left: 0; right: 0; text-align: center; font-weight: 900; opacity: 0; transition: opacity .3s; text-shadow: 0 2px 6px #000; }
+  .swap { align-self: center; margin-top: 8px; flex: none; }
+
+  /* 갈아탈 때: 폰을 돌려 쥐는 그림 */
+  .turn { width: 150px; height: 150px; display: none; place-items: center; }
+  .turn.side, .turn.up { display: grid; }
+  .turn i { width: 66px; height: 124px; border: 5px solid #fff; border-radius: 14px; position: relative; animation: turnside 1.5s ease-in-out infinite; }
+  .turn i::after { content: ''; position: absolute; left: 50%; bottom: 7px; width: 22px; height: 4px; margin-left: -11px; border-radius: 4px; background: var(--c); }
+  .turn.up i { animation-name: turnup; }
+  @keyframes turnside { 0%, 20% { transform: rotate(0); } 65%, 100% { transform: rotate(-90deg); } }
+  @keyframes turnup { 0%, 20% { transform: rotate(-90deg); } 65%, 100% { transform: rotate(0); } }
+
+  /* 달리기 */
+  .feet { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .foot { border-radius: 26px; background: linear-gradient(180deg, #223a55, #142538); border: 3px solid rgba(255,255,255,.16); font-weight: 900; font-size: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; touch-action: none; }
+  .foot { min-height: 0; overflow: hidden; }
+  .foot svg { min-height: 0; flex: 0 1 auto; height: 50%; width: 46%; max-width: 110px; fill: currentColor; opacity: .9; }
+  .foot.r svg { transform: scaleX(-1); }
+  .foot.next { border-color: var(--c); box-shadow: inset 0 0 40px color-mix(in srgb, var(--c) 35%, transparent); }
+  .foot.hit { background: var(--c); color: #07101c; }
+  .meter { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex: none; font-size: 13px; font-weight: 800; }
+  .meter .prog { flex: 1; height: 16px; }
+  .meter .prog i { background: #5ee07a; }
+  .meter.low .prog i { background: #ff6a4a; }
+
+  /* 말: 가로 화면 전체 */
+  #horse { position: fixed; left: 50%; top: 50%; z-index: 20; background: linear-gradient(180deg, #2a1a10, #120b07); display: none; grid-template-columns: 34% 1fr 34%; grid-template-rows: auto 1fr; gap: 8px; padding: 10px 14px 12px; transform-origin: center; }
+  #horse.on { display: grid; }
+  #horse .hh { grid-column: 1 / 4; display: flex; gap: 14px; align-items: center; }
+  #horse .hh .prog { flex: 1; }
+  #horse .hh b { white-space: nowrap; }
+  .grip { border-radius: 30px; position: relative; overflow: hidden; touch-action: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; padding: 14px; font-weight: 900; font-size: 18px; text-align: center;
+    background: linear-gradient(180deg, #3b261a, #22140c); border: 4px dashed rgba(255,255,255,.28); }
+  .grip small { font-size: 13px; color: #d9c2a8; }
+  .grip .strap { position: absolute; top: -20px; bottom: 36%; width: 34px; left: calc(50% - 17px); border-radius: 0 0 16px 16px; background: repeating-linear-gradient(135deg, #7a4a28 0 8px, #6a3f22 8px 16px); box-shadow: inset 0 0 0 3px #4a2a15; transform: translateY(var(--pull, 0)); }
+  .grip .knob { position: absolute; top: calc(50% - 34px); left: calc(50% - 56px); width: 112px; height: 62px; border-radius: 34px; background: linear-gradient(180deg, #9a6237, #5a3418); box-shadow: 0 6px 0 #2c1809; transform: translateY(var(--pull, 0)); }
+  .grip.on { border-style: solid; border-color: var(--c); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 30%, #3b261a), #2a180d); }
+  .grip > span, .grip > small { position: relative; }
+  .mid { display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center; min-width: 0; }
+  .beat { width: min(34vh, 110px); aspect-ratio: 1; border-radius: 50%; border: 5px solid rgba(255,255,255,.2); display: grid; place-items: center; position: relative; }
+  .beat i { position: absolute; inset: 6px; border-radius: 50%; background: var(--c); opacity: .15; transform: scale(.4); }
+  .beat.tick i { animation: beat .55s ease-out; }
+  .beat b { position: relative; font: 400 34px/1 Anton, sans-serif; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
+  .beat b small { display: block; margin-top: 4px; font: 700 11px/1 "Pretendard Variable", sans-serif; color: #e9d8c4; }
+  @keyframes beat { 0% { transform: scale(1); opacity: .85; } 100% { transform: scale(.35); opacity: .1; } }
+  #horseSay { font-weight: 900; font-size: 18px; line-height: 1.25; min-height: 26px; }
+  #horseSay.alert { color: #ffe14a; font-size: 26px; }
+  #horseSay.bad { color: #ff8b7a; }
+  #horseSay.good { color: #8ef0a8; }
+  .mid .meter { width: 100%; margin: 0; }
+  .jumpbtn { background: #ffe14a; color: #241800; font-weight: 900; border-radius: 14px; padding: 9px 30px; font-size: 18px; touch-action: none; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 30; }
+</style>
+<script type="module">import '/common/i18n-common.js'; import '/triathlon/i18n.js';</script>
+</head>
+<body>
+<header><span class="me notranslate" translate="no" id="me">…</span><span class="room" id="room"></span></header>
+<div class="banner hidden" id="banner"></div>
+<main>
+  <section class="view center on" id="vStart">
+    <h1>폰을 두 손에 쥐고 시작해요</h1>
+    <p>수영, 말, 달리기를 이어서 해요. 주변을 살피고 폰을 꼭 쥐어요.</p>
+    <ul class="legs">
+      <li>1. 수영<span>폰을 크고 느긋하게 저어요</span></li>
+      <li>2. 말 타기<span>양쪽을 눌러 잡고 흔들어요</span></li>
+      <li>3. 달리기<span>두 발 버튼 번갈아 누르기</span></li>
+    </ul>
+    <button class="primary" id="btnStart">시작하기</button>
+    <div id="langBox"></div>
+  </section>
+  <section class="view center" id="vMsg"><h1 id="msgT"></h1><p id="msgB"></p></section>
+  <section class="view center" id="vWait">
+    <div class="big" id="waitT">대기실</div>
+    <p id="waitB"></p>
+    <div class="setbox" id="setBox"></div>
+    <button class="primary" id="btnGo">준비</button>
+    <div class="chips" id="readyRow"></div>
+    <div id="tutLink"></div>
+  </section>
+  <section class="view" id="vPlay">
+    <div class="top"><b id="stName"></b><span class="rank" id="rank">-<small id="of"></small></span></div>
+    <div class="prog"><i id="prog"></i></div>
+    <div class="say" id="say"></div>
+    <div class="view" id="pSwim" style="position:static;flex:1;min-height:0">
+      <div class="pool" id="pool"><div class="water" id="water"></div><div class="lbl" id="swimHint">폰을 크고 느긋하게 저어요</div><div class="pct"><span><b id="pct">0</b><small>젓는 힘</small></span></div><div class="glide" id="glide">미끄러지는 중</div></div>
+      <button class="ghost swap" id="btnSwap">흔들기 대신 쓸기</button>
+    </div>
+    <div class="view" id="pRun" style="position:static;flex:1;min-height:0">
+      <div class="feet">
+        <button class="foot" id="footL" data-f="0"><svg viewBox="0 0 40 70" aria-hidden="true"><ellipse cx="21" cy="26" rx="14" ry="20"/><ellipse cx="20" cy="58" rx="9" ry="10"/><circle cx="9" cy="6" r="5"/><circle cx="20" cy="3" r="3"/><circle cx="28" cy="5" r="2.6"/></svg><span>왼발</span></button>
+        <button class="foot r" id="footR" data-f="1"><svg viewBox="0 0 40 70" aria-hidden="true"><ellipse cx="21" cy="26" rx="14" ry="20"/><ellipse cx="20" cy="58" rx="9" ry="10"/><circle cx="9" cy="6" r="5"/><circle cx="20" cy="3" r="3"/><circle cx="28" cy="5" r="2.6"/></svg><span>오른발</span></button>
+      </div>
+      <div class="meter" id="breathRow"><span>내 숨</span><div class="prog"><i id="breath"></i></div></div>
+    </div>
+    <div class="view center" id="pTrans" style="position:static;flex:1"><div class="turn" id="turn"><i></i></div><div class="big" id="transT"></div></div>
+  </section>
+</main>
+<div id="horse">
+  <div class="hh"><b id="hRank"></b><div class="prog"><i id="hProg"></i></div><b id="hSt">2. 말 타기</b></div>
+  <div class="grip" id="gripL"><i class="strap"></i><i class="knob"></i><span>왼쪽 고삐</span><small>눌러서 잡기</small></div>
+  <div class="mid">
+    <div id="horseSay"></div>
+    <div class="beat" id="beat"><i></i><b><span id="kmh">0</span><small>km/h</small></b></div>
+    <div class="meter" id="stamRow"><span>말 체력</span><div class="prog"><i id="stam"></i></div></div>
+    <button class="jumpbtn" id="btnJump">점프</button>
+  </div>
+  <div class="grip" id="gripR"><i class="strap"></i><i class="knob"></i><span>오른쪽 고삐</span><small>눌러서 잡기</small></div>
+</div>
+<div id="flash"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="/triathlon/i18n.js"></script>
+<script type="module" src="controller.js"></script>
+</body>
+</html>
