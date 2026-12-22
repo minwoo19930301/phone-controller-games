@@ -550,6 +550,7 @@ import { t, mountSwitcher } from '/common/i18n.js';
   }
   function renderScore(bump) {
     const p = mine();
+    if (p && p.ffa) return renderFfaScore(p);
     const tn = teamNames();
     if (!p || !tn) return;
     const sc = state.score || [0, 0];
@@ -570,6 +571,17 @@ import { t, mountSwitcher } from '/common/i18n.js';
     const mp = sc.some((s) => s === (state.target || 7) - 1);
     const LV = { easy: '쉬움', normal: '보통', hard: '어려움' };
     $('scGoal').textContent = mp ? t('매치 포인트') : t('{n}점 선승', { n: state.target || 7 }) + (LV[state.difficulty] ? ` · ${t(LV[state.difficulty])}` : '');
+  }
+  // N각형 판 개인전: 내 골 · 실점
+  function renderFfaScore(p) {
+    const s = ((state.ffa && state.ffa.seats) || []).find((x) => me && x.slot === me.slot);
+    document.documentElement.style.setProperty('--t', p.teamColor || me.color);
+    document.documentElement.style.setProperty('--o', '#ffffff');
+    $('scMeN').textContent = me.name;
+    $('scOpN').textContent = t('실점');
+    $('scMe').textContent = s ? s.goals : 0;
+    $('scOp').textContent = s ? s.conc : 0;
+    $('scGoal').textContent = t('{n}명 개인전', { n: p.n });
   }
   function sideText(p) {
     if (!p) return '';
@@ -626,6 +638,7 @@ import { t, mountSwitcher } from '/common/i18n.js';
     }).join('');
   }
 
+  let shownN = 2;
   function render() {
     if (!me) return;
     const p = mine();
@@ -633,7 +646,9 @@ import { t, mountSwitcher } from '/common/i18n.js';
     if (phase === 'playing' && p) {
       // 연습 중에 경기가 시작되면(이미 준비를 눌러 둔 채 다시 하기를 열었을 때) 연습을 닫고 바로 경기로
       if (tut.isRunning()) tut.cancel();
-      if (mode !== 'play') {
+      // 판이 다시 짜이면(새 사람 합류) 내 자리도 바뀝니다.
+      if (mode !== 'play' || shownN !== (p.n || 2)) {
+        shownN = p.n || 2;
         mode = 'play';
         finger.x = null;
         flip = loadFlip(p.side);
@@ -667,13 +682,13 @@ import { t, mountSwitcher } from '/common/i18n.js';
       $('waitT').textContent = t(!tn ? '경기 끝' : won ? '승리!' : '패배');
       $('waitT').className = 'big' + (won ? ' win' : '');
       const sc = state.score || [0, 0];
-      $('waitB').textContent = tn ? `${sc[tn.ti]} : ${sc[1 - tn.ti]}` : '';
+      $('waitB').textContent = !tn ? '' : p && p.ffa ? t('{n}골', { n: sc[tn.ti] }) : `${sc[tn.ti]} : ${sc[1 - tn.ti]}`;
       ws.classList.add('hidden');
       renderStats();
     } else if (phase === 'playing') {
       $('waitT').textContent = t('경기 중');
       $('waitT').className = 'big';
-      $('waitB').textContent = t('다음 판부터 함께해요.');
+      $('waitB').textContent = t('다음 골부터 함께해요.');
       $('btnGo').style.display = 'none';
       ws.classList.add('hidden');
       $('myStats').innerHTML = '';

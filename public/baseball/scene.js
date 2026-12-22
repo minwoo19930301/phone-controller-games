@@ -705,17 +705,17 @@ export function createScene(canvas) {
     if (info.big) {
       g.fillStyle = info.color || '#ffd23a';
       g.font = '400 190px Anton, Impact, sans-serif';
-      g.fillText(info.big, w / 2, h * 0.42);
+      g.fillText(info.big, w / 2, h * 0.42, w - 60);
       g.fillStyle = '#ffffff';
       g.font = '400 70px Anton, Impact, sans-serif';
       g.fillText(info.sub || '', w / 2, h * 0.8);
     } else {
       g.fillStyle = '#ffd23a';
       g.font = '400 64px Anton, Impact, sans-serif';
-      g.fillText(info.title || 'HOME RUN DERBY', w / 2, 70);
+      g.fillText(info.title || 'HOME RUN DERBY', w / 2, 70, w - 60);
       g.fillStyle = info.color || '#ffffff';
       g.font = '800 150px "Pretendard Variable", Pretendard, sans-serif';
-      g.fillText(info.name || 'PLAY BALL', w / 2, h * 0.52);
+      g.fillText(info.name || 'PLAY BALL', w / 2, h * 0.52, w - 60);
       g.fillStyle = '#c9d6ea';
       g.font = '600 52px "Pretendard Variable", Pretendard, sans-serif';
       g.fillText(info.sub || '', w / 2, h * 0.84);

@@ -211,8 +211,8 @@ function showPlay() {
   const sp = state.players && me ? state.players[me.slot] : null;
   drawPins(tn ? tn.pins : null);
   if (sp && sp.pending) {
-    $('tTitle').textContent = '다음 프레임부터';
-    $('tSub').textContent = '지금 프레임이 끝나면 같이 해요';
+    $('tTitle').textContent = '다음 판부터';
+    $('tSub').textContent = '이번 판이 끝나면 같이 해요';
     showSwingCue('구경 중', '곧 내 차례가 와요', 'idle');
   } else if (tn && me && tn.slot === me.slot) {
     $('tTitle').textContent = mine ? '내 차례!' : '굴리는 중…';
@@ -272,7 +272,7 @@ function showWait() {
     $('waitB').textContent = '';
     go.textContent = t('준비');
   }
-  if (mineReady) { go.innerHTML = t('준비 완료 ✓') + '<small>' + t('큰 화면에서 시작해 주세요') + '</small>'; go.disabled = true; go.classList.add('waiting', 'ready'); }
+  if (mineReady) { go.innerHTML = t('준비 완료 ✓') + '<small>' + t('큰 화면에서 시작하면 바로 들어가요') + '</small>'; go.disabled = true; go.classList.add('waiting', 'ready'); }
   const box = $('waitChips'); box.textContent = '';
   for (const [k, v] of chips) { const c = el('span', 'chip'); c.append(k); const b = document.createElement('b'); b.textContent = v; c.append(b); box.append(c); }
   paintReadyRow();

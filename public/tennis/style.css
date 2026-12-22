@@ -242,3 +242,13 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 
 /* 언어 고르기: 대기실 오른쪽 위(경기 중에는 대기실이 숨겨져 보이지 않음) */
 .lang-box { position: absolute; top: 14px; right: 16px; z-index: 6; }
+/* 중도 합류 알림 */
+.join-toasts{position:fixed;left:50%;top:15vh;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:60}
+.join-toasts>div{padding:.45em 1.1em;border-radius:999px;background:#000c;color:#fff;border:1px solid #ffffff55;font-weight:800;font-size:clamp(16px,2.8vh,30px);white-space:nowrap}
+.join { opacity: 0.85; }
+/* 이름은 10글자까지라 좁은 칸은 줄입니다. */
+.nm { min-width: 0; }
+.bug-row .names .nm { max-width: 8em; overflow:hidden;text-overflow:ellipsis;white-space:nowrap; display: inline-block; }
+.slot b { display: block; max-width: 100%; overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.slot { min-width: 0; }
+.podium .who { min-width: 0; overflow: hidden; }

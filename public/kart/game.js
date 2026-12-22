@@ -1,5 +1,5 @@
 // Kart Game uses the existing kart room ID to preserve QR links and reconnections.
-import {Drive,Road,LEN,clamp,updatePack} from './drive.js'
+import {Drive,Road,LEN,clamp,updatePack,lateSpot} from './drive.js'
 import {ITEMS,collect,activate,updatePatches,emblem} from './items.js'
 import {garage,selection,spec,KARTS} from './garage.mjs'
 import {COURSES,coursePoints,miniMap} from './routes.mjs'
@@ -15,7 +15,7 @@ import './i18n.js'
 
 const $=id=>document.getElementById(id), query=new URLSearchParams(location.search)
 const time=ms=>Math.floor(ms/60000)+':'+((Math.floor(ms)%60000)/1000).toFixed(3).padStart(6,'0')
-const laps=clamp(parseInt(query.get('laps'),10)||3,1,9)
+const GHOST_S=3
 const motor=new Motor(), keys=new Set()
 const socket=io({transports:['websocket','polling'],tryAllTransports:true})
 let roster=[],ready=new Set(),phase='lobby',sub='',demo=false,road,world,preview,people=[],cars=[],lastPush=0,waiting=false
@@ -24,6 +24,9 @@ const keyboardSetup=garage($('garage'),t,choice=>{if(preview)preview.kart=choice
 let preferred=query.get('course')
 try{preferred ||= sessionStorage.getItem('kart-course')}catch{}
 let circuit=COURSES.find(c=>c.id===preferred)||COURSES[0]
+// 한 판이 3분 안에 끝나게 코스마다 바퀴 수를 정합니다(routes.mjs, 한 바퀴 65~80초). 시험용 ?laps=N 이 있으면 그 값.
+const lapsOf=course=>clamp(parseInt(query.get('laps'),10)||course.laps,1,9)
+let laps=lapsOf(circuit)
 let itemMode=false,packRace=false,patches=[]
 let clock=0,grid=0,lights=0,carry=0,deadline=Infinity,diff='easy',layout,local=false
 const settings=createSettings({game:'kart',keys:false,fields:[
@@ -33,8 +36,8 @@ const settings=createSettings({game:'kart',keys:false,fields:[
 settings.attach(socket);settings.mount($('setBox'));settings.onChange(()=>push())
 createTutorialBoard({mount:$('tutBox')}).attach(socket)
 mountSwitcher($('langBox'),{reload:true,compact:true})
-$('hint').innerHTML=t('폰에서 준비하고 큰 화면에서 시작해요')
-$('again').innerHTML=t('폰에서 준비하고 큰 화면에서 시작해요')
+$('hint').innerHTML=t('큰 화면에서 시작하면 바로 들어가요')
+$('again').innerHTML=t('큰 화면에서 시작하면 바로 들어가요')
 const send=(event,data,slot)=>{if(socket.connected)socket.emit('d2c',{event,data,slot})}
 function connect(){
  let room=query.get('room')
@@ -59,16 +62,42 @@ socket.on('players',({players})=>{
  if(local&&roster.some(p=>p.connected))home()
  if(phase==='playing'){
   for(const p of roster.filter(p=>p.connected)){
-   if(people.some(h=>h.slot===p.slot))continue
-   const cpu=cars.find(r=>r.cpu&&!r.done)
-   if(cpu&&deadline===Infinity){
-    Object.assign(cpu,identity(p),{late:sub==='race',cpu:false,pace:1,assist:diff!=='hard'})
-    people.push(cpu);people.sort((a,b)=>a.slot-b.slot);arrange()
-   }
+   const known=people.find(h=>h.slot===p.slot)
+   if(known){rename(known,p);continue}
+   if(deadline===Infinity)join(p)
   }
  }
  slots();push()
 })
+function rename(car,p){
+ const name=identity(p).name
+ if(car.name===name)return
+ car.name=name
+ const label=car.cell?.querySelector('.driver b')
+ if(label)label.textContent=name
+}
+// 중간 참가: 맨 뒤 CPU 차를 이어받고, CPU 차가 없으면 꼴찌 차 뒤에 새 차를 세웁니다. 잠깐 유령이라 부딪히지 않습니다.
+function join(p){
+ const rest=cars.filter(c=>!c.done)
+ if(!rest.length||people.length>=9)return
+ let car=order().reverse().find(c=>c.cpu&&!c.done)
+ if(car)Object.assign(car,identity(p),{late:sub==='race',cpu:false,bot:!!p.bot,pace:1,assist:diff!=='hard',input:null})
+ else{
+  car=entrant(p,cars.length)
+  if(sub==='race'){Object.assign(car,lateSpot(rest,LEN),{late:true,partial:true});car.speed=Math.min(...rest.map(c=>c.speed))}
+  cars.push(car)
+ }
+ if(sub==='race')car.ghost=GHOST_S
+ people.push(car);people.sort((a,b)=>a.slot-b.slot);arrange()
+ // 폰이 이름을 보내는 데 잠깐 걸립니다.
+ setTimeout(()=>toast(t('{name} 합류',{name:car.name})),900)
+}
+let toastTimer=0
+function toast(text){
+ const el=$('toast')
+ el.textContent=text;el.hidden=false
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>{el.hidden=true},2800)
+}
 socket.on('ready_state',s=>{ready=new Set(s?.ready||[]);slots()})
 socket.on('start_game',()=>start(false,false))
 socket.on('drive',data=>{
@@ -94,9 +123,9 @@ function itemHit(source,target,item,blocked){
  if(!target.cpu||!source.cpu)motor.cue(blocked?'crash-2':'rocket',blocked?.24:.34)
 }
 function useItem(car){
- if(!car||!itemMode||sub!=='race'||phase!=='playing')return
+ if(!car||car.ghost>0||!itemMode||sub!=='race'||phase!=='playing')return
  const item=car.item
- if(activate(car,cars,patches,LEN,itemHit)&&!car.cpu){
+ if(activate(car,cars.filter(c=>!(c.ghost>0)),patches,LEN,itemHit)&&!car.cpu){
   if(car.boost)motor.cue('boost',.57)
   else if(item==='shield'||item==='foam')motor.cue('item-pickup',.32)
   push()
@@ -116,7 +145,8 @@ function slots(){
  $('buttons').hidden=$('garage').hidden=remote||!world?.ready
  $('againBtn').hidden=remote;$('again').hidden=!remote
  $('hint').hidden=!remote
- $('join').hidden=local||phase!=='playing'||deadline!==Infinity||!cars.some(c=>c.cpu&&!c.done)
+ $('join').hidden=local||phase!=='playing'
+ $('joinLabel').textContent=t(deadline!==Infinity?'다음 판 참가':'중간 참가')
 }
 function order(){
  return [...cars].sort((a,b)=>Number(a.late)-Number(b.late)||Number(b.done)-Number(a.done)||(a.done?a.finish-b.finish:(b.lap-a.lap)*LEN+b.d-a.d))
@@ -202,13 +232,14 @@ function advance(dt,now){
  carry+=dt
  while(carry>=1/120){
   clock+=1/120;carry-=1/120
-  if(packRace)for(const {a,b,intensity} of updatePack(cars,1/120)){
+  if(packRace)for(const {a,b,intensity} of updatePack(cars.filter(c=>!(c.ghost>0)),1/120)){
    if(a.cpu&&b.cpu)continue
    motor.cue(intensity>.58?'crash-1':'crash-2',.34+.46*intensity)
    for(const car of [a,b])if(!car.cpu&&!local)sendHaptic(socket,car.slot,'hit',intensity)
   }
   for(const p of cars){
    if(p.done)continue
+   if(p.ghost>0)p.ghost-=1/120
    let {gas=0,turn=0,brake=0,ts=0}=p.input||{}
    const auto=p.cpu||p.bot||(!local&&!roster.some(x=>x.slot===p.slot&&x.connected))
    if(local&&!p.bot&&!p.cpu){
@@ -233,7 +264,8 @@ function advance(dt,now){
     sendHaptic(socket,p.slot,'great',.7)
    }
    if(p.finished){
-    if(!p.best||p.last*1000<p.best)p.best=p.last*1000
+    if(!p.partial&&(!p.best||p.last*1000<p.best))p.best=p.last*1000
+    p.partial=false
     if(p.lap>laps){
      p.done=true;p.finish=Math.round(1000*(clock-p.clock/p.pace))
      if(!p.cpu){send('cue',{type:'finish'},p.slot);deadline=Math.min(deadline,clock+35);slots()}
@@ -241,7 +273,7 @@ function advance(dt,now){
    }
    if(!p.cpu&&!auto&&p.kerb&&now-(p.hit||0)>550){sendHaptic(socket,p.slot,'tick',.35);p.hit=now}
   }
-  if(patches.length)updatePatches(patches,cars,1/120,LEN,itemHit)
+  if(patches.length)updatePatches(patches,cars.filter(c=>!(c.ghost>0)),1/120,LEN,itemHit)
   if(clock>=Math.min(deadline,laps*300)||people.every(p=>p.done)){
    if(demo)home();else complete()
    break
@@ -252,13 +284,14 @@ let route,xy
 function changeCourse(course){
  if(phase==='playing')return
  circuit=course
+ laps=lapsOf(course)
  try{sessionStorage.setItem('kart-course',course.id)}catch{}
  const track=tracks.get(course.id)
  road=track.road;route=track.route;xy=track.xy
  preview=new Drive(road);preview.kart=keyboardSetup.value.kart
  if(world?.ready)world.setTrack(course.id,road)
  for(const b of $('courses').children)b.setAttribute('aria-pressed',String(b.dataset.course===course.id))
- $('distance').textContent=course.title+'   /   4.318 KM   /   '+laps+' LAPS'
+ $('distance').textContent=course.title+'   /   4.318 KM   /   '+laps+(laps>1?' LAPS':' LAP')
  $('distance').parentElement.style.setProperty('--course',course.color)
  push()
 }
@@ -305,6 +338,11 @@ function arrange(){
   panel.style.cssText='position:absolute;display:grid;align-content:center;background:#081220;padding:0 3vw;left:'+x+'px;top:'+y+'px;width:'+w+'px;height:'+h+'px'
   panel.id='standings';$('views').append(panel)
  }
+ const box=$('join'),corner=layout.board
+ box.classList.toggle('in-board',!!corner)
+ // 순위판이 없으면 혼자일 때는 위 가운데, 여럿이면 칸이 만나는 가운데. 9명이면 자리가 없어 숨깁니다.
+ box.classList.toggle('mid',!corner&&people.length>1)
+ box.classList.toggle('full',people.length>=9)
 }
 function hud(p,sorted){
  const cell=p.cell,rank=sorted.indexOf(p)+1
@@ -314,6 +352,7 @@ function hud(p,sorted){
  write('.speed b',p.speed<.1?'N':p.gear)
  write('.speed span',Math.round(p.speed*3.6))
  cell.classList.toggle('contact',p.bump>0&&!p.done)
+ cell.classList.toggle('ghost',p.ghost>0)
  write('.warn',p.done?'':p.bump?t('충돌'):p.grass?t('코스 밖 · 감속'):!p.assist&&p.speed>road.at(p.d+.25*p.speed).target+1?'BRAKE':'')
  write('.result',p.done?'P'+rank+'  ·  '+time(p.finish):'')
  if(itemMode){

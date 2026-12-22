@@ -1,7 +1,7 @@
 export const COURSES=[
- {id:'alpine',name:'알프스',title:'ALPINE GP',color:'#ff7047'},
- {id:'harbor',name:'야간 항구',title:'HARBOR NIGHT',color:'#25dbe8'},
- {id:'ridge',name:'솔바람 고개',title:'PINE RIDGE',color:'#ffd571'}
+ {id:'alpine',name:'알프스',title:'ALPINE GP',color:'#ff7047',laps:1},
+ {id:'harbor',name:'야간 항구',title:'HARBOR NIGHT',color:'#25dbe8',laps:2},
+ {id:'ridge',name:'솔바람 고개',title:'PINE RIDGE',color:'#ffd571',laps:1}
 ]
 // Closed splines start on a flat grid aligned to the existing pit and gantry.
 // Resample by arc length to keep all race timing, gates and lap gaps in metres.

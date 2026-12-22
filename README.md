@@ -46,8 +46,8 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
   <tr>
     <td width="50%" valign="top">
       <img src="public/previews/pingpong.gif" alt="Ping Pong" width="100%"><br>
-      <strong>Ping Pong</strong> (<code>/pingpong/</code>) • 1–4P<br>
-      Split-screen first-person table tennis with slow-mo timing rings, drives, cuts, and side spin.
+      <strong>Ping Pong</strong> (<code>/pingpong/</code>) • 1–8P<br>
+      Team A vs team B on one table with a shared broadcast view, a slow-motion opening, timing rings, drives, cuts, and side spin.
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/tennis.gif" alt="Tennis" width="100%"><br>
@@ -82,7 +82,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
   <tr>
     <td width="50%" valign="top">
       <img src="public/previews/fishing.gif" alt="Bass Fishing" width="100%"><br>
-      <strong>Bass Fishing</strong> (<code>/fishing/</code>) • 1–10P<br>
+      <strong>Bass Fishing</strong> (<code>/fishing/</code>) • 1–30P<br>
       Cast into the lake, watch for a bite, set the hook and reel in.
     </td>
     <td width="50%" valign="top">
@@ -99,7 +99,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/draw.gif" alt="Draw & Guess" width="100%"><br>
-      <strong>Draw &amp; Guess</strong> (<code>/draw/</code>) • 1–10P<br>
+      <strong>Draw &amp; Guess</strong> (<code>/draw/</code>) • 1–20P<br>
       Practice drawing or identify five sketches on your own. With two or more players, one draws a secret word while the rest guess by typing or speaking.
     </td>
   </tr>

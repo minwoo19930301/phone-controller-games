@@ -340,3 +340,15 @@ test('재개를 사람이 안 하면 3.5초 뒤 자동 패스(경기가 멈추�
   assert.notEqual(m.ball.holder, me.id);
   assert.equal(m.restart, null);
 });
+
+test('중도 합류: 사람이 적은 팀의 CPU 를 FW 부터 맡고, CPU 가 없으면 나간 사람 자리', async () => {
+  const { pickJoinSeat } = await import('../public/soccer/teams.mjs');
+  const P = (id, team, role, slot = null) => ({ id, team, role, slot });
+  const players = [P(0, 0, 'GK'), P(1, 0, 'FW', 1), P(2, 0, 'MF'), P(3, 1, 'GK'), P(4, 1, 'DF'), P(5, 1, 'FW')];
+  assert.equal(pickJoinSeat(players, new Set([1])), 5); // 1팀이 0명
+  players[5].slot = 2;
+  assert.equal(pickJoinSeat(players, new Set([1, 2])), 2); // 같으면 0팀, MF
+  const full = [P(0, 0, 'FW', 1), P(1, 1, 'FW', 2)];
+  assert.equal(pickJoinSeat(full, new Set([1])), 1); // 2번은 나감
+  assert.equal(pickJoinSeat(full, new Set([1, 2])), null);
+});

@@ -9,13 +9,14 @@ import {WARNING_SECONDS} from './skyfall.mjs'
 import {viewport} from './viewport.js'
 import {makeCover} from './ruin-layout.mjs'
 import {colors,$,icon,gear,glyph} from './shell.js'
+import {seatName,shortName} from './names.mjs'
 import {SKILLS,SCOUT,scoutMarks,canSpot,showsOnMap} from './powers.mjs'
 import {dist,clamp,wrap,vehicleSpec} from './drive.mjs'
 
 export const say=(el,value)=>{const str=String(value);if(el.textContent!==str)el.textContent=str}
 const sides={A:'#67dbff',B:'#ff986f'}
 export const tint=p=>sides[p.team]||colors[p.slot-1]
-export const name=p=>(p.team?p.team+' · ':'')+(p.bot?'AI '+p.slot:p.slot+'P')
+export const name=p=>(p.team?p.team+' · ':'')+(p.bot?'AI '+p.slot:seatName(p.slot))
 const floors={street:'지상',inside:'실내',roof:'옥상',tunnel:'지하',fall:'낙하'}
 const floorOf=p=>p.level||(p.y<-.15?'tunnel':p.y>1?'roof':buildingAt(p.x,p.z)||lobbyAt(p.x,p.z)?'inside':'street')
 export const floorLabel=p=>p.riding>0?'층 이동':floors[floorOf(p)]
@@ -104,7 +105,7 @@ export function teamLobby(roster,slot){
  if(!slot)for(const badge of document.querySelectorAll('#lineup [data-slot]')){
   const n=Number(badge.dataset.slot),side=teamBySlot[n]
   badge.style.setProperty('--p',sides[side]||colors[n-1])
-  say(badge.querySelector('b'),side?side+n:n+'P')
+  say(badge.querySelector('b'),side?side+n:shortName(n))
  }
  const seats=$('runners').children
  for(let i=0;i<seats.length;i++){
@@ -378,7 +379,7 @@ export function scoreboard(s){
  const heading=$('champ')
  heading.style.color=sides[s.winnerTeam]||''
  say(heading,s.teams?(s.winnerTeam?s.winnerTeam+'팀 승리':'무승부'):winner?name(winner)+(s.time>=300?'  판정승':'  최후의 생존자'):s.time>=300?'무승부':'경기 종료')
- $('ranking').innerHTML=sorted.map(p=>'<div><b>'+(p.team?p.team+'팀':'#'+p.rank)+'</b><strong style="color:'+tint(p)+'">'+(p.bot?'AI '+p.slot:p.slot+'P')+'</strong><span>'+p.kills+' KO</span><span>'+p.hp+' HP</span></div>').join('')
+ $('ranking').innerHTML=sorted.map(p=>'<div><b>'+(p.team?p.team+'팀':'#'+p.rank)+'</b><strong style="color:'+tint(p)+'">'+(p.bot?'AI '+p.slot:shortName(p.slot,10))+'</strong><span>'+p.kills+' KO</span><span>'+p.hp+' HP</span></div>').join('')
 }
 export function update(s,p,data,mode,{phone,playing,watching,hasTouch,drawMap,owner}){
  const now=performance.now()

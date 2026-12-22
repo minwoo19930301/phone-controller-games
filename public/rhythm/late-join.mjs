@@ -4,6 +4,12 @@ export function notesForLateJoin(notes, fromTime) {
   return fromTime > 0 ? notes.filter((note) => note.t >= fromTime) : notes;
 }
 
+// A newcomer's lane starts at the next bar line (beats: [{t, bar}]).
+export function nextBarTime(beats, time) {
+  const hit = beats.find((b) => b.bar && b.t >= time);
+  return hit ? hit.t : time;
+}
+
 // A partial-song score uses a different denominator and is not comparable to a
 // full performance. Show those players after the ranked full-song finishers.
 export function rankFinishers(rows) {

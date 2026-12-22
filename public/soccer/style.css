@@ -41,7 +41,8 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
 .replay i { width: 16px; height: 16px; border-radius: 50%; background: #ff3b30; animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: .2; } }
 .count { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); font-family: var(--display); font-size: 260px; line-height: 1; color: #fff; -webkit-text-stroke: 14px var(--ink); paint-order: stroke fill; text-shadow: 0 12px 0 var(--ink); animation: bnin .5s cubic-bezier(.2,1.4,.4,1); }
-.join { position: absolute; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 16px; background: var(--paper); border: 3px solid var(--ink); box-shadow: 0 4px 0 rgba(14,26,20,.7); }
+.msg.join-toast { top: auto; bottom: 110px; white-space: nowrap; }
+.join { opacity: .85; position: absolute; right: 76px; bottom: 16px; display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 16px; background: var(--paper); border: 3px solid var(--ink); box-shadow: 0 4px 0 rgba(14,26,20,.7); }
 .join img { width: 64px; height: 64px; border-radius: 8px; image-rendering: pixelated; }
 .join-k { display: block; font-size: 12px; font-weight: 800; color: var(--dim); }
 .join b { font-family: var(--display); font-weight: 400; font-size: 26px; letter-spacing: .1em; }
@@ -238,3 +239,7 @@ body:has(#over:not(.hidden)) #readyBar { max-width: calc(100vw - 110px); }
   .ov-cards { width: 100%; }
   .ov-table { flex: none; }
 }
+
+/* 긴 이름(10글자)은 말줄임 */
+.ov-card b, .ov-table .tn { max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat .nm { min-width: 0; }

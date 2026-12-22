@@ -16,14 +16,14 @@ import { createSettings, fields, PLAYER_COLORS } from '/common/settings.js';
 import { sendHaptic } from '/common/haptics.js';
 import { t, mountSwitcher, lang } from '/common/i18n.js';
 import { mountChatFeed, cleanChat } from '/common/chat.js';
-import { clamp, mulberry32, judgeGuess, hintCells, hintStage, guessScore, drawerScore, rankScores, pickChoices, nextDrawer, everyoneGuessed } from './logic.mjs';
+import { clamp, mulberry32, judgeGuess, hintCells, hintStage, guessScore, drawerScore, rankScores, pickChoices, everyoneGuessed, planGame, drawOrder, pickDrawer, turnSec, GAME_CAP_SEC, MAX_TURNS } from './logic.mjs';
 import { newDrawing, applyStroke, applyUndo, applyClear, paintStrokes, botDrawing, PAPER } from './strokes.mjs';
 import { WORDS, CATEGORIES, wordsOf } from './words.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
-const MAX_PLAYERS = 10; // server.js GAMES.draw.max 와 같아야 합니다
+const MAX_PLAYERS = 20; // server.js GAMES.draw.max 와 같아야 합니다
 const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_PLAYERS);
 const AUTOSTART = params.has('autostart');
 const FAST = clamp(num(params.get('fast'), 1), 1, 12);
@@ -36,7 +36,7 @@ const LONELY_SEC = 20; // 사람이 2명 아래로 이만큼 있으면 판을 �
 
 if (lang() === 'en') { document.documentElement.classList.add('notranslate'); document.body.classList.add('notranslate'); } // 사전이 있는 영어는 번역 위젯이 옮기지 않게(채팅 글을 다시 번역하려 듭니다)
 mountSwitcher($('langBox'), { reload: true, compact: true });
-const SLOT_COLOR = (s) => PLAYER_COLORS[s] || '#ffffff';
+const SLOT_COLOR = (s) => PLAYER_COLORS[s] || `hsl(${Math.round((s * 137.508) % 360)} 100% 60%)`; // 15번부터는 서버 PLAYER_SLOTS 와 같은 식
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ================================================================
@@ -119,9 +119,18 @@ socket.on('room', async (r) => {
 });
 socket.on('players', (p) => {
   const before = new Set(serverPlayers.filter((x) => x.connected).map((x) => x.slot));
+  const had = new Set(serverPlayers.map((x) => x.slot));
   serverPlayers = p.players || [];
   for (const pl of serverPlayers) if (pl.connected && !before.has(pl.slot)) sfx.join();
-  syncRoster(); renderLobby(); pushState(true);
+  syncRoster(); renderLobby();
+  if (game.phase === 'playing') {
+    for (const pl of serverPlayers) if (!had.has(pl.slot)) {
+      if (!practice && game.scores[pl.slot] == null) game.scores[pl.slot] = 0; // 바로 맞히기 시작, 다음 차례부터 그림
+      setTimeout(() => toast(t('{name} 합류', { name: nameOf(pl.slot) })), 700); // 이름이 온 뒤에
+    }
+    if (turn) renderTurn();
+  }
+  pushState(true);
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
 socket.on('start_game', () => startGame());
@@ -236,7 +245,7 @@ function renderLobby() {
     const P = roster.get(s);
     const on = P && P.present;
     const label = !on ? t('비어 있음') : P.bot ? 'BOT' : readyNow.has(s) ? t('준비 완료') : calibrated.has(s) ? t('자리 잡음') : P.connected ? t('연결됨') : t('끊김');
-    list.push(`<div class="slot${on ? ' on' : ''}${on && P.bot ? ' bot' : ''}" style="--c:${SLOT_COLOR(s)}"><b>${s}P</b><small>${esc(label)}</small></div>`);
+    list.push(`<div class="slot${on ? ' on' : ''}${on && P.bot ? ' bot' : ''}" style="--c:${SLOT_COLOR(s)}"><b>${esc(on ? P.name : `${s}P`)}</b><small>${esc(label)}</small></div>`);
   }
   box.innerHTML = list.join('');
 }
@@ -324,7 +333,13 @@ function startGame() {
   game.results = null; game.lonely = 0; turn = null;
   const seed = params.get('seed') ? Number(params.get('seed')) >>> 0 : (Date.now() >>> 0);
   game.rng = mulberry32(seed);
-  game.rounds = roundsNow(); game.drawSec = drawSecNow();
+  const plan = planGame(act.length, roundsNow(), drawSecNow());
+  game.rounds = num(params.get('rounds'), 0) || plan.rounds; game.drawSec = num(params.get('draw'), 0) || plan.sec; game.pickSec = plan.pick;
+  if (act.length > MAX_TURNS) toast(t('이번 판은 {n}명이 그려요. 나머지는 다음 판에 먼저', { n: MAX_TURNS }));
+  else if (plan.rounds !== roundsNow() || plan.sec !== drawSecNow()) toast(t('인원이 많아 {r}바퀴, {n}초씩 그려요', { r: game.rounds, n: game.drawSec }));
+  game.planSec = plan.sec;
+  game.order = drawOrder(act.map((p) => p.slot), waiting, game.rng, act.length > MAX_TURNS);
+  game.startClock = game.clock;
   game.pool = wordsOf(settings.get('cat')).filter((w) => LANG === 'ko' || w.en);
   for (const P of act) game.scores[P.slot] = 0;
   feed.clear();
@@ -343,6 +358,7 @@ function backToLobby(why) {
       history.replaceState(history.state,'',url);
     }
   }
+  if (game.phase === 'playing' && turn) rememberWaiting();
   game.phase = 'lobby'; game.stage = null; turn = null; dirty = true;
   settings.lock(false);
   $('hud').classList.add('hidden'); $('over').classList.add('hidden'); $('lobby').classList.remove('hidden');
@@ -353,11 +369,18 @@ function backToLobby(why) {
 function startTurn() {
   const act = activeList().map((p) => p.slot);
   for (const s of act) if (game.scores[s] == null) game.scores[s] = 0;
-  const drawer = nextDrawer(act, game.drawn, game.last, game.rounds);
+  const drawer = pickDrawer(act, game.drawn, game.order, game.rounds);
   if (drawer == null || act.length < 2) { finish(); return; }
+  if (!num(params.get('draw'), 0) && !num(params.get('rounds'), 0)) { // 10분 상한: 남은 시간을 남은 차례로 나눔(판 중에 사람이 늘면 짧아짐)
+    const left = Math.min(MAX_TURNS - game.turnNo, act.reduce((a, s) => a + Math.max(0, game.rounds - (game.drawn[s] || 0)), 0));
+    const budget = GAME_CAP_SEC - (game.clock - game.startClock);
+    const sec = left > 0 ? turnSec(budget, left, game.planSec) : 0;
+    if (sec < 15) { finish(); return; }
+    game.drawSec = sec; game.pickSec = left > 7 ? 8 : 12;
+  }
   game.turnNo += 1; game.last = drawer; game.drawn[drawer] = (game.drawn[drawer] || 0) + 1;
   const choices = pickChoices(game.pool, game.used, 3, game.rng);
-  turn = { n: game.turnNo, drawer, choices, word: null, stage: 'pick', t0: game.clock, dur: PICK_SEC, guessed: new Map(), drawing: newDrawing(game.turnNo), drawerGain: 0,
+  turn = { n: game.turnNo, drawer, choices, word: null, stage: 'pick', t0: game.clock, dur: game.pickSec || PICK_SEC, guessed: new Map(), drawing: newDrawing(game.turnNo), drawerGain: 0,
     endAt: 0, lastHint: '', absent: 0, bot: null, botGuess: new Map(), lastStroke: game.clock, gains: [] };
   game.stage = 'pick';
   dirty = true;
@@ -446,7 +469,13 @@ function endTurn(why) {
   renderTurn(); pushState(true);
 }
 
+const waiting = new Set(); // 지난 판에 그려 보지 못한 자리(다음 판에 먼저)
+function rememberWaiting() {
+  for (const s of Object.keys(game.scores).map(Number)) { if (game.drawn[s]) waiting.delete(s); else waiting.add(s); }
+}
+const turnsTotal = () => Math.max(game.turnNo, Math.min(MAX_TURNS, activeList().length * game.rounds));
 function finish() {
+  rememberWaiting();
   game.phase = 'over'; game.stage = null; turn = turn || null;
   const ranks = rankScores(game.scores);
   game.results = {};
@@ -518,7 +547,7 @@ function renderHint(frac) {
 }
 function renderTurn() {
   if (game.phase !== 'playing' || !turn) return;
-  $('roundN').textContent = `${turn.n}/${Math.max(game.turnNo, activeList().length * game.rounds)}`;
+  $('roundN').textContent = `${turn.n}/${turnsTotal()}`;
   const D = roster.get(turn.drawer);
   const who = $('who');
   who.textContent = turn.stage === 'reveal' ? t('정답은') : t(turn.stage === 'pick' ? '{name} 님이 제시어를 고르는 중' : '{name} 그리는 중', { name: nameOf(turn.drawer) });
@@ -536,7 +565,7 @@ function renderTurn() {
   if (turn.stage === 'reveal') {
     $('rvW').textContent = wordText();
     $('rvGain').innerHTML = turn.gains.length
-      ? turn.gains.map((g) => `<span style="--c:${SLOT_COLOR(g.slot)}">${esc(nameOf(g.slot))} +${g.pts}${g.drawer ? ' ✎' : ''}</span>`).join('')
+      ? turn.gains.map((g) => `<span style="--c:${SLOT_COLOR(g.slot)}"><b>${esc(nameOf(g.slot))}</b> +${g.pts}${g.drawer ? ' ✎' : ''}</span>`).join('')
       : `<span class="rv-none">${esc(t('아무도 못 맞혔어요'))}</span>`;
   }
   renderHint(turn.stage === 'draw' ? clamp((game.clock - turn.t0) / turn.dur, 0, 1) : 0);
@@ -548,6 +577,7 @@ function renderScore() {
   const slots = new Set([...lobbyList().map((p) => p.slot), ...Object.keys(game.scores).map(Number)]);
   const rows = rankScores(Object.fromEntries([...slots].map((s) => [s, game.scores[s] || 0])));
   for (const [s, el] of scoreEls) if (!slots.has(s)) { el.remove(); scoreEls.delete(s); }
+  box.classList.toggle('many', rows.length > 10);
   rows.forEach((r, i) => {
     let el = scoreEls.get(r.slot);
     if (!el) { el = document.createElement('div'); el.innerHTML = '<span class="nm"></span><span class="tag"></span><span class="pts"></span>'; box.appendChild(el); scoreEls.set(r.slot, el); }
@@ -609,7 +639,7 @@ function buildState() {
   if (practice) return {...base,stage:'practice',practice:practiceSnapshot()};
   const players = lobbyList().map((p) => ({ slot: p.slot, name: p.name, color: p.color, bot: p.bot, connected: p.connected }));
   if (game.phase === 'over') return Object.assign(base, { players, scores: game.scores, results: game.results, settings: settings.forState() });
-  const st = Object.assign(base, { players, scores: game.scores, stage: game.stage, turn: turn ? turn.n : 0, turns: Math.max(game.turnNo, activeList().length * game.rounds) });
+  const st = Object.assign(base, { players, scores: game.scores, stage: game.stage, turn: turn ? turn.n : 0, turns: turnsTotal() });
   if (turn) {
     const left = Math.max(0, turn.dur - (game.clock - turn.t0));
     Object.assign(st, {

@@ -511,7 +511,7 @@ export function drawMonitor(mon, rows, o = {}) {
     g.fillRect(24, y, w - 48, rh - 8);
     g.fillStyle = r.color; g.fillRect(24, y, 10, rh - 8);
     g.font = `900 ${Math.min(64, rh * 0.5)}px Anton, Impact, sans-serif`;
-    g.textAlign = 'left'; g.fillStyle = r.color; g.fillText(r.name, 54, y + (rh - 8) / 2);
+    g.textAlign = 'left'; g.fillStyle = r.color; g.fillText(r.name, 54, y + (rh - 8) / 2, w * 0.36);
     g.textAlign = 'right'; g.fillStyle = '#fff'; g.font = `900 ${Math.min(96, rh * 0.7)}px Anton, Impact, sans-serif`;
     g.fillText(String(r.score), w - 50, y + (rh - 8) / 2 + 2);
     g.font = `700 ${Math.min(40, rh * 0.32)}px "Pretendard Variable", sans-serif`;

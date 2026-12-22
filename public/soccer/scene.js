@@ -387,6 +387,20 @@ export function createScene(canvas, opts = {}) {
       g.fillText(label, 64, 64);
     }, { aniso: 4 });
   }
+  // 이름을 적은 사람은 번호 대신 이름표(길면 말줄임)
+  function nameTex(name, color) {
+    return canvasTex(384, 128, (g) => {
+      g.font = '900 52px "Pretendard Variable", sans-serif';
+      let text = name;
+      if (g.measureText(text).width > 330) { while (text && g.measureText(`${text}…`).width > 330) text = text.slice(0, -1); text += '…'; }
+      const w = g.measureText(text).width + 40;
+      g.beginPath(); g.roundRect(192 - w / 2, 20, w, 82, 30); g.fillStyle = color; g.fill();
+      g.lineWidth = 7; g.strokeStyle = '#fff'; g.stroke();
+      g.beginPath(); g.moveTo(172, 104); g.lineTo(212, 104); g.lineTo(192, 126); g.closePath(); g.fillStyle = '#fff'; g.fill();
+      g.fillStyle = '#10131b'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(text, 192, 63);
+    }, { aniso: 4 });
+  }
   function clearActors() {
     for (const a of actors) { scene.remove(a.h.root); a.h.dispose(); scene.remove(a.ring, a.tag, a.bar); }
     actors.length = 0;
@@ -438,11 +452,12 @@ export function createScene(canvas, opts = {}) {
       a.tag.visible = Boolean(m);
       if (m) {
         a.ring.material.color.set(m.color);
-        const key = `${m.slot}${m.color}`;
+        const key = `${m.slot}${m.color}${m.name || ''}`;
         if (a.tagKey !== key) {
           a.tagKey = key;
           if (a.tag.material.map) a.tag.material.map.dispose();
-          a.tag.material.map = circleTex(String(m.slot), m.color);
+          a.tag.material.map = m.name ? nameTex(m.name, m.color) : circleTex(String(m.slot), m.color);
+          a.wide = m.name ? 3 : 1;
           a.tag.material.needsUpdate = true;
         }
         a.bar.material.color.set(m.color);
@@ -586,7 +601,7 @@ export function createScene(canvas, opts = {}) {
         a.tag.position.set(p.x, 2.55, p.z);
         const pulse = p.charge > 0 ? 1 + p.charge * 0.35 : 1;
         a.ring.scale.setScalar(pulse);
-        a.tag.scale.setScalar(1.15 * (1 + (p.hasBall ? 0.12 : 0)));
+        { const k = 1.15 * (1 + (p.hasBall ? 0.12 : 0)); a.tag.scale.set(k * (a.wide || 1), k, 1); }
         a.bar.visible = p.charge > 0.02;
         if (a.bar.visible) {
           a.bar.position.set(p.x, 2.0, p.z);

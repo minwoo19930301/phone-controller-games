@@ -25,6 +25,13 @@
   .recal { padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.07); color: var(--fg); border: 1.5px solid var(--line);
     font-size: 13px; font-weight: 700; }
   .hidden { display: none !important; }
+  header .me { max-width: 9em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .teamchip { padding: 3px 11px; border-radius: 999px; color: #0b0f17; font-size: 14px; font-weight: 900; white-space: nowrap; }
+  .slowchip { padding: 3px 9px; border-radius: 999px; background: #ffd23a; color: #0b0f17; font-size: 12px; font-weight: 900; white-space: nowrap; }
+  .slowoff { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    background: rgba(4,8,18,.78); text-align: center; pointer-events: none; }
+  .slowoff b { font-size: 36px; font-weight: 900; color: #0b0f17; background: #ffd23a; padding: 10px 24px; border-radius: 20px; }
+  .slowoff span { font-size: 19px; font-weight: 800; }
   .banner { margin: 6px 0 0; padding: 9px 12px; border-radius: 12px; background: rgba(255,90,95,.14); color: #ffb3b5; font-size: 13px; text-align: center; }
   main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .view { flex: 1; display: none; flex-direction: column; min-height: 0; }
@@ -157,6 +164,7 @@
 <body>
 <header>
   <span class="me" id="me">…</span>
+  <span class="teamchip hidden" id="teamChip"></span><span class="slowchip hidden" id="slowChip">슬로우 모드</span>
   <span class="room" id="room"></span>
   <button class="recal hidden" id="btnRecal">다시 맞추기</button>
 </header>
@@ -240,8 +248,8 @@
   <section class="view" id="vPlay">
     <div class="steer-play hidden" id="touchSteer"><span>왼쪽</span><input id="touchPosition" type="range" min="-100" max="100" value="0" aria-label="라켓 좌우 위치"><span>오른쪽</span></div>
     <div class="score">
-      <div class="side mine"><span class="who"><i class="srv" id="srvMe"></i>나</span><b id="scMe">0</b></div>
-      <div class="mid"><span id="tableL">A 테이블</span><span class="colon">:</span><span id="ruleL"></span></div>
+      <div class="side mine"><span class="who"><i class="srv" id="srvMe"></i><span id="meName">나</span></span><b id="scMe">0</b></div>
+      <div class="mid"><span id="tableL"></span><span class="colon">:</span><span id="ruleL"></span></div>
       <div class="side"><span class="who"><span id="oppName">상대</span><i class="srv" id="srvOpp"></i></span><b id="scOpp">0</b></div>
     </div>
     <div class="stage">
@@ -256,6 +264,7 @@
     </div>
   </section>
 </main>
+<div class="slowoff hidden" id="slowOff"><b>슬로우 모드 오프</b><span>이제 정상 속도예요</span></div>
 <div class="debug" id="debug"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common/ready.js"></script>

@@ -81,3 +81,14 @@ test('각자 네컷 판 줄 수', () => {
   assert.equal(sheetRows(6), 2);
   assert.equal(sheetRows(10), 2);
 });
+
+test('중간 합류: 각자·포즈는 남은 컷 모두, 모두 한 장은 남은 컷 중 한 컷', async () => {
+  const { admitSlot } = await import('../public/photobooth/layout.mjs');
+  const shots = () => [[1], [2], [1, 2], [2]].map((slots, cut) => ({ cut, slots }));
+  const each = shots();
+  assert.deepEqual(admitSlot('each', each, 2, 3).map((s) => s.cut), [2, 3]);
+  assert.deepEqual(each.map((s) => s.slots), [[1], [2], [1, 2, 3], [2, 3]]);
+  const together = shots();
+  assert.deepEqual(admitSlot('together', together, 2, 3).map((s) => s.cut), [3]);
+  assert.deepEqual(admitSlot('pose', shots(), 4, 3), []);
+});

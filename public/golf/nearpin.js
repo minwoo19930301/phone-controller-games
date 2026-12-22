@@ -1,3 +1,4 @@
+import { register, t } from '/common/i18n.js';
 import { speaker } from '/common/sound-output.js';
 // 골프 니어핀 큰 화면: 차례, 타구 계산, 점수. 클럽 움직임은 폰에서 오는 방향을 그대로 씁니다.
 import { modal, grit, organ, bell } from '/common/voice.js';
@@ -95,6 +96,20 @@ const sfx = {
   cup: () => { if (real && real.cup()) return; if (!actx || actx.state !== 'running') return; [0, 0.1, 0.17].forEach((w, i) => modal(actx, speaker(actx), [[1250 - i * 90, 1, 0.08], [2900, 0.4, 0.05]], { gain: 0.25 - i * 0.06, when: w })); bell(actx, speaker(actx), 1568, { when: 0.35, gain: 0.07, ratio: 4, depth: 1.2 }); }
 };
 
+register({ en: { '{name} 합류': '{name} joined' }, ja: { '{name} 합류': '{name}が参加' }, zh: { '{name} 합류': '{name} 加入' } });
+// 판이 도는 중에 들어온 폰을 큰 화면에 잠깐 알립니다.
+function joinToast(getName) {
+  let box = document.querySelector('.join-toasts');
+  if (!box) { box = document.createElement('div'); box.className = 'join-toasts'; document.body.append(box); }
+  const row = document.createElement('div');
+  // 폰에 저장해 둔 이름은 합류 직후에 따라오므로 잠깐 뒤에 읽어 적습니다.
+  setTimeout(() => {
+    row.textContent = t('{name} 합류', { name: getName() });
+    box.append(row);
+    setTimeout(() => row.remove(), 3200);
+  }, 700);
+}
+
 // ---------- 연결 ----------
 const socket = io({ transports: ['websocket', 'polling'], tryAllTransports: true });
 settings.attach(socket);
@@ -121,8 +136,14 @@ socket.on('room', async (r) => {
 });
 socket.on('players', (p) => {
   players = p.players;
-  if (game.phase === 'playing') for (const pl of players) addToOrder(pl.slot);
+  // 판 중간에 들어온 폰은 순서 뒤에 붙입니다(다른 사람 점수는 그대로).
+  if (game.phase === 'playing') for (const pl of players) {
+    if (!pl.connected || game.order.includes(pl.slot)) continue;
+    addToOrder(pl.slot);
+    joinToast(() => playerInfo(pl.slot).name);
+  }
   renderPlayers();
+  if (game.phase === 'playing') $('bName').textContent = playerInfo(game.order[game.turn]).name;
   pushState();
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
@@ -356,10 +377,10 @@ function watchTurn(now) {
   if (!p || !p.connected) {
     if (!game.awaySince) {
       game.awaySince = now;
-      prompt(`${slot}P 연결을 기다려요`, '');
+      prompt(`${playerInfo(slot).name} 연결을 기다려요`, '');
     }
     if (now - game.awaySince > 15000) {
-      callout(`${slot}P 건너뜀`, '연결이 끊겼어요', 'miss', 1800);
+      callout(`${playerInfo(slot).name} 건너뜀`, '연결이 끊겼어요', 'miss', 1800);
       nextTurn();
     }
     return;
@@ -369,7 +390,7 @@ function watchTurn(now) {
     prompt(`${playerInfo(slot).name} 차례`, '');
   }
   if (now - game.activity > 120000) {
-    callout(`${slot}P 건너뜀`, '', 'miss', 1800);
+    callout(`${playerInfo(slot).name} 건너뜀`, '', 'miss', 1800);
     nextTurn();
   }
 }

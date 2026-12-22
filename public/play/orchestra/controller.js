@@ -63,6 +63,8 @@ let lastPhase = null;
 let synth = null;
 const voices = new Map();
 let baseVol = 0.9;
+// 합주 중에는 큰 화면에서도 같은 음이 나므로 폰은 작게
+const FREE_VOL = 0.9, PLAY_VOL = 0.3;
 let dyn = 1;
 function ensureSynth() {
   if (!synth) {
@@ -347,6 +349,8 @@ function render() {
     $('instChipName').textContent = INSTRUMENTS[myInst].label;
   }
   const info = myInfo();
+  // 악기를 아직 안 고른 중도 참가자에게는 '바꿀 수 없어요' 설정 칸을 숨깁니다.
+  $('setBox').classList.toggle('hidden', ph === 'playing' && !info?.inst);
   if (ph === 'playing') {
     if (!info || !info.inst) { renderPick(); show('vPick'); return; }
     if (info.waitingNext) { message('이번 곡이 거의 끝났어요', '악기를 저장했어요. 다음 곡에서 함께 연주해요.'); mode = 'app'; return; }
@@ -484,6 +488,10 @@ socket.on('game_state', (s) => {
   const prev = state;
   state = s && typeof s === 'object' ? s : { phase: 'lobby' };
   if (state.phase !== 'playing') { clk.song = false; clk.live = false; }
+  if (state.phase !== prev.phase) {
+    baseVol = state.phase === 'playing' ? PLAY_VOL : FREE_VOL;
+    if (synth) synth.setVolume(baseVol, 0.2);
+  }
   if (state.phase === 'playing' && prev.phase !== 'playing') {
     combo = 0;
     result = clip = null;

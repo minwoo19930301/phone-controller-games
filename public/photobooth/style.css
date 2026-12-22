@@ -322,3 +322,7 @@ kbd { font-family: var(--sans); font-size: 0.78em; font-weight: 800; padding: 2p
 .sound-chip { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5; padding: 6px 14px; border-radius: 999px;
   border: 1px solid rgba(255,255,255,.28); background: rgba(20,20,28,.55); color: inherit; font: inherit; font-size: 13px; opacity: .8; cursor: pointer; }
 .sound-chip:hover { opacity: 1; }
+
+/* 직접 적은 이름(10자까지)은 말줄임 */
+.pol .cap b, .side-people .pp b, .side-title .who, .tagline { max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pol .cap b { flex: none; }

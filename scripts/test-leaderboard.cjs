@@ -67,3 +67,54 @@ test('rate limit allows a burst per key and resets after the window', () => {
   t = 1000;
   assert.equal(allow('a'), true);
 });
+
+// ---------- 공용 DB(Turso) ----------
+// 가짜 DB: 서버 두 대가 같은 표를 보는 상황을 흉내 냅니다.
+function fakeTurso() {
+  const table = new Map();
+  let down = false;
+  const reply = (cols, rows) => ({ type: 'ok', response: { type: 'execute', result: { cols: cols.map((name) => ({ name })), rows } } });
+  const fetchImpl = async (url, init) => {
+    if (down) throw new Error('offline');
+    assert.equal(url, 'https://records.example.turso.io/v2/pipeline');
+    assert.equal(init.headers.authorization, 'Bearer test-token');
+    const { requests } = JSON.parse(init.body);
+    const results = requests.map((r) => {
+      if (r.type === 'close') return { type: 'ok', response: { type: 'close' } };
+      const a = r.stmt.args.map((x) => (x.type === 'integer' ? Number(x.value) : x.value));
+      if (/^CREATE/.test(r.stmt.sql)) return reply([], []);
+      if (/^INSERT/.test(r.stmt.sql)) {
+        const [game, id, name, score, at, extra] = a;
+        const old = table.get(game + '/' + id);
+        if (!old || score > old.score) table.set(game + '/' + id, { id, name, score, at, extra });
+        return reply([], []);
+      }
+      const rows = [...table.entries()].filter(([k]) => k.startsWith(a[0] + '/')).map(([, v]) => v).sort((x, y) => y.score - x.score).slice(0, a[1]);
+      return reply(['id', 'name', 'score', 'at', 'extra'], rows.map((v) => [
+        { type: 'text', value: v.id }, { type: 'text', value: v.name }, { type: 'float', value: v.score },
+        { type: 'integer', value: String(v.at) }, { type: 'text', value: v.extra }]));
+    });
+    return { ok: true, status: 200, json: async () => ({ results }) };
+  };
+  return { fetchImpl, table, setDown: (v) => { down = v; } };
+}
+
+test('two servers share one Turso board, and a better score replaces the same seat', async () => {
+  const db = fakeTurso();
+  const remote = { url: 'libsql://records.example.turso.io', token: 'test-token', fetchImpl: db.fetchImpl };
+  const a = createLeaderboard({ remote, refreshMs: 0 }), b = createLeaderboard({ remote, refreshMs: 0 });
+  assert.equal(a.shared, true);
+  assert.equal((await a.submitFresh('fishing', { id: 's1', name: '민우', score: 3.2, fish: '배스' })).rank, 1);
+  assert.deepEqual((await b.listFresh('fishing')).map((e) => [e.name, e.score, e.fish]), [['민우', 3.2, '배스']]);
+  assert.equal((await b.submitFresh('fishing', { id: 's2', name: '홍길동', score: 5 })).rank, 1);
+  await a.submitFresh('fishing', { id: 's1', name: '민우', score: 2 });
+  assert.deepEqual((await a.listFresh('fishing')).map((e) => [e.name, e.score]), [['홍길동', 5], ['민우', 3.2]]);
+});
+
+test('when the database is down the local board still works', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const db = fakeTurso(); db.setDown(true);
+  const lb = createLeaderboard({ remote: { url: 'libsql://records.example.turso.io', token: 'test-token', fetchImpl: db.fetchImpl }, refreshMs: 0 });
+  assert.equal((await lb.submitFresh('fishing', { id: 'x', name: '1P', score: 1 })).ok, true);
+  assert.equal((await lb.listFresh('fishing')).length, 1);
+});

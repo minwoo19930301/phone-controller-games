@@ -69,3 +69,14 @@ test('stale movement stops, stays inside the machine and ignores invalid input',
  for(let i=0;i<49;i++){game.move(1,-1,1);game.step(.2)}
  assert.ok(p.x< -5&&p.x>= -WIDTH/2&&p.z>2&&p.z<=DEPTH/2)
 })
+test('a claw added mid-round acts at once and leaves other scores alone',()=>{
+  const game=machine([1,2],60,7)
+  game.drop(1);game.step(motion.end+.1)
+  const before=game.players.get(1).score
+  assert.equal(game.add(3),true)
+  assert.equal(game.add(3),false)
+  assert.equal(game.players.get(1).score,before)
+  assert.equal(game.drop(3),true)
+  game.step(motion.end+.1)
+  assert.equal(game.players.get(3).count,1)
+})

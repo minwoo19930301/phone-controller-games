@@ -12,7 +12,7 @@ import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { t as tr, lang, mountSwitcher } from '/common/i18n.js';
 import './i18n.js';
-import { scaleFor, pickBiteTargets, MAX_N } from './scale.mjs';
+import { scaleFor, pickBiteTargets, biteable, SPAWN_SAFE_S, MAX_N } from './scale.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 점수 표기: 지금 언어의 자릿점
@@ -262,15 +262,22 @@ function ensureP(slot) {
 function syncRoster() {
   const seen = new Set();
   let raceRosterChanged = false;
+  const joined = [];
   for (const sp of serverPlayers) {
     const P = ensureP(sp.slot);
     const newcomer = !P.present || P.bot;
     P.present = true;
     P.bot = false;
     P.connected = Boolean(sp.connected);
-    P.name = sp.name || P.name;
+    if (sp.name && sp.name !== P.name) {
+      P.name = sp.name;
+      if (P.ui) P.ui.el.querySelector('.tag').textContent = P.name;
+      if (P.play && game.phase === 'playing') raceRosterChanged = true; // 점수 카드 다시 그리기
+    }
     P.color = sp.color || P.color;
-    if (newcomer && sp.connected && game.phase === 'playing' && game.stage !== 'end') {
+    if ((newcomer || !P.play) && sp.connected && game.phase === 'playing' && game.stage !== 'end') {
+      joined.push(P.name);
+      P.safeUntil = game.gt + SPAWN_SAFE_S; // 들어오자마자 물리지 않게
       if (P.ui) { P.ui.el.remove(); P.ui = null; }
       Object.assign(P, { play:true, hp:MAX_HP, score:0, kills:0, headshots:0, shots:0, hits:0,
         streak:0, bestStreak:0, down:false, downs:0, ammo:MAG, reloading:false, calibrated:false });
@@ -306,6 +313,7 @@ function syncRoster() {
   // 대기실에서 새로 들어온 폰의 조준점을 바로 띄우고, 나간 폰의 조준점은 치웁니다.
   syncXh();
   if (raceRosterChanged) buildCards();
+  if (joined.length) joinToast(tr('{name} 합류', { name: joined.join(' · ') }));
 }
 const lobbyList = () => [...roster.values()].filter((p) => p.present).sort((a, b) => a.slot - b.slot);
 const players = () => [...roster.values()].filter((p) => p.play).sort((a, b) => a.slot - b.slot);
@@ -555,6 +563,14 @@ function lobbyMessage(t) {
   clearTimeout(msgTimer);
   msgTimer = setTimeout(() => m.classList.remove('on'), 3600);
 }
+let joinTimer = 0;
+function joinToast(text) {
+  const m = $('joinToast');
+  m.textContent = text;
+  m.classList.add('on');
+  clearTimeout(joinTimer);
+  joinTimer = setTimeout(() => m.classList.remove('on'), 3200);
+}
 // 자리 칸은 한 번 만들고 글자·상태만 바꿉니다(들어올 때만 튀어나오는 효과가 나도록).
 const slotEls = [];
 function renderLobby() {
@@ -571,8 +587,10 @@ function renderLobby() {
   const list = lobbyList();
   $('playerCount').textContent = list.length + ' / ' + MAX_N;
   for (let s = 1; s <= MAX_N; s++) {
-    const { d, sm } = slotEls[s - 1];
+    const { d, b, sm } = slotEls[s - 1];
     const P = list.find((p) => p.slot === s);
+    const nm = P ? P.name : SLOT_INFO[s].name;
+    if (b.textContent !== nm) b.textContent = nm;
     let txt = tr('비어 있음');
     if (P) {
       if (P.bot) txt = 'BOT';
@@ -875,12 +893,14 @@ function bite(zb) {
   const targets = aliveTargets();
   if (!targets.length) return;
   const count = zb.kind === 'brute' ? scaleNow().bruteHits : 1;
+  const open = biteable(targets, game.gt);
+  if (!open.length) return;
   const dmg = Math.max(1, Math.round(zb.cfg.dmg * D.dmg));
-  for (const P of pickBiteTargets(targets, count)) damagePlayer(P, dmg);
+  for (const P of pickBiteTargets(open, count)) damagePlayer(P, dmg);
   sfx.bite();
 }
 function damagePlayer(P, dmg) {
-  if (P.down || game.phase !== 'playing') return;
+  if (P.down || game.phase !== 'playing' || game.gt < (P.safeUntil || 0)) return;
   P.lastHurt = game.gt;
   P.taken = (P.taken || 0) + Math.min(P.hp, dmg); // 받은 피해(인원별 난이도 확인용)
   P.hp = Math.max(0, P.hp - dmg);
@@ -1325,6 +1345,7 @@ function startGame() {
     P.down = false;
     P.downs = 0;
     P.lastHurt = undefined;
+    P.safeUntil = 0;
     P.taken = 0;
     P.ammo = MAG;
     P.reloading = false;
@@ -1581,24 +1602,13 @@ renderLobby();
 startPractice();
 syncXh();
 requestAnimationFrame(tick);
-// "모두 [준비]" 처럼 굵은 낱말이 문장 가운데 끼는 안내는 한 문장 틀로 만들고 낱말만 굵게 합니다.
-function paintHints() {
-  for (const [id, word] of [['hintReady', '준비'], ['hintAgain', '다시 준비']]) {
-    const [pre, post = ''] = tr('모두 {x}', { x: '\u0001' }).split('\u0001');
-    const sp = $(id);
-    if (!sp) continue;
-    const b = document.createElement('b');
-    b.textContent = tr(word);
-    sp.textContent = pre;
-    sp.append(b, post);
-  }
-}
-paintHints();
+// 폰 준비는 선택입니다.
+for (const id of ['hintReady', 'hintAgain']) if ($(id)) $(id).textContent = tr('큰 화면에서 시작하면 바로 들어가요');
 // 언어 고르기: 대기실에서만 보입니다(바꾸면 새로 고쳐 3D 간판 글자도 다시 그립니다).
 mountSwitcher($('langBox'), { reload: true, compact: true });
 applyDifficulty();
 renderLobby();
-// ?autostart 는 봇·마우스 시험 전용입니다. 폰이 한 대라도 들어와 있으면 모두 준비로만 시작합니다.
+// ?autostart 는 봇·마우스 시험 전용입니다. 폰이 한 대라도 들어와 있으면 자동으로 시작하지 않습니다.
 if (AUTOSTART && (BOTS > 0 || MOUSE)) setTimeout(() => { if (!serverPlayers.length) startGame(); }, 1500);
 
 // 디버그: 콘솔에서 상태 보기·조작

@@ -30,7 +30,8 @@ const DEBUG = params.has('debug');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const SEND_MS = 33; // 점 묶음 보내는 간격(약 30 Hz)
 const MIN_STEP = 3; // 이보다 가까운 점은 건너뜁니다(1000 기준 좌표)
-const COLORS_BY_SLOT = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
+const COLORS_BY_SLOT = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa', 11: '#88a5ff', 12: '#ff965f', 13: '#78edbd', 14: '#ff77a1' };
+for (let s = 15; s <= 20; s++) COLORS_BY_SLOT[s] = `hsl(${Math.round((s * 137.508) % 360)} 100% 60%)`;
 $('room').textContent = ROOM ? t('방 {code}', { code: ROOM }) : '';
 
 // 키보드가 올라와도 화면이 눌려 들어가지 않게 보이는 높이를 따라갑니다
@@ -301,7 +302,7 @@ function showWait() {
   const go = $('btnGo'); go.disabled = false; go.classList.remove('ready');
   $('waitT').textContent = over ? t('최종 결과') : t('대기실');
   const alone=roster.filter(p=>p.connected).length===1;
-  $('waitB').textContent = alone ? t('혼자 준비하면 연습, 두 명부터는 대전이에요.') : over ? '' : t('큰 화면에서 시작해요');
+  $('waitB').textContent = alone ? t('혼자 준비하면 연습, 두 명부터는 대전이에요.') : over ? '' : t('큰 화면에서 시작하면 바로 들어가요');
   if (mineReady) { go.textContent = ''; go.append(t('준비 완료 ✓'), el('small', '', t('큰 화면에서 시작해요'))); go.disabled = true; go.classList.add('ready'); }
   else go.textContent = alone ? t('혼자 연습 준비') : over ? t('다시 준비') : t('준비');
   const box = $('waitChips'); box.textContent = '';
@@ -357,7 +358,7 @@ socket.on('no_room', () => {
   if (noRoomTries++ < 15) { message('방에 다시 연결하는 중', '잠시만 기다려 주세요.'); setTimeout(() => socket.connected && socket.emit('join', { role: 'controller', room: ROOM, token }), 2000); return; }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', () => message('10명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', () => message('20명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 socket.on('game_state', (s) => {

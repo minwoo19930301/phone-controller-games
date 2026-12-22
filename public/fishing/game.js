@@ -7,7 +7,7 @@ import { sfx, audio, setAmbience, watchAudio } from './sfx.js';
 import { createPond, POP } from './fishai.js';
 import {
   SPECIES, formatKg, LINE_PER_TURN, AIM_MAX, ASSIST, CAST_MIN, CAST_MAX, RETRIEVE_DONE, BAIT_DEPTH, AREA, EYE, NEAR_POWER, TUTORIAL_ASSIST,
-  castTarget, aimFor, newFight, stepFight, jumpThrow, botReel, lakeQ, bedDepth, laneFracs, assistFor, farReel
+  castTarget, aimFor, newFight, stepFight, jumpThrow, botReel, lakeQ, bedDepth, laneFracs, assistFor, farReel, laneAim, castDist, SLOT_COLORS
 } from './logic.js';
 import { JUNK, pickJunk, makeJunk } from './junk.js';
 import { createRecords } from './records.js';
@@ -15,19 +15,8 @@ import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { t as T, lang, mountSwitcher, onLangChange } from '/common/i18n.js'; // 말풍선·칩 글자는 DOM 에 넣기 전에 t() 로 바꿉니다
 
-const SLOT_INFO = {
-  1: { name: '1P', color: '#ff5a5f' },
-  2: { name: '2P', color: '#3ab4ff' },
-  3: { name: '3P', color: '#ffc93c' },
-  4: { name: '4P', color: '#5ee07a' },
-  5: { name: '5P', color: '#c77dff' },
-  6: { name: '6P', color: '#ff8fd1' },
-  7: { name: '7P', color: '#3ee6d6' },
-  8: { name: '8P', color: '#ff9b3d' },
-  9: { name: '9P', color: '#b6f03c' },
-  10: { name: '10P', color: '#f4f6fa' }
-};
-const MAX_ANGLERS = 10;
+const MAX_ANGLERS = 30;
+const SLOT_INFO = Object.fromEntries(Array.from({ length: MAX_ANGLERS }, (_, i) => [i + 1, { name: `${i + 1}P`, color: SLOT_COLORS[i + 1] }]));
 // 꽝: 가까이(이 거리 안) 던진 찌를 감아 올리면 가끔 물건이 딸려 옵니다.
 const JUNK_NEAR = 9;
 const JUNK_CHANCE = 0.18;
@@ -210,10 +199,16 @@ function syncRoster() {
       guide.close();
       a = newAngler({ ...p, bot: false });
       game.players.set(slot, a);
-      toast(a, T('반가워요! 휙 던져요'), 'join', 2600);
+      toast(a, T('{name} 합류 · 휙 던져요', { name: p.name }), 'join', 2600);
     }
-    a.name = p.name;
-    a.color = p.color;
+    if (p.name && p.name !== a.name) {
+      a.name = p.name;
+      const badge = chipEls.get(slot)?.querySelector('.badge');
+      if (badge) badge.textContent = a.name;
+      const label = labelEls.get(slot);
+      if (label) label.textContent = a.name;
+    }
+    a.color = SLOT_COLORS[slot] || p.color;
     a.connected = p.connected !== false;
   }
   // 자리를 비운 폰
@@ -367,6 +362,8 @@ function onCast(slot, d) {
       aim = sn.aim;
     }
   }
+  // 사람이 많으면 제 물길 안으로만 날아갑니다.
+  if (view.crowd) aim = laneAim(aim, castDist(power));
   const tgt = castTarget(nt[0], nt[1], power, aim);
   const out = a.state === 'wait';
   const tip = tipOf(a);
@@ -785,6 +782,7 @@ function fightStep(a, now, dt) {
   const nt = nominalTip(a);
   let fx = nt[0] - Math.sin(f.lat) * f.D;
   let fz = nt[1] + Math.cos(f.lat) * f.D;
+  if (view.crowd) fx = clamp(fx, nt[0] - 0.5, nt[0] + 0.5);
   // 물가와 선착장 밑으로는 못 가게
   if (lakeQ(fx, fz) > 0.86 || bedDepth(fx, fz) < 0.5) {
     f.latVel = -f.latVel;
@@ -862,7 +860,7 @@ function fightStep(a, now, dt) {
 function hangPoint(a, out) {
   const tip = tipOf(a);
   const L = view.laneOf(a.slot);
-  const fx = (L ? L.x : 0) * 0.75;
+  const fx = (L ? L.x : 0) * (view.crowd ? 1 : 0.75);
   const fy = EYE.y - 0.3;
   const fz = EYE.z + 1.45;
   out.x = tip[0] + (fx - tip[0]) * 0.5;
@@ -1208,6 +1206,7 @@ function renderData(a, now, dt) {
     const live = a.pose && now - a.aimAt < 1500;
     d.aim.on = true;
     d.aim.yaw = live ? a.aimYaw : clamp(a.rod.yaw, -AIM_MAX, AIM_MAX);
+    if (view.crowd) d.aim.yaw = laneAim(d.aim.yaw, 16);
     d.aim.x = nt[0];
     d.aim.z = nt[1];
     d.aim.end = view.reachAlong(nt[0], nt[1], d.aim.yaw);
@@ -1364,11 +1363,17 @@ function updateHud(now) {
   const W = window.innerWidth;
   const list = anglers();
   const fr = laneFracs(list.length);
+  const many = view.crowd;
+  document.body.classList.toggle('crowd', many);
   list.forEach((a, i) => {
     const c = ensureChip(a);
     const lane = view.laneOf(a.slot);
     const xFrac = lane ? (lane.ndc + 1) / 2 : fr[i];
     const st = c.querySelector('.st');
+    const badge = c.querySelector('.badge');
+    if (badge.textContent !== a.name) badge.textContent = a.name;
+    const label = labelEls.get(a.slot);
+    if (label && label.textContent !== a.name) label.textContent = a.name;
     let text = T(a.state === 'landed' && a.landed && a.landed.junk ? '꽝!' : STATE_TEXT[a.state] || '');
     let cls = `chip s-${a.state}`;
     if (a.state === 'wait') {
@@ -1394,6 +1399,7 @@ function updateHud(now) {
     if (tp.textContent !== tt) tp.textContent = tt;
     if (a.tutInfo) cls += ' tut';
     if (st.textContent !== text) st.textContent = text;
+    if (many) cls += i % 2 ? ' low' : '';
     if (c.className !== cls) c.className = cls;
     c.style.setProperty('--c', a.color);
     c.style.left = `${((xFrac * W) / UI).toFixed(1)}px`;
@@ -1418,21 +1424,37 @@ function updateHud(now) {
   $('langBox').classList.toggle('hidden', list.length > 0); // 아무도 없을 때만 언어 고르기를 보여 줍니다
 }
 
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function renderBoard() {
   const rows = $('rows');
   rows.innerHTML = '';
   const list = anglers().sort((x, y) => y.total - x.total || y.count - x.count || (y.best ? y.best.weight : 0) - (x.best ? x.best.weight : 0));
-  for (const a of list) {
+  // 11명부터는 위 5명만 크게, 나머지는 이름·합계만 작게 3열로.
+  const many = list.length > 10;
+  $('board').classList.toggle('many', many);
+  if (many && $('records').open) $('records').open = false;
+  const rest = document.createElement('div');
+  rest.className = 'rest';
+  for (const [i, a] of list.entries()) {
+    if (many && i >= 5) {
+      const m = document.createElement('div');
+      m.className = `mini${!a.bot && !a.connected ? ' away' : ''}`;
+      m.style.setProperty('--c', a.color);
+      m.innerHTML = `<span>${esc(a.name)}</span><b>${formatKg(a.total)}</b>`;
+      rest.appendChild(m);
+      continue;
+    }
     const r = document.createElement('div');
     r.className = `row${!a.bot && !a.connected ? ' away' : ''}`;
     r.style.setProperty('--c', a.color);
     const best = a.best ? `${formatKg(a.best.weight)}<small>kg</small>` : '-';
-    r.innerHTML = `<span class="badge">${a.name}</span><span class="n"><b>${a.count}</b><small>마리</small></span>` +
+    r.innerHTML = `<span class="badge">${esc(a.name)}</span><span class="n"><b>${a.count}</b><small>마리</small></span>` +
       `<span class="kg"><b>${formatKg(a.total)}</b><small>kg</small></span><span class="bst"><b>${best}</b><small>최대</small></span>`;
     rows.appendChild(r);
   }
+  if (rest.childElementCount) rows.appendChild(rest);
   const rec = game.record;
-  $('rec').innerHTML = rec ? `<span>오늘의 최대어</span><b style="color:${rec.color}">${rec.name}</b> ${T(rec.fish)} <b>${formatKg(rec.weight)}kg</b>` : '';
+  $('rec').innerHTML = rec ? `<span>오늘의 최대어</span><b style="color:${rec.color}">${esc(rec.name)}</b> ${T(rec.fish)} <b>${formatKg(rec.weight)}kg</b>` : '';
   $('rec').classList.toggle('hidden', !rec);
   $('board').classList.toggle('hidden', !list.length && !rec);
 }

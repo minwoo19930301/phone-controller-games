@@ -464,7 +464,7 @@ function drawScoreboard(c, info) {
     }
     g.fillStyle = '#f4f6fb';
     g.font = '400 76px Anton, Impact, sans-serif';
-    g.fillText(info.names[t], 120, y + 4);
+    g.fillText(info.names[t], 120, y + 4, w - 480);
     g.textAlign = 'center';
     g.fillText(String(info.games[t]), w - 290, y + 4);
     g.fillStyle = '#ffd23a';

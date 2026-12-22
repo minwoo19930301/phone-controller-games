@@ -708,7 +708,7 @@ function mine() {
 function statusText() {
   const p = mine();
   if (!p) return '';
-  const v = { r: p.rank, lap: p.lap, laps: state.laps || 3 };
+  const v = { r: p.rank, lap: p.lap, laps: state.laps || 1 };
   return p.late ? t('중간 참가 · {r}등 · {lap}/{laps}바퀴', v) : p.fin ? t('{r}등으로 들어왔어요', v) : t('{r}등 · {lap}/{laps}바퀴', v);
 }
 function render() {
@@ -765,7 +765,7 @@ function render() {
   } else {
     const course=COURSES.find(c=>c.id===state.course);
     $('waitT').textContent=course?t(course.name)+' · '+state.laps+' LAPS':t('대기실');
-    $('waitB').textContent = fallback ? '화면 가운데를 밀어서 조향해요.' : '폰을 가로로 들고 준비를 눌러요.';
+    $('waitB').textContent = fallback ? '화면 가운데를 밀어서 조향해요.' : '폰을 가로로 들어요. 큰 화면에서 시작하면 바로 들어가요.';
   }
   paintReady();
   show('vWait');

@@ -1,5 +1,6 @@
 // 퍼팅 챌린지 큰 화면: 차례(홀에서 먼 사람 먼저), 퍼팅 판정과 공 굴리기, 점수, 화면 글자, 소리, 시험용 봇과 키보드.
 // 서버는 방과 이벤트만 중계하고 판정은 모두 여기서 합니다.
+import { register, t } from '/common/i18n.js';
 import { createScene } from './scene.js';
 import { getHole, HOLE_COUNT, readLine } from './greens.js';
 import { simulate, planPutt, flatDistance, speedForFlat, MAX_BALL_SPEED } from './physics.js';
@@ -68,6 +69,20 @@ view.prewarm(Object.values(SLOT_INFO).map((s) => s.color), () => game.phase === 
 // ================================================================
 // 연결
 // ================================================================
+register({ en: { '{name} 합류': '{name} joined' }, ja: { '{name} 합류': '{name}が参加' }, zh: { '{name} 합류': '{name} 加入' } });
+register({ en: { '큰 화면에서 시작하면 바로 들어가요': 'Join in as soon as the big screen starts' }, ja: { '큰 화면에서 시작하면 바로 들어가요': '大画面でスタートするとすぐ参加します' }, zh: { '큰 화면에서 시작하면 바로 들어가요': '大屏开始后立即加入' } });
+// 판이 도는 중에 들어온 폰을 큰 화면에 잠깐 알립니다.
+function joinToast(getName) {
+  let box = document.querySelector('.join-toasts');
+  if (!box) { box = document.createElement('div'); box.className = 'join-toasts'; document.body.append(box); }
+  const row = document.createElement('div');
+  // 폰에 저장해 둔 이름은 합류 직후에 따라오므로 잠깐 뒤에 읽어 적습니다.
+  setTimeout(() => {
+    row.textContent = t('{name} 합류', { name: getName() });
+    box.append(row);
+    setTimeout(() => row.remove(), 3200);
+  }, 700);
+}
 const socket = io({ transports: ['websocket', 'polling'], tryAllTransports: true });
 settings.attach(socket);
 let serverPlayers = [];
@@ -131,12 +146,14 @@ socket.on('players', (p) => {
       game.info[pl.slot] = { slot: pl.slot, name: pl.name, color: pl.color, bot: false, local: false, joinedAt };
       game.card[pl.slot] = new Array(HOLE_COUNT).fill(null);
       game.order.push(pl.slot);
+      joinToast(() => playerInfo(pl.slot).name);
       // The ball is picked at the next turn boundary, never during a putt.
       game.balls[pl.slot] = { x: hole.start.x, z: hole.start.z, strokes: 0, holed: false, done: false, picked: false };
     }
   }
   renderLobby();
   renderBoard();
+  renderBug();
   pushState();
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
@@ -165,7 +182,7 @@ function playerInfo(slot) {
   if (game.info[slot]) {
     const live = serverPlayers.find((p) => p.slot === slot);
     const i = game.info[slot];
-    return { ...i, connected: i.bot || i.local ? true : Boolean(live && live.connected) };
+    return { ...i, name: !i.bot && !i.local && live ? live.name : i.name, connected: i.bot || i.local ? true : Boolean(live && live.connected) };
   }
   const p = lobbyPlayers().find((x) => x.slot === slot);
   return p || { slot, ...SLOT_INFO[slot], connected: false, bot: false };

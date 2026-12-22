@@ -261,3 +261,17 @@ export function ranking(d) {
     return y.r - x.r || y.h - x.h || y.hr - x.hr || y.so - x.so;
   });
 }
+
+// 경기 중에 들어온 폰(투타 대결): 지금 이닝부터 타순 끝에 붙고, 남은 투수 순서는 늘어난 인원으로 다시 짭니다.
+// 이미 끝났거나 진행 중인 타석과 점수는 그대로입니다.
+export function duelJoin(d, slot) {
+  if (d.order.includes(slot) || !d.schedule[d.hi]) return false;
+  d.order.push(slot);
+  d.stats[slot] = { r: 0, h: 0, hr: 0, bb: 0, k: 0, so: 0, ra: 0 };
+  d.line[slot] = Array(RULES.INNINGS).fill(null);
+  const done = d.schedule.slice(0, d.hi + 1);
+  const inning = d.schedule[d.hi].inning;
+  const played = new Set(done.map((h) => `${h.inning}:${h.bat}`));
+  d.schedule = done.concat(makeSchedule(d.order).filter((h) => h.inning >= inning && !played.has(`${h.inning}:${h.bat}`)));
+  return true;
+}

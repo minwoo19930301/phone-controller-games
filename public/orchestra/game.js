@@ -1,5 +1,5 @@
 // 대기실과 결과에서 큰 화면만 곡을 고릅니다. 선곡은 폰의 준비 상태를 바꾸지 않습니다.
-// 사람이 맡은 파트는 각자 폰에서 소리가 나고 안 맡은 파트는 큰 화면이 반주합니다.
+// 안 맡은 파트는 큰 화면이 반주하고, 사람이 맡은 파트도 폰 동작을 받아 큰 화면 스피커로 냅니다(폰은 작게).
 import { createSettings, fields } from '/common/settings.js';
 import { SONGS, getSong, bpmAt, songTitle, songComposer } from '/common/music/songs.js';
 import { mountSwitcher } from '/common/i18n.js';
@@ -13,6 +13,7 @@ import { createScore } from './score.js';
 import { createHall } from './hall.js';
 import { loadCast } from '/common/cast.js';
 import { createRecorder } from './recorder.js';
+import { nextGrid, snapTime, pitchSet, snapPitch } from './assist.mjs';
 import { makeSfx, sampleKit, BIG_NAMES, registerChipText, orchVoice } from './sounds.js';
 
 const $ = (id) => document.getElementById(id);
@@ -53,7 +54,7 @@ registerChipText();
 function updateSoundChip() {
   const chip = document.getElementById('soundChip');
   if (!chip) return;
-  chip.classList.toggle('hidden', synth.ctx.state !== 'suspended' || !game || game.phase !== 'lobby');
+  chip.classList.toggle('hidden', synth.ctx.state !== 'suspended' || !game);
 }
 synth.ctx.addEventListener('statechange', () => { audioOn = synth.ctx.state === 'running'; updateSoundChip(); });
 const outLat = () => Math.min(0.2, synth.ctx.outputLatency || synth.ctx.baseLatency || 0.02);
@@ -183,6 +184,13 @@ function syncPlayers() {
     if (p.bot && game.phase === 'playing') { p.inst = null; p.act = newAct(); }
     Object.assign(p, { name: sp.name, color: sp.color, connected: sp.connected, bot: false });
     players.set(sp.slot, p);
+    const P = game.perf && game.perf.players.get(sp.slot);
+    if (P && !P.bot) {
+      P.name = sp.name;
+      const tag = panels.get(sp.slot)?.el.querySelector('.ph > b');
+      if (tag) tag.textContent = sp.name;
+    }
+    if (P && !sp.connected) silence(P); // 끊긴 폰의 음이 계속 울리지 않게
   }
   // 봇: 빈자리를 채웁니다(사람이 들어오면 비켜 줌)
   let need = BOTS;
@@ -240,14 +248,15 @@ function onInstrument(d) {
       stats:{ perfect:0, good:0, miss:0, combo:0, maxCombo:0, pts:0 },
       judged:new Uint8Array(part.notes.length), next:0, botNext:0, joinBeat,
       nCount:remaining,
-      onsets:[], segs:[], cur:null, pitches:[], recVoice:null, recKeys:new Map(), ictus:[]
+      onsets:[], segs:[], cur:null, pitches:[], voice:null, keys:new Map(), ictus:[]
     };
+    liveInst(P);
     for (const n of part.notes) if (n.b < joinBeat) P.judged[n.i] = 4;
     game.perf.players.set(p.slot, P);
     if (p.inst === 'conductor' && game.perf.leader == null) game.perf.leader = p.slot;
     hall.setPlayers(playerList());
     buildPanels(game.song);
-    toast(T('{name} 합주에 참가했어요', { name: p.name }));
+    toast(T('{name} 합류', { name: p.name }));
     pushState();
     return;
   }
@@ -274,7 +283,6 @@ const game = {
   results: null,
 };
 let tr = null; // 박자 스케줄러(연주 중)
-let recSynth = null; // 사람 파트를 녹화에만 섞는 소리(스피커로 안 나감)
 let recorder = null;
 let localBlobUrl = null;
 
@@ -309,7 +317,8 @@ function renderKeys() {
 function advance() {
   if (game.phase === 'playing') return;
   if (!players.size) { toast('폰으로 QR을 찍어 들어와요'); return; }
-  if (playerList().some((p) => !p.inst)) { toast('아직 악기를 안 고른 사람이 있어요'); return; }
+  // 악기를 아직 안 고른 사람은 연주 중에 고르면 바로 합류합니다.
+  if (!playerList().some((p) => p.inst)) { toast('아직 악기를 안 고른 사람이 있어요'); return; }
   if (game.choosing && picker) game.picked = picker.song;
   startPerformance(game.picked);
 }
@@ -467,7 +476,7 @@ function startPerformance(song) {
       slot: p.slot, inst: p.inst, diff, part, bot: p.bot, color: p.color, name: p.name,
       stats: { perfect: 0, good: 0, miss: 0, combo: 0, maxCombo: 0, pts: 0 },
       judged: new Uint8Array(part.notes.length), next: 0, botNext: 0,
-      onsets: [], segs: [], cur: null, pitches: [], recVoice: null, recKeys: new Map(), ictus: [],
+      onsets: [], segs: [], cur: null, pitches: [], voice: null, keys: new Map(), ictus: [],
     });
     if (p.inst === 'conductor' && perf.leader == null && !p.bot) perf.leader = p.slot;
   }
@@ -511,7 +520,8 @@ function startPerformance(song) {
     queueAt(time, () => hall.section(track, note[3] ?? 0.8, dur, note[2]));
   });
   tr.on('end', () => endSong());
-  recSynth = createSynth({ acoustic: true, ctx: synth.ctx, silent: true, volume: 0.8 });
+  // 사람 파트 악기를 미리 만들어 첫 음이 늦지 않게
+  for (const P of perf.players.values()) if (!P.bot) liveInst(P);
   // 패널
   buildPanels(song);
   setPhase('playing');
@@ -523,7 +533,7 @@ function startPerformance(song) {
   game.rec = { on: false, uploading: false };
   if (REC_ON) {
     try {
-      recorder = createRecorder({ synth, recSynth, delay: clamp((displayRtt() / 2 + 60) / 1000, 0.04, 0.25), draw: composeFrame });
+      recorder = createRecorder({ synth, delay: 0.04, draw: composeFrame });
       recorder.start();
       game.rec.on = true;
       document.body.classList.add('rec');
@@ -569,6 +579,7 @@ function countIn() {
 function endSong(cut = false) {
   if (!game.perf || game.stage === 'end') return;
   game.stage = 'end';
+  silenceAll();
   const perf = game.perf;
   const bNow = heardBeat();
   for (const P of perf.players.values()) {
@@ -640,9 +651,9 @@ const kitInsts = []; // 반주용 외부 악기(transport 가 대신 치우지 �
 function stopPerformance() {
   document.body.classList.remove('rec', 'intro');
   if (tr) { tr.unload(); tr = null; }
+  silenceAll();
   while (kitInsts.length) { try { kitInsts.pop().dispose(); } catch (e) {} }
   if (recorder) { try { recorder.cancel(); } catch (e) {} recorder = null; }
-  if (recSynth) { try { recSynth.dispose(); } catch (e) {} recSynth = null; }
   animQ.length = 0;
   game.perf = null;
   game.stage = null;
@@ -798,10 +809,50 @@ function expireTaps(P, tmNow) {
 }
 
 // ─── 폰 이벤트 ───
-function recInst(P) {
-  if (!recSynth) return null;
-  if (!P.recInst) P.recInst = sampleKit(orchVoice(recSynth, INSTRUMENTS[P.inst].synth || 'drums'));
-  return P.recInst;
+// ─── 사람 파트를 큰 화면 스피커로 ───
+// 판정은 폰이 보낸 그대로 하고, 들리는 소리만 박자·화음에 살짝 맞춥니다(assist.mjs).
+function liveInst(P) {
+  if (!P.live) {
+    P.live = sampleKit(orchVoice(synth, INSTRUMENTS[P.inst].synth || 'drums', { gain: INSTRUMENTS[P.inst].mic ? 0.6 : 1.15 }));
+    kitInsts.push(P.live);
+  }
+  return P.live;
+}
+function silence(P) {
+  if (P.voice) { P.voice.off(); P.voice = null; }
+  for (const v of P.keys.values()) v.off();
+  P.keys.clear();
+}
+function silenceAll() { if (game.perf) for (const P of game.perf.players.values()) silence(P); }
+function liveWhen() {
+  const now = synth.ctx.currentTime;
+  return tr && game.stage === 'live' ? snapTime(now, tr.timeAt(nextGrid(tr.beatAt(now)))) : now;
+}
+function tune(P, m) {
+  if (m == null || !tr || !game.song) return m;
+  const beat = tr.beatAt(synth.ctx.currentTime);
+  const written = pitchSet({ mine: P.part.notes.map((n) => [n.b, n.d, n.m]) }, ['mine'], beat, 0.5);
+  return snapPitch(m, pitchSet(game.song.parts, ['chords', 'bass'], beat), written);
+}
+function playLive(P, d, tm) {
+  const ri = liveInst(P);
+  const when = liveWhen();
+  if (d.k === 'hit') { ri.play(d.tom === 1 ? 45 : d.tom === 2 ? 48 : nearestDrum(P, tm), { when, vel: d.vel || 0.8 }); }
+  else if (d.k === 'tap') { const n = d.roll ? 5 : 1; for (let i = 0; i < n; i++) ri.play(85, { when: when + i * 0.032, vel: (d.vel || 0.8) - i * 0.06 }); }
+  else if (d.k === 'key') {
+    // 누른 건반(d.m)으로 기억해야 손을 뗄 때 옮긴 음도 같이 꺼집니다
+    const old = P.keys.get(d.m); if (old) old.off();
+    P.keys.set(d.m, ri.noteOn(tune(P, d.m), { when, vel: d.vel || 0.75 }));
+    if (d.fi != null && P.part.notes[d.fi]) {
+      const spb = 60 / (tr ? tr.bpm : game.song.bpm);
+      for (const f of P.part.notes[d.fi].fill) ri.play(f[2], { when: when + f[0] * spb, dur: f[1] * spb * 0.95, vel: (d.vel || 0.75) * (f[3] || 0.8) });
+    }
+  } else if (d.k === 'pluck') { if (d.m != null) ri.noteOn(tune(P, d.m), { when, vel: d.vel || 0.75 }); }
+  else if (d.k === 'slur') { if (P.voice && d.m != null) P.voice.setPitch(tune(P, d.m), 0.03); }
+  else if (['blow', 'bow', 'sing'].includes(d.k)) {
+    if (P.voice) P.voice.off();
+    P.voice = ri.noteOn(tune(P, d.m), { when, vel: 0.5 + (d.vel || 0.5) * 0.4 });
+  }
 }
 function onPlay(d) {
   if (game.phase !== 'playing') return;
@@ -819,26 +870,7 @@ function onPlay(d) {
   const P = perf.players.get(slot);
   if (!P) return;
   const tm = actionTime(d);
-  // 녹화 믹스(사람 파트는 스피커로 안 나감)
-  const ri = recInst(P);
-  if (ri) {
-    if (d.k === 'hit') { ri.play(d.tom === 1 ? 45 : d.tom === 2 ? 48 : nearestDrum(P, tm), { vel: d.vel || 0.8 }); }
-    else if (d.k === 'tap') { const n = d.roll ? 5 : 1; for (let i = 0; i < n; i++) ri.play(85, { when: recSynth.now() + i * 0.032, vel: (d.vel || 0.8) - i * 0.06 }); }
-    else if (d.k === 'key') {
-      const v = ri.noteOn(d.m, { vel: d.vel || 0.75 });
-      const old = P.recKeys.get(d.m); if (old) old.off();
-      P.recKeys.set(d.m, v);
-      if (d.fi != null && P.part.notes[d.fi]) {
-        const spb = 60 / (tr ? tr.bpm : game.song.bpm);
-        for (const f of P.part.notes[d.fi].fill) ri.play(f[2], { when: recSynth.now() + f[0] * spb, dur: f[1] * spb * 0.95, vel: (d.vel || 0.75) * (f[3] || 0.8) });
-      }
-    } else if (d.k === 'pluck') { if (d.m != null) ri.noteOn(d.m, { vel: d.vel || 0.75 }); }
-    else if (d.k === 'slur') { if (P.recVoice) P.recVoice.setPitch(d.m, 0.03); }
-    else if (['blow', 'bow', 'sing'].includes(d.k)) {
-      if (P.recVoice) P.recVoice.off();
-      P.recVoice = ri.noteOn(d.m, { vel: 0.5 + (d.vel || 0.5) * 0.4 });
-    }
-  }
+  playLive(P, d, tm);
   if (game.stage !== 'live' && game.stage !== 'count') return;
   const k = INSTRUMENTS[P.inst].kind;
   if (k === 'strike' || k === 'tap' || k === 'keys' || k === 'harp') { if (game.stage === 'live') judgeTap(P, d, tm); return; }
@@ -871,8 +903,8 @@ function onRelease(d) {
   hall.playerAct(slot, 'release', d);
   const P = game.perf && game.perf.players.get(slot);
   if (!P) return;
-  if (d.m != null && P.recKeys.has(d.m)) { P.recKeys.get(d.m).off(); P.recKeys.delete(d.m); }
-  if (P.recVoice && d.m == null) { P.recVoice.off(); P.recVoice = null; }
+  if (d.m != null && P.keys.has(d.m)) { P.keys.get(d.m).off(); P.keys.delete(d.m); }
+  if (P.voice && d.m == null) { P.voice.off(); P.voice = null; }
   if (P.cur && P.cur.off == null) { P.cur.off = actionTime({ ago: 0, rtt: 80 }); P.cur = null; }
 }
 function onLevel(d) {
@@ -890,7 +922,7 @@ function onLevel(d) {
   P.pitches.push({ t: tm, m: d.m, raw: d.raw ?? null });
   if (P.cur) P.cur.last = tm;
   else { P.cur = { on: tm, off: null, last: tm }; P.segs.push(P.cur); }
-  if (P.recVoice) { P.recVoice.setLevel(0.35 + (d.lv || 0) * 0.85); if (d.m != null) P.recVoice.setPitch(d.m, 0.04); }
+  if (P.voice) { P.voice.setLevel(0.35 + (d.lv || 0) * 0.85); if (d.m != null) P.voice.setPitch(tune(P, d.m), 0.04); }
 }
 function onPose(d) {
   if (game.phase !== 'playing') return;

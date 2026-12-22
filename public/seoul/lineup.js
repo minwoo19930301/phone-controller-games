@@ -1,3 +1,4 @@
+import {shortName} from './names.mjs'
 import {Vector3} from 'three'
 import {colors,$} from './shell.js'
 import {hoodNames} from './hoods.js'
@@ -35,7 +36,7 @@ export function lobbyStage(){
    badge.style.setProperty('--p',colors[slot-1])
    badge.classList.toggle('back',back)
    badge.dataset.slot=slot
-   id.textContent=slot+'P'
+   id.textContent=shortName(slot)
    badge.append(id,hoodNames[avatar])
    rail.append(badge)
    return player

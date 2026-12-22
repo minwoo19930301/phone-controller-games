@@ -59,7 +59,7 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
 .board .rec b { font-family: var(--display); font-weight: 400; font-size: 18px; letter-spacing: 0.02em; }
 
 /* ---------- 오른쪽 위: QR ---------- */
-.qr { position: fixed; top: 22px; right: 24px; zoom: var(--ui); width: 186px; padding: 14px 14px 12px; border-radius: 20px; pointer-events: none;
+.qr { position: fixed; top: 22px; right: 24px; zoom: var(--ui); width: 186px; padding: 14px 14px 12px; border-radius: 20px; pointer-events: none; opacity: 0.86;
   background: #f8f6f0; color: #14232a; text-align: center; box-shadow: 0 18px 44px rgba(0, 20, 30, 0.32); }
 .qr img { width: 158px; height: 158px; display: block; margin: 0 auto; border-radius: 8px; background: #fff; image-rendering: pixelated; }
 .qr-code b { display: block; margin-top: 8px; font-family: var(--display); font-weight: 400; font-size: 38px; letter-spacing: 0.22em; line-height: 1;
@@ -291,3 +291,35 @@ html:not(:lang(ko)) .setbox .pcgs-panel .pcgs-seg { min-width: 0; }
   #tank #guidePrev { left:1%; }
   #tank #guideNext { right:1%; }
 }
+
+/* 직접 적은 이름(10자까지)은 말줄임 */
+.chip .badge, .board .badge, .rlabel { max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seats { flex-wrap: wrap; }
+/* ---------- 11명부터: 작은 칩(두 줄), 순위표는 위 5명 크게 + 나머지 3열 ---------- */
+.board.many .row { padding: 4px 14px; }
+.board.many .row b { font-size: 20px; }
+.board.many .badge { font-size: 16px; }
+.board .rest { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; padding: 6px 12px 8px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.board .mini { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; min-width: 0; font-size: 11px; font-weight: 800; border-left: 3px solid var(--c); padding-left: 4px; }
+.board .mini span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board .mini b { font-weight: 700; color: var(--dim); }
+.board .mini.away { opacity: 0.5; }
+body.crowd .rlabel { display: none; }
+body.crowd .chip { min-width: 0; padding: 3px; bottom: 8px; border-width: 1px; }
+body.crowd .chip.low { bottom: 46px; }
+body.crowd .chip .cb { gap: 4px; }
+body.crowd .chip .badge { font-size: 14px; padding: 0 6px; max-width: 5.5em; }
+body.crowd .chip .st { display: none; }
+body.crowd .chip .tp { display: none; }
+body.crowd .chip.s-bite, body.crowd .chip.s-landed, body.crowd .chip.nib { z-index: 2; }
+body.crowd .chip.s-bite { padding: 4px 10px 4px 4px; }
+body.crowd .chip.s-bite .st { display: inline; font-size: 16px; }
+body.crowd .chip.s-fight { min-width: 92px; border-radius: 10px; }
+body.crowd .chip .fight { padding: 3px 2px 0; gap: 4px; }
+body.crowd .chip .dist { display: none; }
+body.crowd .chip .toast { font-size: 12px; padding: 3px 7px; }
+body.crowd .chip .toast.hit { font-size: 14px; }
+
+body.crowd .chip, body.crowd .chip .toast { backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; }
+body.crowd .chip .toast.miss, body.crowd .chip .toast.nib { display: none; }
+body.crowd .chip .badge { max-width: 3.6em; }

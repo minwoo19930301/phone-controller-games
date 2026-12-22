@@ -126,11 +126,17 @@ export function createHighways(canvas) {
     box(c,0,0,w,h,16*k,'#070a20db',color+'94');
     c.textBaseline='middle';
     c.textAlign='center';
-    box(c,inset,inset,badge,badge,10*k,color);
-    c.fillStyle='#101123'; c.font=font(22*k);
-    c.fillText(p.name,inset+badge/2,inset+badge/2,badge-4);
+    // 이름표: 직접 적은 긴 이름은 칸을 넓히고, 그래도 넘치면 말줄임.
+    c.font=font(19*k);
+    const max=Math.max(badge,w*.52);
+    let name=p.name;
+    if(c.measureText(name).width>max-10){while(name.length>1&&c.measureText(name+'…').width>max-10)name=name.slice(0,-1);name+='…';}
+    const tag=Math.min(max,Math.max(badge,c.measureText(name).width+12));
+    box(c,inset,inset,tag,badge,10*k,color);
+    c.fillStyle='#101123';
+    c.fillText(name,inset+tag/2,inset+badge/2);
     c.fillStyle='#fff'; c.font=font(30*k); c.textAlign='right';
-    c.fillText(judge.score.toLocaleString('en-US'),w-inset,inset+badge/2,w-badge-3*inset);
+    c.fillText(judge.score.toLocaleString('en-US'),w-inset,inset+badge/2,w-tag-3*inset);
     c.font=label(16*k); c.fillStyle=color; c.textAlign='left';
     c.fillText(t(DIFF_LABEL[p.diff]), inset,65*k,w*.45);
     c.textAlign='right'; c.font=font((16+fx.comboPop*2)*k); c.fillStyle='#f5f7ff';

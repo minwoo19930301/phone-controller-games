@@ -84,3 +84,17 @@ test('braking, sustained motion and gyro spikes do not double-trigger a tennis s
   run(null, 2, 850);
   assert.equal(hits.length, 3);
 });
+
+// 중도 합류 자리 고르기
+{
+  const { lateSeat } = await import('../public/tennis/join.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const human = (slot) => ({ kind: 'human', slot });
+  const cpu = { kind: 'cpu', slot: null };
+  const t = (...players) => ({ players });
+  assert.deepEqual(lateSeat([t(human(1)), t(cpu)], 2), { team: 1, idx: 0, expand: false });
+  assert.deepEqual(lateSeat([t(human(1)), t(human(2))], 3), { team: 0, idx: 1, expand: true });
+  assert.deepEqual(lateSeat([t(human(1), human(3)), t(human(2), cpu)], 4), { team: 1, idx: 1, expand: false });
+  assert.equal(lateSeat([t(human(1), human(3)), t(human(2), human(4))], 5), null);
+  console.log('tennis late seat ok');
+}

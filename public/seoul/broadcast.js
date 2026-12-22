@@ -1,3 +1,4 @@
+import {seatName,shortName} from './names.mjs'
 import * as T from 'three'
 import {hoodNames} from './hoods.js'
 import {heightOf} from './animal-motion.js'
@@ -115,7 +116,7 @@ function decorate(entry,b,p,anchor,selected,data){
  button.classList.toggle('small',w<174)
  button.classList.toggle('mini',w<115)
  button.setAttribute('aria-pressed',String(selected))
- button.title=selected?'전체 중계로 돌아가기':p.slot+'P 따라가기'
+ button.title=selected?'전체 중계로 돌아가기':(p.bot?p.slot+'P':seatName(p.slot))+' 따라가기'
  const car=carFor(p,data)
  const who=name(p),color=tint(p)
  if(entry.color!==color){
@@ -123,7 +124,7 @@ function decorate(entry,b,p,anchor,selected,data){
   for(const el of [pin,button])el.style.setProperty('--tint',color)
   line.setAttribute('stroke',color)
  }
- label(pin,(p.team||'')+p.slot+(p.team?'':'P'))
+ label(pin,p.team?p.team+p.slot:p.bot?p.slot+'P':shortName(p.slot))
  const detail=p.level&&p.level!=='street'?floorLabel(p):hoodNames[p.avatar??(p.slot-1)]
  label(entry.name,car&&w<174||w<116?who:who+'  '+detail)
  label(entry.hp,p.hp+' HP')

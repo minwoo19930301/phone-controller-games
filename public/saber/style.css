@@ -421,3 +421,12 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .podium:has(.r:nth-child(5)) { gap: 4px; margin: 12px 0; }
 .podium:has(.r:nth-child(5)) .r { padding: 4px 18px; }
 .podium:has(.r:nth-child(5)) :is(.who,.num b) { font-size: clamp(14px, 2.6vh, 28px); }
+
+/* 폰에서 적은 이름(10글자까지)은 좁은 칸에서 줄입니다 */
+.badge .who, .ovr .n, .slot b { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge .who { display: block; align-content: center; text-align: center; }
+.podium .who { min-width: 0; overflow: hidden; }
+.badge .who { max-width: 5.5em; }
+.podium .who { text-overflow: ellipsis; white-space: nowrap; display: block; }
+.tg-n { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg.join-toast { bottom: auto; top: 160px; z-index: 9; }

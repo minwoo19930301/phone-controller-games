@@ -26,11 +26,12 @@ import {createGrip,createFirstPerson} from './grip.js'
 import {createStride} from './stride.js'
 import {colors,$} from './shell.js'
 import {lobbyStage,opening} from './lineup.js'
+import {shortName} from './names.mjs'
 
 function runner(w,n,cast,decoy=false,source=null){
  const color=colors[n-1]
  const human=makeHoodGirl(n,cast)
- const root=new T.Group(),flag=decoy?null:statusTag(n+'P',color,MAX_HP),shade=w.contact(1.4,1.22)
+ const root=new T.Group(),flag=decoy?null:statusTag(shortName(n,4),color,MAX_HP),shade=w.contact(1.4,1.22)
  const body=new T.Group(),motion=animalMotion(body,human,cast)
  body.add(human.root,shade);root.add(body);if(flag)root.add(flag);w.scene.add(root)
  const stride=createStride(human),hold=createGrip(human)
@@ -63,7 +64,7 @@ function runner(w,n,cast,decoy=false,source=null){
   previouslyHidden=hidden;mounted=ride
   if(!decoy){
    const hue=tint(p)
-   flag.setHP(p.hp??MAX_HP,p.team?p.team+' '+n+'P':n+'P',hue)
+   flag.setHP(p.hp??MAX_HP,p.team?p.team+' '+(p.bot?n+'P':shortName(n,3)):p.bot?n+'P':shortName(n,4),hue)
    locator.material.color.set(hue)
    guard.visible=p.shield>0&&!p.car&&!p.disguise
   }

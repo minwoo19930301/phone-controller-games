@@ -62,12 +62,7 @@ async function main() {
     const removed = until(d, 'ready_state', st => !st.ready.length);
     a.emit('c2d', { event: 'unready', data: {} });
     await removed;
-    d.emit('ready_go');
-    await wait(80);
-    assert.equal(d.starts, 0);
-    const again = until(d, 'ready_state', st => st.ready.length === 1);
-    ready(a);
-    await again;
+    // 큰 화면 시작은 폰 준비가 없어도 됩니다(붙은 폰이 있으면 바로 시작).
     const began = once(d, 'start_game');
     d.emit('ready_go');
     await began;
@@ -75,7 +70,7 @@ async function main() {
     a.disconnect(); d.disconnect();
   }
 
-  // 볼링은 폰이 전부 준비해도 큰 화면에서 한 번 더 시작해야 합니다.
+  // 볼링은 폰이 전부 준비해도 큰 화면에서 한 번 더 시작해야 합니다. 폰은 큰 화면 시작을 대신 못 합니다.
   {
     const { d, code } = await display('bowling');
     const a = await phone(code, 'bowling-1-abcdef');
@@ -83,9 +78,6 @@ async function main() {
     const one = until(d, 'ready_state', st => st.ready.length === 1);
     ready(a);
     await one;
-    d.emit('ready_go');
-    await wait(90);
-    assert.equal(d.starts, 0);
     const both = until(d, 'ready_state', st => st.ready.length === 2);
     ready(b);
     const status = await both;
@@ -95,7 +87,6 @@ async function main() {
     await wait(750);
     assert.equal(d.starts, 0);
     const start = once(d, 'start_game');
-    d.emit('ready_go');
     d.emit('ready_go');
     await start;
     d.emit('d2c', { event: 'game_state', data: { phase: 'playing' } });
@@ -144,7 +135,6 @@ async function main() {
       const cancel = until(d, 'ready_state', s => !s.ready.length);
       p.emit('c2d', { event: 'unready' });
       await cancel;
-      d.emit('ready_go');
       const revote = until(d, 'ready_state', s => s.ready.length === 1);
       ready(p);
       await revote;
@@ -167,16 +157,32 @@ async function main() {
     ready(a);
     await vote;
     const b = await phone(code, 'music-2-test');
-    d.emit('ready_go');
     await wait(65);
-    assert.equal(d.starts, 0);
-    const both = until(d, 'ready_state', s => s.ready.length === 2);
-    ready(b);
-    await both;
+    assert.equal(d.starts, 0); // 폰이 늘어도 저절로 시작하지 않습니다
     const go = once(d, 'start_game');
     d.emit('ready_go');
     await go;
     assert.equal(d.starts, 1);
+  }
+
+  // 큰 화면 시작: 폰이 하나도 없으면 시작하지 않고, 폰 이름(set_name)은 명단에 실립니다.
+  {
+    const { d, code } = await display('soccer');
+    d.emit('ready_go');
+    await wait(60);
+    assert.equal(d.starts, 0);
+    const p = await phone(code, 'name-1-abcdef');
+    const named = until(d, 'players', (x) => x.players.some((q) => q.name === '민우' && q.slotName === '1P' && q.custom));
+    p.emit('set_name', { name: ' 민우<> ' });
+    await named;
+    const cleared = until(d, 'players', (x) => x.players.some((q) => q.name === '1P' && !q.custom));
+    p.emit('set_name', { name: '' });
+    await cleared;
+    const go = once(d, 'start_game');
+    d.emit('ready_go');
+    await go;
+    assert.equal(d.starts, 1);
+    p.close(); d.close();
   }
 
   // 7) 시간 제한: 판 도중에는 "이번 판 끝나면 닫힘" 만 알리고, 결과 화면이 되면 닫습니다.

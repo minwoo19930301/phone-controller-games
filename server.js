@@ -53,8 +53,8 @@ const GAMES = {
   pingpong: {
     title: '탁구',
     play: '/play/pingpong/',
-    // 탁구대 2개(A·B)에 사람마다 1인칭 화면이 하나씩이라 4명까지만 받습니다. 기본 인원이 바뀌어도 4로 둡니다.
-    max: 4,
+    // 탁구대 하나에 A팀·B팀이 나눠 서서 칩니다. 한쪽에 라켓 4개까지라 8명까지 받습니다.
+    max: 8,
     fromController: ['pose', 'swing', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'result'],
     volatile: ['pose']
@@ -70,7 +70,7 @@ const GAMES = {
   fishing: {
     title: '배스 낚시',
     play: '/play/fishing/',
-    max: 10,
+    max: 30, // 물가를 따라 자리를 늘려 30명까지 함께 낚습니다.
     fromController: ['pose', 'cast', 'hookset', 'reel', 'calibrate'],
     fromDisplay: ['game_state', 'bite', 'tension', 'result', 'cue'],
     volatile: ['pose', 'reel']
@@ -176,7 +176,7 @@ const GAMES = {
   draw: {
     title: '그려서 맞혀요',
     play: '/play/draw/',
-    max: 10,
+    max: 20, // 20명까지 맞히고, 그리는 차례는 인원에 맞춰 줄입니다.
     fromController: ['stroke', 'undo', 'clear', 'pick', 'chat', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'result', 'word'],
     volatile: []
@@ -330,7 +330,12 @@ app.get('/api/clip/:id', (req, res) => {
 const { createLeaderboard, createRateLimit } = require('./leaderboard');
 const LB_FILE = process.env.LEADERBOARD_FILE === 'memory' ? null
   : process.env.LEADERBOARD_FILE || path.join(__dirname, 'data', 'leaderboard.json');
-const leaderboard = createLeaderboard({ file: LB_FILE });
+const leaderboard = createLeaderboard({
+  file: LB_FILE,
+  // Turso 주소·토큰이 있으면 모든 서버가 같은 DB 에 기록을 남깁니다(Render 환경 변수로 넣음, 코드에 적지 않음).
+  remote: process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN && process.env.LEADERBOARD_FILE !== 'memory'
+    ? { url: process.env.TURSO_DATABASE_URL, token: process.env.TURSO_AUTH_TOKEN } : null
+});
 const lbPerClient = createRateLimit({ limit: 12, windowMs: 60 * 1000 });
 const lbGlobal = createRateLimit({ limit: 240, windowMs: 60 * 1000 });
 // 프록시(Cloudflare·Render) 뒤라 소켓 주소는 모두 같을 수 있습니다. 앞단이 붙인 주소를 먼저 봅니다.
@@ -340,17 +345,18 @@ function clientKey(req) {
   const xff = (req.get('x-forwarded-for') || '').split(',')[0].trim();
   return String(cf || xff || req.socket.remoteAddress || '?').slice(0, 64);
 }
-app.get('/api/leaderboard/:game', (req, res) => {
+app.get('/api/leaderboard/:game', async (req, res) => {
   const game = String(req.params.game);
   if (!leaderboard.has(game)) return res.status(404).json({ error: 'unknown game' });
+  const entries = await leaderboard.listFresh(game);
   res.set('Cache-Control', 'no-store');
-  res.json({ game, entries: leaderboard.list(game) });
+  res.json({ game, entries, shared: leaderboard.shared });
 });
-app.post('/api/leaderboard/:game', express.json({ limit: '2kb' }), (req, res) => {
+app.post('/api/leaderboard/:game', express.json({ limit: '2kb' }), async (req, res) => {
   const game = String(req.params.game);
   if (!leaderboard.has(game)) return res.status(404).json({ error: 'unknown game' });
   if (!lbGlobal('all') || !lbPerClient(clientKey(req))) return res.status(429).json({ error: 'too many requests' });
-  const out = leaderboard.submit(game, req.body);
+  const out = await leaderboard.submitFresh(game, req.body);
   if (!out.ok) return res.status(400).json({ error: out.error });
   res.set('Cache-Control', 'no-store');
   res.json({ game, rank: out.rank, entries: out.entries });
@@ -430,8 +436,14 @@ const httpServer = http.createServer(app);
 const io = new Server(httpServer, { pingInterval: 6000, pingTimeout: 5000, maxHttpBufferSize: 4e6 });
 const CODE_RE = /^[A-HJ-NP-Z2-9]{4}$/;
 
+// 폰에서 이름을 넣었으면(선택) 그 이름을, 아니면 '3P' 같은 자리 이름을 씁니다. slotName 은 늘 자리 이름입니다.
 function publicPlayer(entry) {
-  return { ...PLAYER_SLOTS[entry.slot], connected: entry.connected };
+  const base = PLAYER_SLOTS[entry.slot];
+  return { ...base, slotName: base.name, ...(entry.name ? { name: entry.name, custom: true } : {}), connected: entry.connected };
+}
+// 이름은 10글자까지, 제어 문자와 태그·따옴표 글자는 지웁니다(화면은 textContent 로 쓰지만 한 번 더 막습니다).
+function cleanName(v) {
+  return (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f<>"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 10);
 }
 
 function playerList(room) {
@@ -492,11 +504,14 @@ function checkReady(room) {
   if (blocksReadyVotes(room)) room.ready.clear();
   emitReady(room);
 }
-function fireStart(room) {
+// 폰 전원이 준비를 누르면 시작합니다. 큰 화면의 시작 버튼(host)은 폰 준비 없이도, 붙어 있는 폰이 한 대라도 있으면 바로 시작합니다.
+function fireStart(room, host = false) {
   if (room.closed || rooms.get(room.code) !== room || blocksReadyVotes(room)) return;
   const st = readyState(room);
-  if (!st.need || st.ready.length !== st.need || !room.displayId ||
-      st.players.some(slot => !room.slots.get(slot)?.connected)) {
+  const online = st.players.filter(slot => room.slots.get(slot)?.connected);
+  const ok = host ? online.length > 0 && Boolean(room.displayId)
+    : st.need && st.ready.length === st.need && room.displayId && online.length === st.players.length;
+  if (!ok) {
     emitReady(room);
     return;
   }
@@ -505,7 +520,7 @@ function fireStart(room) {
     closeRoom(room);
     return;
   }
-  const data = { slot: st.ready[0] };
+  const data = { slot: st.ready[0] || online[0] };
   room.ready.clear();
   room.startingUntil = Date.now() + 3000; // 화면이 'playing' 을 보내기 전 잠깐도 판이 도는 것으로 봅니다
   emitReady(room);
@@ -803,13 +818,26 @@ io.on('connection', (socket) => {
     (GAMES[room.game].volatileDisplay?.includes(msg.event) ? out.volatile : out).emit(msg.event, msg.data || {});
   }));
 
+  // 폰이 정한 이름(선택). 자리에 붙여 두므로 다시 접속해도 그대로이고, 명단을 다시 보내 모든 화면이 이름을 씁니다.
+  socket.on('set_name', safe((msg) => {
+    const { role, room: code, slot } = socket.data || {};
+    const room = rooms.get(code);
+    if (role !== 'controller' || !room) return;
+    const entry = room.slots.get(slot);
+    if (!entry || entry.socketId !== socket.id) return;
+    const name = cleanName(msg && msg.name);
+    if ((entry.name || '') === name) return;
+    entry.name = name || undefined;
+    broadcastPlayers(room);
+  }));
+
   // 큰 화면에서 시작을 누르는 순간에 방·명단·전원 준비를 다시 확인합니다.
   socket.on('ready_go', safe(() => {
     const { role, room: code } = socket.data || {};
     const room = rooms.get(code);
     if (role !== 'display' || !room || room.displayId !== socket.id) return;
     if (room.game === 'seoul') return;
-    fireStart(room);
+    fireStart(room, true);
   }));
 
   socket.on('disconnect', safe(() => {

@@ -5,7 +5,7 @@ import { register } from '/common/i18n.js';
 
 // [원문, en, ja, zh]
 const ROWS = [
-  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['큰 화면에서 시작을 누르면 바로 시작해요', 'Press start on the big screen to begin right away', '大画面で開始を押すとすぐ始まります', '在大屏幕上点开始就立即开始'],
   ['참가하기', 'Join', '参加', '加入'],
   ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
   // ----- 큰 화면: 대기실 -----
@@ -32,7 +32,7 @@ const ROWS = [
   ['화면을 한 번 눌러 소리 켜기', 'Click once to turn on sound', '画面を一度タップして音を出す', '点一下屏幕开启声音'],
   ['다른 화면에서 열었어요', 'Opened on another screen', '別の画面で開かれました', '已在其他屏幕打开'],
   ['이 방은 마지막으로 연 화면에서 이어져요.', 'This room continues on the screen opened last.', 'このルームは最後に開いた画面で続きます。', '这个房间会在最后打开的屏幕上继续。'],
-  ['폰을 먼저 연결해 주세요. QR을 찍고 준비를 누르면 자리가 생겨요.', 'Connect a phone first. Scan the QR and tap Ready to get a spot.', 'まずスマホをつないでください。QRを読み取って準備を押すと席ができます。', '请先连接手机。扫描二维码并点“准备”就会有位置。'],
+  ['폰을 먼저 연결해 주세요. QR을 찍고 들어오면 자리가 생겨요.', 'Connect a phone first: scan the QR and you get a spot.', '先にスマホをつないでください。QRを読み取ると席ができます。', '请先连接手机。扫描二维码进入即可获得座位。'],
   ['서버가 다시 시작돼서 대기실로 돌아왔어요', 'The server restarted, so we are back in the lobby', 'サーバーが再起動したのでロビーに戻りました', '服务器重启了，已回到大厅'],
   // 설정
   ['경기 시간', 'Match length', '試合時間', '比赛时长'],
@@ -119,7 +119,9 @@ const ROWS = [
   ['모두 준비 완료!', 'Everyone is ready!', '全員準備完了！', '全员已准备！'],
   ['{names} 기다리는 중', 'Waiting for {names}', '{names}を待っています', '等待 {names}'],
   ['준비 {a}/{b}', 'Ready {a}/{b}', '準備 {a}/{b}', '已准备 {a}/{b}'],
-  ['다른 사람을 기다려요', 'Waiting for the others', '他の人を待っています', '等待其他人']
+  ['다른 사람을 기다려요', 'Waiting for the others', '他の人を待っています', '等待其他人'],
+  ['{name} 합류', '{name} joined', '{name}さんが参加', '{name}加入了'],
+  ['곧 경기에 들어가요', 'Joining the match shortly', 'まもなく試合に入ります', '马上加入比赛']
 ];
 const dict = { en: {}, ja: {}, zh: {} };
 for (const [ko, en, ja, zh] of ROWS) { dict.en[ko] = en; dict.ja[ko] = ja; dict.zh[ko] = zh; }

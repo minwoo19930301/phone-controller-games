@@ -296,7 +296,6 @@ body[data-mode="team"] .slot small { font-size:12px; color:#d4deea; }
 body[data-mode="team"] .slot.ready small { color:#72f8a4; }
 body[data-mode="team"] .cpu { background:#051628aa; }
 body[data-mode="team"] .cpu b { opacity:.76; }
-body[data-mode="team"] .join { display:none; }
 body[data-mode="team"] .duel { transform-origin:top left; scale:.87; }
 body[data-mode="team"] .tracker { scale:.82; transform-origin:bottom left; }
 body[data-mode="team"] .call-main { font-size:min(9vh,9vw); }
@@ -357,3 +356,19 @@ body[data-mode="team"] .qr-card { width:clamp(200px,23vw,354px); padding:18px; }
   .lobby .slot small { font-size:10px; }
   .lobby .qr-code b { font-size:34px; }
 }
+/* 중도 합류 알림 */
+.join-toasts{position:fixed;left:50%;top:15vh;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:60}
+.join-toasts>div{padding:.45em 1.1em;border-radius:999px;background:#000c;color:#fff;border:1px solid #ffffff55;font-weight:800;font-size:clamp(16px,2.8vh,30px);white-space:nowrap}
+/* 팀 야구 중에도 참가 QR 을 작게 남깁니다. */
+.join { opacity: 0.85; }
+body[data-mode="team"] .join { display: flex; width: 92px; padding: 6px; gap: 3px; top: 14px; right: 14px; opacity: 0.75; }
+body[data-mode="team"] .join.hidden { display: none; }
+body[data-mode="team"] .join img { width: 76px; height: 76px; padding: 3px; }
+body[data-mode="team"] .join b { font-size: 15px; }
+body[data-mode="team"] .join-k { display: none; }
+/* 이름은 10글자까지라 좁은 칸은 줄입니다. */
+.bug-who { max-width: 12em; overflow:hidden;text-overflow:ellipsis;white-space:nowrap; display: block; align-content: center; }
+.leader .row .n { max-width: 9em; overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.slot b { display: block; max-width: 100%; overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.slot { min-width: 0; }
+.ls td.who { max-width: 14em; overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }

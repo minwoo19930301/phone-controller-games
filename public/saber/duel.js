@@ -367,7 +367,7 @@ export function createDuel(ctx) {
     D.dur = 0.34;
     to(D, POSES.follow[D.kind], 0.26, easeOut);
     D.telA = 0;
-    if (P.demo) return;
+    if (P.demo || performance.now() < (P.safeUntil || 0)) return;
     P.hp = Math.max(0, P.hp - lv.dmgIn);
     P.hurts += 1;
     P.streak = 0;

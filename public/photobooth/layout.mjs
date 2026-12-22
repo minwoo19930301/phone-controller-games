@@ -71,3 +71,14 @@ export function togetherCuts(slots, cuts = 4) {
 export function sheetRows(n) {
   return n > 5 ? 2 : 1;
 }
+
+/**
+ * 중간에 들어온 자리를 남은 컷(from 번째부터)에 넣습니다. 넣은 촬영 순서들을 돌려줍니다.
+ * 각자 네컷·포즈 미션은 남은 컷 모두, '모두 한 장'은 남은 컷 중 사람이 가장 적은 한 컷.
+ */
+export function admitSlot(mode, shots, from, slot) {
+  let rest = shots.slice(from).filter((s) => !s.slots.includes(slot));
+  if (mode === 'together' && rest.length) rest = [rest.reduce((a, b) => (b.slots.length < a.slots.length ? b : a))];
+  for (const s of rest) s.slots.push(slot);
+  return rest;
+}

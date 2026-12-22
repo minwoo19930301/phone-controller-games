@@ -42,3 +42,7 @@ export function pickBiteTargets(list, count = 1, rand = Math.random) {
   withKey.sort((a, b) => a.k - b.k);
   return withKey.slice(0, Math.max(0, count)).map((x) => x.p);
 }
+
+// 경기 중에 들어온 사람은 SPAWN_SAFE_S 초 동안 물리지 않습니다.
+export const SPAWN_SAFE_S = 3;
+export const biteable = (list, now) => list.filter((p) => now >= (p.safeUntil || 0));

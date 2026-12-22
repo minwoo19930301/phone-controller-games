@@ -526,7 +526,7 @@ function paintShoot() {
   if (state.mode === 'together') {
     // 5명부터는 한 컷에 2~3명이 같이 찍습니다.
     const list = sh.active && sh.active.length ? sh.active : sh.slots || [];
-    who = list.includes(me.slot) ? '내 차례!' : `${list.map((s) => `${s}P`).join('·')} 차례`;
+    who = list.includes(me.slot) ? '내 차례!' : `${list.map(nameOfSlot).join('·')} 차례`;
   } else who = state.mode === 'pose' ? `미션 ${(sh.cut ?? 0) + 1}` : '모두 함께';
   $('sWho').textContent = who;
   const html = `<span class="em">${p.e || ''}</span><span>${p.text || ''}</span>`;
@@ -562,7 +562,7 @@ function paintShootBottom() {
   const mine = shoot && shoot.seq === sh.seq && shoot.shooter;
   if (!active && !mine) {
     const list = sh.active || [];
-    st.innerHTML = state.mode === 'together' && list.length ? T('{p} 차례 · 큰 화면을 봐요', { p: list.map((s) => `<b>${s}P</b>`).join('·') }) : T('큰 화면을 봐요');
+    st.innerHTML = state.mode === 'together' && list.length ? T('{p} 차례 · 큰 화면을 봐요', { p: list.map((s) => `<b>${nameOfSlot(s)}</b>`).join('·') }) : T('큰 화면을 봐요');
     return;
   }
   const fileMode = cam.state === 'file' || !cam.ready();
@@ -685,6 +685,7 @@ socket.on('clip', (c) => {
 // ================================================================
 // 화면 그리기
 // ================================================================
+const nameOfSlot = (s) => (state.players || []).find((p) => p.slot === s)?.name || `${s}P`;
 function isParticipant() { return Boolean(me && Array.isArray(state.slots) && state.slots.includes(me.slot)); }
 function render() {
   if (!me || mode === 'start' || mode === 'msg' || mode === 'tut') return;
@@ -721,7 +722,7 @@ function paintWait(sub) {
   const over = sub === 'over';
   const busy = sub === 'shoot';
   $('wTitle').textContent = lobby ? '대기실' : review ? '다 찍었어요!' : over ? '완성!' : '촬영 중';
-  $('wSub').textContent = review ? '' : over ? '' : busy ? '다음 컷부터 같이 찍어요' : '';
+  $('wSub').textContent = review ? '' : over ? '' : busy ? ((state.shot?.idx ?? 0) >= (state.total || 4) - 1 ? '곧 꾸미기부터 같이 해요' : '다음 컷부터 같이 찍어요') : '';
   if (review && !preview) needSheets();
   if (lobby) paintWaitHead();
   $('camCard').classList.toggle('hidden', !(lobby || busy));

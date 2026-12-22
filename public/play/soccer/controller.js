@@ -290,7 +290,7 @@ function showWait() {
     go.innerHTML = T('준비');
   } else if (inMatch) {
     $('waitT').textContent = T('구경 중');
-    $('waitB').textContent = T('경기가 끝나면 같이 해요');
+    $('waitB').textContent = T('곧 경기에 들어가요');
     go.style.display = 'none';
   } else {
     $('waitT').textContent = T('대기실');

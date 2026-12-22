@@ -18,7 +18,7 @@ p{margin:3vh 0 1.6vh;font-size:clamp(15px,1.26vw,22px)}
 button{font:750 14px "Pretendard Variable",sans-serif;color:#fff;background:#0e1d2aaa;border:1px solid #fff6;border-radius:6px;padding:13px 22px;cursor:pointer}
 #keyboard,#againBtn{background:#fa5024;border-color:transparent}#buttons{gap:9px}button:hover{filter:brightness(1.2)}
 #loading{position:fixed;bottom:7%;right:6%;padding:18px 22px;background:#081425e0;border-radius:8px;font-size:14px}progress{display:block;width:230px;accent-color:#ff5124;margin-top:8px;height:6px}
-#join{position:fixed;top:50%;right:0;transform:translateY(-50%);background:#061122ce;flex-direction:column;gap:3px;font-size:11px;padding:7px;border-radius:8px 0 0 8px}#qrMini{width:clamp(65px,6vw,100px);border:3px solid white}#codeMini{font:700 16px monospace;letter-spacing:.15em}
+#join{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:5;background:#061122b8;opacity:.85;gap:8px;font-size:11px;padding:5px 9px 5px 5px;border-radius:9px;pointer-events:none}#join[hidden]{display:none}#join.mid{top:50%;transform:translate(-50%,-50%)}#join.in-board{left:auto;top:auto;right:72px;bottom:14px;transform:none}#join.full{display:none}#qrMini{width:clamp(56px,4.6vw,86px);border:3px solid white}#codeMini{font:700 16px monospace;letter-spacing:.15em}#toast{position:fixed;left:50%;top:13vh;transform:translateX(-50%);z-index:9;background:#061122ee;border:1px solid #ffffff44;border-radius:99px;padding:12px 26px;font-size:clamp(16px,2vw,28px);font-weight:800;white-space:nowrap}#toast[hidden]{display:none}.cell.ghost{filter:opacity(.72)}
 #over,#replaced{background:#020c18b0;backdrop-filter:blur(7px);display:grid;place-items:center;overflow:auto}.report{width:min(88vw,540px);background:#071222e5;border:1px solid #ffffff26;border-radius:10px;padding:4vh 38px}
 .report h2{font-size:clamp(23px,3vw,40px);margin:2vh 0}.line{border-bottom:1px solid #fff2;gap:15px;padding:1vh;font:700 17px monospace}.line b{border-left:4px solid var(--c);padding-left:10px;flex:1}.line:first-child{color:#ffd696}
 #lights{position:fixed;left:50%;top:14%;transform:translateX(-50%);padding:12px;background:#070d17df;border-radius:7px;gap:10px}#lights i{background:#461719;width:26px;height:26px;border:2px solid #0009;border-radius:50%}#lights i.on{background:#ff1d34;box-shadow:0 0 20px #ff1229}
@@ -82,3 +82,5 @@ button{font:750 14px "Pretendard Variable",sans-serif;color:#fff;background:#0e1
 .meta span{white-space:pre}
 @media(max-height:850px){.intro{padding:2vh 0}#lobby h1{font-size:min(7vw,8vh);margin:1.3vh 0}.intro>p{margin:1.4vh 0}.entry{margin-block:1.2vh}#garage button{padding:4px 0;min-height:32px}}
 @media(max-width:460px){.courses button{font-size:12px;gap:3px}.courses svg{width:26px}}
+
+.driver b,.line b,#slots span{max-width:11em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.driver b{max-width:6.5em}

@@ -234,19 +234,23 @@ export function makeCourt(canvas,{low=false}={}) {
     const disc=mesh(new T.RingGeometry(.52,.61,40),flat(trim[team]));
     disc.rotation.x=-PI/2;
     const tag=new T.Sprite(new T.SpriteMaterial({depthTest:false,depthWrite:false,transparent:true}));
-    tag.renderOrder=5;tag.scale.set(1.22,.69,1);scene.add(tag);
+    tag.renderOrder=5;tag.scale.set(2.44,.69,1);scene.add(tag);
     return {human,disc,tag,slot:null,yaw:team?-PI/2:PI/2,phase:0,targets:{L:vec(),R:vec()},arms:''};
   });
   function mark(a,p) {
     a.tag.material.map?.dispose();
-    a.slot=p.slot;
+    a.slot=p.slot;a.label=p.label;
     a.tag.visible=!!p.slot&&!p.cpu;
     if(!a.tag.visible)return;
-    a.tag.material.map=texture(128,72,c=>{
+    a.tag.material.map=texture(256,72,c=>{
+      let text=p.label||p.slot+'P';
+      c.font='38px Anton, "Pretendard Variable", sans-serif';
+      if(c.measureText(text).width>224){while(text.length>1&&c.measureText(text+'…').width>224)text=text.slice(0,-1);text+='…';}
+      const w=Math.max(116,c.measureText(text).width+28);
       c.fillStyle=colors[p.team];c.strokeStyle='#ffffff';c.lineWidth=5;
-      c.beginPath();c.roundRect(6,4,116,53,16);c.fill();c.stroke();
-      c.fillStyle='#ffffff';c.font='42px Anton, sans-serif';c.textAlign='center';c.fillText(p.slot+'P',64,49);
-      c.beginPath();c.moveTo(53,58);c.lineTo(64,70);c.lineTo(75,58);c.fill();
+      c.beginPath();c.roundRect(128-w/2,4,w,53,16);c.fill();c.stroke();
+      c.fillStyle='#ffffff';c.textAlign='center';c.fillText(text,128,45);
+      c.beginPath();c.moveTo(117,58);c.lineTo(128,70);c.lineTo(139,58);c.fill();
     });
     a.tag.material.needsUpdate=true;
   }
@@ -280,7 +284,7 @@ export function makeCourt(canvas,{low=false}={}) {
         } else if(a.arms.includes(limb))h.ik('arm'+limb,null);
       }
       a.arms=arms;h.update(dt);
-      if(a.slot!==p.slot || a.tag.visible!==(!!p.slot&&!p.cpu))mark(a,p);
+      if(a.slot!==p.slot || a.label!==p.label || a.tag.visible!==(!!p.slot&&!p.cpu))mark(a,p);
       a.tag.position.set(p.x,2.5+up,p.z);
       a.disc.position.set(p.x,.028,p.z);
       a.disc.visible=owner===p||!p.cpu||b.flight?.to===p.id;

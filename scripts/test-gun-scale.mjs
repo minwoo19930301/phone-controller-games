@@ -2,7 +2,7 @@
 // 목표는 10명일 때 한 사람 몫(잡을 좀비·받는 피해)이 혼자 할 때와 비슷한 것. 1명 값은 예전과 같아야 합니다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scaleFor, pickBiteTargets, MAX_N } from '../public/gun/scale.mjs';
+import { scaleFor, pickBiteTargets, biteable, MAX_N } from '../public/gun/scale.mjs';
 
 // 예전(8명까지) 공식: 1명 값 비교용
 const old = (n) => ({ k: 0.6 + 0.16 * n, max: Math.max(6, Math.min(22, 5 + n * 2)), interval: Math.max(0.45, Math.min(1.15, 1.15 - 0.08 * n)), bossHp: 700 + 220 * n, coreNeed: 120 + 20 * n });
@@ -80,4 +80,10 @@ test('무는 사람: 오래전에 맞은 사람부터, 서로 다른 사람', ()
     hits.set(p.id, (hits.get(p.id) || 0) + 1);
   }
   assert.deepEqual([...hits.values()], Array(10).fill(10));
+});
+
+test('막 들어온 사람은 보호 시간 동안 물리지 않음', () => {
+  const list = [{ safeUntil: 13 }, {}];
+  assert.deepEqual(biteable(list, 12), [list[1]]);
+  assert.deepEqual(biteable(list, 13), list);
 });

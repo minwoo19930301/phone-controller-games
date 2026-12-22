@@ -1,6 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {BASES,teamRoster,newTeam,teamRoles,teamNextHalf,assign,teamPitch,stealFrom,beginPlay,moveField,queuePass,fieldStep,runnerCoords} from '../public/baseball/team.mjs';
+import {teamJoin,BASES,teamRoster,newTeam,teamRoles,teamNextHalf,assign,teamPitch,stealFrom,beginPlay,moveField,queuePass,fieldStep,runnerCoords} from '../public/baseball/team.mjs';
+import fs from 'node:fs';
+// duel.js 는 node 에서 CommonJS 로 읽혀, 글자로 읽어 data: 주소로 불러옵니다.
+const {newDuel,duelJoin}=await import('data:text/javascript;base64,'+fs.readFileSync(new URL('../public/baseball/duel.js',import.meta.url)).toString('base64'));
 
 const ten=Array.from({length:10},(_,i)=>i+1);
 test('1~10개 폰을 차례대로 두 팀에 배치하고 빈 자리만 AI로 채운다',()=>{
@@ -142,4 +145,35 @@ test('타순이 한 바퀴 돌면 베이스에 남은 다음 타자에게 대주
   assert.ok(!d.bases.includes(1));
   assert.equal(new Set(d.bases).size,3);
   assert.equal(Object.values(teamRoles(d)).filter(r=>r==='runner').length,3);
+});
+
+test('팀 야구 중도 합류: 사람이 적은 팀의 AI 를 넘겨받고 점수·카운트는 그대로',()=>{
+  const d=newTeam([1]);
+  d.totals[0].r=2;d.o=1;d.s=2;
+  const h=d.schedule[0],bat=h.bat,pit=h.pit;
+  assert.equal(teamJoin(d,2),true);
+  assert.equal(teamJoin(d,2),false);
+  assert.ok(d.teams[1].includes(2));
+  assert.equal(d.order.length,10);
+  assert.equal(new Set(d.order).size,10);
+  assert.equal(h.bat,bat);
+  assert.notEqual(pit,2);
+  assert.equal(d.totals[0].r,2);
+  assert.deepEqual([d.o,d.s],[1,2]);
+  assert.equal(teamRoles(d)[2]!==undefined,true);
+  for(let s=3;s<=10;s++)assert.equal(teamJoin(d,s),true);
+  assert.deepEqual(d.teams.map(t=>t.filter(s=>s<=10).length),[5,5]);
+});
+
+test('투타 대결 중도 합류: 남은 이닝 타순에 붙고 지난 타석과 점수는 그대로',()=>{
+  const d=newDuel([1,2]);
+  d.stats[1].r=3;
+  const done=JSON.stringify(d.schedule.slice(0,1));
+  assert.equal(duelJoin(d,3),true);
+  assert.equal(duelJoin(d,3),false);
+  assert.equal(JSON.stringify(d.schedule.slice(0,1)),done);
+  assert.equal(d.stats[1].r,3);
+  assert.deepEqual(d.schedule.filter(h=>h.bat===3).map(h=>h.inning),[0,1]);
+  assert.equal(d.schedule.length,6);
+  assert.ok(d.schedule.every(h=>h.bat!==h.pit));
 });

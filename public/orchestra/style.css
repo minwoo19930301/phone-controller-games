@@ -229,15 +229,15 @@ body.rec .rec-dot { display: inline-flex; }
 .join div { display: flex; flex-direction: column; gap: 3px; }
 .join span { font-size: 11px; font-weight: 800; color: var(--dim); letter-spacing: 0.08em; }
 .join b { font: 400 26px/1 var(--display); letter-spacing: 0.1em; color: var(--gold-2); }
-body[data-phase="playing"] .join { top: auto; bottom: calc(31vh + 30px); right: 24px; transform: scale(0.85); transform-origin: right bottom; opacity: 0.9; }
-body[data-phase="playing"][data-n="1"] .join { bottom: calc(27vh + 30px); }
-body[data-phase="playing"][data-n="2"] .join { bottom: calc(28vh + 30px); }
+body[data-phase="perform"] .join { top: auto; bottom: calc(31vh + 30px); right: 24px; transform: scale(0.85); transform-origin: right bottom; opacity: 0.9; }
+body[data-phase="perform"][data-n="1"] .join { bottom: calc(27vh + 30px); }
+body[data-phase="perform"][data-n="2"] .join { bottom: calc(28vh + 30px); }
 body[data-phase="select"] .join, body[data-phase="over"] .join { top: 18px; }
 
 /* ───────── 아래 키 안내·토스트 ───────── */
 .keys { position: fixed; left: 0; right: 0; bottom: 14px; z-index: 5; display: flex; justify-content: center; gap: 18px; font-size: 13px; font-weight: 700; color: rgba(246, 241, 231, 0.6); pointer-events: none; }
 .keys span { white-space: nowrap; }
-body[data-phase="playing"] .keys { display: none; }
+body[data-phase="perform"] .keys { display: none; }
 .toast { position: fixed; left: 50%; top: 22px; transform: translateX(-50%); z-index: 60; padding: 12px 22px; border-radius: 999px; background: rgba(18, 11, 16, 0.94);
   border: 1px solid var(--gold); font-size: 17px; font-weight: 800; color: #fff7e6; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); opacity: 0; pointer-events: none; }
 .toast.show { animation: toast 3.2s ease forwards; }
@@ -297,9 +297,9 @@ body[data-phase="playing"] .keys { display: none; }
 .panels[data-n="9"] .pacc b, .panels[data-n="10"] .pacc b { font-size: 19px; }
 .panels[data-n="9"] .pacc span, .panels[data-n="10"] .pacc span { display: none; }
 .panels[data-n="9"] .pop, .panels[data-n="10"] .pop { font-size: 22px; }
-body[data-phase="playing"][data-n="5"] .join { bottom: calc(22vh + 30px); }
-body[data-phase="playing"][data-n="6"] .join, body[data-phase="playing"][data-n="7"] .join, body[data-phase="playing"][data-n="8"] .join,
-body[data-phase="playing"][data-n="9"] .join, body[data-phase="playing"][data-n="10"] .join { bottom: calc(34vh + 30px); }
+body[data-phase="perform"][data-n="5"] .join { bottom: calc(22vh + 30px); }
+body[data-phase="perform"][data-n="6"] .join, body[data-phase="perform"][data-n="7"] .join, body[data-phase="perform"][data-n="8"] .join,
+body[data-phase="perform"][data-n="9"] .join, body[data-phase="perform"][data-n="10"] .join { bottom: calc(34vh + 30px); }
 /* 결과 카드: 6명부터 작게 다섯 칸 */
 .ov-cards:has(.oc:nth-child(6)) { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .ov-cards:has(.oc:nth-child(6)) .oc { padding: 10px 12px; gap: 6px; border-radius: 16px; }
@@ -363,3 +363,7 @@ body[data-phase="playing"][data-n="9"] .join, body[data-phase="playing"][data-n=
   .ov-cards:has(.oc:nth-child(6)) .oc-g { font-size: 34px; }
   .ov-next > b { display:none; }
 }
+
+/* 직접 적은 이름(10자까지)은 말줄임 */
+.slot > b, .ph > b, .oc-h > b, .sel-players .sp > b { max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot > b { display: block; line-height: 54px; text-align: center; font-size: 15px; padding: 0 3px; }

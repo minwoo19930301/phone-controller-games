@@ -39,7 +39,7 @@ aside p { margin:1.8vh 0 0; border-top:2px dashed #17395d33; padding-top:1.7vh; 
 #clock { font-size:.77em; min-width:2.2em; text-align:center; }
 #shot { font-size:.6em; color:#ffb358; padding-left:.58em; border-left:1px solid #ffffff44; }
 #shot.low { color:#ff6446; }
-#mini { position:absolute;top:2vh;right:1.5vw; display:grid;gap:4px;justify-items:center;color:white;background:#07162cd9;padding:7px;border-radius:9px;font:400 clamp(12px,1.9vh,22px) var(--num);letter-spacing:.16em; }
+#mini { opacity:.85; position:absolute;top:2vh;right:1.5vw; display:grid;gap:4px;justify-items:center;color:white;background:#07162cd9;padding:7px;border-radius:9px;font:400 clamp(12px,1.9vh,22px) var(--num);letter-spacing:.16em; }
 #mini img { width:clamp(64px,7vw,114px); background:white;padding:4px;border-radius:4px; }
 #focus,#cue,#status { position:absolute;left:50%;transform:translateX(-50%);padding:.46em 1em;border-radius:6px;background:#07152aea;box-shadow:0 6px 22px #030b1952;white-space:nowrap; }
 #focus { bottom:3.2vh; font-size:clamp(14px,2.4vh,30px);border-left:6px solid var(--blue); }
@@ -47,3 +47,8 @@ aside p { margin:1.8vh 0 0; border-top:2px dashed #17395d33; padding-top:1.7vh; 
 #cue:empty,#status:empty { display:none; }
 #status { top:45%; z-index:8; font-size:20px; }
 @media(max-height:580px) { main { gap:6px; } #hint { display:none; } aside { width:175px; } #headline { font-size:36px; } }
+/* 중도 합류 알림 */
+.join-toasts{position:fixed;left:50%;top:15vh;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:60}
+.join-toasts>div{padding:.45em 1.1em;border-radius:999px;background:#000c;color:#fff;border:1px solid #ffffff55;font-weight:800;font-size:clamp(16px,2.8vh,30px);white-space:nowrap}
+.team span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; min-width:0; }
+.team { grid-template-columns:1.08fr repeat(5,minmax(0,1fr)); }

@@ -1,6 +1,5 @@
 // 연주 녹화: 큰 화면 그림(1280×720, 30fps)과 전체 소리를 MediaRecorder 로 담습니다.
-// 소리 = 큰 화면 반주(스피커로 나가는 것) + 사람 파트(폰에서 온 동작을 녹화에만 다시 연주, 스피커로는 안 나감).
-// 폰 동작은 네트워크를 거쳐 늦게 오므로, 반주를 delay 초만큼 늦춰 섞어 둘이 맞게 합니다.
+// 소리 = 큰 화면 스피커로 나가는 것(반주 + 폰 동작을 받아 낸 사람 파트).
 // 파일은 이 화면 메모리(Blob)에만 있고, 다음 곡을 시작하거나 페이지를 닫으면 지웁니다.
 const TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 

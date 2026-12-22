@@ -205,3 +205,29 @@ export function fieldStep(d,hit,age,human) {
   }
   return age>Math.max(p.flight+.9,5.4)?safe:null;
 }
+
+// 경기 중에 들어온 폰: 사람이 더 적은 팀의 AI 한 명을 넘겨받습니다. 점수·이닝·볼카운트는 그대로입니다.
+// 지금 타석·마운드에 선 AI 는 가능하면 건드리지 않습니다.
+export function teamJoin(d,slot) {
+  if(d.order.includes(slot))return false;
+  const humans=d.teams.map(team=>team.filter(s=>s<=100).length);
+  const h=d.schedule[d.hi];
+  for(const side of [0,1].sort((a,b)=>humans[a]-humans[b])) {
+    const ai=d.teams[side].filter(s=>s>100);
+    if(!ai.length)continue;
+    const out=ai.find(s=>s!==h?.bat&&s!==h?.pit)??ai[0];
+    const swap=s=>s===out?slot:s;
+    d.teams[side]=d.teams[side].map(swap);
+    d.order=d.order.map(swap);
+    d.bases=d.bases.map(swap);
+    for(const half of d.schedule) {
+      if(half.bat===out)half.bat=slot;
+      if(half.pit===out)half.pit=slot;
+    }
+    for(const f of d.field)f.slot=swap(f.slot);
+    delete d.stats[out];
+    d.stats[slot]={r:0,h:0,hr:0,so:0,k:0,bb:0};
+    return true;
+  }
+  return false;
+}

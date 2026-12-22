@@ -30,7 +30,7 @@ const ROWS = [
   ['참가하기', 'Join', '参加', '加入'],
   ['큰 화면에서 {d}일째 영업을 시작해요', 'Start day {d} on the main screen', '大画面で{d}日目を開始', '在大屏幕开始第{d}天'],
   ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
-  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['큰 화면에서 시작을 누르면 바로 시작해요', 'Press start on the big screen to begin right away', '大画面で開始を押すとすぐ始まります', '在大屏幕上点开始就立即开始'],
   // ----- 대기실 -----
   ['버거 크루', 'Burger Crew', 'バーガークルー', '汉堡小队'],
   ['1~8인 · 함께 장사', '1-8 players · run a shop together', '1〜8人 · みんなでお店', '1~8人 · 一起开店'],
@@ -43,7 +43,7 @@ const ROWS = [
   ['화면을 한 번 눌러 소리 켜기', 'Click once to turn on sound', '画面を一度タップして音を出す', '点一下屏幕开启声音'],
   ['다른 화면에서 열었어요', 'Opened on another screen', '別の画面で開かれました', '已在其他屏幕打开'],
   ['이 방은 마지막으로 연 화면에서 이어져요.', 'This room continues on the screen opened last.', 'このルームは最後に開いた画面で続きます。', '这个房间会在最后打开的屏幕上继续。'],
-  ['폰을 먼저 연결해 주세요. QR을 찍고 준비를 누르면 자리가 생겨요.', 'Connect a phone first. Scan the QR and tap Ready to get a spot.', 'まずスマホをつないでください。QRを読み取って準備を押すと席ができます。', '请先连接手机。扫描二维码并点“准备”就会有位置。'],
+  ['폰을 먼저 연결해 주세요. QR을 찍고 들어오면 자리가 생겨요.', 'Connect a phone first: scan the QR and you get a spot.', '先にスマホをつないでください。QRを読み取ると席ができます。', '请先连接手机。扫描二维码进入即可获得座位。'],
   ['서버가 다시 시작돼서 대기실로 돌아왔어요', 'The server restarted, so we are back in the lobby', 'サーバーが再起動したのでロビーに戻りました', '服务器重启了，已回到大厅'],
   ['비어 있음', 'Empty', '空き', '空位'],
   ['연결됨', 'Connected', '接続中', '已连接'],
@@ -80,7 +80,7 @@ const ROWS = [
   ['최고 연속 영업 {days}일 · {total}', 'Best run {days} days · {total}', '最長連続営業 {days}日 · {total}', '最长连续营业 {days} 天 · {total}'],
   ['모두 준비하면 다시 열어요', 'Opens again when everyone is ready', '全員準備OKでまた開店', '全员准备后再次开店'],
   ['모두 준비하면 {d}일째 가게를 열어요', 'Day {d} opens when everyone is ready', '全員準備OKで{d}日目を開店', '全员准备后开第{d}天'],
-  ['가게를 다 꾸몄어요! 모두 준비하면 {d}일째, 이어서 영업을 끄면 새 가게예요', 'Shop complete! Ready up for day {d}, or turn off Keep the shop for a new one', 'お店が完成! 全員準備OKで{d}日目、お店を引き継ぐをオフにすると新しいお店', '店铺完成！全员准备开第{d}天，关闭延续营业则开新店'],
+  ['가게를 다 꾸몄어요! 큰 화면에서 시작하면 {d}일째, 이어서 영업을 끄면 새 가게예요', 'Your shop is complete! Start on the big screen for day {d}; turn off Continue for a new shop', 'お店が完成！大画面で開始すると{d}日目、続き営業をオフにすると新しいお店です', '店铺装修完成！在大屏幕开始进入第{d}天，关闭连续营业则是新店'],
   ['놓친 손님 {n}', 'Missed {n}', '逃した客 {n}', '错过 {n}'],
   ['남은 돈 {n}은 다음 날로 넘어가지 않아요', 'Leftover cash {n} does not carry over to the next day', '残りのお金 {n} は次の日に持ち越せません', '剩下的 {n} 不会带到下一天'],
   ['배달한 버거', 'Delivered', '届けたバーガー', '送出汉堡'],
@@ -167,7 +167,9 @@ const ROWS = [
   ['엄지로 끌어 움직여요', 'Drag with your thumb to move', '親指でドラッグして動こう', '用拇指拖动来移动'],
   ['끌어서 움직여요', 'Drag to move', 'ドラッグして動こう', '拖动来移动'],
   ['가득', 'Full', '満杯', '满了'],
-  ['뒤로 가기는 막아 뒀어요', 'Back is turned off here', '戻る操作はオフにしています', '这里已关闭返回']
+  ['뒤로 가기는 막아 뒀어요', 'Back is turned off here', '戻る操作はオフにしています', '这里已关闭返回'],
+  ['{name} 합류', '{name} joined', '{name}さんが参加', '{name}加入了'],
+  ['큰 화면에서 시작하면 바로 들어가요', 'You’re in as soon as the big screen starts', '大画面で開始するとすぐ参加します', '大屏幕一开始就直接加入']
 ];
 
 const dict = { en: {}, ja: {}, zh: {} };

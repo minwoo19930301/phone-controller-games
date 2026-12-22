@@ -167,6 +167,38 @@ export function nextDrawer(present, drawn, last, rounds) {
   return (after.length ? after : pool)[0];
 }
 
+export const GAME_CAP_SEC = 600; // 방이 15분이면 닫히므로 한 판은 인원·설정과 상관없이 10분 안
+export const MAX_TURNS = 10; // 한 판에 그리는 차례(넘는 사람은 다음 판에 먼저)
+const REVEAL = 6;
+const pickOf = (turns) => (turns > 7 ? 8 : 12);
+/** 남은 시간을 남은 차례로 나눈 그리기 시간(5초 단위, 설정값을 넘지 않음) */
+export function turnSec(budget, turns, sec) {
+  return Math.min(sec, Math.floor((budget / turns - pickOf(turns) - REVEAL) / 5) * 5);
+}
+/** 인원에 맞춘 진행: 바퀴 수를 줄이고 차례는 최대 10번, 전체가 GAME_CAP_SEC 안 */
+export function planGame(n, rounds, sec) {
+  const r = Math.max(1, Math.min(rounds, Math.floor(MAX_TURNS / Math.max(1, n))));
+  const turns = Math.min(MAX_TURNS, n * r);
+  return { rounds: r, turns, sec: turnSec(GAME_CAP_SEC, turns, sec), pick: pickOf(turns) };
+}
+/** 그리는 순서: 지난 판에 못 그린 사람이 먼저, 각 무리 안에서는 무작위(shuffle)거나 자리 순 */
+export function drawOrder(slots, waiting, rng, shuffle = true) {
+  const mix = (list) => {
+    const a = [...list].sort((x, y) => x - y);
+    if (shuffle) for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  return [...mix(slots.filter((s) => waiting.has(s))), ...mix(slots.filter((s) => !waiting.has(s)))];
+}
+/** order 를 따르는 다음 차례: 가장 적게 그린 사람 중 앞 순서(판 중에 들어온 사람은 순서 끝) */
+export function pickDrawer(present, drawn, order, rounds) {
+  const cand = present.filter((s) => (drawn[s] || 0) < rounds);
+  if (!cand.length) return null;
+  const min = Math.min(...cand.map((s) => drawn[s] || 0));
+  const rank = (s) => (order.includes(s) ? order.indexOf(s) : order.length + s);
+  return cand.filter((s) => (drawn[s] || 0) === min).sort((a, b) => rank(a) - rank(b))[0];
+}
+
 /** 모든 폰이 맞혔는지(그리는 사람 빼고, 자리에 있는 사람 기준). 맞힐 사람이 없으면 false */
 export function everyoneGuessed(guessers, guessed) {
   return guessers.length > 0 && guessers.every((s) => guessed.has(s));

@@ -397,7 +397,7 @@ function showWait() {
   const go = $('btnGo');
   go.disabled = false; go.classList.remove('ready');
   setText('waitT', over ? t('영업 끝!') : t('대기실'));
-  setText('waitB', '');
+  setText('waitB', over ? '' : t('큰 화면에서 시작하면 바로 들어가요'));
   if (mineReady) { go.innerHTML = ''; go.append(t('준비 완료 ✓'), el('small', '', t('큰 화면에서 시작해요'))); go.disabled = true; go.classList.add('ready'); }
   else go.textContent = over ? t('다시 준비') : t('준비');
   const box = $('waitChips'); box.textContent = '';

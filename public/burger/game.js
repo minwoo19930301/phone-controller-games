@@ -211,7 +211,7 @@ function syncSimWorkers() {
         sim.addWorker({ id, slot: pl.slot, kind: 'player' });
         view.ping(pl.slot);
         cueAll('{name} 님이 출근했어요', { name: pl.name || `${pl.slot}P` }, 'info');
-        toast(t('{name} 님이 출근했어요', { name: pl.name || `${pl.slot}P` }));
+        setTimeout(() => toast(t('{name} 합류', { name: roster.get(pl.slot)?.name || `${pl.slot}P` })), 700); // 이름이 온 뒤에
       }
     } else if (w.kind === 'bot' && pl.connected) {
       sim.takeOver(pl.slot, id);
@@ -300,7 +300,7 @@ function startGame() {
   if (game.phase === 'playing') return;
   const list = lobbyList().filter((p) => p.present);
   const phones = list.filter((p) => !p.bot);
-  if (!phones.some((p) => p.connected) && !list.some((p) => p.bot)) { toast(t('폰을 먼저 연결해 주세요. QR을 찍고 준비를 누르면 자리가 생겨요.')); return; }
+  if (!phones.some((p) => p.connected) && !list.some((p) => p.bot)) { toast(t('폰을 먼저 연결해 주세요. QR을 찍고 들어오면 자리가 생겨요.')); return; }
   audio();
   settings.lock(true);
   for (const b of boards) b.hide(true);
@@ -448,8 +448,8 @@ function showResults() {
     }
   });
   $('again').textContent = contOn()
-    ? (sim.shopComplete() ? t('가게를 다 꾸몄어요! 모두 준비하면 {d}일째, 이어서 영업을 끄면 새 가게예요', { d: game.day + 1 }) : t('큰 화면에서 {d}일째 영업을 시작해요', { d: game.day + 1 }))
-    : t('폰에서 준비하고 큰 화면에서 시작해요');
+    ? (sim.shopComplete() ? t('가게를 다 꾸몄어요! 큰 화면에서 시작하면 {d}일째, 이어서 영업을 끄면 새 가게예요', { d: game.day + 1 }) : t('큰 화면에서 {d}일째 영업을 시작해요', { d: game.day + 1 }))
+    : t('큰 화면에서 시작을 누르면 바로 시작해요');
   $('oDrop').textContent = dropped > 0 ? t(DROP_NOTE, { n: dropped }) : '';
   settings.lock(false);
   for (const b of boards) b.hide(false);
@@ -635,6 +635,8 @@ const hud = (() => {
           c = { d, ci: d.querySelector('.ci'), ca: d.querySelector('.ca'), key: '' };
           chipEls.set(w.slot, c);
         }
+        const nm = roster.get(w.slot)?.name, b = c.d.querySelector('b');
+        if (nm && b.textContent !== nm) b.textContent = nm;
         const n = w.carry.owners.length;
         const key = `${w.carry.kind}|${n}|${w.auto}`;
         if (key !== c.key) {
@@ -821,13 +823,15 @@ function renderLobby() {
       const d = el('div', 'slot', `<b>${s}P</b><small>비어 있음</small>`);
       d.style.setProperty('--c', SLOT_COLOR(s));
       box.appendChild(d);
-      slotEls.push({ d, sm: d.querySelector('small') });
+      slotEls.push({ d, nm: d.querySelector('b'), sm: d.querySelector('small') });
     }
   }
   const list = lobbyList();
   for (let s = 1; s <= MAX_PLAYERS; s++) {
-    const { d, sm } = slotEls[s - 1];
+    const { d, nm, sm } = slotEls[s - 1];
     const P = list.find((p) => p.slot === s);
+    const label = P ? P.name : `${s}P`;
+    if (nm.textContent !== label) nm.textContent = label;
     let txt = '비어 있음';
     if (P) {
       if (P.bot) txt = 'BOT';

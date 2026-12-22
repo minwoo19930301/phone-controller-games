@@ -341,7 +341,7 @@ function render() {
   show('vWait');
   const over = state.phase === 'over';
   $('waitT').textContent = over && lastResult ? tr(lastResult.text, { rank: lastResult.rank, score: lastResult.score }) : tr('대기실');
-  $('waitB').textContent = over && lastResult ? tr('{n}개 찾았어요', { n: lastResult.found }) : tr('이름을 확인하고 준비를 눌러요.');
+  $('waitB').textContent = over && lastResult ? tr('{n}개 찾았어요', { n: lastResult.found }) : tr('큰 화면에서 시작하면 바로 들어가요');
   const chips = [];
   if (roster.length) chips.push([tr('참가'), tr('{n}명', { n: roster.length })]);
   chips.push([tr('조작'), usePad ? tr('터치패드') : gotOri ? tr('폰 센서') : tr('센서 확인 중')]);

@@ -41,7 +41,7 @@ const ROWS = [
   ['참가 {n}명', '{n} players', '参加 {n}人', '{n} 人参加'],
   ['하트 남은 사람 {n}명', '{n} still have hearts', 'ハートが残っている人 {n}人', '还有心的人 {n} 位'],
   ['틀린 누르기 {n}번', '{n} wrong presses', '誤タップ {n}回', '按错 {n} 次'],
-  ['폰을 먼저 연결해 주세요. QR을 찍고 준비를 누르면 자리가 생겨요.', 'Connect a phone first. Scan the QR and press ready to get a seat.', 'まずスマホを接続してください。QRを読み取って準備を押すと席ができます。', '请先连接手机。扫码并按准备后会有座位。'],
+  ['폰을 먼저 연결해 주세요. QR을 찍고 들어오면 자리가 생겨요.', 'Connect a phone first: scan the QR and you get a spot.', '先にスマホをつないでください。QRを読み取ると席ができます。', '请先连接手机。扫描二维码进入即可获得座位。'],
   ['사진을 불러오지 못했어요', 'Could not load the photos', '写真を読み込めませんでした', '无法加载照片'],
   ['서버가 다시 시작돼서 대기실로 돌아왔어요', 'The server restarted, so we are back in the lobby', 'サーバーが再起動したためロビーに戻りました', '服务器重启，已返回大厅'],
   ['{rank}위 · {score}점', 'Rank {rank} · {score} pts', '{rank}位 · {score}点', '第{rank}名 · {score}分'],
@@ -99,7 +99,9 @@ const ROWS = [
   ['방이 닫혔어요', 'The room is closed', 'ルームが閉じました', '房间已关闭'],
   ['큰 화면의 새 QR을 찍어 주세요.', 'Scan the new QR on the big screen.', '大画面の新しいQRを読み取ってください。', '请扫描大屏幕上的新二维码。'],
   ['방 코드가 없어요', 'No room code', 'ルームコードがありません', '没有房间号'],
-  ['큰 화면의 QR을 찍어 주세요.', 'Scan the QR on the big screen.', '大画面のQRを読み取ってください。', '请扫描大屏幕上的二维码。']
+  ['큰 화면의 QR을 찍어 주세요.', 'Scan the QR on the big screen.', '大画面のQRを読み取ってください。', '请扫描大屏幕上的二维码。'],
+  ['{name} 합류', '{name} joined', '{name}さんが参加', '{name}加入了'],
+  ['큰 화면에서 시작하면 바로 들어가요', 'You’re in as soon as the big screen starts', '大画面で開始するとすぐ参加します', '大屏幕一开始就直接加入']
 ];
 const dict = { en: {}, ja: {}, zh: {} };
 for (const [ko, en, ja, zh] of ROWS) { dict.en[ko] = en; dict.ja[ko] = ja; dict.zh[ko] = zh; }

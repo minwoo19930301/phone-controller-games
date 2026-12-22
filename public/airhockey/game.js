@@ -118,6 +118,7 @@ socket.on('players', (p) => {
   const before = new Set(serverPlayers.map((x) => x.slot));
   serverPlayers = p.players || [];
   for (const pl of serverPlayers) if (!before.has(pl.slot)) sfx.join();
+  if (game.phase === 'playing') renameEnts();
   // 시험용 봇 자리에 진짜 폰이 들어오면 그 폰이 이어받습니다.
   if (game.phase === 'playing') {
     for (const e of game.ents) {
@@ -140,7 +141,13 @@ socket.on('players', (p) => {
       game.teams = teamInfo(game.ents);
       view.setMallets(game.ents.map((x) => ({ id: x.id, color: x.color, label: x.label })));
       view.setTeams(game.teams[0].color, game.teams[1].color, game.teams[0].name, game.teams[1].name);
-      renderTags(); updateBoards();
+      renderTags(); updateBoards(); renderHud();
+      toastJoin([p]);
+    }
+    // 자리가 없는 새 사람: 퍽이 멈춰 있으면 바로, 아니면 다음 골에 판을 다시 짭니다.
+    const late = joiners().filter((p) => !before.has(p.slot));
+    if (late.length && canReshape() && !(game.sub === 'countdown' || game.sub === 'serve' ? reshape() : false)) {
+      note(t('{name} 님은 다음 골부터 함께해요', { name: late.map((p) => p.name).join(' · ') }), 2600);
     }
   }
   renderLobby();
@@ -201,6 +208,8 @@ const game = {
   pts: [], // 자리마다 { goals, conc }
   pk: [], // 퍽마다 { st: live|gone|serve, until, seat, drop, slowSince, holdSeat, holdSince }
   clockEnd: 0, // 경기 끝 시각(performance.now 기준), 시작 전 0
+  clockLeft: FFA_MS, // 3, 2, 1 뒤에 흐를 남은 시간
+  reshapeAt: 0, // N각형 판: 골 뒤에 새 사람을 넣을 시각
   sudden: false
 };
 function resetTouch() {
@@ -327,12 +336,8 @@ function startGame() {
     game.score = game.ents.map(() => 0);
     game.sudden = false;
     game.clockEnd = 0;
-    // 첫 퍽들은 서로 다른 사람 앞(영역 안)에 놓고 3, 2, 1 뒤에 풀어 줍니다. 가운데는 아무도 못 닿습니다.
-    const order = game.ents.map((e) => e.seat).sort(() => Math.random() - 0.5);
-    game.pk = game.sim.pucks.map((p, i) => {
-      servePlace(p, order[i % n]);
-      return { st: 'wait', until: 0, seat: order[i % n], drop: null, slowSince: 0, holdSeat: -1, holdSince: 0 };
-    });
+    game.clockLeft = FFA_MS;
+    placeFfaPucks(n);
   } else {
     for (const e of game.ents) {
       const h = homeOf(e.side, e.lane);
@@ -344,6 +349,7 @@ function startGame() {
     resetTouch();
     game.sim.puck.live = false;
   }
+  game.reshapeAt = 0;
   setSub('countdown', 3200);
   game.count = 4;
   callout(t('준비'), game.ffa ? t('{n}명 개인전 · 퍽 {k}개 · 3분', { n: game.ents.length, k: game.sim.pucks.length }) : `${game.teams[0].name}  vs  ${game.teams[1].name}`, 'ready', 780);
@@ -359,6 +365,76 @@ function startGame() {
   renderHud();
   setHum(0.05);
   pushState();
+}
+
+// 첫 퍽들은 서로 다른 사람 앞(영역 안)에 놓고 3, 2, 1 뒤에 풀어 줍니다. 가운데는 아무도 못 닿습니다.
+function placeFfaPucks(n) {
+  const order = game.ents.map((e) => e.seat).sort(() => Math.random() - 0.5);
+  game.pk = game.sim.pucks.map((p, i) => {
+    servePlace(p, order[i % n]);
+    return { st: 'wait', until: 0, seat: order[i % n], drop: null, slowSince: 0, holdSeat: -1, holdSince: 0 };
+  });
+}
+
+// 폰에서 이름을 바꾸면 판에 있는 이름표·점수판도 따라갑니다.
+function renameEnts() {
+  let changed = false;
+  for (const e of game.ents) {
+    const p = e.slot != null && serverPlayers.find((x) => x.slot === e.slot);
+    if (p && p.name && p.name !== e.name) { e.name = p.name; changed = true; }
+  }
+  if (!changed) return;
+  game.teams = teamInfo(game.ents);
+  if (!game.ffa) view.setTeams(game.teams[0].color, game.teams[1].color, game.teams[0].name, game.teams[1].name);
+  renderTags(); renderGoalTags(); updateBoards(); renderHud();
+}
+
+// ---------- 경기 중 합류 ----------
+// 아직 판에 자리가 없는 폰(들)
+function joiners() {
+  return serverPlayers.filter((p) => p.connected && !game.ents.some((e) => e.slot === p.slot));
+}
+function canReshape() {
+  return game.phase === 'playing' && !game.demo && game.sub !== 'final';
+}
+// 사람 수만큼 판을 다시 짭니다(직사각형 → N각형, N각형 → N+1각형). 있던 사람의 골·실점·기록과 남은 시간은 그대로입니다.
+function reshape() {
+  game.reshapeAt = 0;
+  const add = joiners();
+  if (!add.length || !canReshape()) return false;
+  const old = game.ents.filter((e) => e.kind !== 'cpu');
+  if (old.length + add.length < 3) return false; // CPU 자리는 'players' 에서 바로 이어받습니다
+  const carry = new Map(old.map((e) => [e.slot, game.ffa
+    ? { ...game.pts[e.id] }
+    : { goals: game.score[e.team], conc: game.score[1 - e.team] }]));
+  const left = game.ffa && game.clockEnd ? Math.max(1000, game.clockEnd - performance.now()) : game.ffa ? game.clockLeft : FFA_MS;
+  const sudden = game.ffa && game.sudden;
+  buildMatch(makeTeams([
+    ...old.map((e) => ({ slot: e.slot, name: e.name, color: e.color, bot: e.kind === 'bot' })),
+    ...add.map((p) => ({ ...p, bot: false }))
+  ]), false);
+  for (const p of add) game.stats[p.slot] = game.stats[p.slot] || { goals: 0, hits: 0, top: 0, own: 0, conc: 0 };
+  game.pts = game.ents.map((e) => carry.get(e.slot) || { goals: 0, conc: 0 });
+  game.score = game.pts.map((p) => p.goals);
+  game.sudden = sudden;
+  game.clockEnd = 0;
+  game.clockLeft = left;
+  placeFfaPucks(game.ents.length);
+  setSub('countdown', 2400);
+  game.count = 4;
+  ruleNote(null);
+  ffaHoldNote(null);
+  $('hud').classList.add('ffa');
+  renderTags();
+  renderGoalTags();
+  clockShown = '';
+  renderHud();
+  toastJoin(add);
+  pushState();
+  return true;
+}
+function toastJoin(list) {
+  note(t('{name} 님 합류', { name: list.map((p) => p.name).join(' · ') }), 2600);
 }
 
 function backToLobby(why) {
@@ -752,6 +828,7 @@ function onGoalFfa(ev, now) {
   sfx.goal(false);
   const sub = scorer ? t('{a} → {b}', { a: scorer.name, b: owner.name }) : own ? t('{name} 자책골', { name: owner.name }) : t('{name} 실점', { name: owner.name });
   callout('GOAL!', sub, 'goal', 1200, scorer ? scorer.color : owner.color);
+  if (joiners().length) game.reshapeAt = now + FFA_GOAL_PAUSE;
   send('goal', { ffa: true, scorer: scorer ? scorer.slot : null, conceded: owner.slot, own, pts: ffaPtsBySlot() });
   renderHud(scorer ? scorer.id : null);
   renderGoalTags();
@@ -789,6 +866,7 @@ function servePlace(p, seat) {
 }
 // N각형 판 진행: 퍽마다 다시 나오기, 시계, 멈춘 퍽 처리
 function ffaTick(now) {
+  if (game.reshapeAt && now >= game.reshapeAt && reshape()) return;
   const G = game.sim.geo;
   game.pk.forEach((pk, i) => {
     const p = game.sim.pucks[i];
@@ -867,6 +945,7 @@ function ffaHoldNote(e, left) {
 }
 
 function serve() {
+  if (reshape()) return;
   // 골을 먹은 쪽에 퍽을 놓습니다. 2:2 면 그 팀의 두 레인 중 하나에.
   const s = game.serveSide;
   const doubles = game.ents.length > 2;
@@ -966,7 +1045,7 @@ function tick() {
       if (game.ffa) {
         for (const p of sim.pucks) p.live = true;
         for (const pk of game.pk) pk.st = 'live';
-        game.clockEnd = now + FFA_MS;
+        game.clockEnd = now + game.clockLeft;
       } else sim.puck.live = true;
       setSub('live');
       game.rule.half = null;
@@ -1132,7 +1211,7 @@ function ffaState() {
   const rank = ffaRank();
   return {
     n: G.n, apo: +G.apo.toFixed(4), edge: +G.edge.toFixed(4), inner: +G.inner.toFixed(4), goal: +G.goal.toFixed(4), pucks: game.sim.pucks.length,
-    left: game.clockEnd ? Math.max(0, Math.round(game.clockEnd - performance.now())) : FFA_MS,
+    left: game.clockEnd ? Math.max(0, Math.round(game.clockEnd - performance.now())) : game.clockLeft,
     sudden: game.sudden,
     seats: game.ents.map((e) => ({ slot: e.slot, name: e.name, color: e.color, goals: game.pts[e.id].goals, conc: game.pts[e.id].conc, rank: rank.indexOf(e) + 1 })),
     winner: game.phase === 'over' && game.winner != null ? game.ents[game.winner].slot : null
@@ -1203,7 +1282,7 @@ function renderClock(now) {
   let txt;
   if (game.sudden) txt = t('서든데스');
   else {
-    const left = game.clockEnd ? Math.max(0, game.clockEnd - now) : FFA_MS;
+    const left = game.clockEnd ? Math.max(0, game.clockEnd - now) : game.clockLeft;
     const sec = Math.ceil(left / 1000);
     txt = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   }

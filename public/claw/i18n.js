@@ -1,6 +1,7 @@
 import '/common/i18n-common.js'
 import {register} from '/common/i18n.js'
 const rows=[
+ ['{name} 합류','{name} joined','{name}が参加','{name} 加入'],
  ['‹ 게임 목록','‹ Games','‹ ゲーム一覧','‹ 游戏列表'],
  ['각자 집게를 움직여 인형을 모으세요.','Move your claw and collect plushies.','クレーンを動かしてぬいぐるみを集めよう。','移动抓手，收集玩偶。'],
  ['왕관 곰은 300점!','Royal bears are worth 300!','王冠のクマは300点！','皇冠熊值300分！'],

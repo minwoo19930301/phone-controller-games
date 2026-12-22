@@ -5,9 +5,10 @@ import { register } from '/common/i18n.js';
 
 // [원문, en, ja, zh]
 const ROWS = [
-  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['큰 화면에서 시작하면 바로 들어가요', 'Join in as soon as the big screen starts', '大画面でスタートするとすぐ参加します', '大屏开始后立即加入'],
   ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
   ['참가하기', 'Join', '参加', '加入'],
+  ['{name} 합류', '{name} joined', '{name}が参加', '{name} 加入'],
   ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
   // ----- 큰 화면: 대기실 -----
   ['테니스', 'Tennis', 'テニス', '网球'],

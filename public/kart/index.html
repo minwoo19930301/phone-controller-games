@@ -23,17 +23,18 @@
      <div class="options"><div id="slots"></div><div id="setBox"></div><div id="tutBox"></div></div>
     </div>
     <div id="url"></div>
-    <div id="hint">폰에서 준비하고 큰 화면에서 시작해요</div>
+    <div id="hint">큰 화면에서 시작하면 바로 들어가요</div>
     <div id="garage" class="garage"></div>
     <div id="buttons"><button id="keyboard">키보드로 시작</button><button id="demo">시범 주행</button></div>
     <div class="keytips"><b>WASD</b> <span>주행</span> <b>Space + ← →</b> <span>드리프트</span> <b>X</b> <span>아이템</span> <b>C</b> <span>시점 전환</span></div>
   </div>
   <div id="loading"><b id="loadLabel">주행 준비 중</b> <span id="pct"></span><progress value="0" max="1"></progress></div>
 </section>
-<div id="join" hidden><img id="qrMini" alt="QR"><span>중간 참가</span><b id="codeMini"></b></div>
+<div id="join" hidden><img id="qrMini" alt="QR"><span id="joinLabel">중간 참가</span><b id="codeMini"></b></div>
+<div id="toast" role="status" hidden></div>
 <section id="over" hidden><div class="report">
  <div class="brand"><i></i> 카트 게임</div><h2>레이스 결과</h2>
- <div id="podium"></div><p id="again">폰에서 준비하고 큰 화면에서 시작해요</p><button id="againBtn">다시 주행</button><button id="home">처음으로</button>
+ <div id="podium"></div><p id="again">큰 화면에서 시작하면 바로 들어가요</p><button id="againBtn">다시 주행</button><button id="home">처음으로</button>
 </div></section>
 <button id="return" hidden>돌아가기</button>
 <div id="replaced" hidden>다른 화면에서 열었어요</div>

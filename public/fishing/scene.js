@@ -11,7 +11,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import {
   LAKE, LILY, DOCK, EYE, SUN, SHELF, LOG, ROCKS, AREA, CAST_MIN, CAST_MAX, BAIT_DEPTH,
-  lakeQ, terrainH, bedDepth, laneFracs, coverAt
+  lakeQ, terrainH, bedDepth, laneFracs, coverAt, crowdLayout, SLOT_COLORS, MAX_SEATS
 } from './logic.js';
 import { makeDock, makeTackle, makeNet, makeRod, makeBobber, makeBait } from './props.js';
 import { createShowcase } from './showcase.js';
@@ -1688,13 +1688,7 @@ export function createScene(cvEl) {
   // 들어오고 나갈 때마다 장비를 새로 만들고 지우면(예전 방식) 지울 때 셰이더 프로그램도 같이 내려가서,
   // 다음 사람이 들어올 때 반사용 프로그램을 다시 컴파일합니다. 느린 PC·TV 에서는 그때마다 화면이 멈칫했습니다.
   // 그래서 자리 10개 분을 처음에 다 만들어 두고(반사용까지 미리 컴파일) 보이기/숨기기만 합니다.
-  const POOL = [
-    { slot: 1, color: '#ff5a5f', name: '1P' }, { slot: 2, color: '#3ab4ff', name: '2P' },
-    { slot: 3, color: '#ffc93c', name: '3P' }, { slot: 4, color: '#5ee07a', name: '4P' },
-    { slot: 5, color: '#c77dff', name: '5P' }, { slot: 6, color: '#ff8fd1', name: '6P' },
-    { slot: 7, color: '#3ee6d6', name: '7P' }, { slot: 8, color: '#ff9b3d', name: '8P' },
-    { slot: 9, color: '#b6f03c', name: '9P' }, { slot: 10, color: '#f4f6fa', name: '10P' }
-  ];
+  const POOL = Array.from({ length: MAX_SEATS }, (_, i) => ({ slot: i + 1, color: SLOT_COLORS[i + 1], name: `${i + 1}P` }));
   function makeRig(p) {
     const rod = makeRod(p.color);
     // 손잡이·릴은 반사 자리가 선착장 밑이라 반사에 그리지 않습니다(블랭크·가이드는 물 위로 뻗어 반사에 남김).
@@ -1722,6 +1716,23 @@ export function createScene(cvEl) {
     };
     setRigOn(R, false);
     return R;
+  }
+  // 사람이 많으면(11명~) 낚싯대를 가볍게 그립니다: 수면 반사·가이드 고리·작은 릴 부품을 뺍니다.
+  function rigDetail(R, lite) {
+    if (R.lite === lite) return;
+    R.lite = lite;
+    const parts = [];
+    R.rod.root.traverse((o) => { if (o.isMesh) parts.push(o); });
+    R.bobber.traverse((o) => { if (o.isMesh) { o.userData.keep = true; parts.push(o); } });
+    for (const o of parts) {
+      o.userData.fullLayers ??= o.layers.mask;
+      o.layers.mask = o.userData.fullLayers;
+      if (lite) o.layers.set(L_UNDER);
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      o.userData.shown ??= o.visible;
+      const tiny = !o.userData.keep && (o.isInstancedMesh || (o.parent !== R.rod.rod && o.geometry.boundingSphere.radius * o.scale.x < 0.028));
+      o.visible = o.userData.shown && !(lite && tiny);
+    }
   }
   function rigParts(R) {
     return [R.rod.root, R.line, R.bobber, R.bait, R.leader, R.marker, R.aim];
@@ -1778,7 +1789,17 @@ export function createScene(cvEl) {
       setRigOn(N, true);
     }
     layoutLanes();
+    for (const R of rigs.values()) if (R.on) rigDetail(R, crowd.on);
   }
+
+  // 사람이 많을 때: 카메라를 물리고 선착장 끝에 넓은 마루를 깝니다.
+  const crowd = { on: false, back: 0, up: 0, camBack: 0, camUp: 0 };
+  const SEAT_SPAN = (n) => 0.46 * n + 0.6;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(1, 0.12, 2.6), std('#8a6a48', 0.92));
+  deck.position.set(0, DOCK.y - 0.075, -1.35);
+  deck.receiveShadow = true;
+  deck.visible = false;
+  scene.add(under(deck));
 
   // 낚싯대 자리: 화면 가로 비율 → 손(릴) 위치. 화면 아래 가장자리 조금 위에 릴이 보이게 둡니다.
   const HAND_UP = 0.62; // 눈보다 아래(m)
@@ -1786,15 +1807,23 @@ export function createScene(cvEl) {
   function layoutLanes() {
     const slots = [...rigs.values()].filter((R) => R.on).map((R) => R.slot).sort((a, b) => a - b);
     const fr = laneFracs(slots.length);
+    const many = crowdLayout(slots.length, baseCam.aspect);
+    crowd.on = Boolean(many);
+    crowd.back = many ? many.back : 0;
+    crowd.up = many ? many.up : 0;
+    deck.visible = crowd.on;
+    if (crowd.on) deck.scale.x = SEAT_SPAN(slots.length);
+    baseCam.position.set(EYE.x, EYE.y + crowd.up, EYE.z - crowd.back);
+    crowd.dirty = true;
     const tanH = Math.tan((EYE.fov / 2) * RD) * baseCam.aspect;
     const depth = HAND_FWD * Math.cos(EYE.pitch * RD) + HAND_UP * Math.sin(EYE.pitch * RD);
     const next = new Map();
     slots.forEach((slot, i) => {
-      const ndc = fr[i] * 2 - 1;
-      const x = -ndc * depth * tanH * 0.96;
+      const x = many ? many.xs[i] : -(fr[i] * 2 - 1) * depth * tanH * 0.96;
+      const ndc = many ? -many.xs[i] / (many.depth * tanH) : fr[i] * 2 - 1;
       const prev = lanes.get(slot);
       const hand = prev ? prev.hand : new THREE.Vector3(x, EYE.y - HAND_UP, EYE.z + HAND_FWD);
-      next.set(slot, { ndc, x, hand, lean: ndc * 20 });
+      next.set(slot, { ndc, x, hand, lean: ndc * (many ? 2 : 20) });
     });
     lanes = next;
   }
@@ -1845,6 +1874,7 @@ export function createScene(cvEl) {
   }
   updateFrustum();
   function inView(x, y, z, r = 0) {
+    if (crowd.dirty) { crowd.dirty = false; updateFrustum(); }
     sph.center.set(x, y, z);
     sph.radius = r;
     return frustum.intersectsSphere(sph);
@@ -1948,7 +1978,7 @@ export function createScene(cvEl) {
 
     // 미끼와 목줄(찌 → 미끼)
     if (baitAt && lure && lure.mode !== 'hang' && !lure.mouth) {
-      R.bait.visible = true;
+      R.bait.visible = !crowd.on;
       R.bait.position.copy(baitAt);
       R.bait.rotation.set(Math.sin(t * 2.1) * 0.3, t * 0.5, 0);
       R.leader.visible = true;
@@ -1972,7 +2002,8 @@ export function createScene(cvEl) {
       const dist = camera.position.distanceTo(B.position);
       R.marker.position.set(B.position.x, Math.max(B.position.y, 0) + 0.32 + dist * 0.018, B.position.z);
       const pulse = lure.alert ? 1 + 0.25 * Math.abs(Math.sin(t * 9)) : 1;
-      R.marker.scale.set(0.034 * pulse, 0.0425 * pulse, 1);
+      const ms = crowd.on ? pulse * 0.62 : pulse;
+      R.marker.scale.set(0.034 * ms, 0.0425 * ms, 1);
     }
 
     // 줄: 스풀 → 가이드 → 초릿대 → (늘어진 곡선) → 찌 → (물고기 입)
@@ -2066,9 +2097,9 @@ export function createScene(cvEl) {
     for (const d of players) if (lanes.has(d.slot)) fanList.push(d);
     fanList.sort((a, b) => lanes.get(a.slot).ndc - lanes.get(b.slot).ndc);
     const n = fanList.length;
-    const k = n <= 1 ? 1 : n === 2 ? 0.65 : 0.5;
+    const k = n <= 1 ? 1 : n === 2 ? 0.65 : crowd.on ? 0.12 : 0.5;
     for (const d of fanList) d.yawV = lanes.get(d.slot).lean + d.yaw * k;
-    if (n < 2) return;
+    if (n < 2 || crowd.on) return;
     const tipX = (d) => lanes.get(d.slot).x - Math.sin(d.yawV * RD) * 1.85 * Math.cos(d.elev * RD);
     const gap = 0.32;
     for (let it = 0; it < 3; it++) {
@@ -2115,7 +2146,10 @@ export function createScene(cvEl) {
     GROUND_TIME.value = UW.uTime.value;
     windU.uTime.value = t;
     // 숨 쉬듯 아주 조금 흔들리는 시선
-    camera.position.set(EYE.x + Math.sin(t * 0.23) * 0.006, EYE.y + Math.sin(t * 0.85) * 0.005, EYE.z);
+    const ease = Math.min(1, dt * 2);
+    crowd.camBack += (crowd.back - crowd.camBack) * ease;
+    crowd.camUp += (crowd.up - crowd.camUp) * ease;
+    camera.position.set(EYE.x + Math.sin(t * 0.23) * 0.006, EYE.y + crowd.camUp + Math.sin(t * 0.85) * 0.005, EYE.z - crowd.camBack);
     camera.rotation.set(-EYE.pitch * RD + Math.sin(t * 0.85 + 0.6) * 0.0022 + Math.sin(t * 0.31) * 0.0015, Math.PI + Math.sin(t * 0.27) * 0.0024, Math.sin(t * 0.19) * 0.0012);
     pinCamera();
     camera.updateMatrixWorld();
@@ -2226,6 +2260,7 @@ export function createScene(cvEl) {
   return {
     frame, setPlayers, ripple, splash, project, tipOf, reelOf, bobberPos, setShowcase, inView, laneOf, nominalTip, reachAlong,
     renderer, camera, scene, AREA,
+    get crowd() { return crowd.on; },
     get pool() { return { ...poolStats, on: [...rigs.values()].filter((R) => R.on).map((R) => R.slot) }; }
   };
 }

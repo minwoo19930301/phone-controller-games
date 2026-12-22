@@ -101,8 +101,11 @@ socket.on('room', async (r) => {
 socket.on('players', (p) => {
   const before = new Set(serverPlayers.map((x) => x.slot));
   serverPlayers = (p && p.players) || [];
-  if (serverPlayers.some((x) => !before.has(x.slot))) sfx.join();
+  const joined = serverPlayers.filter((x) => !before.has(x.slot));
+  if (joined.length) sfx.join();
   syncRoster();
+  // 이름은 들어온 직후에 따로 오므로 잠깐 뒤에 알립니다
+  if (game.phase === 'playing') for (const x of joined) setTimeout(() => toast(tr('{name} 합류', { name: slotName(x.slot) })), 700);
   renderLobby();
   pushState(true);
 });
@@ -134,7 +137,7 @@ socket.on('mark', (d) => {
 });
 
 // ---------- 참가자 ----------
-const slotName = (s) => names.get(s) || `${s}P`;
+const slotName = (s) => names.get(s) || (serverPlayers.find((p) => p.slot === s) || {}).name || `${s}P`;
 function syncRoster() {
   const humans = new Map(serverPlayers.map((p) => [p.slot, p]));
   for (const [s, e] of roster) {
@@ -142,6 +145,7 @@ function syncRoster() {
     const p = humans.get(s);
     if (!p) { if (game.phase === 'playing') { e.connected = false; continue; } roster.delete(s); names.delete(s); flagCache.delete(s); continue; }
     e.connected = p.connected !== false;
+    e.name = slotName(s);
   }
   for (const [s, p] of humans) {
     if (!roster.has(s)) roster.set(s, { slot: s, name: slotName(s), color: L.slotColor(s), bot: false, connected: p.connected !== false, x: 0.5, y: 0.5, tx: 0.5, ty: 0.5, calibrated: false, lastAim: 0 });
@@ -200,7 +204,7 @@ async function preload(scene) { await Promise.all([loadImg(sceneSrc(scene, 'a'))
 async function startGame() {
   if (game.phase === 'playing') return;
   audio();
-  if (!present().length) { toast(tr('폰을 먼저 연결해 주세요. QR을 찍고 준비를 누르면 자리가 생겨요.')); return; }
+  if (!present().length) { toast(tr('폰을 먼저 연결해 주세요. QR을 찍고 들어오면 자리가 생겨요.')); return; }
   const m = await loadManifest();
   if (!m.scenes.length) { toast(tr('사진을 불러오지 못했어요')); return; }
   settings.lock(true);
@@ -402,7 +406,7 @@ function pushState(force) {
 let stageW = 800, stageH = 266, dpr = 1;
 function layout() {
   const sc = game.round ? game.round.aspect : 2 / 3;
-  const hudh = clamp(innerHeight * 0.085, 56, 96);
+  const hudh = clamp(innerHeight * 0.21, 110, 300); // 참가 QR 을 멀리서도 찍게 위 띠를 키움(16:9 에선 사진 크기 그대로)
   const boardh = clamp(innerHeight * 0.13, 70, 130);
   document.documentElement.style.setProperty('--hudh', `${hudh}px`);
   document.documentElement.style.setProperty('--boardh', `${boardh}px`);

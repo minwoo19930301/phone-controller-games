@@ -121,3 +121,11 @@ export function strikeStreak(rolls, frames = 10) {
   const lastRoll = rolls[rolls.length - 1];
   return lastRoll === 10 ? n : 0;
 }
+
+// 경기 중 합류: 새 사람이 시작할 프레임(0부터). players = [{ startFrame, done(끝낸 프레임 수) }].
+// 지금 도는 프레임부터이며, 남은 프레임이 없거나 10프레임 인원이 찼으면 null(다음 판부터).
+export function joinFrame(players, frames, max10) {
+  if (!players.length || (frames > 5 && players.length >= max10)) return null;
+  const frame = Math.min(...players.map((p) => p.startFrame + p.done));
+  return frame < frames ? frame : null;
+}

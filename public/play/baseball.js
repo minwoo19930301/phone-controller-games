@@ -1,4 +1,5 @@
 import { PLAYER_COLORS as COLORS } from '/common/settings.js';
+import { register } from '/common/i18n.js';
 import { teamPad } from './baseball-field.js';
 import { speaker } from '/common/sound-output.js';
 // 홈런 더비 폰 컨트롤러: 타자 스윙 감지, 투타 대결 투구(조준·구질), 대기실(난이도·모드·준비), 처음 하는 사람 연습.
@@ -8,6 +9,11 @@ import { haptics } from '/common/haptics.js';
 import { createSamples } from '/common/samples.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { createTutorial } from '/common/tutorial.js';
+register({
+  en: { '곧 합류해요': 'Joining soon', '다음 공부터 함께해요': 'You join from the next pitch' },
+  ja: { '곧 합류해요': 'まもなく参加', '다음 공부터 함께해요': '次の球から参加します' },
+  zh: { '곧 합류해요': '即将加入', '다음 공부터 함께해요': '从下一球开始加入' }
+});
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -962,6 +968,10 @@ function render() {
   } else if (phase === 'over') {
     $('result').textContent = state.team?'최종 '+state.team.runs.join(' : '):'경기 끝';
     $('hint').textContent = '';
+  } else if (state.team && !state.team.sides.some((row) => row.includes(me.slot))) {
+    // 팀 야구 중간에 들어온 폰: 큰 화면이 다음 공에서 AI 자리를 넘겨줍니다.
+    $('result').textContent = '곧 합류해요';
+    $('hint').textContent = '다음 공부터 함께해요';
   } else if (myTurn) {
     if (!$('result').dataset.keep) $('result').textContent = '내 차례!';
     $('hint').textContent = state.team?.bunt?'번트 자세 · 공을 자동으로 짧게 댑니다.':'폰을 휘둘러요. 빠를수록 멀리 날아가요.';

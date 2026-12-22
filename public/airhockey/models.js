@@ -784,7 +784,7 @@ function drawBoard(g, w, h, a, b, cA, cB, nA, nB, hl) {
     g.font = `800 ${h * 0.045}px ${FONT_S}`;
     g.textAlign = 'center';
     g.fillStyle = c;
-    g.fillText(name, w / 2, y0 + dh + h * 0.07);
+    g.fillText(name, w / 2, y0 + dh + h * 0.07, w * 0.94);
   };
   half(b, cB, nB, h * 0.05, hl === 'B');
   g.fillStyle = 'rgba(255,255,255,0.18)';

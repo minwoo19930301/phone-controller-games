@@ -1,8 +1,9 @@
-// 탁구 큰 화면: 경기 진행(테이블 A·B), 타이밍 판정, 위치 보정, CPU, 화면 분할 HUD, 소켓, 시험용 봇.
+// 탁구 큰 화면: 테이블 하나에서 A팀 대 B팀. 타이밍 판정, 위치 보정, CPU, 중계 화면 HUD, 소켓, 시험용 봇.
 // 서버는 방과 이벤트만 중계하고 판정은 모두 여기서 합니다.
 // 난이도(쉬움·보통·어려움)는 공통 settings 모듈이 들고, 경기 시작 때 TUNE 으로 바꿔 씁니다.
 import * as THREE from 'three';
-import { createScene, TABLE_X, ARENA_CX } from './scene.js';
+import { createScene } from './scene.js';
+import { WIN_POINTS, TEAM, assignTeams, lane, bodyX, pickLead, serveSide, serverIndex, won, slowOver, slowTiming, timeScale } from './teams.mjs';
 import { TABLE, BALL_R, SERVE, serveToss, serveTiming, clamp, fwdOf, rightOf, simulate, sampleFlight, flightEnd, aimShot, planContact, lateContactTime } from './physics.js';
 import { createHud } from './hud.js';
 import { sfx, audio } from './sfx.js';
@@ -13,7 +14,6 @@ import '/pingpong/i18n.js';
 import { t, mountSwitcher } from '/common/i18n.js';
 import { TRIGGER_DPS, positionMetres, trackedPosition, handAt, handZoneAt, reachQuality, validPose, faceHand, strokeSide } from './controls.mjs';
 
-const WIN_POINTS = 7;
 const GRACE_MS = 230; // 판정 창이 닫힌 뒤, 늦게 도착하는 스윙을 기다리는 실제 시간
 // 난이도별 보정. 어려움 = 예전 그대로(판정 창 ±0.12초, 조준이 좌우를 정함, 실수 확률 그대로, CPU 그대로).
 // 쉬움(기본)은 타점과 방향을 넉넉히 보정합니다. 보통은 예전 쉬움 정도로 봐주고, 포핸드/백핸드는 어느 쪽이든 인정합니다.
@@ -51,18 +51,17 @@ const TUNE = {
   }
 };
 const HAND_KO = { fore: '포핸드', back: '백핸드' };
-// 사람끼리 붙은 테이블에서 아무도 휘두르지 않은 점수가 이만큼 이어지면(둘 다 자리를 떴거나 연결이 끊김) 경기를 끝냅니다.
+// 두 팀 모두 사람일 때 아무도 휘두르지 않은 점수가 이만큼 이어지면(둘 다 자리를 떴거나 연결이 끊김) 경기를 끝냅니다.
 // 둘 다 서브를 못 치면 받는 쪽이 계속 점수를 얻어 듀스가 끝나지 않기 때문입니다.
 const DEAD_POINTS = 4;
+// 연결된 사람이 하나도 없으면 다음 서브를 미루고 기다리다가, 이 시간이 지나면 경기를 접습니다.
+const EMPTY_WAIT_MS = 45000;
 // 늦게 친 공의 타점이 이보다 낮아지지 않게 당깁니다(공 중심, 테이블 위 m).
 // 서브는 이보다 낮으면 자기 코트에 먼저 튀게 칠 수 없고, 랠리는 테이블 판 높이 아래에서 치면 리턴이 판을 뚫습니다.
 const LATE_MIN_H = { serve: SERVE.minH, rally: BALL_R + 0.03 };
-const SLOT_INFO = {
-  1: { name: '1P', color: '#ff5a5f' },
-  2: { name: '2P', color: '#3ab4ff' },
-  3: { name: '3P', color: '#ffc93c' },
-  4: { name: '4P', color: '#5ee07a' }
-};
+const SLOT_COLORS = ['#ff5a5f', '#3ab4ff', '#ffc93c', '#5ee07a', '#c77dff', '#ff8fd1', '#3ee6d6', '#ff9b3d'];
+const MAX_PLAYERS = SLOT_COLORS.length;
+const SLOT_INFO = Object.fromEntries(SLOT_COLORS.map((color, i) => [i + 1, { name: `${i + 1}P`, color }]));
 const CPU_COLOR = '#d7dde6';
 const SPIN_LABEL = { top: '드라이브!', back: '커트', side: '사이드 스핀', smash: '스매시!', none: '' };
 const REASON = {
@@ -80,7 +79,7 @@ mountSwitcher($('langBox'), { reload: true, compact: true });
 document.documentElement.style.setProperty('--t-away', JSON.stringify(t('연결 끊김')));
 document.title = t('탁구');
 const params = new URLSearchParams(location.search);
-const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, 4);
+const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_PLAYERS);
 const AUTOSTART = params.has('autostart');
 const BOT_WRONG = clamp(Number(params.get('botwrong')) || 0, 0, 1); // 시험: 봇이 반대 손으로 치는 비율
 const num = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
@@ -173,9 +172,12 @@ socket.on('room', async (r) => {
 socket.on('players', (p) => {
   const before = new Set(serverPlayers.map((x) => x.slot));
   serverPlayers = p.players || [];
-  for (const pl of serverPlayers) if (!before.has(pl.slot)) sfx.join();
+  for (const pl of serverPlayers) if (!before.has(pl.slot)) {
+    sfx.join();
+    game.joined.push(pl.slot);
+  }
   for (const slot of before) if (!serverPlayers.some((pl) => pl.slot === slot)) delete game.poses[slot];
-  if (game.phase === 'playing') joinLatePlayers();
+  rosterChanged();
   for (const s of [...game.ready]) if (!serverPlayers.some((x) => x.slot === s)) game.ready.delete(s);
   renderLobby();
   pushState();
@@ -203,7 +205,7 @@ socket.on('calibrate', (d) => onCalibrate(d));
 function lobbyPlayers() {
   const list = serverPlayers.map((p) => ({ ...p, bot: false }));
   let need = BOTS;
-  for (let s = 1; s <= 4 && need > 0; s++) {
+  for (let s = 1; s <= MAX_PLAYERS && need > 0; s++) {
     if (list.some((p) => p.slot === s)) continue;
     list.push({ slot: s, name: SLOT_INFO[s].name, color: SLOT_INFO[s].color, connected: true, bot: true });
     need -= 1;
@@ -219,8 +221,9 @@ function playerInfo(slot) {
 // ================================================================
 const game = {
   phase: 'lobby', // lobby | playing | over
-  matches: [],
-  humans: [], // 화면 순서(자리 번호 순)
+  matches: [], // 테이블은 하나입니다(대기실에서는 시연 경기)
+  teamOf: {}, // slot -> 0(A팀) | 1(B팀)
+  joined: [], // 방금 들어와 '합류' 알림을 띄울 자리
   poses: {}, // slot -> { s, fc, hand, dominantHand, position }
   ready: new Set(), // 준비(기준 맞춤)를 누른 자리
   overAt: 0,
@@ -231,52 +234,145 @@ const game = {
 };
 applySettings();
 
-const human = (p) => ({ kind: 'human', slot: p.slot, name: p.name, color: p.color, bot: Boolean(p.bot), key: `p${p.slot}`, camX: 0, shake: 0 });
-const cpu = (key, color = CPU_COLOR) => ({ kind: 'cpu', slot: null, name: 'CPU', color, bot: false, key, camX: 0, shake: 0 });
+// 이름은 폰에서 적은 것(없으면 '3P'). 화면에는 10글자까지만 씁니다. 라켓 손잡이 배지는 좁아서 자리 이름(badge)을 씁니다.
+const shortName = (name) => { const c = [...String(name).trim()]; return c.length > 10 ? `${c.slice(0, 9).join('')}…` : c.join(''); };
+const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const human = (p) => ({ kind: 'human', slot: p.slot, badge: p.slotName || `${p.slot}P`, name: shortName(p.name), color: p.color, bot: Boolean(p.bot), key: `p${p.slot}` });
+const cpu = (key, color = CPU_COLOR) => ({ kind: 'cpu', slot: null, name: 'CPU', color, bot: false, key });
 
-function newMatch(id, p0, p1, demo) {
+function newMatch(sides, demo) {
   const m = {
-    id, tx: TABLE_X[id], sides: [p0, p1], demo,
+    sides, demo, // sides[팀] = 지금 테이블에 선 사람(또는 CPU) 목록
+    pads: {}, // key -> 라켓 움직임
     score: [0, 0], first: demo ? Math.round(Math.random()) : 0,
     state: 'intro', waitReal: performance.now() + (demo ? 900 : 2400),
-    clock: { gt: 0, hist: [] },
-    flight: null, evIdx: 0, rally: null, plan: null, retoss: 0, toss0: null, server: 0,
-    pad: [newPad(0), newPad(1)], winner: null, lastShot: null, announced: false,
+    clock: { gt: 0, hist: [], scale: 1 },
+    slow: !demo, hitTotal: 0, emptySince: 0,
+    flight: null, evIdx: 0, rally: null, plan: null, retoss: 0, toss0: null, server: 0, serverKey: null,
+    winner: null, lastShot: null, announced: false,
     swung: false, deadRun: 0, abandoned: false
   };
+  syncPads(m);
   prepareServe(m);
   return m;
 }
 
-function serverOf(m) {
-  const [a, b] = m.score;
-  const p = a + b;
-  // 2점마다 서브를 바꾸고, 6:6 부터는 1점마다 바꿉니다.
-  if (a >= WIN_POINTS - 1 && b >= WIN_POINTS - 1) return (m.first + (WIN_POINTS - 1) + (p - 2 * (WIN_POINTS - 1))) % 2;
-  return (m.first + Math.floor(p / 2)) % 2;
-}
-const won = (m) => (m.score[0] >= WIN_POINTS || m.score[1] >= WIN_POINTS) && Math.abs(m.score[0] - m.score[1]) >= 2;
-
+const sideOf = (m, key) => (m.sides[0].some((x) => x.key === key) ? 0 : 1);
+const memberOf = (m, key) => m.sides[0].find((x) => x.key === key) || m.sides[1].find((x) => x.key === key) || null;
 function humanBySlot(slot) {
-  for (const m of game.matches) {
-    if (m.demo) continue;
-    for (const side of [0, 1]) {
-      const pl = m.sides[side];
-      if (pl.kind === 'human' && pl.slot === slot) return { m, side, pl };
-    }
+  const m = game.matches[0];
+  if (!m || m.demo) return null;
+  for (const side of [0, 1]) {
+    const pl = m.sides[side].find((x) => x.kind === 'human' && x.slot === slot);
+    if (pl) return { m, side, pl };
   }
   return null;
 }
-const viewIndex = (slot) => game.humans.findIndex((h) => h.slot === slot);
 
+// ---------- 라켓 자리 ----------
+// 같은 편이 여럿이면 자리(lane)를 나눠 서므로, 손·거리 판정에 쓰는 몸 위치도 그 자리를 기준으로 바꿉니다.
+function spot(m, pl) {
+  const side = sideOf(m, pl.key);
+  const i = Math.max(0, m.sides[side].findIndex((x) => x.key === pl.key));
+  return { side, i, n: m.sides[side].length };
+}
+function bodyPosition(m, pl) {
+  const position = controlFor(pl).position;
+  const { i, n } = spot(m, pl);
+  return n > 1 ? bodyX(i, n, position) / 0.9 : position;
+}
+function homeX(m, pl) {
+  const { side, i, n } = spot(m, pl);
+  return bodyX(i, n, controlFor(pl).position) * rightOf(side);
+}
+function homePos(side, i, n) {
+  const l = lane(i, n);
+  return [rightOf(side) * l.x, TABLE.y + 0.36, -fwdOf(side) * (TABLE.halfL + l.back)];
+}
+function syncPads(m) {
+  const keep = new Set();
+  for (const side of [0, 1]) {
+    m.sides[side].forEach((pl, i) => {
+      keep.add(pl.key);
+      if (!m.pads[pl.key] || m.pads[pl.key].side !== side) m.pads[pl.key] = newPad(side, i, m.sides[side].length);
+    });
+  }
+  for (const k of Object.keys(m.pads)) if (!keep.has(k)) delete m.pads[k];
+}
+
+// ---------- 팀과 참가 ----------
+// 연결된 사람끼리 팀을 맞춥니다. 끊긴 사람은 예전 팀을 그대로 갖고 돌아옵니다.
+function refreshTeams(rebalance) {
+  const list = lobbyPlayers();
+  const next = assignTeams(game.teamOf, list.filter((p) => p.connected).map((p) => p.slot), { rebalance });
+  for (const p of list) if (!p.connected && game.teamOf[p.slot] != null) next[p.slot] = game.teamOf[p.slot];
+  game.teamOf = next;
+}
+const teamHumans = (side) => lobbyPlayers().filter((p) => p.connected && game.teamOf[p.slot] === side);
+// 테이블에 선 사람을 명단에 맞춥니다. 사람이 없는 팀은 CPU 가 섭니다.
+// boundary 가 아니면(공이 살아 있으면) CPU 는 이번 점수가 끝날 때까지 남고, 새 사람은 바로 옆에 섭니다.
+function syncMembers(m, boundary) {
+  if (m.demo) return;
+  for (const side of [0, 1]) {
+    const old = m.sides[side];
+    // 경기 중에 이름을 바꿔도 따라갑니다.
+    const list = teamHumans(side).map((p) => Object.assign(old.find((x) => x.kind === 'human' && x.slot === p.slot) || human(p), { name: shortName(p.name), bot: Boolean(p.bot) }));
+    const bot = old.find((x) => x.kind === 'cpu');
+    if (!list.length) list.push(bot || cpu(`cpu${TEAM[side].id}`));
+    else if (bot && !boundary) list.push(bot);
+    m.sides[side] = list;
+  }
+  syncPads(m);
+  syncTable();
+}
+function rosterChanged() {
+  // 경기 밖에서는 바로 인원을 맞추고, 경기 중에는 점수 사이에만 옮깁니다.
+  refreshTeams(game.phase !== 'playing');
+  const joined = game.joined.splice(0);
+  const m = game.matches[0];
+  if (game.phase !== 'playing' || !m || m.demo || m.state === 'over') return;
+  const boundary = m.state === 'intro' || m.state === 'point';
+  syncMembers(m, boundary);
+  // 이름은 들어온 직후에 따로 도착하므로, 알림은 잠깐 뒤에 그때 이름으로 띄웁니다.
+  for (const slot of joined) setTimeout(() => {
+    const ent = game.phase === 'playing' ? humanBySlot(slot) : null;
+    if (ent) hud.join(t('{name} 합류 · {team}', { name: ent.pl.name, team: t(TEAM[ent.side].name) }), TEAM[ent.side].color);
+  }, 600);
+  repairPlan(m);
+}
+// 선수가 들고 나서 지금 점수의 서브·타점 계획이 어긋나면 고칩니다.
+function repairPlan(m) {
+  if (m.state === 'intro') {
+    prepareServe(m);
+    return;
+  }
+  if (m.state === 'toss' && !m.sides[m.server].some((x) => x.key === m.serverKey)) {
+    m.state = 'intro';
+    m.waitReal = performance.now() + 900;
+    prepareServe(m);
+    return;
+  }
+  const p = m.plan;
+  if (!p || p.decided) return;
+  const on = new Set(m.sides[p.side].map((x) => x.key));
+  if (p.swing && !on.has(p.swing.key)) p.swing = null;
+  if (p.kind === 'serve') return;
+  const next = [...on].filter((k) => !p.eligible.has(k) && memberOf(m, k).kind === 'human');
+  if (on.has(p.lead) && !next.length && [...p.eligible].every((k) => on.has(k))) return;
+  const swing = p.swing;
+  // CPU 가 맡은 공은 그대로 CPU 가 칩니다(새로 온 사람은 다음 공부터).
+  if (p.cpu && on.has(p.lead)) return;
+  setPlan(m, p.side, p, p.kind, p.info);
+  m.plan.swing = swing;
+}
 // 실제 시각과 테이블 시각 사이를 보간해 늦게 도착한 폰 스윙을 원래 프레임에 적용합니다.
 // 긴 프레임은 tick()에서 최대 50ms로 제한하므로 시각 기록은 유지합니다.
 function toGame(m, realMs) {
   const h = m.clock.hist;
   if (!h.length) return m.clock.gt;
   const last = h[h.length - 1];
-  if (realMs >= last[0]) return last[1] + (realMs - last[0]) / 1000;
-  if (realMs <= h[0][0]) return h[0][1] - (h[0][0] - realMs) / 1000;
+  if (realMs >= last[0]) return last[1] + ((realMs - last[0]) / 1000) * m.clock.scale;
+  if (realMs <= h[0][0]) return h[0][1] - ((h[0][0] - realMs) / 1000) * m.clock.scale;
   let lo = 0;
   let hi = h.length - 1;
   while (hi - lo > 1) {
@@ -292,10 +388,16 @@ function toGame(m, realMs) {
 
 // ---------- 서브 ----------
 function prepareServe(m) {
-  m.server = serverOf(m);
+  m.server = serveSide(m.score, m.first);
   const s = m.server;
-  const lat = (0.1 + Math.random() * 0.22) * strokeSide('fore', controlFor(m.sides[s]).dominantHand);
-  m.toss0 = [rightOf(s) * lat, TABLE.y + 0.1, -fwdOf(s) * (TABLE.halfL + 0.08)];
+  const list = m.sides[s];
+  const pl = list[serverIndex(m.score, list.length)];
+  m.serverKey = pl.key;
+  const lat = (0.1 + Math.random() * 0.22) * strokeSide('fore', controlFor(pl).dominantHand);
+  // 서브하는 사람의 자리에서 띄웁니다. 너무 끝에서 띄우면 서브 길이 없어 안쪽으로 당깁니다.
+  const { i, n } = spot(m, pl);
+  const x = n > 1 ? clamp(lane(i, n).x * 0.6 + lat * 0.5, -0.45, 0.45) : lat;
+  m.toss0 = [rightOf(s) * x, TABLE.y + 0.1, -fwdOf(s) * (TABLE.halfL + 0.08)];
   m.flight = m.flight && m.clock.gt < flightEnd(m.flight) ? m.flight : null;
   m.rally = null;
   m.plan = null;
@@ -311,23 +413,30 @@ function startToss(m) {
   m.rally = null;
   setPlan(m, s, toss, 'serve', {});
   if (!m.demo) {
-    const pl = m.sides[s];
-    if (pl.kind === 'human') hudNote(pl.slot, m.retoss ? '다시 토스해요' : '내 서브');
+    const pl = memberOf(m, m.serverKey);
+    if (pl.kind === 'human') hud.note(t(m.retoss ? '{name} 다시 토스해요' : '{name} 서브', { name: pl.name }), 1600);
   }
 }
 
 // ---------- 타점 계획 ----------
+// 받는 팀 누구든 칠 수 있습니다(서브는 서브 차례인 사람만). 공에 가장 가까운 라켓(lead)이 다가갑니다.
 function setPlan(m, side, plan, kind, info) {
-  const pl = m.sides[side];
+  const list = m.sides[side].filter((x) => kind !== 'serve' || x.key === m.serverKey);
+  const humans = list.filter((x) => x.kind === 'human');
+  const able = humans.length ? humans : list;
+  const lead = pickLead(plan.p[0], able.map((x) => ({ key: x.key, x: homeX(m, x) })));
+  const pl = memberOf(m, lead);
+  const base = slowTiming(kind === 'serve' ? serveTiming(game.tune) : game.tune, m.slow);
   const p = {
-    timing: kind === 'serve' ? serveTiming(game.tune) : game.tune,
-    side, t: plan.t, p: plan.p, apexH: plan.apexH || 0, kind, decided: false, swing: null, cued: false, closeReal: null,
-    human: pl.kind === 'human', bot: pl.bot, cpu: pl.kind === 'cpu', slot: pl.slot, botAt: null, botSwing: null, cpuSwing: null, cpuMiss: false
+    timing: { ...(kind === 'serve' ? serveTiming(game.tune) : game.tune), ...base },
+    side, t: plan.t, p: plan.p, apexH: plan.apexH || 0, kind, info, decided: false, swing: null, cued: false, cues: {}, closeReal: null,
+    eligible: new Set(able.map((x) => x.key)), lead,
+    human: humans.length > 0, cpu: !humans.length, botAt: null, botSwing: null, cpuSwing: null, cpuMiss: false
   };
   // 칠 손: 탁구채가 기다리는 쪽(공이 몸 왼쪽이면 백핸드). 가운데 근처 공은 어느 손이든 됩니다.
-  p.hand = handFor(side, p.p, pl);
-  p.zone = handZone(side, p.p, pl);
-  if (p.bot) {
+  p.hand = handFor(m, side, p.p, pl);
+  p.zone = handZone(m, side, p.p, pl);
+  if (pl.bot) {
     // 봇: 좋은 타이밍(가끔 실수)과 무작위 스핀으로 폰과 같은 길(onSwing)을 탑니다.
     // ?botwrong=0.3 이면 그 비율만큼 반대 손으로 칩니다(손 판정 시험용).
     const r = Math.random();
@@ -371,50 +480,49 @@ function cpuSwing(m, p, C) {
   }
   return {
     power, spin, spinAmt: rnd(C.spinAmt), spinSide: Math.random() < 0.5 ? -1 : 1, aim: (Math.random() - 0.5) * 36,
-    hand: handFor(p.side, p.p), q, err: (Math.random() < 0.5 ? -1 : 1) * (1 - q) * TUNE.hard.window
+    hand: handFor(m, p.side, p.p, memberOf(m, p.lead)), q, err: (Math.random() < 0.5 ? -1 : 1) * (1 - q) * TUNE.hard.window
   };
 }
 // 타점이 몸 왼쪽이면 백핸드
 function controlFor(pl) {
   return pl && pl.kind === 'human' && !pl.bot ? game.poses[pl.slot] || {} : {};
 }
-function handFor(side, pos, pl) {
-  const control = controlFor(pl);
-  return handAt(pos[0] * rightOf(side), control.position, control.dominantHand);
+function handFor(m, side, pos, pl) {
+  return handAt(pos[0] * rightOf(side), bodyPosition(m, pl), controlFor(pl).dominantHand);
 }
 // 포핸드·백핸드를 따질 공인지: 몸 가운데(경계 −0.1m 둘레 ±0.14m)로 오는 공은 어느 손으로 쳐도 됩니다.
-function handZone(side, pos, pl) {
-  const control = controlFor(pl);
-  return handZoneAt(pos[0] * rightOf(side), control.position, control.dominantHand);
+function handZone(m, side, pos, pl) {
+  return handZoneAt(pos[0] * rightOf(side), bodyPosition(m, pl), controlFor(pl).dominantHand);
 }
 
 function updatePlan(m, p, now) {
   const gt = m.clock.gt;
-  const player = m.sides[p.side];
-  p.hand = handFor(p.side, p.p, player);
-  p.zone = handZone(p.side, p.p, player);
-  if (p.cued && p.human && !p.bot && p.zone !== p.cueZone && now - p.cueAt >= 150 && p.t - gt > 0.04) {
-    send('cue', { kind: p.kind === 'serve' ? 'serve' : 'incoming', hand: p.hand, zone: p.zone }, p.slot);
-    p.cueZone = p.zone;
-    p.cueAt = now;
-  }
-  if (p.human && !p.cued && p.t - gt < p.timing.lead) {
+  const lead = memberOf(m, p.lead);
+  p.hand = handFor(m, p.side, p.p, lead);
+  p.zone = handZone(m, p.side, p.p, lead);
+  if (p.human && p.t - gt < p.timing.lead) {
     p.cued = true;
-    // 폰에 '지금!'과 칠 손(포핸드/백핸드)을 알려 줍니다. 가운데 공은 아무 손이나(any).
-    if (!p.bot) send('cue', { kind: p.kind === 'serve' ? 'serve' : 'incoming', hand: p.hand, zone: p.zone }, p.slot);
-    p.cueZone = p.zone;
-    p.cueAt = now;
+    // 칠 수 있는 사람 모두의 폰에 '지금!'과 각자의 칠 손을 알려 줍니다. 가운데 공은 아무 손이나(any).
+    for (const key of p.eligible) {
+      const pl = memberOf(m, key);
+      if (!pl || pl.kind !== 'human' || pl.bot) continue;
+      const zone = handZone(m, p.side, p.p, pl);
+      const last = p.cues[key];
+      if (last && (last.zone === zone || now - last.at < 150 || p.t - gt <= 0.04)) continue;
+      send('cue', { kind: p.kind === 'serve' ? 'serve' : 'incoming', hand: handFor(m, p.side, p.p, pl), zone }, pl.slot);
+      p.cues[key] = { zone, at: now };
+    }
   }
   if (p.botAt != null && gt >= p.botAt) {
     p.botAt = null;
     const b = p.botSwing;
-    onSwing({ slot: p.slot, power: b.power, ago: 0, rtt: 0, spin: b.spin, spinAmt: b.spinAmt, side: b.side, aim: b.aim, hand: b.hand || handFor(p.side, p.p) }, true);
+    onSwing({ slot: lead.slot, power: b.power, ago: 0, rtt: 0, spin: b.spin, spinAmt: b.spinAmt, side: b.side, aim: b.aim, hand: b.hand }, true);
     if (p.decided || m.plan !== p) return;
   }
   if (p.cpu && gt >= p.t) {
     p.decided = true;
-    if (p.cpuMiss) startStroke(m, p.side, p.t, 'none', handFor(p.side, p.p), p.p);
-    else doHit(m, p.side, p.cpuSwing, p.t, p);
+    if (p.cpuMiss) startStroke(m, p.lead, p.t, 'none', handFor(m, p.side, p.p, lead), p.p);
+    else doHit(m, p.side, { ...p.cpuSwing, key: p.lead }, p.t, p);
     return;
   }
   if (p.swing && gt >= p.t) {
@@ -430,7 +538,6 @@ function updatePlan(m, p, now) {
     }
   }
 }
-
 // ---------- 스윙(폰 센서·시험용 봇) ----------
 function readSwing(d) {
   return {
@@ -458,10 +565,10 @@ function onSwing(d, local) {
   // 폰에서 휘두른 순간 = 도착 시각 − 센서 측정 시간 − 폰 왕복/2 − 화면 왕복/2
   const lag = local ? 0 : num(d.ago, 0) + num(d.rtt, 80) / 2 + displayRtt() / 2;
   const G = toGame(m, now - lag);
-  const sw = readSwing(d);
+  const sw = { ...readSwing(d), key: pl.key };
   const p = m.plan;
-  if (!p || p.side !== side || p.decided || (m.state !== 'toss' && m.state !== 'rally')) {
-    idleSwing(m, side, sw);
+  if (!p || p.side !== side || !p.eligible.has(pl.key) || p.decided || (m.state !== 'toss' && m.state !== 'rally')) {
+    idleSwing(m, pl.key, sw);
     return;
   }
   const T = game.tune;
@@ -469,14 +576,14 @@ function onSwing(d, local) {
   const err = G - p.t;
   // 링이 뜨기 훨씬 전의 스윙은 연습 스윙으로 봅니다.
   if (err < -(p.timing.lead + 0.08)) {
-    if (!p.swing) idleSwing(m, side, sw);
+    idleSwing(m, pl.key, sw);
     return;
   }
   if (p.swing) {
-    // 보정(쉬움·보통): 공에 닿기 전이면 더 잘 맞춘 스윙으로 바꿉니다. 백스윙이 먼저 잡혀도 이어진 앞스윙이 칩니다.
+    // 보정(쉬움·보통): 공에 닿기 전이면 더 잘 맞춘 스윙(같은 편 누구든)으로 바꿉니다. 백스윙이 먼저 잡혀도 이어진 앞스윙이 칩니다.
     if (T.replace && m.clock.gt < p.t && Math.abs(err) <= W && Math.abs(err) < Math.abs(p.swing.err)) {
       p.swing = { ...sw, err, q: 1 - Math.abs(err) / W, replaced: true };
-    }
+    } else if (p.swing.key !== pl.key) idleSwing(m, pl.key, sw);
     return;
   }
   if (Math.abs(err) <= W) {
@@ -492,17 +599,20 @@ function onSwing(d, local) {
         th = lastHittable(m, p, G, minY);
         if (th != null) p.swing.rescued = true;
       }
-      // 그래도 못 치면 늦은 헛스윙입니다. 미뤄 둔 그 사건은 다음 프레임에 규칙대로 처리됩니다(친 사람 득점).
+      // 그래도 못 치면 늦은 헛스윙입니다. 미뤄 둔 그 사건은 다음 프레임에 규칙대로 처리됩니다(친 팀 득점).
       if (th == null) onMiss(m, p, 'late', sw);
       else doHit(m, side, p.swing, th, p);
     }
-  } else if (err < 0 && T.earlyFree) {
-    // 보정(쉬움·보통): 창이 열리기 전의 이른 스윙은 헛스윙으로 치지 않고, 다시 휘두를 수 있게 둡니다.
-    idleSwing(m, side, sw);
-    if (!pl.bot && now - (p.earlyNoteAt || 0) > 700) {
-      p.earlyNoteAt = now;
-      hudNote(pl.slot, '조금 빨라요 · 다시 휘둘러요', 900);
-      send('result', { text: '조금 빨라요 · 다시', parts: ['조금 빨라요', '다시'], good: false, kind: 'early' }, pl.slot);
+    return;
+  }
+  // 창 밖의 스윙. 같은 편이 더 있으면 한 사람의 헛스윙으로 공을 버리지 않습니다.
+  if ((err < 0 && T.earlyFree) || p.eligible.size > 1) {
+    idleSwing(m, pl.key, sw);
+    if (!pl.bot && now - ((p.noteAt ||= {})[pl.key] || 0) > 700) {
+      p.noteAt[pl.key] = now;
+      const word = err < 0 ? '조금 빨라요' : '조금 늦어요';
+      hud.call(side, pl.name, t(word), 'meh', 900);
+      send('result', { text: `${word} · 다시`, parts: [word, '다시'], good: false, kind: 'early' }, pl.slot);
     }
   } else {
     p.decided = true;
@@ -522,22 +632,27 @@ function lastHittable(m, p, G, minY) {
   if (tEnd <= p.t) return p.t;
   return lateContactTime(m.flight, m.evIdx, p.t, Math.min(G, tEnd), minY);
 }
-function idleSwing(m, side, sw) {
-  const pad = m.pad[side];
-  if (pad.stroke) return;
+function idleSwing(m, key, sw) {
+  const pad = m.pads[key];
+  if (!pad || pad.stroke) return;
   const hand = sw.hand === 'auto' ? pad.hand : sw.hand;
-  startStroke(m, side, m.clock.gt, sw.spin, hand, null);
+  startStroke(m, key, m.clock.gt, sw.spin, hand, null);
 }
 
 function onMiss(m, p, why, sw) {
-  const pl = m.sides[p.side];
+  const key = sw ? sw.key : p.lead;
   const now = performance.now();
-  if (why !== 'none') startStroke(m, p.side, m.clock.gt, sw ? sw.spin : 'none', sw && sw.hand !== 'auto' ? sw.hand : handFor(p.side, p.p), null);
-  if (pl.kind === 'human' && !m.demo) {
+  const lead = memberOf(m, key);
+  if (why !== 'none' && lead) startStroke(m, key, m.clock.gt, sw ? sw.spin : 'none', sw && sw.hand !== 'auto' ? sw.hand : handFor(m, p.side, p.p, lead), null);
+  // 아무도 안 휘둘렀으면 칠 수 있던 사람 모두, 헛스윙이면 휘두른 사람
+  const who = (why === 'none' ? [...p.eligible].map((k) => memberOf(m, k)) : [lead]).filter((x) => x && x.kind === 'human');
+  if (who.length && !m.demo) {
     const late = why === 'early' ? '빨라요' : why === 'late' ? '늦어요' : '';
-    hudCall(pl.slot, t(why === 'none' ? '놓쳤어요' : '헛스윙'), t(late), 'miss', 1300);
-    statOf(pl.slot).miss += 1;
-    if (!pl.bot) send('result', { text: why === 'none' ? '놓쳤어요' : `헛스윙 · ${late}`, parts: why === 'none' ? ['놓쳤어요'] : ['헛스윙', late], good: false, kind: 'miss' }, pl.slot);
+    hud.call(p.side, why === 'none' ? '' : who[0].name, [t(why === 'none' ? '놓쳤어요' : '헛스윙'), late && t(late)].filter(Boolean).join(' · '), 'miss', 1300);
+    for (const pl of who) {
+      statOf(pl.slot).miss += 1;
+      if (!pl.bot) send('result', { text: why === 'none' ? '놓쳤어요' : `헛스윙 · ${late}`, parts: why === 'none' ? ['놓쳤어요'] : ['헛스윙', late], good: false, kind: 'miss' }, pl.slot);
+    }
     sfx.whiff();
   }
   if (m.state === 'toss') {
@@ -553,18 +668,20 @@ function onMiss(m, p, why, sw) {
     }
   }
 }
-
 // ---------- 타구 ----------
 function doHit(m, side, sw, th, p) {
   const T = game.tune;
   const serve = m.state === 'toss';
   const st = sampleFlight(m.flight, th);
-  const pl = m.sides[side];
+  const pl = memberOf(m, sw.key) || memberOf(m, p.lead) || m.sides[side][0];
   const human = pl.kind === 'human' && !m.demo;
   // 큰 동작 판정: 포핸드 공을 백핸드로(또는 반대로) 쳤는지. 가운데 공(any)과 손을 가릴 수 없는 스윙(auto)은 따지지 않습니다.
   // 감지한 면은 그대로 쓰고, 어려움에서만 리턴 방향에 따른 감점을 적용합니다.
   const control = controlFor(pl);
-  const position = sw.position !== undefined ? sw.position : control.position;
+  const where = spot(m, pl);
+  let position = sw.position !== undefined ? sw.position : control.position;
+  // 여럿이 설 때는 자기 자리를 기준으로 한 몸 위치
+  if (where.n > 1) position = bodyX(where.i, where.n, position) / 0.9;
   const dominantHand = sw.dominantHand || control.dominantHand;
   const ballRight = st.p[0] * rightOf(side);
   const zone = handZoneAt(ballRight, position, dominantHand);
@@ -572,7 +689,8 @@ function doHit(m, side, sw, th, p) {
   let q = sw.q;
   // 쉬움·보통은 몸이 공 쪽으로 일부 따라간 위치로 거리를 잽니다. 포핸드/백핸드 판정(zone)은 폰이 정한 위치 그대로 둡니다.
   const tracked = human ? trackedPosition(ballRight, position, game.diff) : position;
-  const reach = human ? reachQuality(ballRight, tracked, game.diff) : 1;
+  // 같은 편이 여럿이면 자리에서 먼 공을 쳐도 크게 깎지 않습니다(맞힌 사람이 임자).
+  const reach = !human ? 1 : where.n > 1 ? Math.max(0.85, reachQuality(ballRight, tracked, game.diff)) : reachQuality(ballRight, tracked, game.diff);
   q *= reach;
   let wrong = null;
   if (human && T.hand === 'strict' && !serve && zone !== 'any' && sw.hand !== 'auto' && sw.hand !== zone) {
@@ -583,6 +701,7 @@ function doHit(m, side, sw, th, p) {
   const smash = !serve && sw.power > 0.85 && q > 0.7 && (p.apexH || 0) >= 0.24;
   // 긴 랠리(쉬움·보통): 타구가 쌓일수록 실수 확률이 조금씩 붙습니다. 시연 경기는 빼고 봅니다.
   m.rallyHits = (m.rallyHits || 0) + 1;
+  m.hitTotal += 1;
   sfx.rally(m.rallyHits);
   const R = !m.demo && T.rally ? T.rally : null;
   const fatigue = R ? clamp((m.rallyHits - R.from) * R.per, 0, 0.45) : 0;
@@ -600,7 +719,7 @@ function doHit(m, side, sw, th, p) {
   m.plan = null;
   if (serve) m.retoss = 0;
   const kmh = Math.round(Math.hypot(...shot.v) * 3.6);
-  m.lastShot = { side, kmh, power: sw.power, serve, kind: shot.kind, outcome: shot.outcome, w: shot.w, q, hand, wrong, rescued: Boolean(sw.rescued), rally: m.rallyHits };
+  m.lastShot = { side, name: pl.name, key: pl.key, kmh, power: sw.power, serve, kind: shot.kind, outcome: shot.outcome, w: shot.w, q, hand, wrong, rescued: Boolean(sw.rescued), rally: m.rallyHits };
   // 받는 쪽의 타점을 미리 계산합니다(비행이 정해져 있어 예측과 실제가 같습니다).
   const recv = 1 - side;
   const evs = m.flight.events;
@@ -612,15 +731,14 @@ function doHit(m, side, sw, th, p) {
   }
   if (plan) setPlan(m, recv, plan, 'incoming', { smash, w: shot.w });
   const contact = st.p.slice();
-  if (human && Number.isFinite(tracked)) {
+  if (human && where.n === 1 && Number.isFinite(tracked)) {
     const bodyX = positionMetres(tracked) * rightOf(side);
     contact[0] = clamp(contact[0], bodyX - 0.45, bodyX + 0.45);
   }
-  startStroke(m, side, t0, shot.kind, hand, contact, dominantHand);
-  view.flash(m.id, [st.p[0] + m.tx, st.p[1], st.p[2]], smash || q > 0.88);
+  startStroke(m, pl.key, t0, shot.kind, hand, contact, dominantHand);
+  view.flash(st.p, smash || q > 0.88);
   if (!m.demo) sfx.hit(sw.power, smash);
   if (human) {
-    pl.shake = smash ? 1 : 0.28 + 0.52 * sw.power;
     const e = Math.abs(sw.err);
     const perfect = e <= p.timing.perfect && !wrong && reach >= 0.75;
     const good = e <= p.timing.good;
@@ -630,7 +748,7 @@ function doHit(m, side, sw, th, p) {
     // 내가 친 손과 공이 온 위치를 함께 보여 줍니다.
     const handLabel = sw.hand === 'auto' ? '' : HAND_KO[hand];
     const handNote = wrong ? t('{hand} · {wrong} 쪽 공', { hand: HAND_KO[hand], wrong: HAND_KO[wrong] }) : handLabel && t(handLabel);
-    hudCall(pl.slot, t(qLabel), [handNote, t(spinLabel), `${kmh} km/h`].filter(Boolean).join(' · '), `${cls} ${shot.kind}${wrong && !spinLabel ? ' hand' : ''}`, 1300);
+    hud.call(side, `${pl.name} · ${t(qLabel)}`, [handNote, t(spinLabel), `${kmh} km/h`].filter(Boolean).join(' · '), `${cls} ${shot.kind}${wrong && !spinLabel ? ' hand' : ''}`, 1300);
     const S = statOf(pl.slot);
     S.hits += 1;
     if (perfect) S.perfect += 1;
@@ -647,10 +765,7 @@ function doHit(m, side, sw, th, p) {
       sendHaptic(socket, pl.slot, smash || sw.power > 0.85 ? 'strong' : 'hit', 0.3 + 0.7 * sw.power);
     }
   }
-  // 긴 랠리는 두 사람 화면에 알려 줍니다(10회부터 5회마다).
-  if (!m.demo && m.rallyHits >= 10 && m.rallyHits % 5 === 0 && shot.outcome === 'in') {
-    for (const pl2 of m.sides) if (pl2.kind === 'human') hudNote(pl2.slot, t('랠리 {n}회!', { n: m.rallyHits }), 1000);
-  }
+  if (!m.demo && m.rallyHits >= 10 && m.rallyHits % 5 === 0 && shot.outcome === 'in') hud.note(t('랠리 {n}회!', { n: m.rallyHits }), 1000);
 }
 
 // ---------- 규칙(이벤트) ----------
@@ -704,15 +819,15 @@ function onEvent(m, e) {
 function point(m, winner, why) {
   if (m.state === 'point' || m.state === 'over') return;
   m.score[winner] += 1;
-  game.log.push(`${m.id} ${m.sides[winner].name}(${winner}) ${why} ${m.score.join(':')} last=${m.lastShot ? `${m.lastShot.side}/${m.lastShot.kind}/${m.lastShot.outcome}` : '-'}`);
+  game.log.push(`${TEAM[winner].id} ${why} ${m.score.join(':')} last=${m.lastShot ? `${m.lastShot.name}/${m.lastShot.kind}/${m.lastShot.outcome}` : '-'}`);
   if (game.log.length > 60) game.log.shift();
   m.plan = null;
   m.state = 'point';
   const now = performance.now();
   m.waitReal = now + 1900;
-  view.setScore(m.id, m.score[0], m.score[1], true);
-  if (won(m)) m.winner = winner;
-  else if (!m.demo && m.sides.every((pl) => pl.kind === 'human')) {
+  view.setScore(m.score[0], m.score[1], true);
+  if (won(m.score)) m.winner = winner;
+  else if (!m.demo && m.sides.every((list) => list.every((pl) => pl.kind === 'human'))) {
     // 사람끼리: 아무도 휘두르지 않은 점수가 이어지면 그만둡니다(끝없는 듀스 방지).
     m.deadRun = m.swung ? 0 : m.deadRun + 1;
     if (m.deadRun >= DEAD_POINTS) markAbandoned(m);
@@ -720,16 +835,17 @@ function point(m, winner, why) {
   if (m.demo) return;
   let humanWon = false;
   for (const side of [0, 1]) {
-    const pl = m.sides[side];
-    if (pl.kind !== 'human') continue;
-    const good = side === winner;
-    if (good) humanWon = true;
-    const me = m.score[side];
-    const op = m.score[1 - side];
-    const reason = REASON[why][good ? 1 : 0];
-    hudToast(pl.slot, t(good ? '득점!' : '실점'), t('{reason} · {me} : {op}', { reason, me, op }), good);
-    if (!pl.bot) send('result', { text: good ? `득점! ${me} : ${op}` : `실점 · ${reason} ${me} : ${op}`, reason, me, op, good, kind: 'point' }, pl.slot);
+    for (const pl of m.sides[side]) {
+      if (pl.kind !== 'human') continue;
+      const good = side === winner;
+      if (good) humanWon = true;
+      const me = m.score[side];
+      const op = m.score[1 - side];
+      const reason = REASON[why][good ? 1 : 0];
+      if (!pl.bot) send('result', { text: good ? `득점! ${me} : ${op}` : `실점 · ${reason} ${me} : ${op}`, reason, me, op, good, kind: 'point' }, pl.slot);
+    }
   }
+  hud.toast(t('{team} 득점!', { team: t(TEAM[winner].name) }), t('{reason} · {me} : {op}', { reason: REASON[why][1], me: m.score[0], op: m.score[1] }), TEAM[winner].color);
   // 녹음이 틀어졌으면(true) 환호·탄식이 이미 들어 있으니 합성 박수는 생략
   if (!sfx.point(humanWon)) sfx.clap(humanWon ? 16 : 6);
   pushState();
@@ -737,13 +853,14 @@ function point(m, winner, why) {
 
 // 칠 사람이 남아 있는 쪽: 봇이거나 폰이 연결된 사람(봇은 서버 명단에 없어서 따로 봅니다)
 const isLive = (pl) => pl.kind === 'human' && (pl.bot || playerInfo(pl.slot).connected);
+const anyLive = () => lobbyPlayers().some((p) => p.connected);
 
-// 중간에 그만둔 경기: 앞선 쪽이 이깁니다. 동점이면 아직 연결된 쪽, 그것도 못 가리면 승자 없음(중단).
+// 중간에 그만둔 경기: 앞선 팀이 이깁니다. 동점이면 아직 사람이 남은 팀, 그것도 못 가리면 승자 없음(중단).
 function markAbandoned(m) {
   m.abandoned = true;
   if (m.score[0] !== m.score[1]) m.winner = m.score[0] > m.score[1] ? 0 : 1;
   else {
-    const live = [0, 1].filter((side) => isLive(m.sides[side]));
+    const live = [0, 1].filter((side) => m.sides[side].some(isLive));
     m.winner = live.length === 1 ? live[0] : null;
   }
 }
@@ -753,33 +870,22 @@ function finishMatch(m, now) {
   m.plan = null;
   m.overAt = now;
   if (m.demo) return;
-  const others = game.matches.filter((x) => !x.demo && x !== m && x.state !== 'over');
-  for (const side of [0, 1]) {
-    const pl = m.sides[side];
-    if (pl.kind !== 'human') continue;
-    const good = m.winner === side;
-    const title = good ? '승리!' : m.winner == null ? '경기 중단' : '패배';
-    const score = `${m.score[side]} : ${m.score[1 - side]}`;
-    const sub = others.length ? t('{score} · 다른 경기를 기다려요', { score }) : score;
-    const i = viewIndex(pl.slot);
-    if (i >= 0) hud.banner(i, title, sub, good);
-  }
-  if (m.sides.some((pl, side) => pl.kind === 'human' && side === m.winner)) {
+  const title = m.winner == null ? t('경기 중단') : t('{team} 승리!', { team: t(TEAM[m.winner].name) });
+  hud.banner(title, `${m.score[0]} : ${m.score[1]}`, m.winner == null ? '#dfe6ef' : TEAM[m.winner].color);
+  if (m.winner != null && m.sides[m.winner].some((pl) => pl.kind === 'human')) {
     sfx.win();
     sfx.clap(40, 'short');
   } else if (!sfx.lose()) sfx.clap(40);
+  game.overAt = now + 3200;
   pushState();
-  if (game.matches.every((x) => x.demo || x.state === 'over')) game.overAt = now + 3200;
 }
 
 // ================================================================
 // 라켓 움직임(위치 보정 + 스윙 동작 + 폰 자세)
 // ================================================================
-function newPad(side) {
-  return { base: readyPos(side), pos: readyPos(side), stroke: null, q: new THREE.Quaternion(), qInit: false, hand: 'fore', poseQ: new THREE.Quaternion() };
-}
-function readyPos(side) {
-  return [rightOf(side) * 0.15, TABLE.y + 0.36, -fwdOf(side) * (TABLE.halfL + 0.42)];
+function newPad(side, i, n) {
+  const at = homePos(side, i, n);
+  return { side, base: at.slice(), pos: at.slice(), stroke: null, q: new THREE.Quaternion(), qInit: false, hand: 'fore', poseQ: new THREE.Quaternion() };
 }
 // 선수 기준(r 오른쪽, u 위, f 앞) → 테이블 좌표
 const toWorld = (side, v) => [v[0] * rightOf(side), v[1], v[2] * fwdOf(side)];
@@ -847,8 +953,9 @@ function mix(a, b, t) {
 }
 const ease = (t) => t * t * (3 - 2 * t);
 
-function startStroke(m, side, t0, kind, hand, base, dominantHand = 'right') {
-  const pad = m.pad[side];
+function startStroke(m, key, t0, kind, hand, base, dominantHand = 'right') {
+  const pad = m.pads[key];
+  if (!pad) return;
   pad.stroke = { t0, kind: STROKES[kind] ? kind : 'none', hand: hand || 'fore', dominantHand, base: base ? base.slice() : null, from: pad.pos.slice(), qFrom: pad.q.clone() };
 }
 function strokeOffset(st, a, side) {
@@ -867,34 +974,36 @@ const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 function updatePaddles(m, dtR, now) {
   const gt = m.clock.gt;
-  for (const side of [0, 1]) {
-    const pad = m.pad[side];
-    const pl = m.sides[side];
+  for (const side of [0, 1]) m.sides[side].forEach((pl, i) => {
+    const pad = m.pads[pl.key];
+    const n = m.sides[side].length;
     const control = controlFor(pl);
     const manual = Number.isFinite(control.position);
     const p = m.plan;
-    let target = readyPos(side);
+    let target = homePos(side, i, n);
     // 공의 위치는 타점 보정에만 씁니다. 어느 면을 들고 있는지는 폰이 결정합니다.
     const measured = control.hand === 'fore' || control.hand === 'back' ? control.hand : null;
     if (measured) pad.hand = measured;
     const offset = (amount) => amount * strokeSide(pad.hand, control.dominantHand);
-    if (manual) target[0] = positionMetres(control.position) * rightOf(side);
+    if (n > 1) target[0] = bodyX(i, n, control.position) * rightOf(side);
+    else if (manual) target[0] = positionMetres(control.position) * rightOf(side);
     else if (measured) target[0] = (offset(0.15) + 0.10 * control.s[0]) * rightOf(side);
-    if (p && p.side === side && !p.decided) {
-      pad.hand = measured || handFor(side, p.p, pl);
+    // 공을 맡은 라켓(휘두른 사람, 없으면 가장 가까운 사람)만 공 쪽으로 갑니다.
+    if (p && p.side === side && !p.decided && pl.key === (p.swing ? p.swing.key : p.lead)) {
+      pad.hand = measured || handFor(m, side, p.p, pl);
       const off = toWorld(side, [offset(0.17), 0.01, 0.0]);
       const desiredX = p.p[0] + off[0];
       // 들어오는 공 쪽으로 몸이 따라간 만큼 라켓도 더 멀리 뻗습니다(어려움은 따라가지 않음).
-      const bodyX = positionMetres(trackedPosition(p.p[0] * rightOf(side), control.position, game.diff)) * rightOf(side);
-      target = [manual ? clamp(desiredX, bodyX - 0.4, bodyX + 0.4) : desiredX, p.p[1] + off[1], p.p[2] + off[2]];
+      const bx = positionMetres(trackedPosition(p.p[0] * rightOf(side), control.position, game.diff)) * rightOf(side);
+      target = [manual && n === 1 ? clamp(desiredX, bx - 0.4, bx + 0.4) : desiredX, p.p[1] + off[1], p.p[2] + off[2]];
       // 미리 아는 스윙(CPU·봇)은 백스윙부터 보여 줍니다.
       const known = p.cpu ? (p.cpuMiss ? 'none' : p.cpuSwing.spin) : p.botSwing && p.botAt != null ? p.botSwing.spin : null;
       const at = p.cpu ? p.t : p.botAt;
       if (known && at != null && gt >= at - PRE && (!pad.stroke || pad.stroke.t0 !== at)) {
         const smashy = p.cpu && p.cpuSwing && p.cpuSwing.power > 0.85 && p.apexH >= 0.24;
-        startStroke(m, side, at, smashy ? 'smash' : known, pad.hand, p.p);
+        startStroke(m, pl.key, at, smashy ? 'smash' : known, pad.hand, p.p);
       }
-    } else if (m.state === 'intro' && m.server === side && m.toss0) {
+    } else if (m.state === 'intro' && m.serverKey === pl.key && m.toss0) {
       pad.hand = measured || 'fore';
       const off = toWorld(side, [offset(0.13), 0, 0]);
       target = [m.toss0[0] + off[0], m.toss0[1] + 0.08, m.toss0[2] + off[2]];
@@ -945,7 +1054,7 @@ function updatePaddles(m, dtR, now) {
     } else {
       pad.q.slerp(qT, 1 - Math.exp(-dtR / (control.s ? 0.022 : 0.035)));
     }
-  }
+  });
 }
 
 // ================================================================
@@ -971,9 +1080,9 @@ function onCalibrate(d) {
   const current = game.poses[slot];
   if (current) game.poses[slot] = { position: current.position, dominantHand: current.dominantHand };
   const ent = humanBySlot(slot);
-  if (ent) ent.m.pad[ent.side].qInit = false;
+  if (ent && ent.m.pads[ent.pl.key]) ent.m.pads[ent.pl.key].qInit = false;
   game.ready.add(slot);
-  if (game.phase === 'playing') hudNote(slot, '준비 완료');
+  if (ent && game.phase === 'playing') hud.note(t('{name} 준비 완료', { name: ent.pl.name }));
   renderLobby();
 }
 
@@ -981,84 +1090,32 @@ function onCalibrate(d) {
 // 경기 시작·끝
 // ================================================================
 function startDemo() {
-  game.matches = [
-    newMatch('A', cpu('dA0', SLOT_INFO[1].color), cpu('dA1', SLOT_INFO[2].color), true),
-    newMatch('B', cpu('dB0', SLOT_INFO[3].color), cpu('dB1', SLOT_INFO[4].color), true)
-  ];
-  syncTables();
+  const bot = (side, i) => cpu(`d${TEAM[side].id}${i}`, SLOT_INFO[side + 1 + i * 2].color);
+  game.matches = [newMatch([[bot(0, 0), bot(0, 1)], [bot(1, 0), bot(1, 1)]], true)];
+  syncTable();
 }
-function syncTables() {
-  const list = [];
-  for (const m of game.matches) for (const pl of m.sides) list.push({ key: pl.key, color: pl.color, label: pl.kind === 'cpu' ? 'CPU' : pl.name });
-  view.setPaddles(list);
-  for (const id of Object.keys(TABLE_X)) {
-    const m = game.matches.find((x) => x.id === id);
-    if (m) {
-      view.setNames(id, m.sides[0].name, m.sides[0].color, m.sides[1].name, m.sides[1].color);
-      view.setScore(id, m.score[0], m.score[1], false);
-    } else {
-      view.setNames(id, '-', '#3a4258', '-', '#3a4258');
-      view.setScore(id, 0, 0, false);
-      view.setBall(id, null);
-    }
-  }
-}
-
-// A live match keeps its score. Fill a CPU seat between points; if both seats
-// on A are occupied, start B without disturbing the existing match.
-function joinLatePlayers() {
-  let changed = false;
-  for (const p of serverPlayers.filter((x) => x.connected)) {
-    const existing = humanBySlot(p.slot);
-    if (existing && !existing.pl.bot) continue;
-    let seat = null;
-    if (existing && existing.pl.bot && existing.m.state !== 'over' && existing.m.winner == null) seat = { m: existing.m, side: existing.side };
-    for (const m of game.matches) {
-      if (seat) break;
-      if (m.demo || m.state === 'over' || m.winner != null) continue;
-      const side = m.sides.findIndex((pl) => pl.kind === 'cpu' || (pl.bot && pl.slot === p.slot));
-      if (side >= 0) { seat = { m, side }; break; }
-    }
-    if (seat) {
-      // Do not switch the player while a ball is in flight.
-      if (!['intro', 'point'].includes(seat.m.state)) continue;
-      const old = seat.m.sides[seat.side];
-      const pl = human(p);
-      seat.m.sides[seat.side] = pl;
-      const oldIndex = game.humans.indexOf(old);
-      if (oldIndex >= 0) game.humans.splice(oldIndex, 1);
-      game.humans.push(pl);
-      game.humans.sort((a,b) => a.slot - b.slot);
-      changed = true;
-    } else if (!game.matches.some((m) => m.id === 'B')) {
-      const pl = human(p);
-      game.matches.push(newMatch('B', pl, cpu('cpuB'), false));
-      game.overAt = 0;
-      game.humans.push(pl);
-      game.humans.sort((a,b) => a.slot - b.slot);
-      changed = true;
-    }
-  }
-  if (changed) { syncTables(); pushState(); }
+function syncTable() {
+  const m = game.matches[0];
+  if (!m) return;
+  view.setPaddles([...m.sides[0], ...m.sides[1]].map((pl) => ({ key: pl.key, color: pl.color, label: pl.kind === 'cpu' ? 'CPU' : pl.badge })));
+  view.setNames(t(TEAM[0].name), TEAM[0].color, t(TEAM[1].name), TEAM[1].color);
+  view.setScore(m.score[0], m.score[1], false);
 }
 
 function startGame() {
   if (game.phase === 'playing') {
-    // 경기 중 Enter·폰 시작: 남은 경기마다 칠 사람이 하나도 없으면(모두 연결 끊김) 그 경기들을 접고 결과로 넘어갑니다.
-    const open = game.matches.filter((m) => !m.demo && m.state !== 'over');
-    if (open.length && open.every((m) => !m.sides.some(isLive))) {
-      const now = performance.now();
-      for (const m of open) {
-        markAbandoned(m);
-        finishMatch(m, now);
-      }
+    // 경기 중 Enter·폰 시작: 칠 사람이 하나도 없으면(모두 연결 끊김) 경기를 접고 결과로 넘어갑니다.
+    const m = game.matches[0];
+    if (m.state !== 'over' && !anyLive()) {
+      markAbandoned(m);
+      finishMatch(m, performance.now());
       endGame();
     }
     return;
   }
   const list = lobbyPlayers().filter((p) => p.connected);
   if (!list.length) {
-    lobbyMessage('폰을 먼저 연결해 주세요. QR을 찍고 참가하기를 누르면 자리가 생겨요.');
+    lobbyMessage(t('폰을 먼저 연결해 주세요. QR을 찍고 참가하기를 누르면 자리가 생겨요.'));
     return;
   }
   audio();
@@ -1066,16 +1123,19 @@ function startGame() {
   settings.lock(true);
   board.hide(true);
   game.stats = {};
-  const H = list.slice(0, 4).map(human);
-  const matches = [newMatch('A', H[0], H[1] || cpu('cpuA'), false)];
-  if (H.length > 2) matches.push(newMatch('B', H[2], H[3] || cpu('cpuB'), false));
-  game.matches = matches;
-  game.humans = H;
+  game.joined = [];
+  refreshTeams(true);
+  const sides = [0, 1].map((side) => {
+    const humans = teamHumans(side).map(human);
+    return humans.length ? humans : [cpu(`cpu${TEAM[side].id}`)];
+  });
+  game.matches = [newMatch(sides, false)];
   game.phase = 'playing';
   game.overAt = 0;
   game.log.length = 0;
-  syncTables();
+  syncTable();
   hud.clear();
+  hud.note(t('슬로우 모드로 시작해요'), 2200);
   $('lobby').classList.add('hidden');
   $('joinLive').classList.remove('hidden');
   $('over').classList.add('hidden');
@@ -1088,18 +1148,19 @@ function startGame() {
 function backToLobby(why) {
   sfx.ambience(false);
   game.phase = 'lobby';
-  game.humans = [];
   game.overAt = 0;
   game.poses = {};
+  game.teamOf = {};
   game.ready.clear();
   settings.lock(false);
   board.hide(false);
+  refreshTeams(true);
   startDemo();
   hud.clear();
   $('lobby').classList.remove('hidden');
   $('joinLive').classList.add('hidden');
   $('over').classList.add('hidden');
-  if (why) lobbyMessage(why);
+  if (why) lobbyMessage(t(why));
   renderLobby();
   pushState();
 }
@@ -1110,31 +1171,26 @@ function endGame() {
   // 결과 화면에서는 다음 판 난이도를 바꿀 수 있습니다.
   settings.lock(false);
   board.hide(false);
+  const m = game.matches[0];
   const rows = [];
-  for (const m of game.matches) {
-    if (m.demo) continue;
-    for (const side of [0, 1]) {
-      const pl = m.sides[side];
-      if (pl.kind !== 'human') continue;
-      const opp = m.sides[1 - side];
-      rows.push({ pl, opp, me: m.score[side], op: m.score[1 - side], win: m.winner === side, stop: m.winner == null, table: m.id });
-    }
-  }
-  rows.sort((a, b) => (b.win - a.win) || (b.me - b.op) - (a.me - a.op) || b.me - a.me);
+  for (const side of [0, 1]) for (const pl of m.sides[side]) if (pl.kind === 'human') rows.push({ pl, side, st: statOf(pl.slot), win: m.winner === side });
+  rows.sort((a, b) => (b.win - a.win) || a.side - b.side || b.st.hits - a.st.hits);
   const box = $('podium');
   box.innerHTML = '';
+  box.classList.toggle('many', rows.length > 3);
+  const head = document.createElement('div');
+  head.className = 'teamline';
+  head.innerHTML = `<span style="color:${TEAM[0].color}">${t(TEAM[0].name)}</span><b>${m.score[0]} : ${m.score[1]}</b><span style="color:${TEAM[1].color}">${t(TEAM[1].name)}</span>`;
+  box.appendChild(head);
   rows.forEach((r, i) => {
     const e = document.createElement('div');
     e.className = 'r' + (r.win ? ' win' : '');
     e.style.setProperty('--c', r.pl.color);
-    e.style.animationDelay = `${0.15 + i * 0.12}s`;
-    const diff = r.me - r.op;
-    const st = statOf(r.pl.slot);
-    e.innerHTML = `<span class="rank">${i + 1}</span><span class="who">${r.pl.name}</span>` +
-      `<span class="res">${t(r.win ? '승' : r.stop ? '중단' : '패')}</span>` +
-      `<span class="num"><b>${r.me} : ${r.op}</b><span>vs <em style="color:${r.opp.color}">${r.opp.name}</em> · ${t('테이블 {table}', { table: r.table })}</span></span>` +
-      `<span class="num"><b>${diff > 0 ? '+' : ''}${diff}</b><span>${t('득실')}</span></span>` +
-      `<span class="num"><b>${st.hits}</b><span>${t('타구 · PERFECT {n}', { n: st.perfect })}</span></span>`;
+    e.style.animationDelay = `${0.15 + i * 0.08}s`;
+    e.innerHTML = `<span class="who">${esc(r.pl.name)}</span>` +
+      `<span class="team" style="color:${TEAM[r.side].color}">${t(TEAM[r.side].name)}</span>` +
+      `<span class="res">${t(r.win ? '승' : m.winner == null ? '중단' : '패')}</span>` +
+      `<span class="num"><b>${r.st.hits}</b><span>${t('타구 · PERFECT {n}', { n: r.st.perfect })}</span></span>`;
     box.appendChild(e);
   });
   hud.clear();
@@ -1147,31 +1203,27 @@ function endGame() {
 
 function statePlayers() {
   const out = {};
-  if (game.phase === 'lobby') {
-    const list = lobbyPlayers().filter((p) => p.connected).slice(0, 4);
-    list.forEach((p, i) => {
-      const opp = list[i ^ 1];
-      out[p.slot] = { table: i < 2 ? 'A' : 'B', opp: opp ? opp.name : 'CPU', score: [0, 0], serving: i % 2 === 0 };
-    });
-    return out;
-  }
-  for (const m of game.matches) {
-    if (m.demo) continue;
-    for (const side of [0, 1]) {
-      const pl = m.sides[side];
-      if (pl.kind !== 'human') continue;
-      out[pl.slot] = {
-        table: m.id, opp: m.sides[1 - side].name, score: [m.score[side], m.score[1 - side]],
-        serving: m.state !== 'over' && serverOf(m) === side,
-        // 이 경기는 끝났고 다른 테이블을 기다리는 중(폰이 경기 화면 대신 결과를 보여 줍니다)
-        done: m.state === 'over'
-      };
+  const m = game.matches[0];
+  const live = game.phase !== 'lobby' && m && !m.demo;
+  for (const p of lobbyPlayers()) {
+    const side = game.teamOf[p.slot];
+    if (side == null) continue;
+    const info = { team: TEAM[side].id, opp: TEAM[1 - side].name, score: [0, 0], serving: false, teamServing: side === 0 };
+    if (live) {
+      const server = memberOf(m, m.serverKey);
+      info.score = [m.score[side], m.score[1 - side]];
+      info.teamServing = m.state !== 'over' && m.server === side;
+      info.serving = info.teamServing && server?.slot === p.slot;
+      info.server = server ? server.name : '';
+      info.done = m.state === 'over';
     }
+    out[p.slot] = info;
   }
   return out;
 }
 function pushState() {
-  send('game_state', { phase: game.phase, players: statePlayers(), settings: settings.forState(), diff: game.diff });
+  const m = game.matches[0];
+  send('game_state', { phase: game.phase, players: statePlayers(), slow: game.phase === 'playing' && Boolean(m?.slow), settings: settings.forState(), diff: game.diff });
 }
 
 // ================================================================
@@ -1183,7 +1235,7 @@ function renderLobby() {
   box.innerHTML = '';
   const list = lobbyPlayers();
   const practicing = board.practicing();
-  for (let s = 1; s <= 4; s++) {
+  for (let s = 1; s <= MAX_PLAYERS; s++) {
     const p = list.find((x) => x.slot === s);
     const e = document.createElement('div');
     // 준비는 서버가 세는 값(ready_state), 연습 중은 튜토리얼 판, 자세 맞춤은 calibrate 로 압니다.
@@ -1193,93 +1245,42 @@ function renderLobby() {
     if (p) {
       e.style.setProperty('--c', p.color);
       const tag = t(p.bot ? 'BOT' : rdy ? '준비 완료 ✓' : prac ? '연습 중' : game.ready.has(s) ? '자세 맞춤 · 준비 전' : '준비 전');
-      e.innerHTML = `<b>${p.name}</b><small>${tag}</small>`;
+      const side = game.teamOf[s];
+      const team = side == null ? '' : `<em style="background:${TEAM[side].color}">${t(TEAM[side].name)}</em>`;
+      e.innerHTML = `${team}<b>${esc(shortName(p.name))}</b><small>${tag}</small>`;
     } else {
       e.textContent = t('{s}P 비어 있음', { s });
     }
     box.appendChild(e);
   }
-  const conn = list.filter((p) => p.connected);
   const pairs = $('pairs');
   if (pairs) {
-    if (!conn.length) pairs.textContent = '1P 대 2P 는 테이블 A, 3P 대 4P 는 테이블 B 에서 겨룹니다. 혼자면 CPU 와 칩니다.';
-    else {
-      const vs = (x, y) => t('{a} 대 {b}', { a: x.name, b: y ? y.name : 'CPU' });
-      const b = conn[2] ? ` · ${t('테이블 B: {a}', { a: vs(conn[2], conn[3]) })}` : '';
-      pairs.textContent = t('테이블 A: {a}', { a: vs(conn[0], conn[1]) }) + b;
-    }
+    const names = (side) => list.filter((p) => p.connected && game.teamOf[p.slot] === side).map((p) => shortName(p.name)).join(', ') || 'CPU';
+    if (!list.some((p) => p.connected)) pairs.textContent = t('테이블 하나에서 A팀 대 B팀. 최대 8명, 사람이 없는 팀은 CPU 가 칩니다.');
+    else pairs.textContent = `${t(TEAM[0].name)}: ${names(0)}  vs  ${t(TEAM[1].name)}: ${names(1)}`;
   }
 }
 let msgTimer = null;
-function lobbyMessage(t) {
+function lobbyMessage(text) {
   const e = $('msg');
-  e.textContent = t;
+  e.textContent = text;
   e.classList.add('on');
   clearTimeout(msgTimer);
   msgTimer = setTimeout(() => e.classList.remove('on'), 2600);
 }
 
-// HUD 도우미(자리 번호로 화면 칸 찾기)
-function hudCall(slot, main, sub, cls, ms) {
-  const i = viewIndex(slot);
-  if (i >= 0) hud.callout(i, main, sub, cls, ms);
-}
-function hudToast(slot, main, sub, good) {
-  const i = viewIndex(slot);
-  if (i >= 0) hud.toast(i, main, sub, good);
-}
-function hudNote(slot, text, ms) {
-  const i = viewIndex(slot);
-  if (i >= 0) hud.note(i, text, ms);
-}
-
 // ================================================================
-// 화면 분할과 카메라
+// 카메라: 대기실은 천천히 도는 전경, 경기 중에는 옆 위에서 보는 중계 화면 하나
 // ================================================================
-function layoutViews() {
-  const W = window.innerWidth;
-  const H = window.innerHeight;
-  if (game.phase !== 'playing') return [{ kind: 'overview', x: 0, y: 0, w: W, h: H }];
-  const n = game.humans.length;
-  const hw = Math.floor(W / 2);
-  const hh = Math.floor(H / 2);
-  const cells = n === 1 ? [[0, 0, W, H]] : n === 2 ? [[0, 0, hw, H], [hw, 0, W - hw, H]] : [[0, 0, hw, hh], [hw, 0, W - hw, hh], [0, hh, hw, H - hh], [hw, hh, W - hw, H - hh]];
-  const out = game.humans.map((pl, i) => ({ kind: 'player', slot: pl.slot, color: pl.color, name: pl.name, x: cells[i][0], y: cells[i][1], w: cells[i][2], h: cells[i][3] }));
-  if (n === 3) out.push({ kind: 'overview', x: cells[3][0], y: cells[3][1], w: cells[3][2], h: cells[3][3] });
-  return out;
-}
 function overviewCam(now) {
   const a = now / 1000 * 0.07 + 2.2;
-  return { pos: [ARENA_CX + Math.sin(a) * 11.5, 6.4 + Math.sin(a * 0.6) * 0.8, Math.cos(a) * 11.5], look: [ARENA_CX, 0.5, 0], fov: 50 };
+  return { pos: [Math.sin(a) * 6.4, 3.6 + Math.sin(a * 0.6) * 0.5, Math.cos(a) * 6.4], look: [0, 0.6, 0], fov: 50 };
 }
-// 1인칭 카메라: 엔드라인 1.2m 뒤, 눈높이 1.45m 에서 16° 쯤 내려다봅니다.
-// 흔한 타점(엔드라인 0.2~0.4m 뒤, 테이블 위 0.15~0.3m)이 화면 아래쪽 1/4 쯤(NDC y −0.2~−0.6)에 오고,
-// 네트와 상대 쪽 끝은 화면 가운데 조금 위에 옵니다.
-const CAM = { y: 1.45, back: 2.6, lookY: 0.45, lookZ: 0.9, maxX: 1.0, fov: 55, maxFov: 75 };
-function playerCam(m, side, pl, dtR, aspect) {
-  const F = fwdOf(side);
-  const pad = m.pad[side];
-  // 라켓을 따라 옆으로 움직입니다. 넓게 빠지는 공도 라켓이 화면에 남도록 테이블 밖까지 따라갑니다.
-  const control = controlFor(pl);
-  const followX = Number.isFinite(control.position) ? positionMetres(control.position) * rightOf(side) : pad.base[0] * 0.75;
-  pl.camX += (clamp(followX, -CAM.maxX, CAM.maxX) - pl.camX) * (1 - Math.exp(-dtR / 0.25));
-  pl.shake = Math.max(0, pl.shake - dtR * 3);
-  const j = pl.shake * 0.006;
-  const sx = (Math.random() - 0.5) * j;
-  const sy = (Math.random() - 0.5) * j;
-  // 세로로 긴 칸(2인 좌우 분할)은 가로 화각이 좁아지므로, 가로 화각을 정사각형 칸만큼 지키도록 세로 화각을 넓힙니다.
-  const fov = aspect >= 1 ? CAM.fov : Math.min(CAM.maxFov, (2 * Math.atan(Math.tan((CAM.fov * Math.PI) / 360) / Math.max(0.1, aspect)) * 180) / Math.PI);
-  // 토스 정점이 점수판에 가리지 않도록 서브 준비 중 살짝 뒤로 물러나고 타구 후 복귀합니다.
-  const target = m.state === 'intro' || m.state === 'toss' ? (side === m.server ? 1 : 0.55) : 0;
-  pl.serveView ??= target;
-  pl.serveView += (target - pl.serveView) * (1 - Math.exp(-dtR / 0.15));
-  const tilt = pl.serveView;
-  return {
-    // 시선은 옆으로 돌리지 않고 테이블 길이 방향으로 곧게 둡니다(가장자리 라켓이 화면 밖으로 밀려나지 않게).
-    pos: [m.tx + pl.camX + sx, CAM.y + sy + tilt * 0.42, -F * (CAM.back + tilt * 0.45)],
-    look: [m.tx + pl.camX, CAM.lookY + tilt * 0.6, F * CAM.lookZ],
-    fov: fov + tilt * 4
-  };
+// −x 쪽에서 보므로 A팀(−z)이 화면 왼쪽, B팀(+z)이 오른쪽입니다(점수판과 같은 순서).
+// 가로 화각 64°를 지켜 양 팀이 늘 다 보이게 합니다.
+function broadcastCam(aspect) {
+  const fov = (2 * Math.atan(Math.tan((32 * Math.PI) / 180) / aspect) * 180) / Math.PI;
+  return { pos: [-4.3, 3.5, 0], look: [0, 0.62, 0], fov: clamp(fov, 34, 70) };
 }
 
 // ================================================================
@@ -1287,14 +1288,46 @@ function playerCam(m, side, pl, dtR, aspect) {
 // ================================================================
 const trailBuf = [];
 const _st = { p: [0, 0, 0], v: [0, 0, 0], w: [0, 0, 0] };
+// 연결된 사람이 없으면 다음 서브를 미룹니다. true 면 이번 프레임은 진행하지 않습니다.
+function holdForPlayers(m, now) {
+  if (m.demo || anyLive()) {
+    m.emptySince = 0;
+    return false;
+  }
+  if (!m.emptySince) m.emptySince = now;
+  else if (now - m.emptySince > EMPTY_WAIT_MS) {
+    markAbandoned(m);
+    finishMatch(m, now);
+  }
+  return true;
+}
+// 점수 사이: 팀 인원을 맞추고, 슬로우 모드를 끌 때가 됐으면 끕니다(점수는 그대로).
+function betweenPoints(m, now) {
+  if (m.demo) return 600;
+  const before = { ...game.teamOf };
+  refreshTeams(true);
+  syncMembers(m, true);
+  for (const s of Object.keys(game.teamOf)) {
+    const side = game.teamOf[s];
+    if (before[s] != null && before[s] !== side) hud.join(t('{name} → {team}', { name: shortName(playerInfo(Number(s)).name), team: t(TEAM[side].name) }), TEAM[side].color);
+  }
+  if (m.slow && slowOver(m.score, m.hitTotal)) {
+    m.slow = false;
+    hud.slowOff(t('슬로우 모드 오프'), t('이제 정상 속도예요'));
+    return 2000;
+  }
+  return 600;
+}
 function updateMatch(m, now, dtR) {
   const c = m.clock;
-  c.gt += dtR;
+  c.scale = timeScale(m.slow);
+  const dt = dtR * c.scale;
+  c.gt += dt;
   c.hist.push([now, c.gt]);
   while (c.hist.length > 2 && now - c.hist[0][0] > 6000) c.hist.shift();
 
   if (m.state === 'intro') {
-    if (now >= m.waitReal) {
+    if (now >= m.waitReal && !holdForPlayers(m, now)) {
       if (!m.toss0) prepareServe(m);
       startToss(m);
     }
@@ -1309,18 +1342,18 @@ function updateMatch(m, now, dtR) {
     processEvents(m, c.gt, false);
     if (now >= m.waitReal) {
       if (m.winner != null || m.abandoned) finishMatch(m, now);
-      else {
-        if (!m.demo) joinLatePlayers();
+      else if (!holdForPlayers(m, now)) {
+        const wait = betweenPoints(m, now);
         m.state = 'intro';
-        m.waitReal = now + 600;
+        m.waitReal = now + wait;
         prepareServe(m);
+        pushState();
       }
     }
   } else if (m.state === 'over' && m.demo && now - m.overAt > 3500) {
     // 대기실 시연 경기는 끝나면 다시 시작합니다.
-    const fresh = newMatch(m.id, m.sides[0], m.sides[1], true);
-    Object.assign(m, fresh);
-    view.setScore(m.id, 0, 0, true);
+    Object.assign(m, newMatch(m.sides, true));
+    view.setScore(0, 0, true);
   }
   updatePaddles(m, dtR, now);
 
@@ -1332,19 +1365,44 @@ function updateMatch(m, now, dtR) {
     const span = 0.06;
     const t0 = Math.max(m.flight.t0, c.gt - span);
     const N = 14;
-    for (let i = 0; i < N; i++) {
-      const t = t0 + ((c.gt - t0) * i) / (N - 1);
-      const s = sampleFlight(m.flight, t);
-      trailBuf.push([s.p[0] + m.tx, s.p[1], s.p[2]]);
-    }
+    for (let i = 0; i < N; i++) trailBuf.push(sampleFlight(m.flight, t0 + ((c.gt - t0) * i) / (N - 1)).p.slice());
     const w = _st.w;
     const wm = Math.hypot(w[0], w[1], w[2]);
-    ball = { visible: true, pos: [_st.p[0] + m.tx, _st.p[1], _st.p[2]], trail: c.gt - m.flight.t0 > 0.004 ? trailBuf.slice() : [], spinAxis: w, spinAngle: wm * dtR * 0.035 };
+    ball = { visible: true, pos: _st.p.slice(), trail: c.gt - m.flight.t0 > 0.004 ? trailBuf.slice() : [], spinAxis: w, spinAngle: wm * dt * 0.035 };
   } else if (m.state === 'intro' && m.toss0) {
-    ball = { visible: true, pos: [m.toss0[0] + m.tx, m.toss0[1] + Math.sin(now / 260) * 0.006, m.toss0[2]], trail: [] };
+    ball = { visible: true, pos: [m.toss0[0], m.toss0[1] + Math.sin(now / 260) * 0.006, m.toss0[2]], trail: [] };
   }
-  view.setBall(m.id, ball);
-  for (const side of [0, 1]) view.posePaddle(m.sides[side].key, [m.pad[side].pos[0] + m.tx, m.pad[side].pos[1], m.pad[side].pos[2]], m.pad[side].q);
+  view.setBall(ball);
+  for (const key of Object.keys(m.pads)) view.posePaddle(key, m.pads[key].pos, m.pads[key].q);
+}
+
+function drawHud(m) {
+  const server = memberOf(m, m.serverKey);
+  hud.score({
+    a: t(TEAM[0].name), b: t(TEAM[1].name), ca: TEAM[0].color, cb: TEAM[1].color, s0: m.score[0], s1: m.score[1],
+    serve: m.state === 'over' ? -1 : m.server, server: server ? `${t('서브')} · ${server.name}` : '', slow: m.slow ? t('슬로우 모드') : ''
+  });
+  // 라켓마다 이름표
+  const tags = [];
+  for (const side of [0, 1]) for (const pl of m.sides[side]) {
+    const pad = m.pads[pl.key];
+    const pr = view.project([pad.pos[0], pad.pos[1] + 0.2, pad.pos[2]]);
+    if (!pr || pr.behind) continue;
+    tags.push({ key: pl.key, x: pr.x, y: pr.y, name: pl.name, color: pl.color, team: TEAM[side].color, away: pl.kind === 'human' && !pl.bot && !playerInfo(pl.slot).connected });
+  }
+  hud.tags(tags);
+  const p = m.plan;
+  if (p && p.human && !p.decided && p.cued && m.flight) {
+    const st = sampleFlight(m.flight, m.clock.gt);
+    const pr = view.project(st.p);
+    if (pr && !pr.behind) {
+      const left = clamp((p.t - m.clock.gt) / p.timing.lead, 0, 1);
+      // 링 아래 작은 글씨로 칠 손(포핸드/백핸드)을 알려 줍니다. 가운데 공(any)은 '아무 손'.
+      const label = game.diff !== 'hard' ? '' : t(p.kind === 'serve' ? '서브' : p.zone === 'any' ? '아무 손이나' : HAND_KO[p.zone]);
+      const dominant = controlFor(memberOf(m, p.lead)).dominantHand;
+      hud.ring({ x: pr.x, y: pr.y, ball: pr.r, R: pr.r + 2 + left * window.innerHeight * 0.1, p: left, after: m.clock.gt > p.t, color: TEAM[p.side].color, label, side: p.kind === 'serve' ? 0 : strokeSide(p.zone, dominant) });
+    } else hud.ring(null);
+  } else hud.ring(null);
 }
 
 let last = performance.now();
@@ -1352,58 +1410,20 @@ function tick() {
   const now = performance.now();
   const dtR = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
-  for (const m of game.matches) updateMatch(m, now, dtR);
+  const m = game.matches[0];
+  updateMatch(m, now, dtR);
   if (game.phase === 'playing' && game.overAt && now >= game.overAt) endGame();
 
-  const views = layoutViews();
-  const cams = views.map((v) => {
-    if (v.kind === 'overview') return { ...v, ...overviewCam(now) };
-    const ent = humanBySlot(v.slot);
-    return { ...v, ...playerCam(ent.m, ent.side, ent.pl, dtR, v.w / Math.max(1, v.h)) };
-  });
-  // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 첫 번째 칸의 카메라를 고정해 같은 자리에서 모형을 비교합니다(없으면 아무것도 바뀌지 않음)
-  if (DBG_CAM && cams[0]) Object.assign(cams[0], { pos: DBG_CAM.slice(0, 3), look: DBG_CAM.slice(3, 6), fov: DBG_CAM[6] || cams[0].fov });
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const cam = game.phase === 'playing' ? broadcastCam(aspect) : overviewCam(now);
+  // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정해 같은 자리에서 모형을 비교합니다(없으면 아무것도 바뀌지 않음)
+  if (DBG_CAM) Object.assign(cam, { pos: DBG_CAM.slice(0, 3), look: DBG_CAM.slice(3, 6), fov: DBG_CAM[6] || cam.fov });
   view.update(dtR);
-  view.render(cams);
+  view.render(cam);
 
   // HUD
-  hud.layout(game.phase === 'playing' ? views : []);
-  if (game.phase === 'playing') {
-    cams.forEach((v, i) => {
-      if (v.kind === 'overview') {
-        hud.overview(i, game.matches.filter((m) => !m.demo).map((m) => ({
-          table: `TABLE ${m.id}`, n0: m.sides[0].name, c0: m.sides[0].color, n1: m.sides[1].name, c1: m.sides[1].color,
-          s0: m.score[0], s1: m.score[1], done: m.state === 'over'
-        })));
-        return;
-      }
-      const { m, side, pl } = humanBySlot(v.slot);
-      const opp = m.sides[1 - side];
-      const info = playerInfo(pl.slot);
-      const control = controlFor(pl);
-      const grip = HAND_KO[control.hand];
-      hud.score(i, {
-        grip: info.connected && grip ? t(grip) : '', back: control.hand === 'back',
-        me: m.score[side], op: m.score[1 - side], oppName: opp.name, oppColor: opp.color, table: m.id,
-        serving: m.state !== 'over' && m.server === side, away: !pl.bot && !info.connected
-      });
-      const p = m.plan;
-      if (p && p.side === side && !p.decided && p.cued && m.flight) {
-        const st = sampleFlight(m.flight, m.clock.gt);
-        const pr = view.project(i, [st.p[0] + m.tx, st.p[1], st.p[2]]);
-        if (pr && !pr.behind) {
-          const left = clamp((p.t - m.clock.gt) / p.timing.lead, 0, 1);
-          // 공이 칸 가장자리 밖으로 나가도 링(타이밍)은 칸 안쪽 가장자리에 붙여 계속 보여 줍니다.
-          const mg = pr.r + 10;
-          const x = clamp(pr.x, mg, Math.max(mg, v.w - mg));
-          const y = clamp(pr.y, mg, Math.max(mg, v.h - mg));
-          // 링 아래 작은 글씨로 칠 손(포핸드/백핸드)을 알려 줍니다. 가운데 공(any)은 '아무 손'.
-          const label = game.diff !== 'hard' ? '' : t(p.kind === 'serve' ? '서브' : p.zone === 'any' ? '아무 손이나' : HAND_KO[p.zone]);
-          hud.ring(i, { x, y, ball: pr.r, R: pr.r + 2 + left * v.h * 0.16, p: left, after: m.clock.gt > p.t, label, side: p.kind === 'serve' ? 0 : strokeSide(p.zone, control.dominantHand) });
-        } else hud.ring(i, null);
-      } else hud.ring(i, null);
-    });
-  }
+  hud.show(game.phase === 'playing');
+  if (game.phase === 'playing') drawHud(game.matches[0]);
   requestAnimationFrame(tick);
 }
 
@@ -1415,6 +1435,7 @@ window.addEventListener('keydown', (e) => {
 
 sfx.preload(); // 대기실에서 이 종목의 녹음을 미리 받아 둡니다
 startDemo();
+refreshTeams(true);
 renderLobby();
 requestAnimationFrame(tick);
 // ?bots=N&autostart: 폰 없이 봇만으로 바로 시작(시험용).
@@ -1426,8 +1447,8 @@ if (AUTOSTART && BOTS > 0) {
 
 // 디버그: 콘솔에서 상태 보기
 window.__pp = {
-  game, view, hud, toGame, serverOf, lobbyPlayers, startGame, endGame, backToLobby, TUNE, settings, board,
+  game, view, hud, toGame, lobbyPlayers, startGame, endGame, backToLobby, TUNE, settings, board,
   get WINDOW() { return game.tune.window; },
   stats: () => game.stats,
-  lastShot: (id = 'A') => (game.matches.find((m) => m.id === id) || {}).lastShot
+  lastShot: () => game.matches[0]?.lastShot
 };

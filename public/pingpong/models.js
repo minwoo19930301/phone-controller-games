@@ -694,7 +694,7 @@ export function layoutTrail(trail, camPos) {
 // ================================================================
 const metal = (color, r = 0.42, m = 0.6) => new THREE.MeshStandardMaterial({ color, roughness: r, metalness: m });
 
-// 윗면 재질은 테이블 A·B 가 함께 씁니다. 픽셀마다 잡음을 그리는 큰 캔버스라 한 번만 만듭니다.
+// 윗면 재질. 픽셀마다 잡음을 그리는 큰 캔버스라 한 번만 만듭니다.
 let tableTopMat = null;
 function tableTopMaterial() {
   if (tableTopMat) return tableTopMat;
@@ -1377,7 +1377,7 @@ export function makeArena(tableXs) {
   const ledTex = tex(canvas(2048, 128, (c, w, h) => {
     c.fillStyle = '#05070c';
     c.fillRect(0, 0, w, h);
-    const items = [['PHONE CONTROLLER GAMES', '#ffffff'], ['TABLE TENNIS', '#3ab4ff'], [tr('탁구 · 1~4인'), '#ffc93c'], ['RALLY · TIMING · SPIN', '#ff5a5f'], ['PCG ARENA', '#5ee07a']];
+    const items = [['PHONE CONTROLLER GAMES', '#ffffff'], ['TABLE TENNIS', '#3ab4ff'], [tr('탁구 · 1~8인'), '#ffc93c'], ['RALLY · TIMING · SPIN', '#ff5a5f'], ['PCG ARENA', '#5ee07a']];
     c.textBaseline = 'middle';
     let x = 30;
     let i = 0;

@@ -1,3 +1,4 @@
+import {setNames,seatName} from './names.mjs'
 import {budget,rememberLoss,setQuality,mobile} from './quality.mjs'
 import {MAX_HP,MAX_PLAYERS,GEAR} from './arena.mjs'
 import {viewport,syncViewport} from './viewport.js'
@@ -84,6 +85,7 @@ socket.on('connect',()=>{
 })
 socket.on('room',async r=>{
  code=r.code;joined=true
+ setNames(r.players)
  try{remember(sessionStorage,roomKey,code)}catch{}
  $('connect').hidden=!graphicsLost;say($('code'),code)
  if(ready)dispatch({type:'loaded'})
@@ -94,6 +96,8 @@ socket.on('room',async r=>{
 })
 socket.on('assigned',p=>{
  if(p.game!=='seoul'){socket.disconnect();connection('다른 게임의 방이에요','광화문 중계 화면의 방 코드를 입력하세요.',true);return}
+ // 다른 게임에서 적어 둔 이름이 있으면 그대로 씁니다(서울은 따로 묻지 않습니다).
+ try{const n=localStorage.getItem('pcg_player_name');if(n)socket.emit('set_name',{name:n})}catch{}
  misses=0;preview.reset();seat=p.slot;joined=true;$('connect').hidden=!graphicsLost
  fitScreen()
  loading.resume()
@@ -173,7 +177,10 @@ function refreshLobby(){
   say($('joinInfo'),late?'지금 참가하면 '+roster.joinHP+' HP로 시작해요.':locked?'메인 화면에서 경기를 시작하면 입장해요.':'준비하면 메인 화면에 내 캐릭터가 나타나요.')
  }else{
   const spots=roster.joinableCount||0
+  // 판이 도는 동안에는 QR 을 처음부터 펼쳐 둡니다(접으면 그 판에는 접힌 채).
+  const wasHidden=$('joinLive').hidden
   $('joinLive').hidden=roster.phase!=='playing'||!spots
+  if(wasHidden&&!$('joinLive').hidden){$('liveCard').hidden=false;$('invite').setAttribute('aria-expanded','true')}
   if($('joinLive').hidden){
    $('liveCard').hidden=true
    $('invite').setAttribute('aria-expanded','false')
@@ -273,10 +280,19 @@ function syncParticipants(s){
  $('ribbon').innerHTML=s.players.map(p=>'<button id="p'+p.slot+'" style="--p:'+tint(p)+'"><span>'+name(p)+'</span><small></small><i></i></button>').join('')
  for(const p of s.players)$('p'+p.slot).onclick=()=>choose(p.slot)
 }
+socket.on('players',p=>setNames(p.players))
+// 큰 화면: 경기 중에 사람이 들어오면 잠깐 알립니다.
+function announce(previous,s){
+ if(phone||!previous||previous.round!==s.round)return
+ const before=new Set(previous.players.filter(p=>!p.bot).map(p=>p.slot))
+ const fresh=s.players.filter(p=>!p.bot&&!before.has(p.slot)).map(p=>p.slot)
+ if(fresh.length)setTimeout(()=>toast(fresh.map(seatName).join(', ')+' 합류',2800),900)
+}
 socket.on('arena:state',s=>{
  if(entering()||!arena||arena.round!==s.round)return
  const first=!latest||s.round!==latest.round
  const previous=me()
+ announce(latest,s)
  latest=s
  if(!first&&previous?.car!==me()?.car&&interactive())inputs.reset(previous)
  if(!ready)return

@@ -268,7 +268,9 @@ export function createScene(canvas, { low = false } = {}) {
     g.font = '800 56px "Pretendard Variable", Pretendard, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(name, 192, 48, 208);
+    let shown = name; // 긴 이름은 말줄임
+    if (g.measureText(shown).width > 250) { while (shown && g.measureText(`${shown}…`).width > 250) shown = shown.slice(0, -1); shown += '…'; }
+    g.fillText(shown, 192, 48, 250);
     if (sub) {
       g.globalAlpha = 1;
       g.font = '800 44px "Pretendard Variable", Pretendard, sans-serif';

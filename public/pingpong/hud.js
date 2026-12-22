@@ -1,5 +1,4 @@
-// 화면 분할 HUD: 뷰포트마다 점수 배지, 서브 표시, 타구 판정, 득점 알림, 타이밍 링.
-// 뷰포트 하나 = DOM 칸 하나. 글자 크기는 칸 크기(container query)에 맞춰 줄어듭니다.
+// 중계 화면 HUD(화면 하나): 팀 점수판, 라켓 이름표, 타구 판정, 득점·합류 알림, 타이밍 링, 슬로우 모드 해제 알림.
 
 function el(tag, cls, html) {
   const e = document.createElement(tag);
@@ -10,201 +9,172 @@ function el(tag, cls, html) {
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export function createHud(root) {
-  let key = '';
-  let cells = [];
+  let c = null;
+  const timers = {};
+  const tagEls = new Map();
 
-  function playerCell(v) {
-    const c = el('div', 'vp');
-    c.style.setProperty('--c', v.color);
+  function build() {
+    const box = el('div', 'vp');
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('class', 'ring');
-    const halo = document.createElementNS(svgNS, 'circle');
-    halo.setAttribute('class', 'ring-halo');
-    const outer = document.createElementNS(svgNS, 'circle');
-    outer.setAttribute('class', 'ring-o');
-    const inner = document.createElementNS(svgNS, 'circle');
-    inner.setAttribute('class', 'ring-i');
-    svg.append(halo, outer, inner);
-    const badge = el('div', 'badge');
-    badge.innerHTML =
-      `<div class="who">${esc(v.name)}</div>` +
-      '<div class="sc"><b class="me">0</b><i>:</i><b class="op">0</b></div>' +
-      '<div class="opp"><span class="opn"></span><span class="tbl"></span></div>' +
-      '<div class="srv"><i></i>서브</div>';
-
-    const call = el('div', 'call', '<b></b><span></span>');
-    const toast = el('div', 'toast', '<b></b><span></span>');
-    const banner = el('div', 'banner', '<b></b><span></span>');
-    const note = el('div', 'note');
-    const handtag = el('div', 'handtag');
-    const grip = el('div', 'grip');
-    const feedback = el('div', 'feedback');
-    feedback.append(grip, note);
-    c.append(svg, handtag, feedback, badge, call, toast, banner);
-    return {
-      el: c, kind: 'player', svg, halo, outer, inner, handtag, grip, badge, call, toast, banner, note,
-      me: badge.querySelector('.me'), op: badge.querySelector('.op'), opn: badge.querySelector('.opn'),
-      tbl: badge.querySelector('.tbl'), srv: badge.querySelector('.srv'), timers: {}, last: {}
-    };
-  }
-  function overviewCell() {
-    const c = el('div', 'vp ov');
-    const tag = el('div', 'ov-tag', '<i></i>ARENA VIEW');
-    const boards = el('div', 'ov-boards');
-    c.append(tag, boards);
-    return { el: c, kind: 'overview', boards, last: '' };
-  }
-
-  function layout(views) {
-    const k = views.map((v) => `${v.kind}:${v.slot ?? ''}:${v.color ?? ''}`).join('|');
-    if (k !== key) {
-      key = k;
-      root.innerHTML = '';
-      cells = views.map((v) => (v.kind === 'overview' ? overviewCell() : playerCell(v)));
-      for (const c of cells) root.appendChild(c.el);
-    }
-    views.forEach((v, i) => {
-      const s = cells[i].el.style;
-      s.left = `${v.x}px`;
-      s.top = `${v.y}px`;
-      s.width = `${v.w}px`;
-      s.height = `${v.h}px`;
-      cells[i].el.classList.toggle('split', views.length > 1);
+    const [halo, outer, inner] = ['ring-halo', 'ring-o', 'ring-i'].map((cls) => {
+      const e = document.createElementNS(svgNS, 'circle');
+      e.setAttribute('class', cls);
+      svg.append(e);
+      return e;
     });
+    const tags = el('div', 'tags');
+    const bar = el('div', 'scorebar',
+      '<div class="team a"><span></span><i class="dot-s"></i><b>0</b></div><i class="colon">:</i><div class="team z"><b>0</b><i class="dot-s"></i><span></span></div>');
+    const sub = el('div', 'subline', '<span class="srv"></span><span class="slowtag"></span>');
+    const top = el('div', 'hudtop');
+    const note = el('div', 'note');
+    top.append(bar, sub, note);
+    const calls = [el('div', 'call left', '<b></b><span></span>'), el('div', 'call right', '<b></b><span></span>')];
+    const toast = el('div', 'toast', '<b></b><span></span>');
+    const joins = el('div', 'joins');
+    const banner = el('div', 'banner', '<b></b><span></span>');
+    const big = el('div', 'bigmsg', '<b></b><span></span>');
+    const handtag = el('div', 'handtag');
+    box.append(tags, svg, handtag, top, ...calls, toast, joins, banner, big);
+    root.appendChild(box);
+    c = { el: box, svg, halo, outer, inner, tags, bar, sub, note, calls, toast, joins, banner, big, handtag, last: {} };
   }
+  const ui = () => c || (build(), c);
 
-  const cell = (i) => cells[i];
-  function setText(e, t) {
-    if (e.textContent !== t) e.textContent = t;
-  }
-  function flashOn(c, part, ms) {
-    const e = c[part];
+  function flashOn(e, id, ms) {
     e.classList.remove('on');
     void e.offsetWidth;
     e.classList.add('on');
-    clearTimeout(c.timers[part]);
-    if (ms) c.timers[part] = setTimeout(() => e.classList.remove('on'), ms);
+    clearTimeout(timers[id]);
+    if (ms) timers[id] = setTimeout(() => e.classList.remove('on'), ms);
   }
+  const put = (e, b, span) => {
+    e.querySelector('b').textContent = b;
+    e.querySelector('span').textContent = span || '';
+  };
 
   return {
-    layout,
+    show(on) {
+      ui().el.classList.toggle('hidden', !on);
+    },
     clear() {
-      key = '';
-      cells = [];
+      for (const id of Object.values(timers)) clearTimeout(id);
+      tagEls.clear();
+      c = null;
       root.innerHTML = '';
     },
-    score(i, s) {
-      const c = cell(i);
-      if (!c || c.kind !== 'player') return;
+    score(s) {
+      const u = ui();
       const k = JSON.stringify(s);
-      if (c.last.score === k) return;
-      const prev = c.last.scoreObj;
-      c.last.score = k;
-      c.last.scoreObj = s;
-      setText(c.me, String(s.me));
-      setText(c.op, String(s.op));
-      if (prev && prev.me !== s.me) flashOn(c, 'me', 700);
-      if (prev && prev.op !== s.op) flashOn(c, 'op', 700);
-      setText(c.opn, `vs ${s.oppName}`);
-      c.opn.style.color = s.oppColor;
-      setText(c.tbl, `TABLE ${s.table}`);
-      setText(c.grip, s.grip);
-      c.grip.classList.toggle('back', s.back);
-      c.srv.classList.toggle('on', Boolean(s.serving));
-      c.badge.classList.toggle('away', Boolean(s.away));
+      if (u.last.score === k) return;
+      const prev = u.last.obj;
+      u.last.score = k;
+      u.last.obj = s;
+      const [a, z] = u.bar.querySelectorAll('.team');
+      const fill = (e, name, color, n, serving, changed) => {
+        e.style.setProperty('--c', color);
+        e.querySelector('span').textContent = name;
+        const b = e.querySelector('b');
+        b.textContent = n;
+        e.classList.toggle('serving', serving);
+        if (changed) flashOn(b, `sc${color}`, 700);
+      };
+      fill(a, s.a, s.ca, s.s0, s.serve === 0, prev && prev.s0 !== s.s0);
+      fill(z, s.b, s.cb, s.s1, s.serve === 1, prev && prev.s1 !== s.s1);
+      u.sub.querySelector('.srv').textContent = s.server;
+      u.sub.querySelector('.slowtag').textContent = s.slow;
     },
-    callout(i, main, sub, cls, ms = 1400) {
-      const c = cell(i);
-      if (!c || c.kind !== 'player') return;
-      c.call.className = `call ${cls || ''}`;
-      c.call.querySelector('b').textContent = main;
-      c.call.querySelector('span').textContent = sub || '';
-      flashOn(c, 'call', ms);
-      c.call.classList.add('on');
-    },
-    toast(i, main, sub, good, ms = 1700) {
-      const c = cell(i);
-      if (!c || c.kind !== 'player') return;
-      c.toast.className = `toast ${good ? 'good' : 'bad'}`;
-      c.toast.querySelector('b').textContent = main;
-      c.toast.querySelector('span').textContent = sub || '';
-      flashOn(c, 'toast', ms);
-      c.toast.classList.add('on');
-    },
-    banner(i, main, sub, good) {
-      const c = cell(i);
-      if (!c || c.kind !== 'player') return;
-      if (!main) {
-        c.banner.classList.remove('on');
-        return;
+    tags(list) {
+      const u = ui();
+      const keep = new Set(list.map((x) => x.key));
+      for (const [k, e] of tagEls) if (!keep.has(k)) {
+        e.remove();
+        tagEls.delete(k);
       }
-      c.banner.className = `banner ${good ? 'good' : 'bad'}`;
-      c.banner.querySelector('b').textContent = main;
-      c.banner.querySelector('span').textContent = sub || '';
-      void c.banner.offsetWidth;
-      c.banner.classList.add('on');
+      for (const x of list) {
+        let e = tagEls.get(x.key);
+        if (!e) {
+          e = el('div', 'ptag');
+          u.tags.appendChild(e);
+          tagEls.set(x.key, e);
+        }
+        if (e.textContent !== x.name) e.textContent = x.name;
+        e.style.setProperty('--c', x.color);
+        e.style.setProperty('--team', x.team);
+        e.classList.toggle('away', Boolean(x.away));
+        e.style.transform = `translate(${x.x.toFixed(1)}px, ${x.y.toFixed(1)}px) translate(-50%, -100%)`;
+      }
     },
-    note(i, text, ms = 1800) {
-      const c = cell(i);
-      if (!c || c.kind !== 'player') return;
-      c.note.textContent = text;
-      flashOn(c, 'note', ms);
-      c.note.classList.add('on');
+    /** 타구 판정: 친 팀 쪽(0 왼쪽, 1 오른쪽)에 띄웁니다. */
+    call(side, who, text, cls, ms = 1400) {
+      const e = ui().calls[side];
+      e.className = `call ${side ? 'right' : 'left'} ${cls || ''}`;
+      put(e, who, text);
+      flashOn(e, `call${side}`, ms);
+    },
+    note(text, ms = 1800) {
+      const e = ui().note;
+      e.textContent = text;
+      flashOn(e, 'note', ms);
+    },
+    toast(title, sub, color, ms = 1700) {
+      const e = ui().toast;
+      e.style.setProperty('--c', color);
+      put(e, title, sub);
+      flashOn(e, 'toast', ms);
+    },
+    join(text, color, ms = 3200) {
+      const e = el('div', 'join', esc(text));
+      e.style.setProperty('--c', color);
+      ui().joins.appendChild(e);
+      setTimeout(() => e.remove(), ms);
+    },
+    banner(title, sub, color) {
+      const e = ui().banner;
+      e.style.setProperty('--c', color);
+      put(e, title, sub);
+      flashOn(e, 'banner', 0);
+    },
+    slowOff(title, sub, ms = 2400) {
+      const e = ui().big;
+      put(e, title, sub);
+      flashOn(e, 'big', ms);
     },
     /**
      * 타이밍 링: 공 둘레에서 줄어들다가 이상적인 타점에 공 크기와 같아집니다.
-     * r = { x, y, ball(공 반지름 px), R(지금 링 반지름 px), p(남은 비율 0~1), after(타점 지남) } 또는 null
+     * r = { x, y, ball(공 반지름 px), R(지금 링 반지름 px), p(남은 비율 0~1), after(타점 지남), color, label, side } 또는 null
      */
-    ring(i, r) {
-      const c = cell(i);
-      if (!c || c.kind !== 'player') return;
+    ring(r) {
+      const u = ui();
       if (!r) {
-        if (c.last.ring) {
-          c.svg.classList.remove('on');
-          c.handtag.classList.remove('on');
+        if (u.last.ring) {
+          u.svg.classList.remove('on');
+          u.handtag.classList.remove('on');
         }
-        c.last.ring = false;
+        u.last.ring = false;
         return;
       }
-      c.last.ring = true;
-      c.svg.classList.add('on');
-      c.svg.classList.toggle('late', Boolean(r.after));
-      c.svg.classList.toggle('close', r.p < 0.18);
+      u.last.ring = true;
+      u.el.style.setProperty('--c', r.color);
+      u.svg.classList.add('on');
+      u.svg.classList.toggle('late', Boolean(r.after));
+      u.svg.classList.toggle('close', r.p < 0.18);
       const set = (e, rad) => {
         e.setAttribute('cx', r.x.toFixed(1));
         e.setAttribute('cy', r.y.toFixed(1));
         e.setAttribute('r', Math.max(1, rad).toFixed(1));
       };
-      set(c.outer, r.R);
-      set(c.halo, r.R);
-      set(c.inner, r.ball + 2);
-      // 칠 손 글씨: 링 바로 아래(칸 아래쪽에 닿으면 링 위). side −1 = 왼쪽(백핸드) 화살표, +1 = 오른쪽
+      set(u.outer, r.R);
+      set(u.halo, r.R);
+      set(u.inner, r.ball + 2);
+      // 칠 손 글씨: 링 바로 아래. side −1 = 왼쪽(백핸드) 화살표, +1 = 오른쪽
       if (r.label) {
-        const html = r.side < 0 ? `<i>←</i>${esc(r.label)}` : r.side > 0 ? `${esc(r.label)}<i>→</i>` : esc(r.label);
-        if (c.last.hand !== html) {
-          c.last.hand = html;
-          c.handtag.innerHTML = html;
-        }
-        const h = c.el.clientHeight;
-        const below = r.y + r.R + 10;
-        const y = below + 40 < h ? below : Math.max(4, r.y - r.R - 44);
-        c.handtag.style.transform = `translate(${r.x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 0)`;
-        c.handtag.classList.add('on');
-      } else c.handtag.classList.remove('on');
-    },
-    overview(i, rows) {
-      const c = cell(i);
-      if (!c || c.kind !== 'overview') return;
-      const html = rows
-        .map((r) => `<div class="ovr"><span class="t">${esc(r.table)}</span>` +
-          `<span class="n" style="color:${r.c0}">${esc(r.n0)}</span><b>${r.s0}</b><i>:</i><b>${r.s1}</b>` +
-          `<span class="n" style="color:${r.c1}">${esc(r.n1)}</span>${r.done ? '<em>끝</em>' : ''}</div>`)
-        .join('');
-      if (html !== c.last) {
-        c.last = html;
-        c.boards.innerHTML = html;
-      }
+        u.handtag.innerHTML = r.side < 0 ? `<i>←</i>${esc(r.label)}` : r.side > 0 ? `${esc(r.label)}<i>→</i>` : esc(r.label);
+        u.handtag.style.transform = `translate(${r.x.toFixed(1)}px, ${(r.y + r.R + 10).toFixed(1)}px) translate(-50%, 0)`;
+        u.handtag.classList.add('on');
+      } else u.handtag.classList.remove('on');
     }
   };
 }

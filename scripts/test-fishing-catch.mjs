@@ -45,12 +45,28 @@ test('10 anglers get 10 distinct lanes inside the screen, evenly spaced', () => 
   }
 });
 
-test('the big screen, the rig pool and the server all allow 10 anglers', () => {
+test('the big screen, the rig pool and the server all allow 30 anglers', () => {
   const game = readFileSync(new URL('../public/fishing/game.js', import.meta.url), 'utf8');
   const scene = readFileSync(new URL('../public/fishing/scene.js', import.meta.url), 'utf8');
   const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(game, /const MAX_ANGLERS = 10;/);
-  assert.match(game, /10: \{ name: '10P', color: '#f4f6fa' \}/);
-  assert.match(scene, /\{ slot: 10, color: '#f4f6fa', name: '10P' \}/);
-  assert.match(server, /fishing: \{[^}]*max: 10,/);
+  assert.match(game, /const MAX_ANGLERS = 30;/);
+  assert.match(scene, /length: MAX_SEATS/);
+  assert.match(server, /fishing: \{[^}]*max: 30,/);
+});
+
+const { crowdLayout, laneAim, SLOT_COLORS, SEAT_GAP, MAX_SEATS } = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
+
+test('up to 10 the view is unchanged; up to 30 seats stay apart and on screen', () => {
+  assert.equal(crowdLayout(10), null);
+  for (const n of [11, 20, 30]) {
+    const c = crowdLayout(n);
+    assert.equal(c.xs.length, n);
+    for (let i = 1; i < n; i++) assert.ok(Math.abs(c.xs[i - 1] - c.xs[i] - SEAT_GAP) < 1e-9);
+    assert.ok(Math.abs(c.xs[0]) / (c.depth * Math.tan(27.5 * Math.PI / 180) * 16 / 9) < 0.95);
+    assert.ok(Math.abs(c.xs[0]) < 14);
+  }
+  assert.ok(crowdLayout(30).back > crowdLayout(11).back);
+  // a cast at any aim stays inside its own lane, so neighbouring lines never cross
+  for (const d of [4, 15, 30]) assert.ok(Math.abs(Math.tan(laneAim(35, d) * Math.PI / 180) * d) < SEAT_GAP / 2);
+  assert.equal(new Set(Object.values(SLOT_COLORS)).size, MAX_SEATS);
 });

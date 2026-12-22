@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreGame, nextBall, addRoll, needsFreshRack, maxPossible, strikeStreak } from '../public/bowling/scoring.mjs';
+import { scoreGame, nextBall, addRoll, needsFreshRack, maxPossible, strikeStreak, joinFrame } from '../public/bowling/scoring.mjs';
 
 const rep = (n, v) => Array(n).fill(v);
 
@@ -117,4 +117,15 @@ test('진행 중인 판: 아직 안 던진 프레임은 비어 있다', () => {
   assert.deepEqual(g2.frames[3].rolls, []);
   assert.equal(g2.frames[0].total, 20);
   assert.deepEqual(g2.current, { frame: 2, ball: 1, standing: 7 });
+});
+
+test('경기 중 합류는 지금 도는 프레임부터, 자리가 없으면 다음 판', () => {
+  // 3번째 프레임(0부터 2)을 도는 중: 한 명은 던졌고 한 명은 아직
+  assert.equal(joinFrame([{ startFrame: 0, done: 3 }, { startFrame: 0, done: 2 }], 5, 4), 2);
+  // 중간에 들어왔던 사람이 있어도 같은 계산
+  assert.equal(joinFrame([{ startFrame: 0, done: 3 }, { startFrame: 2, done: 1 }], 5, 4), 3);
+  // 마지막 프레임까지 모두 끝남
+  assert.equal(joinFrame([{ startFrame: 0, done: 5 }], 5, 4), null);
+  // 10프레임은 4명까지
+  assert.equal(joinFrame(Array(4).fill({ startFrame: 0, done: 1 }), 10, 4), null);
 });

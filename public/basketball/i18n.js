@@ -1,10 +1,11 @@
 import '/common/i18n-common.js';
 import {register} from '/common/i18n.js';
 const rows=[
+  ['{name} 합류','{name} joined','{name}が参加','{name} 加入'],
   ['농구','Basketball','バスケットボール','篮球'],
   ['5 대 5 · 빈자리는 AI가 채워요','5 on 5 · AI fills empty spots','5対5 · 空き枠はAIが担当','5 对 5 · AI 补位'],
   ['휴대폰 카메라로 참가','Scan to join','カメラで参加','扫码加入'],
-  ['폰에서 준비하고 큰 화면에서 시작해요','Ready up on phones. Start on the big screen.','スマホで準備して大画面から開始','手机准备，大屏开赛'],
+  ['큰 화면에서 시작하면 바로 들어가요','Join in as soon as the big screen starts','大画面でスタートするとすぐ参加します','大屏开始后立即加入'],
   ['코트를 준비하고 있어요','Preparing the arena','コートを準備中','球场准备中'],
   ['경기 시간','Game length','試合時間','比赛时长'],
   ['QR을 불러오지 못했어요','QR unavailable','QRを読み込めません','二维码不可用'],

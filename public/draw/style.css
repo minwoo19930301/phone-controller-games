@@ -80,7 +80,7 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .feed-box .pcfeed .row.ok .tx { background: #5ee07a; color: #0e2a16; font-weight: 900; }
 .feed-box .pcfeed .row.sys .tx { background: transparent; color: var(--dim); font-weight: 700; padding-left: 0; }
 .feed-box .pcfeed .row.close .tx { background: #ffe9a8; }
-.join { align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); }
+.join { opacity: .85; align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); }
 .join img { width: clamp(72px, 11vh, 110px); height: clamp(72px, 11vh, 110px); border-radius: 10px; background: #fff; padding: 4px; }
 .join div { display: flex; flex-direction: column; gap: 4px; }
 .join-k { color: var(--dim); font-size: 14px; font-weight: 700; }
@@ -296,3 +296,16 @@ body { background: linear-gradient(94deg, #01141aeb, #01161a8c 43%, #0815170d 75
 .paper { border-radius:5px; box-shadow:0 1px #ccc3b7, 0 3px #fffffc, 1px 4px #c6c3b6, 2px 6px #fffffc, 2px 8px #b9b6b2, 5px 15px 30px #0009; }
 .paper canvas { background:radial-gradient(#59532a1a .9px,transparent 1px) 0 0 / 18px 18px; }
 @media(max-aspect-ratio:13/10){#lobby{background:#00141cb0}}
+
+/* 인원이 많을 때(최대 20명)와 긴 이름 */
+.sc .nm { max-width: 8.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score.many { gap: 3px; overflow-y: auto; }
+.score.many .sc { min-height: 0; max-height: 40px; gap: 6px; padding: 0 8px 0 4px; border-radius: 9px; }
+.score.many .sc .nm { font-size: clamp(13px, 1.9vh, 20px); padding: 1px 7px 2px; border-radius: 7px; }
+.score.many .sc .pts { font-size: clamp(15px, 2.1vh, 24px); }
+.score.many .sc .tag { font-size: 13px; }
+.rv-gain { max-height: 30vh; overflow: hidden; }
+.rv-gain b { display: inline-block; font: inherit; vertical-align: bottom; }
+.pd .nm, .rv-gain b, .gcard .gt i { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot b { max-width: 100%; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
+#lobby .slot { min-width: 0; }

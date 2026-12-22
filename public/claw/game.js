@@ -2,6 +2,7 @@ import './i18n.js'
 import {createScene} from './scene.js'
 import {machine,durations} from './machine.mjs'
 import {play} from './audio.js'
+import {t} from '/common/i18n.js'
 
 const $=id=>document.getElementById(id)
 const draw=createScene($('stage'))
@@ -9,6 +10,7 @@ const socket=io({transports:['websocket','polling'],tryAllTransports:true})
 let players=[],seats=[],ready=[],game=machine([]),phase='lobby',duration=90,solo=false
 let previous=performance.now(),lastFrame=0,version=-1,lastTime=-1,code
 const keys=new Set(),badges=new Map(),scores=new Map()
+const nameOf=slot=>players.find(p=>p.slot===slot)?.name||seats.find(p=>p.slot===slot)?.name||slot+'P'
 const palette=slot=>seats.find(p=>p.slot===slot)?.color||'#ff618b'
 function el(parent,tag,content,color){
  const node=document.createElement(tag)
@@ -35,14 +37,47 @@ function lobby(){
   seat.style.opacity=p.connected?1:.45
  }
 }
+// 판이 도는 중에 들어온 폰을 큰 화면에 잠깐 알립니다.
+function joinToast(getName) {
+  let box = document.querySelector('.join-toasts');
+  if (!box) { box = document.createElement('div'); box.className = 'join-toasts'; document.body.append(box); }
+  const row = document.createElement('div');
+  // 폰에 저장해 둔 이름은 합류 직후에 따라오므로 잠깐 뒤에 읽어 적습니다.
+  setTimeout(() => {
+    row.textContent = t('{name} 합류', { name: getName() });
+    box.append(row);
+    setTimeout(() => row.remove(), 3200);
+  }, 700);
+}
+// 판이 도는 중에 들어온 폰에는 바로 집게를 하나 내줍니다. 나갔다 돌아온 자리는 그대로 이어집니다.
+function lateJoin(){
+ if(phase!=='playing')return
+ // 혼자 연습은 판이 아니라서, 폰이 들어오면 대기실로 돌아갑니다.
+ if(solo){if(players.some(p=>p.connected))back();return}
+ for(const p of players){
+  if(!p.connected||!game.add(p.slot))continue
+  seats.push(p);seat(p.slot);joinToast(()=>nameOf(p.slot))
+ }
+}
+function seat(slot){
+ const badge=el($('labels'),'b',nameOf(slot),palette(slot));badge.className='label';badges.set(slot,badge)
+ const tile=el($('scores'),'div')
+ el(tile,'b',nameOf(slot),palette(slot));scores.set(slot,el(tile,'span',game.players.get(slot).score))
+}
 function updatePlayers(data){
  players=data.players
- lobby();state()
+ lateJoin();rename();lobby();state()
+}
+// 이름은 판 중간에도 적을 수 있어, 이름표와 점수판을 그때 고칩니다.
+function rename(){
+ for(const [slot,badge] of badges){
+  badge.firstChild.textContent=nameOf(slot);scores.get(slot).previousSibling.textContent=nameOf(slot)
+ }
 }
 function mode(what){
  phase=what;document.body.dataset.phase=what
  document.querySelector('main').hidden=what==='playing'
- $('hud').hidden=what!=='playing';$('labels').hidden=what!=='playing'
+ $('hud').hidden=$('late').hidden=what!=='playing';$('labels').hidden=what!=='playing'
  $('intro').hidden=what!=='lobby';$('result').hidden=what!=='over'
  $('exit').hidden=!solo
  lobby();state()
@@ -50,10 +85,10 @@ function mode(what){
 socket.on('connect',()=>socket.emit('join',{role:'display',game:'claw',room:sessionStorage.clawRoom}))
 socket.on('room',async data=>{
  code=sessionStorage.clawRoom=data.code
- $('room').textContent=code;updatePlayers(data);error()
+ $('room').textContent=$('lateRoom').textContent=code;updatePlayers(data);error()
  try{
   const {qr,url}=await (await fetch('/api/qr?room='+code)).json()
-  $('qr').src=qr;$('link').href=url
+  $('qr').src=$('lateQr').src=qr;$('link').href=url
  }catch{error('QR 연결을 확인하세요')}
 })
 socket.on('disconnect',()=>{error('서버 연결 중…');lobby()})
@@ -79,20 +114,18 @@ function start(practice){
  $('labels').replaceChildren();$('scores').replaceChildren()
  badges.clear();scores.clear();keys.clear()
  for(const {slot} of seats){
-  const badge=el($('labels'),'b',slot+'P',palette(slot));badge.className='label';badges.set(slot,badge)
-  const tile=el($('scores'),'div')
-  el(tile,'b',slot+'P',palette(slot));scores.set(slot,el(tile,'span',0))
+  seat(slot)
  }
  previous=performance.now();lastTime=-1;mode('playing');play('start')
 }
 function finish(){
  const list=[...game.players.values()].sort((a,b)=>b.score-a.score)
  const top=list.filter(p=>p.score===list[0].score)
- $('winner').textContent=top.length===1?top[0].slot+'P · '+top[0].score:'공동 우승'
+ $('winner').textContent=top.length===1?nameOf(top[0].slot)+' · '+top[0].score:'공동 우승'
  $('ranking').replaceChildren();$('ranking').style.setProperty('--rows',Math.min(7,list.length))
  for(const p of list){
   const row=el($('ranking'),'div')
-  el(row,'b',p.slot+'P',palette(p.slot));el(row,'span',p.count+' ×');el(row,'strong',p.score)
+  el(row,'b',nameOf(p.slot),palette(p.slot));el(row,'span',p.count+' ×');el(row,'strong',p.score)
  }
  solo=false;mode('over');play('over')
 }

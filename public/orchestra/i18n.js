@@ -205,7 +205,8 @@ const ROWS = [
 
   // ───── 폰: 악기 고르기·대기실 ─────
   ['악기 고르기', 'Pick an instrument', '楽器を選ぶ', '选乐器'],
-  ['어떤 악기를 맡을까요?', 'Which instrument will you play?', 'どの楽器を担当する？', '你想演奏哪件乐器？'],
+  ['맡을 악기 고르기', 'Pick your instrument', '担当する楽器を選ぶ', '选择你的乐器'],
+  ['{name} 합류', '{name} joined', '{name} が参加', '{name} 加入了'],
   ['돌아가기', 'Back', '戻る', '返回'],
   ['맡은 파트 · {role}', 'Your part · {role}', '担当パート · {role}', '你的声部 · {role}'],
   ['연습하고 시작', 'Practice first', '練習してから始める', '先练习再开始'],

@@ -1178,7 +1178,11 @@ export function createHall(canvas) {
     g.fillStyle = '#0b0f17';
     g.font = '400 34px Anton, Impact, sans-serif';
     g.textAlign = 'center';
-    g.fillText(p.name, 45, 62);
+    let who = String(p.name);
+    let ns = 34;
+    while (ns > 20 && g.measureText(who).width > 62) { ns -= 2; g.font = `400 ${ns}px Anton, "Pretendard Variable", sans-serif`; }
+    if (g.measureText(who).width > 62) { while (who.length > 1 && g.measureText(who + '…').width > 62) who = who.slice(0, -1); who += '…'; }
+    g.fillText(who, 45, 62);
     g.fillStyle = '#fff';
     let fs = 30;
     g.font = `800 ${fs}px "Pretendard Variable", Pretendard, sans-serif`;

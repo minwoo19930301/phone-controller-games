@@ -24,6 +24,15 @@ export class Road{
   return {x:mix(a.x,b.x,t),y:mix(a.y,b.y,t),z:mix(a.z,b.z,t),w:mix(a.w,b.w,t),yaw:a.yaw+wrap(b.yaw-a.yaw)*t,pitch:mix(a.pitch,b.pitch,t),k:mix(a.k,b.k,t),target:mix(a.target,b.target,t)}
  }
 }
+// Where a late joiner without a CPU car starts: 9 m behind the trailing car,
+// on the same lap count, so it can still finish before the race closes.
+export function lateSpot(cars,length=LEN){
+ const at=p=>(p.lap-1)*length+p.d
+ const tail=cars.reduce((a,b)=>at(b)<at(a)?b:a)
+ const total=at(tail)-9
+ const lap=Math.max(1,Math.floor(total/length)+1)
+ return {d:total-(lap-1)*length,lap,offset:tail.offset>0?-3.4:3.4}
+}
 // Resolve in road coordinates, using the actual simulation rate of each CPU.
 // Race gaps count laps. Bumpers can meet on either side of the timing line.
 const progress=p=>(p.lap-1)*LEN+p.d

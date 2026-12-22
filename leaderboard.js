@@ -1,5 +1,6 @@
-// 종목별 최고 기록판. 작은 JSON 파일 하나에 저장하고, 파일을 못 쓰면 메모리에만 둡니다.
-// 무료 서버는 다시 배포하면 디스크가 비워질 수 있으므로 "최대한 남기는" 기록입니다(정확한 영구 저장소가 아님).
+// 종목별 최고 기록판.
+// TURSO_DATABASE_URL·TURSO_AUTH_TOKEN 이 있으면 Turso(libSQL) DB 하나에 저장해 서버 20대가 같은 기록판을 쓰고, 다시 배포해도 남습니다.
+// 없으면 예전처럼 작은 JSON 파일(못 쓰면 메모리)에만 둡니다. 무료 서버 디스크는 배포 때 비워지므로 그때는 "최대한 남기는" 기록입니다.
 // 점수는 큰 화면이 보내는 값이라 서버가 검증할 수 없습니다. 그래서 종목·범위·글자를 엄격히 거르고 요청 수를 제한합니다.
 const fs = require('fs');
 const path = require('path');
@@ -17,8 +18,44 @@ const clean = (v, n) => (typeof v === 'string' ? v : '')
   .trim()
   .slice(0, n);
 
-function createLeaderboard({ file = null, now = () => Date.now(), writeDelay = 400 } = {}) {
+// ---------- Turso(libSQL) HTTP ----------
+// 패키지 없이 Hrana HTTP(v2/pipeline)로 SQL 을 보냅니다. libsql://이름.turso.io 주소는 https 로 바꿔 씁니다.
+function createTurso({ url, token, fetchImpl = globalThis.fetch, timeoutMs = 4000 }) {
+  const base = String(url).replace(/^libsql:\/\//, 'https://').replace(/\/+$/, '');
+  const arg = (v) => (typeof v === 'number'
+    ? (Number.isInteger(v) ? { type: 'integer', value: String(v) } : { type: 'float', value: v })
+    : v == null ? { type: 'null' } : { type: 'text', value: String(v) });
+  const val = (c) => (!c || c.type === 'null' ? null : c.type === 'integer' ? Number(c.value) : c.value);
+  async function exec(statements) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    try {
+      const res = await fetchImpl(`${base}/v2/pipeline`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ requests: [...statements.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(arg) } })), { type: 'close' }] }),
+        signal: ctl.signal
+      });
+      if (!res.ok) throw new Error(`turso http ${res.status}`);
+      const data = await res.json();
+      return data.results.slice(0, statements.length).map((r) => {
+        if (r.type !== 'ok') throw new Error(`turso: ${r.error && r.error.message || 'error'}`);
+        const out = r.response.result;
+        const cols = out.cols.map((c) => c.name);
+        return out.rows.map((row) => Object.fromEntries(row.map((c, i) => [cols[i], val(c)])));
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { exec };
+}
+
+function createLeaderboard({ file = null, remote = null, now = () => Date.now(), writeDelay = 400, refreshMs = 20000 } = {}) {
   const boards = {}; // game -> entries[]
+  const db = remote && remote.url && remote.token ? createTurso(remote) : null;
+  const loadedAt = {}; // game -> 마지막으로 DB 에서 읽은 시각
+  let ready = null; // 표 만들기(한 번)
   let persist = Boolean(file);
   let timer = null;
 
@@ -98,11 +135,67 @@ function createLeaderboard({ file = null, now = () => Date.now(), writeDelay = 4
     return (boards[game] || []).map(({ id, ...rest }) => rest);
   }
 
+  // ---------- DB 동기화 ----------
+  function setup() {
+    if (!ready) {
+      ready = db.exec([[`CREATE TABLE IF NOT EXISTS pcg_leaderboard (
+        game TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, score REAL NOT NULL, at INTEGER NOT NULL, extra TEXT,
+        PRIMARY KEY (game, id))`], ['CREATE INDEX IF NOT EXISTS pcg_leaderboard_rank ON pcg_leaderboard (game, score DESC, at)']])
+        .catch((e) => { ready = null; throw e; });
+    }
+    return ready;
+  }
+  // DB 의 상위 기록을 읽어 이 서버의 기록판을 바꿉니다(다른 서버에서 올라온 기록도 보이게).
+  async function refresh(game) {
+    if (!db || !BOARDS[game]) return;
+    await setup();
+    const [rows] = await db.exec([['SELECT id, name, score, at, extra FROM pcg_leaderboard WHERE game = ? ORDER BY score DESC, at ASC LIMIT ?', [game, MAX_ENTRIES]]]);
+    const list = rows.map((r) => {
+      let extra = {};
+      try { extra = r.extra ? JSON.parse(r.extra) : {}; } catch (e) {}
+      return sanitize(game, { ...extra, id: r.id, name: r.name, score: Number(r.score), at: Number(r.at) });
+    }).filter(Boolean).sort(order);
+    boards[game] = list;
+    loadedAt[game] = now();
+  }
+  // DB 에는 같은 (종목, id) 를 한 줄로 두고 더 큰 기록일 때만 바꿉니다. id 가 없으면 하나 만들어 줍니다.
+  async function write(game, entry) {
+    await setup();
+    const extra = {};
+    for (const k of BOARDS[game].extra) if (entry[k]) extra[k] = entry[k];
+    await db.exec([[`INSERT INTO pcg_leaderboard (game, id, name, score, at, extra) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (game, id) DO UPDATE SET name = excluded.name, score = excluded.score, at = excluded.at, extra = excluded.extra
+      WHERE excluded.score > pcg_leaderboard.score`,
+    [game, entry.id || `r${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, entry.name, entry.score, entry.at, JSON.stringify(extra)]]]);
+  }
+  // 기록판 보기: DB 를 쓰면 오래된(refreshMs) 경우 먼저 다시 읽습니다. DB 가 느리거나 안 되면 이 서버에 있는 것을 그대로 줍니다.
+  async function listFresh(game) {
+    if (db && BOARDS[game] && !(now() - (loadedAt[game] || 0) < refreshMs)) {
+      try { await refresh(game); } catch (e) { console.warn('[leaderboard] DB 를 읽지 못해 이 서버의 기록을 보여 줍니다:', e.message); }
+    }
+    return view(game);
+  }
+  // 기록 올리기: 이 서버 기록판에 바로 넣고(순위 응답), DB 에도 씁니다.
+  async function submitFresh(game, input) {
+    if (db && BOARDS[game] && !(now() - (loadedAt[game] || 0) < refreshMs)) {
+      try { await refresh(game); } catch (e) {}
+    }
+    const out = submit(game, input);
+    if (out.ok && db) {
+      const entry = sanitize(game, input);
+      try { await write(game, entry); } catch (e) { console.warn('[leaderboard] DB 에 쓰지 못했습니다(이 서버에만 남음):', e.message); }
+    }
+    return out;
+  }
+
   return {
     has: (game) => Object.hasOwn(BOARDS, game),
     list: view,
     submit,
-    get persistent() { return persist; }
+    listFresh,
+    submitFresh,
+    get persistent() { return persist; },
+    get shared() { return Boolean(db); }
   };
 }
 
@@ -122,4 +215,4 @@ function createRateLimit({ limit, windowMs, now = () => Date.now() }) {
   };
 }
 
-module.exports = { createLeaderboard, createRateLimit, BOARDS, MAX_ENTRIES };
+module.exports = { createLeaderboard, createRateLimit, createTurso, BOARDS, MAX_ENTRIES };

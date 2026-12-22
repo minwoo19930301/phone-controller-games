@@ -1,4 +1,5 @@
-import { TEAM, teamRoster, newTeam, teamRoles, teamNextHalf, assign, teamPitch, stealFrom, beginPlay, moveField, queuePass, fieldStep, runnerCoords } from './team.mjs';
+import { register, t } from '/common/i18n.js';
+import { teamJoin, TEAM, teamRoster, newTeam, teamRoles, teamNextHalf, assign, teamPitch, stealFrom, beginPlay, moveField, queuePass, fieldStep, runnerCoords } from './team.mjs';
 import { speaker } from '/common/sound-output.js';
 // 홈런 더비 큰 화면. 서버는 방과 이벤트만 중계하고, 판정은 모두 여기서 합니다.
 // 같은 화면에서 투타 대결(한 명은 폰으로 던지고 한 명은 치기)도 돌립니다. 규칙 숫자는 duel.js 에 있습니다.
@@ -8,7 +9,7 @@ import { createTutorialBoard } from '/common/tutorial-board.js';
 import { sendHaptic } from '/common/haptics.js';
 import { createSamples } from '/common/samples.js';
 import { createScene, fenceDist, FIELD_SPOTS } from './scene.js';
-import { RULES, PAD, PITCHES, clamp, aimToPlate, plateToAim, zoneMiss, controlSigma, pitchPoint,
+import { duelJoin, RULES, PAD, PITCHES, clamp, aimToPlate, plateToAim, zoneMiss, controlSigma, pitchPoint,
   randomThrow, newDuel, half, nextHalf, applyPitch, battedOutcome, catchPoint, ranking } from './duel.js';
 
 const PITCHES_PER_TURN = 10;
@@ -229,6 +230,20 @@ const sfx = {
 };
 
 // ---------- 연결 ----------
+register({ en: { '{name} 합류': '{name} joined' }, ja: { '{name} 합류': '{name}が参加' }, zh: { '{name} 합류': '{name} 加入' } });
+register({ en: { '큰 화면에서 시작하면 바로 들어가요': 'Join in as soon as the big screen starts' }, ja: { '큰 화면에서 시작하면 바로 들어가요': '大画面でスタートするとすぐ参加します' }, zh: { '큰 화면에서 시작하면 바로 들어가요': '大屏开始后立即加入' } });
+// 판이 도는 중에 들어온 폰을 큰 화면에 잠깐 알립니다.
+function joinToast(getName) {
+  let box = document.querySelector('.join-toasts');
+  if (!box) { box = document.createElement('div'); box.className = 'join-toasts'; document.body.append(box); }
+  const row = document.createElement('div');
+  // 폰에 저장해 둔 이름은 합류 직후에 따라오므로 잠깐 뒤에 읽어 적습니다.
+  setTimeout(() => {
+    row.textContent = t('{name} 합류', { name: getName() });
+    box.append(row);
+    setTimeout(() => row.remove(), 3200);
+  }, 700);
+}
 const socket = io({ transports: ['websocket', 'polling'], tryAllTransports: true });
 settings.attach(socket);
 board.attach(socket);
@@ -294,10 +309,23 @@ socket.on('players', (p) => {
   for (const s of [...tutInfo.keys()]) if (!players.some((x) => x.slot === s)) tutInfo.delete(s);
   for (const pl of players) {
     if (!before.has(pl.slot)) sfx.join();
-    // 투타 대결은 시작할 때 순서를 정하므로 중간에 들어온 폰은 다음 경기부터 합니다.
-    if (game.phase === 'playing' && game.mode === 'derby') addToOrder(pl.slot);
+    if (game.phase !== 'playing' || !pl.connected) continue;
+    // 홈런 더비는 타순 뒤에, 투타 대결은 남은 타석에 바로 붙입니다. 팀 야구는 다음 공에서 AI 자리를 넘겨받습니다(duelNext).
+    if (game.mode === 'derby' && !game.order.includes(pl.slot)) {
+      addToOrder(pl.slot);
+      joinToast(() => playerInfo(pl.slot).name);
+      renderBoard();
+    } else if (game.mode === 'duel' && game.duel && duelJoin(game.duel, pl.slot)) {
+      joinToast(() => playerInfo(pl.slot).name);
+      renderDuel();
+    }
   }
   renderPlayers();
+  // 이름은 판 중간에도 적을 수 있어 점수판을 다시 그립니다.
+  if (game.phase === 'playing') {
+    if (game.mode === 'derby') $('bName').textContent = playerInfo(batter()).name;
+    renderBoard();
+  }
   pushState();
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
@@ -425,7 +453,7 @@ function renderSlots() {
       el.className='slot '+(!p?'cpu':'on')+(ready.has(slot)?' ready':'');
       el.style.setProperty('--c',TEAM[i].color);
       const status=!p?'자동':!p.connected?'연결 대기':ready.has(slot)?'준비 완료':tutInfo.get(slot)?.done===false?'연습 중':'준비 전';
-      el.innerHTML='<b>'+TEAM[i].name+' · '+(p?slot+'P':'AI')+'</b><small>'+status+'</small>';
+      el.innerHTML='<b>'+TEAM[i].name+' · '+(p?p.name:'AI')+'</b><small>'+status+'</small>';
       box.append(el);
     }));
     return;
@@ -467,7 +495,7 @@ function renderSlots() {
         const done = t && t.done && st === 'wait';
         if (done) el.classList.add('tut-done');
         el.innerHTML = `<b>${p.name}</b><span class="slot-st">${st === 'ready' ? '<i>✓</i>' : ''}${label}</span>` +
-          (done ? `<span class="slot-tut">${t.skipped ? '연습 건너뜀' : '연습 끝 ✓'} · 준비를 누르면 돼요</span>` : '');
+          (done ? `<span class="slot-tut">${t.skipped ? '연습 건너뜀' : '연습 끝 ✓'}</span>` : '');
       }
     }
     box.appendChild(el);
@@ -676,7 +704,7 @@ function nextPitch(now) {
     // 타자 폰이 끊겼으면 잠깐 기다렸다가 다음 타자로 넘깁니다.
     if (!game.pitch || game.pitch.waitingSince == null) {
       game.pitch = { waitingSince: now };
-      callout(`${slot}P 연결을 기다려요`, '', 'miss', 2500);
+      callout(`${playerInfo(slot).name} 연결을 기다려요`, '', 'miss', 2500);
     }
     if (now - game.pitch.waitingSince > 15000) {
       game.left = 0;
@@ -946,8 +974,18 @@ function announceHalf() {
 }
 
 // 다음 공을 기다립니다. 투수 폰은 game_state 의 sub 'await' 와 n(공 번호)을 보고 던질 준비를 합니다.
+function lateTeamJoin(d) {
+  let changed = false;
+  for (const p of players) {
+    if (!p.connected || !teamJoin(d, p.slot)) continue;
+    joinToast(() => playerInfo(p.slot).name);
+    changed = true;
+  }
+  if (changed) view.setRunners(d.bases, TEAM[half(d).side].color);
+}
 function duelNext(now) {
   const d = game.duel;
+  if (d.team) lateTeamJoin(d);
   const h = half(d);
   if (!d.team && !alive(h.bat)) {
     if (!game.pitch || game.pitch.waitingSince == null) {

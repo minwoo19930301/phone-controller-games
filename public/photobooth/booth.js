@@ -7,7 +7,7 @@
 import { createSettings, fields, PLAYER_COLORS } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { sendHaptic } from '/common/haptics.js';
-import { togetherCuts, sheetRows } from './layout.mjs';
+import { togetherCuts, sheetRows, splitRect, admitSlot } from './layout.mjs';
 import { MODES, MODE, THEMES, THEME, makeSheet, drawSheet, drawSwatch, silhouette, aspectOf, fmtDate, rrect, SANS, ANTON, heartPath, starPath, sparkPath } from './frames.js';
 import { drawItems, drawItem, cleanItem, cleanPoints, Q, STICKERS, PEN_COLORS } from './deco.js';
 import { drawAvatar, avatarCanvas, avatarReady, avatarStats, avatarPrewarm, avatarGate, POSES, GROUP_HEART } from './avatar.js';
@@ -179,7 +179,8 @@ function alive(slot) {
   const p = serverPlayers.find((q) => q.slot === slot);
   return Boolean(p && p.connected);
 }
-const nameOf = (s) => (SLOT_INFO[s] || { name: `${s}P` }).name;
+// 폰에서 적은 이름이 있으면 그 이름, 없으면 자리 이름.
+const nameOf = (s) => serverPlayers.find((p) => p.slot === s)?.name || (SLOT_INFO[s] || { name: `${s}P` }).name;
 const colorOf = (s) => (SLOT_INFO[s] || { color: '#fff' }).color;
 function camOf(slot) { const x = info.get(slot); return x ? x.cam : null; }
 /** 실시간 미리보기(폰이 보내는 작은 사진, 봇은 그림). 4초 넘게 안 오면 없음 */
@@ -440,7 +441,7 @@ function paintPolaroidPv(slot) {
 function renderHint() {
   const n = lobbyPlayers().length;
   const bots = !phonesPresent() && BOTS > 0;
-  $('lobbyHint').innerHTML = (n ? T('폰에서 준비하고 큰 화면에서 시작해요') : T('QR로 들어와요')) +
+  $('lobbyHint').innerHTML = (n ? T('큰 화면에서 시작하면 바로 들어가요') : T('QR로 들어와요')) +
     (bots ? '<span class="dot"></span><kbd style="margin:0 6px 0 0">Enter</kbd>봇과 시작' : '');
 }
 
@@ -661,10 +662,40 @@ async function holdBots(S0, first) {
 }
 
 // ---------- 촬영 ----------
+// 촬영 중에 들어온 폰은 다음 컷부터 같이 찍습니다.
+function admitLate(S0, from) {
+  const names = [];
+  for (const p of lobbyPlayers()) {
+    if (p.bot || !p.connected || S0.slots.includes(p.slot)) continue;
+    const added = admitSlot(S0.mode, S0.shots, from, p.slot);
+    if (!added.length) continue;
+    S0.slots.push(p.slot);
+    S0.slots.sort((a, b) => a - b);
+    names.push(nameOf(p.slot));
+    if (S0.mode === 'each') {
+      const sheet = buildSheets('each', [p.slot])[0];
+      const at = S0.slots.indexOf(p.slot);
+      S0.sheets.splice(at, 0, sheet);
+      const view = new SheetView($('stage'), sheet, studioOpts);
+      views.splice(at, 0, view);
+    } else {
+      for (const shot of added) {
+        const cut = S0.sheets[0].cuts[shot.cut];
+        cut.subs = splitRect(cut, shot.slots.length, S0.sheets[0].kind === 'grid' ? 10 : 8).map((r, k) => ({ ...r, slot: shot.slots[k] }));
+      }
+    }
+  }
+  if (!names.length) return;
+  sfx.join();
+  toast(T('{name} 합류', { name: names.join(', ') }));
+  layoutStudio(false);
+}
+
 async function runShoot(S0) {
   const ok = () => S === S0 && G.phase === 'shoot';
   for (let i = 0; i < S0.shots.length; i++) {
     if (!ok()) return;
+    admitLate(S0, i);
     S0.idx = i;
     const shot = S0.shots[i];
     let shooters = shot.slots.filter(alive);

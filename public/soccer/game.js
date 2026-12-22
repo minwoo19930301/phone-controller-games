@@ -7,7 +7,7 @@
 // 시험용 주소 값: ?bots=N&autostart(폰 대신 CPU 가 조종하는 가짜 폰 N명), &fast=4(경기 빠르게), &minutes=0.5(경기 길이 분), &kb(키보드로 1P: WASD·J 패스·K 슛·L 태클·I 슬라이딩·Shift 대시), &seed=
 import { createScene, TEAMS } from './scene.js';
 import { Match, DIFF, GOAL_SEC, PITCH } from './sim.mjs';
-import { planMatch, MAX_PLAYERS, ROLES } from './teams.mjs';
+import { planMatch, pickJoinSeat, MAX_PLAYERS, ROLES } from './teams.mjs';
 import { sfx } from './sfx.js';
 import { createSettings, fields } from '/common/settings.js';
 import { sendHaptic } from '/common/haptics.js';
@@ -87,6 +87,10 @@ socket.on('players', (p) => {
   for (const pl of serverPlayers) if (!before.has(pl.slot)) sfx.join();
   syncRoster();
   renderLobby();
+  if (game.phase === 'playing') {
+    for (const pl of serverPlayers) if (pl.connected) seatIn(pl.slot);
+    if (match) paintMarks(); // 판 중에 정한 이름도 머리 위에 반영
+  }
   pushState(true);
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
@@ -103,6 +107,44 @@ socket.on('calibrate', (d) => {
   if (P) { P.calibrated = true; renderLobby(); }
 });
 
+// ---------- 경기 중 합류 ----------
+function paintMarks() {
+  view.setMarks(match.players.filter((p) => p.slot != null).map((p) => {
+    const P = roster.get(p.slot);
+    return { id: p.id, slot: p.slot, color: P.color, name: P.name !== `${p.slot}P` ? P.name : '' };
+  }));
+}
+function unseat(slot) {
+  const st = seatOf.get(slot);
+  if (!st || !match) return;
+  Object.assign(match.players[st.id], { slot: null, human: false, away: false, kickBuf: null });
+  seatOf.delete(slot);
+  inputs.delete(slot);
+  charging.delete(slot);
+}
+function seatIn(slot) {
+  if (!match || seatOf.has(slot)) return;
+  const online = new Set(playable().map((p) => p.slot).filter((s) => s !== slot));
+  const id = pickJoinSeat(match.players, online);
+  if (id == null) return;
+  const p = match.players[id];
+  if (p.slot != null) unseat(p.slot);
+  // 그 선수가 서 있는 자리에서 그대로 이어받습니다(기록은 0부터)
+  Object.assign(p, { slot, human: true, away: false, kickBuf: null, hits: { shots: 0, passes: 0, completed: 0, tackles: 0, goals: 0 } });
+  seatOf.set(slot, { id: p.id, team: p.team, role: p.role, num: p.num });
+  inputs.delete(slot);
+  paintMarks();
+  setTimeout(() => joinToast(T('{name} 합류', { name: roster.get(slot)?.name || `${slot}P` }) + ` · ${T(TEAMS[p.team].name)} ${p.role}`), 700); // 이름이 온 뒤에
+}
+let joinToastT = null;
+function joinToast(text) {
+  const el = $('joinToast');
+  el.textContent = text;
+  el.classList.add('on');
+  clearTimeout(joinToastT);
+  joinToastT = setTimeout(() => el.classList.remove('on'), 2600);
+}
+
 // ---------- 설정 · 준비 현황 ----------
 const settings = createSettings({
   game: 'soccer',
@@ -118,8 +160,8 @@ const settings = createSettings({
   }
 });
 mountSwitcher($('langBox'), { reload: true, compact: true });
-$('hintGo').textContent = T('폰에서 준비하고 큰 화면에서 시작해요');
-$('hintAgain').textContent = T('폰에서 준비하고 큰 화면에서 시작해요');
+$('hintGo').textContent = T('큰 화면에서 시작을 누르면 바로 시작해요');
+$('hintAgain').textContent = T('큰 화면에서 시작을 누르면 바로 시작해요');
 settings.attach(socket);
 settings.mount($('setBox'));
 settings.mount($('setBoxOver'), { compact: true });
@@ -258,7 +300,7 @@ function startGame() {
   if (!settings.requireAnswered()) return;
   const list = playable();
   if (!list.length) {
-    lobbyMessage('폰을 먼저 연결해 주세요. QR을 찍고 준비를 누르면 자리가 생겨요.');
+    lobbyMessage('폰을 먼저 연결해 주세요. QR을 찍고 들어오면 자리가 생겨요.');
     return;
   }
   sfx.audio();
@@ -274,7 +316,7 @@ function startGame() {
   inputs.clear();
   charging.clear();
   view.setPlayers(defsOf(match));
-  view.setMarks(match.players.filter((p) => p.slot != null).map((p) => ({ id: p.id, slot: p.slot, color: roster.get(p.slot).color })));
+  paintMarks();
   view.snapCamera(0);
   buf.length = 0;
   prevF = curF = null;
@@ -468,7 +510,7 @@ let lastShotAt = -9;
 const nameOf = (id) => {
   const p = match.players[id];
   if (!p) return '';
-  return p.slot != null ? `${p.slot}P` : T('CPU');
+  return p.slot != null ? roster.get(p.slot)?.name || `${p.slot}P` : T('CPU');
 };
 function handleEvents(m, evs) {
   for (const e of evs) {
@@ -594,11 +636,11 @@ function showResults() {
   const best = (key) => { let bp = null; for (const p of humans) if (p.hits[key] > 0 && (!bp || p.hits[key] > bp.hits[key])) bp = p; return bp; };
   const cards = [];
   const gk = best('goals'), pk = best('completed'), tk = best('tackles');
-  const card = (label, p, val, unit) => p ? `<div class="ov-card" style="--pc:${roster.get(p.slot).color}"><small>${T(label)}</small><b>${p.slot}P</b><span>${T(unit, { n: val })}</span></div>` : '';
+  const card = (label, p, val, unit) => p ? `<div class="ov-card" style="--pc:${roster.get(p.slot).color}"><small>${T(label)}</small><b>${roster.get(p.slot).name}</b><span>${T(unit, { n: val })}</span></div>` : '';
   cards.push(card('득점왕', gk, gk && gk.hits.goals, '{n}골'), card('패스왕', pk, pk && pk.hits.completed, '패스 {n}번'), card('태클왕', tk, tk && tk.hits.tackles, '태클 {n}번'));
   $('ovCards').innerHTML = cards.join('');
   const head = ['', '포지션', '골', '슛', '패스', '태클'].map((h) => `<th>${h ? T(h) : ''}</th>`).join('');
-  const rows = humans.map((p) => `<tr${p === gk ? ' class="mvp"' : ''}><td><span class="tn" style="--pc:${roster.get(p.slot).color}">${p.slot}P</span><i class="tt" style="background:${TEAMS[p.team].color}"></i></td><td>${ROLE_TEXT[p.role]}</td><td>${goalsBy(p)}</td><td>${p.hits.shots}</td><td>${p.hits.completed}</td><td>${p.hits.tackles}</td></tr>`).join('');
+  const rows = humans.map((p) => `<tr${p === gk ? ' class="mvp"' : ''}><td><span class="tn" style="--pc:${roster.get(p.slot).color}">${roster.get(p.slot).name}</span><i class="tt" style="background:${TEAMS[p.team].color}"></i></td><td>${ROLE_TEXT[p.role]}</td><td>${goalsBy(p)}</td><td>${p.hits.shots}</td><td>${p.hits.completed}</td><td>${p.hits.tackles}</td></tr>`).join('');
   $('ovTable').innerHTML = humans.length ? `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>` : '';
   $('ovTable').style.display = humans.length ? '' : 'none';
   // 끝 장면: 이긴 팀은 앞줄에서 환호, 진 팀은 뒷줄에 서 있음

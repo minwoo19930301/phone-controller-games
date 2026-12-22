@@ -9,11 +9,11 @@ const ROWS = [
   ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
   ['참가하기', 'Join', '参加', '加入'],
   ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
-  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['큰 화면에서 시작을 누르면 바로 시작해요', 'Press start on the big screen to begin right away', '大画面で開始を押すとすぐ始まります', '在大屏幕上点开始就立即开始'],
   ['그려서 맞혀요', 'Draw & Guess'],
   ['그려서 맞혀요 컨트롤러', 'Draw & Guess controller'],
   ['방 {code}', 'Room {code}'],
-  ['1인 연습 · 2~10인 대전', 'Solo practice · 2–10 players'],
+  ['1인 연습 · 2~20인 대전', 'Solo practice · 2–20 players'],
   ['혼자 연습', 'Solo practice'], ['혼자 연습 준비', 'Ready for solo practice'],
   ['혼자 준비하면 연습, 두 명부터는 대전이에요.', 'Practice solo or play together with two or more.'],
   ['곧 연습이 시작돼요', 'Practice starts soon'], ['혼자 연습하거나 친구들과 맞혀요', 'Practice solo or guess with friends'],
@@ -70,7 +70,7 @@ const ROWS = [
   ['큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.', 'The big screen is off. We will continue when it reopens.'],
   ['방에 다시 연결하는 중', 'Reconnecting to the room'], ['잠시만 기다려 주세요.', 'Please wait a moment.'],
   ['방을 찾을 수 없어요', 'Room not found'], ['큰 화면의 QR을 다시 찍어 주세요.', 'Scan the QR on the big screen again.'],
-  ['10명이 꽉 찼어요', 'All 10 spots are taken'], ['빈자리가 생기면 다시 찍어 주세요.', 'Scan again when a spot opens up.'],
+  ['20명이 꽉 찼어요', 'All 20 spots are taken'], ['빈자리가 생기면 다시 찍어 주세요.', 'Scan again when a spot opens up.'],
   ['다른 탭에서 열었어요', 'Opened in another tab'], ['마지막으로 연 화면에서 조작해요.', 'Play from the screen opened last.'],
   ['방이 닫혔어요', 'The room is closed'], ['큰 화면의 새 QR을 찍어 주세요.', 'Scan the new QR on the big screen.'],
   ['방 코드가 없어요', 'No room code'], ['큰 화면의 QR을 찍어 주세요.', 'Scan the QR on the big screen.'],
@@ -83,7 +83,11 @@ const ROWS = [
   ['곧 그림이 시작돼요', 'The drawing starts soon'], ['잠깐 기다려요', 'Hang on a moment'],
   ['정답! 다른 사람을 기다려요', 'Correct! Waiting for the others'], ['큰 화면을 보고 맞혀요', 'Watch the big screen and guess'],
   ['글자 수 {n}', '{n} letters'], ['이미 맞혔어요', 'Already guessed'], ['정답을 쓰거나 말해요', 'Type or say your guess'], ['한마디 남겨요', 'Say something'],
-  ['내 그림이었어요', 'That was your drawing'], ['맞혔어요!', 'You got it!'], ['아쉬워요. 다음엔 맞혀요!', 'Missed it. Next time!']
+  ['내 그림이었어요', 'That was your drawing'], ['맞혔어요!', 'You got it!'], ['아쉬워요. 다음엔 맞혀요!', 'Missed it. Next time!'],
+  ['{name} 합류', '{name} joined', '{name}さんが参加', '{name}加入了'],
+  ['큰 화면에서 시작하면 바로 들어가요', 'You’re in as soon as the big screen starts', '大画面で開始するとすぐ参加します', '大屏幕一开始就直接加入'],
+  ['인원이 많아 {r}바퀴, {n}초씩 그려요', 'Big group: {r} round, {n}s per drawing', '人数が多いので{r}周、{n}秒ずつ', '人数较多：{r}轮，每人{n}秒'],
+  ['이번 판은 {n}명이 그려요. 나머지는 다음 판에 먼저', 'This game {n} people draw; the rest go first next game', '今回は{n}人が描きます。残りは次のゲームで先に', '本局{n}人作画，其余下局优先']
 ];
 const dict = { en: {} };
 for (const [ko, en] of ROWS) dict.en[ko] = en;

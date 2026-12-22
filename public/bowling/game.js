@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { createScene } from './scene.js';
 import { C, PIN_SPOTS, simulate, solveAngle, rollPath, pocketX, makeRng, isSplit } from './physics.mjs';
-import { scoreGame, nextBall, strikeStreak } from './scoring.mjs';
+import { scoreGame, nextBall, strikeStreak, joinFrame } from './scoring.mjs';
 import { sfx, audio } from './sfx.js';
 import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
@@ -101,6 +101,7 @@ socket.on('players', (p) => {
   for (const pl of serverPlayers) if (!before.has(pl.slot)) sfx.join();
   syncRoster();
   renderLobby();
+  if (game.phase === 'playing') renderHud(); // 이름이 바뀌었을 수 있습니다
   pushState(true);
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
@@ -156,7 +157,7 @@ const bumpersSetting = () => Boolean(settings.get('bumpers'));
 // ================================================================
 const roster = new Map();
 const game = {
-  phase: 'lobby', stage: 'lobby', stageT: 0, frames: 5, players: [], turn: 0, frameNo: 0, pending: [],
+  phase: 'lobby', stage: 'lobby', stageT: 0, frames: 5, players: [], turn: 0, pending: [],
   sim: null, tp: 0, evIdx: 0, throwP: null, throwInfo: null, results: [], diff: 'easy', bumpers: false, aimDeadline: 0, demo: false, last: null, timeScale: 1, slowUntil: 0,
   fresh: true, lastBall: null
 };
@@ -183,12 +184,7 @@ function syncRoster() {
     P.present = true; P.bot = false; P.connected = Boolean(sp.connected);
     P.name = sp.name || P.name; P.color = sp.color || P.color;
     if (newcomer && sp.connected && game.phase === 'playing' && !P.play && !game.pending.includes(P)) {
-      if (game.frames > 5 && game.players.length + game.pending.length >= FRAMES10_MAX) {
-        toast(t('{name} 님은 다음 판부터 같이 해요', { name: P.name })); // 10프레임은 4명까지
-      } else {
-        game.pending.push(P);
-        toast(t('{name} 님은 다음 프레임부터 같이 해요', { name: P.name }));
-      }
+      joinMidGame(P);
     }
     seen.add(sp.slot);
   }
@@ -207,6 +203,21 @@ function syncRoster() {
     }
   }
   if (game.phase === 'playing') for (const P of game.players) if (!P.bot) P.auto = !P.connected;
+}
+
+// 경기 중에 들어온 폰: 이번 프레임의 차례 맨 끝에 붙여 바로 같이 굴립니다. 다른 사람의 점수는 그대로입니다.
+// 이미 마지막 프레임까지 끝났거나 10프레임 인원(4명)이 찼으면 다음 판부터입니다.
+function joinMidGame(P) {
+  const frame = joinFrame(game.players.map((p) => ({ startFrame: p.startFrame, done: sheetOf(p).frames.filter((f) => f.done).length })), game.frames, FRAMES10_MAX);
+  if (frame === null) {
+    game.pending.push(P);
+    toast(t('{name} 님은 다음 판부터 같이 해요', { name: P.name }));
+    return;
+  }
+  Object.assign(P, { play: true, rolls: [], startFrame: frame, pins: Array(10).fill(true), auto: false });
+  game.players.push(P); // 정렬하지 않습니다: 지금 차례(game.turn)가 밀리지 않게
+  toast(t('{name} 님 합류', { name: P.name }));
+  renderHud();
 }
 
 // ================================================================
@@ -375,36 +386,13 @@ function nextTurn() {
   const n = game.players.length;
   for (let k = 1; k <= n; k++) {
     const idx = (game.turn + k) % n;
-    const wrapped = game.turn + k >= n;
-    if (wrapped && k > 0 && (game.turn + k) % n <= game.turn) onWrap();
     const Q = game.players[idx];
     const nb = nextBall(Q.rolls, framesOf(Q));
     if (!nb.over) { game.turn = idx; return beginTurn(Q); }
   }
-  // 다 끝남(새로 들어온 사람이 있으면 이어 감)
+  // 다 끝남
   if (game.players.every((p) => nextBall(p.rolls, framesOf(p)).over)) return finishMatch();
 }
-let wrapGuard = -1;
-function onWrap() {
-  // 한 바퀴: 프레임 번호를 올리고 기다리던 사람을 넣습니다.
-  const done = Math.min(...game.players.map((p) => p.startFrame + sheetOf(p).frames.filter((f) => f.done).length));
-  if (wrapGuard === done) return;
-  wrapGuard = done;
-  game.frameNo = done;
-  if (!game.pending.length) return;
-  const joined = [];
-  for (const P of game.pending) {
-    if (!P.present || game.frameNo >= game.frames) continue;
-    if (game.frames > 5 && game.players.length >= FRAMES10_MAX) continue; // 10프레임은 4명까지
-    Object.assign(P, { play: true, rolls: [], startFrame: game.frameNo, pins: Array(10).fill(true), auto: false });
-    game.players.push(P); joined.push(P.name);
-  }
-  game.pending = [];
-  game.players.sort((a, b) => a.slot - b.slot);
-  if (joined.length) toast(t('{name} 님이 이번 프레임부터 들어왔어요', { name: joined.join('·') }));
-  renderHud();
-}
-
 // ---------- 굴림 진행 ----------
 function updateRoll(dt) {
   const sim = game.sim;
@@ -553,7 +541,7 @@ function finishMatch() {
 function startGame() {
   if (game.phase === 'playing') return;
   const list = lobbyList().filter((p) => p.connected);
-  if (!list.length) { toast(t('폰을 먼저 연결해 주세요. QR을 찍고 준비를 누르면 자리가 생겨요.')); return; }
+  if (!list.length) { toast(t('폰을 먼저 연결해 주세요. QR을 찍으면 자리가 생겨요.')); return; }
   audio();
   sfx.ambience(true); // 레인 주변 소리 바탕
   applyDifficulty();
@@ -572,7 +560,6 @@ function startGame() {
     P.rolls = []; P.startFrame = 0; P.pins = Array(10).fill(true); P.auto = false;
   }
   game.pending = [];
-  game.frameNo = 0; wrapGuard = -1;
   game.phase = 'playing';
   game.turn = 0;
   game.demo = false; game.results = []; game.lastP = null; game.lastFrame = null;
@@ -692,7 +679,7 @@ function renderHud() {
     let ballNo = nb.over ? t('끝') : t('{n}번째 공', { n: nb.ball + 1 });
     if (game.stage === 'result' || game.stage === 'sweep' || game.stage === 'rack') ballNo = t('방금 굴린 공');
     $('hud').style.setProperty('--c', P.color);
-    $('turnTag').textContent = P.name;
+    $('turnTag').textContent = `${P.slot}P`;
     $('turnName').textContent = P.bot ? `${P.name} BOT` : P.auto ? t('{name} 자동', { name: P.name }) : P.name;
     $('turnSub').textContent = t('프레임 {f} / {n} · {b}', { f: shownFrame, n: game.frames, b: ballNo });
     drawPinmap(P);
@@ -760,7 +747,7 @@ function renderLobby() {
       const d = el('div', 'slot', `<b>${SLOT_INFO[s].name}</b><small>비어 있음</small>`);
       d.style.setProperty('--c', SLOT_INFO[s].color);
       box.appendChild(d);
-      slotEls.push({ d, sm: d.querySelector('small') });
+      slotEls.push({ d, b: d.querySelector('b'), sm: d.querySelector('small') });
     }
   }
   const list = lobbyList();
@@ -768,13 +755,16 @@ function renderLobby() {
   const count = phones.filter(p => p.connected && readyNow.has(p.slot)).length;
   const ready = list.length > 0 && count === phones.length;
   const message = ready ? t('모두 준비됐어요') : phones.length
-    ? t('준비 {a}/{b} · 모두 준비하면 시작할 수 있어요', { a: count, b: phones.length })
-    : t('QR을 찍고 폰에서 준비해 주세요');
-  $('hostStart').disabled = $('hostReplay').disabled = !ready;
+    ? t('준비 {a}/{b} · 지금 시작해도 돼요', { a: count, b: phones.length })
+    : t('QR을 찍으면 바로 시작할 수 있어요');
+  // 폰 준비는 선택입니다. 붙어 있는 폰이 한 대라도 있으면 시작합니다.
+  $('hostStart').disabled = $('hostReplay').disabled = !list.some((p) => p.connected);
   $('hostHint').textContent = $('hostReplayHint').textContent = message;
   for (let s = 1; s <= MAX_PLAYERS; s++) {
-    const { d, sm } = slotEls[s - 1];
+    const { d, b, sm } = slotEls[s - 1];
     const P = list.find((p) => p.slot === s);
+    const nm = P ? P.name : SLOT_INFO[s].name;
+    if (b.textContent !== nm) b.textContent = nm;
     let txt = '비어 있음';
     if (P) {
       if (P.bot) txt = 'BOT';

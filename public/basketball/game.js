@@ -11,6 +11,7 @@ let seats=Array(10).fill(0), users=[], ready=new Set(), code='', connected=new S
 let match=createMatch(), inputs={}, lastPush=0, cue='', cueUntil=0, acc=0;
 let view=null;
 const name=team=>team?'B':'A';
+const who=slot=>users.find(p=>p.slot===slot)?.name||slot+'P';
 const clock=v=>Math.floor(Math.ceil(v)/60)+':'+String(Math.ceil(v)%60).padStart(2,'0');
 const settings=createSettings({
   game:'basketball',keys:true, fields:[
@@ -37,18 +38,36 @@ function list() {
     for(const n of seats.slice(team*5,team*5+5)) {
       const chip=document.createElement('span');
       chip.className=!n||!connected.has(n)?'cpu':ready.has(n)?'ok':'';
-      chip.textContent=!n?'AI':!connected.has(n)?n+'P ·':n+'P'+(ready.has(n)?' ✓':'');
+      chip.textContent=!n?'AI':!connected.has(n)?who(n)+' ·':who(n)+(ready.has(n)?' ✓':'');
       row.append(chip);
     }
     $('teams').append(row);
   }
 }
+// 판이 도는 중에 들어온 폰을 큰 화면에 잠깐 알립니다.
+function joinToast(getName) {
+  let box = document.querySelector('.join-toasts');
+  if (!box) { box = document.createElement('div'); box.className = 'join-toasts'; document.body.append(box); }
+  const row = document.createElement('div');
+  // 폰에 저장해 둔 이름은 합류 직후에 따라오므로 잠깐 뒤에 읽어 적습니다.
+  setTimeout(() => {
+    row.textContent = t('{name} 합류', { name: getName() });
+    box.append(row);
+    setTimeout(() => row.remove(), 3200);
+  }, 700);
+}
+// 머리 위 이름표에 쓸 이름
+function label() { for(const p of match.state.players)p.label=p.slot?who(p.slot):''; }
 function sync(next,move) {
+  const before=new Set(seats);
   users=next || [];
   connected=new Set(users.filter(p=>p.connected).map(p=>p.slot));
   seats=seatPlayers(seats,users.map(p=>p.slot),move);
   for(const key of Object.keys(inputs))if(!connected.has(+key))delete inputs[key];
   match.roster(seats,connected);
+  label();
+  // 경기 중에 새로 자리를 받은 폰은 AI 선수를 바로 넘겨받습니다. 다시 붙은 폰은 자리가 그대로라 알리지 않습니다.
+  if(phase==='playing')for(const n of seats)if(n&&connected.has(n)&&!before.has(n))joinToast(()=>who(n));
   list();push();
 }
 socket.on('connect',()=>{
@@ -83,7 +102,7 @@ socket.on('start_game',()=>{
   unlock();
   match=createMatch({seconds:Number(settings.get('minutes'))*60,seed:Date.now(),difficulty:settings.difficulty()});
   phase='playing';inputs={};acc=0;cue='';cueUntil=0;
-  settings.lock(true);match.roster(seats,connected);
+  settings.lock(true);match.roster(seats,connected);label();
   $('lobby').hidden=true;$('hud').hidden=false;
   push();drawHud();
 });
@@ -109,7 +128,7 @@ function end() {
   $('headline').classList.add('over');
   $('headline').textContent=a===b?t('무승부'):t('{team}팀 승리',{team:a>b?'A':'B'});
   const top=s.players.reduce((x,y)=>x.pts>y.pts?x:y);
-  $('subtitle').textContent='A  '+a+'  —  '+b+'  B'+(top.pts?'  ·  '+(top.slot?top.slot+'P':name(top.team)+' AI')+' '+t('{n}점',{n:top.pts}):'');
+  $('subtitle').textContent='A  '+a+'  —  '+b+'  B'+(top.pts?'  ·  '+(top.slot?who(top.slot):name(top.team)+' AI')+' '+t('{n}점',{n:top.pts}):'');
   list();send('result',snapshot());push();
 }
 function drawHud(){
@@ -119,8 +138,8 @@ function drawHud(){
   $('shot').textContent=String(Math.ceil(s.possession)).padStart(2,'0');
   $('shot').classList.toggle('low',s.possession<6);
   const side=s.team?'◀  B':'A  ▶';
-  const who=p?(p.slot&&!p.cpu?p.slot+'P':'AI '+(p.lane+1)):'';
-  $('focus').textContent=side+'   '+t('공격')+(who?'   ·   '+who:'');
+  const holder=p?(p.slot&&!p.cpu?who(p.slot):'AI '+(p.lane+1)):'';
+  $('focus').textContent=side+'   '+t('공격')+(holder?'   ·   '+holder:'');
   $('focus').style.borderColor=s.team?'var(--orange)':'var(--blue)';
   const prefix=s.lastShooter===null?'':name(s.players[s.lastShooter].team);
   $('cue').textContent=s.phase==='ready'?Math.ceil(s.pause):s.note==='score'?prefix+'   +'+s.lastPoints:

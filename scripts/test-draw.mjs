@@ -1,7 +1,7 @@
 // 그려서 맞혀요 단위 시험: node --test scripts/test-draw.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { judgeGuess, normalize, hintCells, hintStage, guessScore, drawerScore, rankScores, pickChoices, nextDrawer, everyoneGuessed, mulberry32, chosungOf, editDistance } from '../public/draw/logic.mjs';
+import { judgeGuess, normalize, hintCells, hintStage, guessScore, drawerScore, rankScores, pickChoices, nextDrawer, everyoneGuessed, mulberry32, chosungOf, editDistance, planGame, turnSec, drawOrder, pickDrawer, GAME_CAP_SEC, MAX_TURNS } from '../public/draw/logic.mjs';
 import { newDrawing, applyStroke, applyUndo, applyClear, resendMessages, botDrawing, COLORS } from '../public/draw/strokes.mjs';
 import { WORDS, CATEGORIES, wordsOf } from '../public/draw/words.mjs';
 
@@ -262,4 +262,23 @@ test('혼자 맞히기: 모든 범주에서 서로 다른 삽화 다섯 개와 �
     assert.equal(send('guess'), true);
     assert.equal(state().score, 0);
   }
+});
+
+test('한 판은 인원·설정과 상관없이 10분 안, 차례는 최대 10번', () => {
+  for (let n = 2; n <= 20; n++) for (const rounds of [1, 2, 3]) for (const sec of [60, 80, 100]) {
+    const p = planGame(n, rounds, sec);
+    assert.ok(p.turns <= MAX_TURNS && p.turns * (p.pick + p.sec + 6) <= GAME_CAP_SEC, `${n} ${rounds} ${sec}`);
+    assert.ok(p.sec >= 40, `${n} ${rounds} ${sec} ${p.sec}`);
+  }
+  assert.equal(planGame(20, 1, 80).sec, 45);
+  assert.ok(turnSec(100, 6, 80) < 15); // 시간이 모자라면 판을 마침
+});
+
+test('못 그린 사람이 다음 판에 먼저, 판 중에 들어온 사람은 덜 그린 쪽이 먼저', () => {
+  const slots = Array.from({ length: 20 }, (_, i) => i + 1);
+  const first = drawOrder(slots, new Set(), mulberry32(1)).slice(0, 10);
+  const waiting = new Set(slots.filter((s) => !first.includes(s)));
+  const second = drawOrder(slots, waiting, mulberry32(2)).slice(0, 10);
+  assert.deepEqual([...second].sort((a, b) => a - b), [...waiting].sort((a, b) => a - b));
+  assert.equal(pickDrawer([1, 2, 3], { 1: 1, 2: 1 }, [1, 2], 2), 3);
 });

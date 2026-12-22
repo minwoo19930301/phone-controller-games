@@ -41,10 +41,14 @@ export function machine(slots,duration=90,seed=Date.now()){
   version++
  }
  for(let i=0;i<ROWS*COLS;i++)refill(i)
- for(const [i,slot] of slots.entries()){
-  const p=prizes[(i*17+14)%prizes.length]
-  players.set(slot,{slot,x:p.x,z:p.z,score:0,count:0,dx:0,dz:0,vx:0,vz:0,last:0,grab:null})
+ // 판 중간에 들어온 사람도 같은 방식으로 다음 시작 자리를 받습니다.
+ function add(slot){
+  if(over||players.has(slot))return false
+  const p=prizes[(players.size*17+14)%prizes.length]
+  players.set(slot,{slot,x:p.x,z:p.z,score:0,count:0,dx:0,dz:0,vx:0,vz:0,last:clock,grab:null})
+  return true
  }
+ slots.forEach(add)
  function move(slot,x=0,z=0){
   const p=players.get(slot)
   if(!p||over||clock>=duration||!Number.isFinite(x)||!Number.isFinite(z))return
@@ -112,5 +116,5 @@ export function machine(slots,duration=90,seed=Date.now()){
   return {left:Math.max(0,round(duration-clock)),v:version,
    p:[...players.values()].map(p=>[p.slot,round(p.x),round(p.z),p.score,p.count,p.grab?round(clock-p.grab.at):-1,p.grab?.prize?.id??-1])}
  }
- return {players,prizes,events,move,drop,step,frame,get time(){return clock},get version(){return version},get over(){return over}}
+ return {players,prizes,events,add,move,drop,step,frame,get time(){return clock},get version(){return version},get over(){return over}}
 }

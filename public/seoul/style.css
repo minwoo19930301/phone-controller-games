@@ -282,3 +282,10 @@ dl{display:grid;grid-template-columns:1fr 2.2fr;gap:12px}dt{color:var(--lime);fo
  font-variant-numeric:tabular-nums;text-shadow:0 2px 9px #001;
  background:linear-gradient(90deg,#10202c,#344651 49.7%,#07151c 50%,#344651 50.3%,#10202c);
 }
+
+/* 판 중의 참가 QR 은 구석에 작고 옅게. 직접 적은 긴 이름은 말줄임. */
+#liveCard{width:128px;opacity:.8;font-size:11px;gap:3px;padding:8px}#liveCode{font-size:17px}
+#ribbon button span{display:inline-block;max-width:6em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:top}
+#ranking strong,.pov b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#air .anchor{width:auto;min-width:32px;max-width:110px;margin-left:0;padding:0 5px;translate:-50% 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#joinLive{top:108px}

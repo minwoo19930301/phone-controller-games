@@ -3,7 +3,7 @@ import '/common/i18n-common.js';
 import { register } from '/common/i18n.js';
 // [원문, en, ja, zh]
 const ROWS = [
-  ['폰에서 준비하고 큰 화면에서 시작해요', 'Ready on your phone, start on the main screen', 'スマホで準備して大画面で開始', '手机上准备，大屏幕上开始'],
+  ['큰 화면에서 시작을 누르면 바로 시작해요', 'Press start on the big screen to begin right away', '大画面で開始を押すとすぐ始まります', '在大屏幕上点开始就立即开始'],
   ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
   ['참가하기', 'Join', '参加', '加入'],
   ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
@@ -166,7 +166,11 @@ const ROWS = [
   ['4명부터 시작해요. 모자라면 봇이 채워요.', 'Starts from 4 players. Bots fill the gap.', '4人から始まります。足りなければボットが埋めます。', '4人起开始。不足由机器人补位。'],
   ['{name} 님은 마피아예요!', '{name} is mafia!', '{name}さんはマフィアです!', '{name}是黑手党!'],
   ['{name} 님은 마피아가 아니에요', '{name} is not mafia', '{name}さんはマフィアではありません', '{name}不是黑手党'],
-  ['아직 말이 없어요', 'No messages yet', 'まだ発言がありません', '还没有发言']
+  ['아직 말이 없어요', 'No messages yet', 'まだ発言がありません', '还没有发言'],
+  ['{name} 합류 · 관전 중, 다음 판부터 참여', '{name} joined · watching, plays from the next game', '{name}さんが参加 · 観戦中、次のゲームから', '{name}加入了 · 观战中，下一局参与'],
+  ['관전', 'Spectator', '観戦', '观战'],
+  ['지금은 관전이에요', 'You are watching for now', '今は観戦中です', '现在是观战'],
+  ['큰 화면에서 시작하면 바로 들어가요', 'You’re in as soon as the big screen starts', '大画面で開始するとすぐ参加します', '大屏幕一开始就直接加入']
 ];
 const dict = { en: {}, ja: {}, zh: {} };
 for (const [ko, en, ja, zh] of ROWS) { dict.en[ko] = en; dict.ja[ko] = ja; dict.zh[ko] = zh; }

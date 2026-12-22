@@ -7,7 +7,7 @@
 // 시험: ?bots=N, ?keys(키보드 1P), ?autostart(봇만 있을 때), ?song=<id>, ?difficulty=, ?input=  / window.__rhythm
 import { createStage } from './stage.js';
 import { createHighways, newFx } from './highway.js';
-import { notesForLateJoin, rankFinishers } from './late-join.mjs';
+import { notesForLateJoin, nextBarTime, rankFinishers } from './late-join.mjs';
 import { createJudge } from './judge.js';
 import { SONGS, getSong } from './album.mjs';
 import { beatToSec, secToBeat, songTitle, songComposer } from '/common/music/songs.js';
@@ -185,13 +185,16 @@ socket.on('players', (p) => {
   syncRoster();
   if (game.phase === 'playing' && game.song) {
     let changed = false;
+    const joined = [];
     for (const sp of serverPlayers) {
       if (!sp.connected) continue;
       const old = game.players.findIndex((x) => x.slot === sp.slot);
       if (old >= 0 && !game.players[old].bot && !game.players[old].keys) continue;
       const P = roster.get(sp.slot);
       if (!P) continue;
-      const player = makeGamePlayer(P, game.song, Math.max(0, songTimeAt(performance.now()) + 1));
+      // 합류한 사람의 레인은 다음 마디부터 시작합니다.
+      const player = makeGamePlayer(P, game.song, nextBarTime(game.beats, Math.max(0, songTimeAt(performance.now()) + 1)));
+      joined.push(P);
       player.late = player.judge.notes.length < player.chart.notes.length;
       if (old >= 0) game.players.splice(old, 1, player); else game.players.push(player);
       changed = true;
@@ -200,7 +203,8 @@ socket.on('players', (p) => {
       game.players.sort((a, b) => a.slot - b.slot);
       stage.setPlayers(game.players.map((x) => x.color));
       highways.layout(game.players);
-      banner('중간 참가!', '다음 노트부터 점수에 반영돼요', 2500);
+      // 폰이 이름을 보내는 데 잠깐 걸립니다.
+      setTimeout(() => banner(t('{name} 합류', { name: joined.map((P) => P.name).join(', ') }), '다음 마디부터 같이 해요', 2500), 900);
     }
   }
   renderRoster();
@@ -250,6 +254,7 @@ function syncRoster() {
     if (!SLOT_INFO[sp.slot]) continue;
     const P = ensureP(sp.slot);
     P.present = true; P.bot = false; P.keys = false;
+    P.name = sp.name || SLOT_INFO[sp.slot].name;
     P.connected = Boolean(sp.connected);
     seen.add(sp.slot);
   }
@@ -263,6 +268,7 @@ function syncRoster() {
   for (let s = Math.max(4, BOTS); s >= 1 && needBots > 0; s--) {
     if (seen.has(s)) continue;
     const P = ensureP(s);
+    P.name = SLOT_INFO[s].name;
     P.present = true; P.bot = true; P.keys = false; P.connected = true;
     seen.add(s);
     needBots -= 1;
@@ -271,7 +277,7 @@ function syncRoster() {
     if (!seen.has(P.slot)) { P.present = false; P.connected = false; P.bot = false; P.keys = false; P.motionOk = false; }
   }
   // 경기 중이면 길 위의 연결 표시도 맞춥니다
-  for (const p of game.players) { const P = roster.get(p.slot); p.connected = P ? P.present && P.connected : false; }
+  for (const p of game.players) { const P = roster.get(p.slot); p.connected = P ? P.present && P.connected : false; if (P) p.name = P.name; }
 }
 const phones = () => [...roster.values()].filter((P) => P.present && !P.bot && !P.keys);
 const presentList = () => [...roster.values()].filter((P) => P.present).sort((a, b) => a.slot - b.slot);
@@ -437,7 +443,7 @@ function renderRoster() {
     const arrows = LANE_SPEC[lanes].map((g, i) => `<i data-l="${i}" style="color:${g.color}">${g.glyph}</i>`).join('');
     const sub = cfg.input === 'motion' && P.motionOk ? t('동작 센서 연결됨') : '';
     html += `<div class="pc${ready ? ' ready' : ''}${P.connected ? '' : ' away'}" data-slot="${s}" style="--c:${P.color}">` +
-      `<div class="pc-badge">${P.name}</div>` +
+      `<div class="pc-badge${P.name.length > 3 ? ' long' : ''}">${P.name}</div>` +
       `<div class="pc-mode">${MODE_SVG[cfg.input]}${modeTxt}</div>` +
       `<div class="pc-diff">${ci ? t('{d} {stars} · 노트 {n}', { d: DIFF_LABEL[cfg.diff] || '보통', stars: starsHtml(ci.stars), n: ci.count }) : t(DIFF_LABEL[cfg.diff] || '보통')}</div>` +
       `<div class="pc-sub">${esc(sub)}</div>` +

@@ -273,3 +273,8 @@ body[data-phase="playing"] #pcg-sound {
   .songbar { left:62px; }
   .sb-txt { max-width:32vw; }
 }
+
+/* 직접 적은 이름(10자까지)은 말줄임 */
+.pc-badge { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
+.pc-badge.long { font-size: 13px; line-height: 1.2; white-space: normal; word-break: break-all; padding: 2px; text-align: center; }
+.rk-badge { max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

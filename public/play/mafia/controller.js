@@ -106,7 +106,8 @@ function paintChat() {
   if (stick) box.scrollTop = box.scrollHeight;
 }
 function chatMode() {
-  if (!me || state.phase !== 'playing' || !you || you.spectator) return { on: false, ph: T('관전 중') };
+  if (!me || state.phase !== 'playing' || !you) return { on: false, ph: T('관전 중') };
+  if (you.spectator) return state.stage === 'night' ? { on: false, ph: T('밤에는 말할 수 없어요') } : { on: true, ph: T('채팅 입력') };
   const night = state.stage === 'night';
   if (!you.alive) return { on: true, ph: T('유령 채팅 (죽은 사람끼리)') };
   if (night) return you.role === 'mafia' ? { on: true, ph: T('마피아 비밀 채팅') } : { on: false, ph: T('밤에는 말할 수 없어요') };
@@ -116,11 +117,12 @@ function chatMode() {
 // ---------- 내 정보 ----------
 const myInfo = () => (state.players || []).find((p) => me && p.slot === me.slot) || null;
 const alive = () => (state.players || []).filter((p) => p.alive);
+const nm = (s) => ((state.players || []).find((p) => p.slot === Number(s)) || roster.find((p) => p.slot === Number(s)) || {}).name || `${s}P`;
 const roleName = (r) => T(ROLE_KO[r] || r);
 
 function roleHint() {
   if (!you) return '';
-  if (you.role === 'mafia') return you.mates && you.mates.length ? T('동료 {names}', { names: you.mates.map((s) => `${s}P`).join(' ') }) : T('혼자예요');
+  if (you.role === 'mafia') return you.mates && you.mates.length ? T('동료 {names}', { names: you.mates.map(nm).join(' ') }) : T('혼자예요');
   if (you.role === 'doctor') return T('밤마다 한 명을 지켜요');
   if (you.role === 'police') return T('밤마다 한 명이 마피아인지 알아봐요');
   return T('토론으로 마피아를 찾아요');
@@ -180,15 +182,16 @@ function narrText() {
   return main + sub;
 }
 function pickBtn(p, { kind, mark, markCls, disabled, sel }) {
-  return `<button class="pick${sel ? ' sel' : ''}" data-k="${kind}" data-s="${p.slot}" style="--pc:${p.color}"${disabled ? ' disabled' : ''}><span class="pn">${p.slot}P</span>${p.bot ? '<span>BOT</span>' : ''}${mark ? `<span class="mk ${markCls || ''}">${esc(mark)}</span>` : ''}</button>`;
+  return `<button class="pick${sel ? ' sel' : ''}" data-k="${kind}" data-s="${p.slot}" style="--pc:${p.color}"${disabled ? ' disabled' : ''}><span class="pn">${esc(nm(p.slot))}</span>${p.bot ? '<span>BOT</span>' : ''}${mark ? `<span class="mk ${markCls || ''}">${esc(mark)}</span>` : ''}</button>`;
 }
 function panelHtml() {
   const st = state.stage;
   const p = myInfo();
   const role = you && you.role;
+  if (you && you.spectator) return `<div class="tip"><b>${T('지금은 관전이에요')}</b><br>${T('다음 판부터 같이 해요')}</div>`;
   if (!p || !p.alive) {
     const roles = (you && you.roles) || {};
-    const rows = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn">${q.slot}P</span><span class="rl" data-r="${roles[q.slot] || ''}">${roles[q.slot] ? esc(roleName(roles[q.slot])) : '?'}</span></div>`).join('');
+    const rows = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn">${esc(nm(q.slot))}</span><span class="rl" data-r="${roles[q.slot] || ''}">${roles[q.slot] ? esc(roleName(roles[q.slot])) : '?'}</span></div>`).join('');
     return `<div class="tip"><b>${T('유령이 되었어요')}</b><br>${T('끝까지 지켜보고 유령끼리 이야기해요')}</div><div class="rolesum">${rows}</div>`;
   }
   if (st === 'roles') return '';
@@ -218,7 +221,7 @@ function panelHtml() {
   }
   if (st === 'dawn' || st === 'tally' || st === 'exec') return `<div class="tip">${T('큰 화면을 봐 주세요')}</div>${st === 'tally' && state.counts ? tallyHtml() : ''}`;
   if (st === 'day') {
-    const rows = alive().map((q) => `<span class="chip" style="--pc:${q.color}">${q.slot}P</span>`).join('');
+    const rows = alive().map((q) => `<span class="chip" style="--pc:${q.color}">${esc(nm(q.slot))}</span>`).join('');
     return `<div class="tip"><b>${T('토론 중')}</b><br>${T('말로 해도 되고 채팅으로 해도 돼요')}</div><div class="chips">${rows}</div>`;
   }
   if (st === 'vote') {
@@ -231,12 +234,12 @@ function panelHtml() {
   }
   if (st === 'verdict') {
     if (state.candidate === me.slot) return `<div class="tip"><b>${T('다른 사람들이 정하고 있어요')}</b></div>`;
-    return `<div class="tip"><b>${T('{name} 님을 쫓아낼까요?', { name: `${state.candidate}P` })}</b></div><div class="yn"><button data-y="1" class="${pick.verdict === true ? 'sel' : ''}">${T('찬성')}</button><button data-y="0" class="${pick.verdict === false ? 'sel' : ''}">${T('반대')}</button></div><div class="votebar">${T('찬반 {a}/{b}', { a: state.verdicted || 0, b: Math.max(0, (state.voters || 0) - 1) })}</div>`;
+    return `<div class="tip"><b>${T('{name} 님을 쫓아낼까요?', { name: esc(nm(state.candidate)) })}</b></div><div class="yn"><button data-y="1" class="${pick.verdict === true ? 'sel' : ''}">${T('찬성')}</button><button data-y="0" class="${pick.verdict === false ? 'sel' : ''}">${T('반대')}</button></div><div class="votebar">${T('찬반 {a}/{b}', { a: state.verdicted || 0, b: Math.max(0, (state.voters || 0) - 1) })}</div>`;
   }
   return '';
 }
 function tallyHtml() {
-  const rows = Object.entries(state.counts || {}).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<div class="rs" style="--pc:${COLORS[s] || '#fff'}"><span class="pn">${s}P</span><span class="rl" data-r="">${T('{n}표', { n })}</span></div>`).join('');
+  const rows = Object.entries(state.counts || {}).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<div class="rs" style="--pc:${COLORS[s] || '#fff'}"><span class="pn">${esc(nm(s))}</span><span class="rl" data-r="">${T('{n}표', { n })}</span></div>`).join('');
   return `<div class="rolesum">${rows}</div>`;
 }
 
@@ -258,6 +261,7 @@ function showPlay() {
   $('stName').textContent = stageName();
   $('narr').innerHTML = narrText();
   rc.classList.toggle('big', state.stage === 'roles');
+  rc.classList.toggle('hidden', Boolean(you.spectator));
   if (!holding) paintRoleCard();
   $('panel').innerHTML = panelHtml();
   const cm = chatMode();
@@ -281,7 +285,7 @@ function showWait() {
     $('waitT').textContent = lastResult ? T(lastResult.win ? '우리 팀 승리!' : '아쉬워요') : T('게임 끝');
     $('waitB').textContent = state.result ? T(state.result.winner === 'town' ? '시민팀이 이겼어요' : '마피아팀이 이겼어요') : '';
     if (state.result) {
-      sum.innerHTML = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn">${q.slot}P</span><span class="rl" data-r="${state.result.roles[q.slot]}">${esc(roleName(state.result.roles[q.slot]))}</span></div>`).join('');
+      sum.innerHTML = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn">${esc(nm(q.slot))}</span><span class="rl" data-r="${state.result.roles[q.slot]}">${esc(roleName(state.result.roles[q.slot]))}</span></div>`).join('');
       sum.classList.remove('hidden');
     }
     go.innerHTML = T('다시 준비');
@@ -291,7 +295,7 @@ function showWait() {
     go.style.display = 'none';
   } else {
     $('waitT').textContent = T('대기실');
-    $('waitB').textContent = T('4명부터 시작해요. 모자라면 봇이 채워요.');
+    $('waitB').textContent = T('큰 화면에서 시작하면 바로 들어가요');
     go.innerHTML = T('준비');
   }
   if (mineReady && !inMatch) {
@@ -320,7 +324,7 @@ function paintReadyRow() {
 function render() {
   if (!me) return;
   if (mode === 'start' || mode === 'connecting' || mode === 'msg') return;
-  if (state.phase === 'playing' && you && !you.spectator) { showPlay(); return; }
+  if (state.phase === 'playing' && you) { showPlay(); return; }
   showWait();
 }
 
@@ -416,7 +420,7 @@ socket.on('check', (d) => {
   you.checks = { ...(you.checks || {}), [d.target]: d.isMafia ? 'mafia' : 'clear' };
   flash();
   haptics.buzz([60, 40, 60], { noFlash: true });
-  toast(T(d.isMafia ? '{name} 님은 마피아예요!' : '{name} 님은 마피아가 아니에요', { name: `${d.target}P` }), 6000);
+  toast(T(d.isMafia ? '{name} 님은 마피아예요!' : '{name} 님은 마피아가 아니에요', { name: nm(d.target) }), 6000);
   render();
 });
 socket.on('chat', (m) => {

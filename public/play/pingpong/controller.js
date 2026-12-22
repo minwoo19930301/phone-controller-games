@@ -661,9 +661,32 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     if (!me || !state || !state.players) return null;
     return state.players[me.slot] || state.players[String(me.slot)] || null;
   }
-  function colorOf(name) {
-    const p = roster.find((x) => x.name === name);
-    return p ? p.color : null;
+  const TEAM_NAME = { A: 'A팀', B: 'B팀' };
+  const TEAM_COLOR = { A: '#ff5a5f', B: '#3ab4ff' };
+  const otherTeam = (id) => (id === 'A' ? 'B' : 'A');
+  // 내 팀 표시(머리말 배지). 팀은 큰 화면이 game_state 로 알려 줍니다.
+  function paintTeam(info) {
+    const chip = $('teamChip');
+    const id = info && TEAM_NAME[info.team] ? info.team : null;
+    chip.classList.toggle('hidden', !id);
+    if (!id) return;
+    chip.textContent = tr(TEAM_NAME[id]);
+    chip.style.background = TEAM_COLOR[id];
+  }
+  // 슬로우 모드: 켜져 있으면 작은 표시, 꺼지는 순간 크게 알립니다.
+  let wasSlow = false;
+  let slowTimer = null;
+  function paintSlow() {
+    const slow = state.phase === 'playing' && Boolean(state.slow);
+    $('slowChip').classList.toggle('hidden', !slow);
+    if (wasSlow && state.phase === 'playing' && !state.slow) {
+      $('slowOff').classList.remove('hidden');
+      buzz([60, 60, 120]);
+      tick();
+      clearTimeout(slowTimer);
+      slowTimer = setTimeout(() => $('slowOff').classList.add('hidden'), 2600);
+    }
+    wasSlow = slow;
   }
   function setChips(list, target) {
     const box = $(target || 'resChips');
@@ -681,12 +704,12 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     }
   }
 
-  // 내 경기가 끝났는지: 큰 화면이 주는 done, 없으면 점수(7점 이상 · 2점 차)로 봅니다.
+  // 내 경기가 끝났는지: 큰 화면이 주는 done, 없으면 점수(11점 이상 · 2점 차)로 봅니다.
   function matchDone(info) {
     if (!info) return false;
     if (info.done) return true;
     const sc = Array.isArray(info.score) ? info.score : null;
-    return Boolean(sc && Math.max(sc[0], sc[1]) >= 7 && Math.abs(sc[0] - sc[1]) >= 2);
+    return Boolean(sc && Math.max(sc[0], sc[1]) >= 11 && Math.abs(sc[0] - sc[1]) >= 2);
   }
 
   function drawScore(info) {
@@ -695,12 +718,15 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     const done = matchDone(info);
     $('scMe').textContent = sc[0] != null ? sc[0] : 0;
     $('scOpp').textContent = sc[1] != null ? sc[1] : 0;
-    $('oppName').textContent = info.opp || '상대';
-    $('scOpp').style.color = colorOf(info.opp) || '';
-    $('tableL').textContent = info.table ? tr('{table} 테이블', { table: info.table }) : '';
-    $('ruleL').textContent = done ? '경기 끝' : info.serving ? '내 서브' : '상대 서브';
-    $('srvMe').classList.toggle('on', !done && !!info.serving);
-    $('srvOpp').classList.toggle('on', !done && !info.serving);
+    const mine = TEAM_NAME[info.team] ? info.team : 'A';
+    $('meName').textContent = tr(TEAM_NAME[mine]);
+    $('oppName').textContent = tr(TEAM_NAME[otherTeam(mine)]);
+    $('scMe').style.color = TEAM_COLOR[mine];
+    $('scOpp').style.color = TEAM_COLOR[otherTeam(mine)];
+    $('tableL').textContent = info.server ? `${tr('서브')} · ${info.server}` : '';
+    $('ruleL').textContent = done ? '경기 끝' : info.serving ? '내 서브' : info.teamServing ? '우리 팀 서브' : '상대 서브';
+    $('srvMe').classList.toggle('on', !done && !!info.teamServing);
+    $('srvOpp').classList.toggle('on', !done && !info.teamServing);
   }
 
   let cueOn = false;
@@ -742,7 +768,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     haptics.tick();
     if (mode === 'wait') paintReady();
   }
-  const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a' };
+  const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d' };
   // 준비 버튼과 그 위 '누가 아직 준비 전인지' 줄
   function paintReady() {
     const btn = $('btnGo');
@@ -779,14 +805,14 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     if (roster.length) chips.push([tr('참가'), tr('{n}명', { n: roster.length })]);
     $('btnGo').style.display = '';
     $('setBox').classList.remove('hidden');
-    // 내 경기는 끝났는데 다른 테이블이 아직 치는 중이면 결과를 보여 주고 기다립니다.
+    // 경기는 끝났는데 결과 화면으로 넘어가기 전이면 점수를 보여 줍니다.
     const doneWaiting = phase === 'playing' && matchDone(info);
     if (phase === 'over' || doneWaiting) {
       const sc = info && Array.isArray(info.score) ? info.score : null;
-      const tail = doneWaiting ? '다른 경기가 끝나기를 기다립니다.' : '폰에서 준비하고 큰 화면에서 시작해요';
+      const tail = '큰 화면에서 시작하면 바로 들어가요';
       if (sc) {
         $('waitT').textContent = sc[0] > sc[1] ? '승리!' : sc[0] < sc[1] ? '패배' : '경기 끝';
-        $('waitB').textContent = `${sc[0]} : ${sc[1]}${info.opp ? ` (vs ${info.opp})` : ''}\n${tr(tail)}`;
+        $('waitB').textContent = `${sc[0]} : ${sc[1]}${info.opp ? ` (vs ${tr(info.opp)})` : ''}\n${tr(tail)}`;
       } else {
         $('waitT').textContent = '경기 끝';
         $('waitB').textContent = tail;
@@ -797,12 +823,12 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
       }
     } else if (phase === 'playing') {
       $('waitT').textContent = '관전 중';
-      $('waitB').textContent = '자리가 나면 다음 점수부터 합류해요.';
+      $('waitB').textContent = '곧 팀에 합류해요.';
       $('btnGo').style.display = 'none';
       $('setBox').classList.add('hidden');
     } else {
       $('waitT').textContent = '대기실';
-      $('waitB').textContent = '큰 화면에서 시작해요';
+      $('waitB').textContent = info && TEAM_NAME[info.team] ? `${tr('당신은 {team}', { team: tr(TEAM_NAME[info.team]) })}\n${tr('큰 화면에서 시작하면 바로 들어가요')}` : '큰 화면에서 시작하면 바로 들어가요';
     }
     paintReady();
     setChips(chips, 'waitChips');
@@ -822,6 +848,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     if (mode === 'start' || mode === 'connecting' || mode === 'msg') return;
     const info = myInfo();
     drawScore(info);
+    paintTeam(info);
     if (mode === 'cal' || mode === 'count' || mode === 'steer') return;
     if (state.phase === 'playing' && info && !matchDone(info)) {
       // 기준축은 따로 맞추지 않습니다. 비어 있으면 지금 자세로 조용히 잡습니다(다시 맞추기는 선택).
@@ -971,6 +998,9 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
   });
   socket.on('players', (payload) => {
     roster = payload && Array.isArray(payload.players) ? payload.players : [];
+    // 이름을 적거나 바꾸면 머리말에도 반영합니다.
+    const own = me && roster.find((x) => x.slot === me.slot);
+    if (own) $('me').textContent = own.name;
     if (mode === 'wait') render();
   });
   socket.on('ready_state', (st) => {
@@ -1008,6 +1038,7 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
       // 내가 치는 경기가 시작됐는데 연습 화면이 떠 있으면 닫습니다(스윙이 경기로 가야 함).
       if (myInfo() && tut.isRunning()) tut.cancel();
     }
+    paintSlow();
     render();
   });
 
@@ -1020,7 +1051,8 @@ import { tiltOffset, deltaAngle, validRange, positionFromAngle } from './steerin
     cueMaxRot = 0;
     cueStartAt = performance.now();
     clearTimeout(cueTimer);
-    cueTimer = setTimeout(clearCue, CUE_MS);
+    // 슬로우 모드에서는 공이 느리므로 '지금!'도 그만큼 오래 둡니다.
+    cueTimer = setTimeout(clearCue, state.slow ? CUE_MS / 0.6 : CUE_MS);
     const orb = $('orb');
     const side = strokeSide(hand, dominantHand);
     setOrb('지금!', !side ? '' : side < 0 ? '← ' + tr(HAND_KO[hand]) : tr(HAND_KO[hand]) + ' →');

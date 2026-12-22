@@ -1,6 +1,7 @@
 // 테니스 큰 화면: 경기 진행(단식·복식·CPU), 서브와 랠리, 타이밍 판정, 자동 이동, 점수(15·30·40·듀스·어드밴티지),
 // 중계 HUD, 소켓, 시험용 봇. 서버는 방과 이벤트만 중계하고 판정은 모두 여기서 합니다.
 import { createScene } from './scene.js';
+import { lateSeat } from './join.mjs';
 import { COURT, clamp, fwdOf, rightOf, simulate, sampleFlight, flightEnd, aimShot, planContact, inCourt, inBox } from './physics.js';
 import { athletePose, blendPose, contactOffset, SERVE_TOSS_LEAD } from './motion.js';
 import { sfx, audio, crowd, bed } from './sfx.js';
@@ -142,6 +143,11 @@ socket.on('players', (p) => {
   // If still between points, a late phone can take a free CPU seat now.
   // During a rally it waits until prepareServe so the current point is safe.
   if (game.phase === 'playing' && game.match && game.match.state === 'intro' && !game.match.flight && serverPlayers.some((pl) => pl.connected && !before.has(pl.slot))) prepareServe(game.match, true, true);
+  // 이름은 판 중간에도 적을 수 있어 점수판을 다시 그립니다.
+  if (game.match && !game.match.demo) {
+    for (const pl of allPlayers(game.match)) if (pl.kind === 'human' && !pl.bot) pl.name = serverPlayers.find((x) => x.slot === pl.slot)?.name || pl.name;
+    renderBug(true);
+  }
   for (const s of [...game.racket]) if (!serverPlayers.some((x) => x.slot === s)) game.racket.delete(s);
   renderLobby();
   pushState();
@@ -154,7 +160,7 @@ settings.mount($('setBox'));
 settings.mount($('setBoxOver'), { compact: true });
 mountSwitcher($('langBox'), { reload: true, compact: true });
 // 결과 화면 안내(어순이 언어마다 달라 한 문장으로 만듭니다)
-$('overHint').textContent = T('폰에서 준비하고 큰 화면에서 시작해요');
+$('overHint').textContent = T('큰 화면에서 시작하면 바로 들어가요');
 const board = createTutorialBoard({ mount: $('tutBoard') });
 board.attach(socket);
 // 연습 현황 판은 하나를 대기실·결과 화면 사이로 옮겨 씁니다(경기 중에는 숨김).
@@ -323,30 +329,51 @@ function prepareServe(m, first, quiet) {
   }
 }
 
+// 판이 도는 중에 들어온 폰을 큰 화면에 잠깐 알립니다.
+function joinToast(getName) {
+  let box = document.querySelector('.join-toasts');
+  if (!box) { box = document.createElement('div'); box.className = 'join-toasts'; document.body.append(box); }
+  const row = document.createElement('div');
+  // 폰에 저장해 둔 이름은 합류 직후에 따라오므로 잠깐 뒤에 읽어 적습니다.
+  setTimeout(() => {
+    row.textContent = T('{name} 합류', { name: getName() });
+    box.append(row);
+    setTimeout(() => row.remove(), 3200);
+  }, 700);
+}
 function joinLatePlayers(m) {
   let changed = false;
   for (const p of serverPlayers.filter((x) => x.connected)) {
     if (allPlayers(m).some((pl) => pl.kind === 'human' && pl.slot === p.slot && !pl.bot)) continue;
-    let seat = null;
-    // First reclaim this player's simulated slot, then look for an empty CPU
-    // seat. Otherwise the bot and real player can both retain the same slot.
-    for (const ownBot of [true, false]) {
-      for (let team = 0; team < 2 && !seat; team++) {
-        const idx = m.teams[team].players.findIndex((pl) => ownBot ? pl.bot && pl.slot === p.slot : pl.kind === 'cpu');
-        if (idx >= 0) seat = { team, idx };
-      }
-      if (seat) break;
-    }
-    if (!seat) continue; // No vacant seat: wait for the next match.
-    const old = m.teams[seat.team].players[seat.idx];
+    const seat = lateSeat(m.teams, p.slot);
+    if (!seat) continue; // 네 자리가 다 사람이면 다음 경기부터
+    const side = m.teams[seat.team].players;
+    const old = side[seat.idx];
     const pl = makePl(p, 'human', seat.team, seat.idx);
-    pl.x = old.x; pl.z = old.z;
-    m.teams[seat.team].players[seat.idx] = pl;
+    side[seat.idx] = pl;
+    if (seat.expand) {
+      // 단식 1:1 에 세 번째 사람: 복식으로 넓히고 반대편은 CPU 가 짝을 섭니다.
+      m.doubles = true;
+      for (let t = 0; t < 2; t++) {
+        if (m.teams[t].players.length < 2) m.teams[t].players.push(makePl(null, 'cpu', t, 1));
+        for (const x of m.teams[t].players) {
+          if (x !== pl && x.idx === 0) continue;
+          const h = homePos(m, x);
+          x.x = h[0];
+          x.z = h[1];
+        }
+      }
+    } else {
+      pl.x = old.x;
+      pl.z = old.z;
+    }
+    joinToast(() => pl.name);
     changed = true;
   }
   if (changed) {
     game.humans = allPlayers(m).filter((pl) => pl.kind === 'human');
     syncAthletes(m);
+    renderBug(true);
     pushState();
   }
 }
@@ -1266,7 +1293,7 @@ function renderLobby() {
   if (go) {
     const phones = serverPlayers.length;
     // 폰이 없을 때 Enter 는 봇 시험(?bots=N)에서만 뜻이 있습니다. 보통은 QR 로 들어오라고 안내합니다.
-    go.innerHTML = phones ? T('폰에서 준비하고 큰 화면에서 시작해요')
+    go.innerHTML = phones ? T('큰 화면에서 시작하면 바로 들어가요')
       : BOTS ? richT('{k} 봇과 시작 · 폰 없이 시험할 때', { k: kbd('Enter') }) : richT('QR을 찍고 {b}', { b: bold(T('준비')) });
   }
 }

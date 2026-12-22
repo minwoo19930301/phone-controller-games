@@ -105,7 +105,7 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .meter .tick.lit svg { fill: #ffd23a; stroke: #8a5d00; filter: drop-shadow(0 0 6px rgba(255, 210, 60, 0.95)); }
 .meter .tick.lit { animation: starpop 0.5s cubic-bezier(.2, 1.8, .4, 1); }
 @keyframes starpop { from { transform: scale(1.7); } }
-.join { position: absolute; right: 18px; top: 14px; width: 142px; padding: 9px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; align-items: center; opacity: 0.92; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.join { position: absolute; right: 18px; top: 14px; width: 142px; padding: 9px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; align-items: center; opacity: 0.82; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .join img { width: 120px; height: 120px; border-radius: 10px; background: #fff; padding: 5px; }
 .join div { display: flex; align-items: baseline; gap: 8px; }
 .join-k { color: var(--dim); font-size: 14px; font-weight: 700; }
@@ -233,3 +233,7 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .sound-chip { position: fixed; right: 18px; bottom: 16px; z-index: 5; padding: 7px 14px; border-radius: 999px; font-size: 13px; color: #fff; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.22); cursor: pointer; backdrop-filter: blur(4px); }
 .lang-box { position: fixed; top: 14px; right: 16px; z-index: 6; }
 @media (max-width: 1500px) { #lobby .setbox .pcgs-hint { display: none; } }
+
+/* 긴 이름(10글자)은 말줄임 */
+.slot b, .chip b, .card .ch b, .lbl-tag span { display: inline-block; max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.slot b { max-width: 100%; }

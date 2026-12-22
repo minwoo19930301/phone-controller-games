@@ -32,11 +32,17 @@
   }
   const waiting = () => phase === 'lobby' || phase === 'over' || waitingFlag;
   const allReady = st => !!st?.need && st.ready.length === st.need && !st.players.some(s => st.away?.includes(s));
+  // 큰 화면 시작 버튼은 폰 준비 없이도 붙어 있는 폰이 한 대라도 있으면 누를 수 있습니다(폰 준비는 선택).
+  const canStart = st => !!st?.need && st.players.some(s => !st.away?.includes(s));
   // The orchestra song chooser has its own Enter shortcut. Restore the
   // start button when the host returns to the stage.
   const choosing = () => gameId === 'orchestra' && document.body.dataset.phase === 'select';
+  let lastGo = 0;
   function go() {
-    if (!sock?.connected || isPhone || openOnJoin || expired || closeEnd || choosing() || !waiting() || !allReady(last)) return;
+    if (!sock?.connected || isPhone || openOnJoin || expired || closeEnd || choosing() || !waiting() || !canStart(last)) return;
+    // 시작을 연달아 눌러도(두 번 클릭·Enter) 한 번만 보냅니다.
+    if (Date.now() - lastGo < 1200) return;
+    lastGo = Date.now();
     window.dispatchEvent(new CustomEvent('pcg-room-audio', { detail: { countdown: true } }));
     sock.emit('ready_go');
   }
@@ -173,7 +179,7 @@
       return;
     }
     ensure();
-    const ready = allReady(last) && !!sock?.connected;
+    const ready = canStart(last) && !!sock?.connected;
     if (!ready) tucked = false;
     const center = ready && !tucked;
     bar.hidden = !!choosing();
@@ -187,7 +193,7 @@
       gameId === 'orchestra' ? 'perform' : (gameId === 'rhythm' && phase === 'over') ? 'select' :
       phase === 'over' ? 'over' : 'start';
     const n = last.ready.filter(s => !last.away?.includes(s)).length;
-    const title = label(action), status = label(ready?'done':'ready') + ' ' + n + ' / ' + last.need;
+    const title = label(action), status = label(allReady(last)?'done':'ready') + ' ' + n + ' / ' + last.need;
     if (caption.textContent !== status) caption.textContent = status;
     if (start.textContent !== title) start.textContent = title;
     start.disabled = !ready;
@@ -311,10 +317,68 @@
   }
   // 언어를 바꾸면(새로 고침 없이) 띠를 다시 씁니다.
   window.addEventListener('pcg-langchange', () => { try { show(); } catch (e) {} });
+  // ---------- 폰: 이름(선택) ----------
+  // 처음 들어오면 이름을 한 번 물어봅니다. 비워 두거나 건너뛰면 '3P' 같은 자리 이름을 그대로 씁니다.
+  // 정한 이름은 이 폰에 기억해 두고, 들어올 때마다 서버(set_name)로 보내 모든 큰 화면이 이름을 씁니다.
+  const NAME_KEY = 'pcg_player_name', ASKED_KEY = 'pcg_name_asked';
+  const askOwnName = gameId !== 'spot' && gameId !== 'seoul'; // 틀린 그림 찾기는 자기 이름 화면이 있습니다
+  function savedName() { try { return localStorage.getItem(NAME_KEY) || ''; } catch (e) { return ''; } }
+  function sendName(s, name) { try { s.emit('set_name', { name: String(name || '').slice(0, 10) }); } catch (e) {} }
+  function askName(s) {
+    if (document.getElementById('pcgName')) return;
+    const box = document.createElement('div');
+    box.id = 'pcgName';
+    box.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;' +
+      'background:rgba(6,10,18,.82);font:600 16px/1.35 Pretendard,system-ui,sans-serif;color:#fff';
+    const card = document.createElement('div');
+    card.style.cssText = 'width:min(360px,100%);background:#141c2b;border:1px solid #ffffff2a;border-radius:20px;padding:22px;box-sizing:border-box;display:grid;gap:12px';
+    const h = document.createElement('div');
+    h.textContent = T('이름을 적어 주세요');
+    h.style.cssText = 'font-size:21px;font-weight:800';
+    const sub = document.createElement('div');
+    sub.textContent = T('큰 화면에 이 이름으로 나와요. 안 적어도 돼요.');
+    sub.style.cssText = 'opacity:.75;font-size:14px';
+    const input = document.createElement('input');
+    input.maxLength = 10; input.placeholder = T('이름 (10자까지)'); input.value = savedName(); input.autocomplete = 'nickname';
+    input.style.cssText = 'font:700 19px Pretendard,system-ui,sans-serif;padding:13px 14px;border-radius:12px;border:2px solid #7cf3ff;background:#0b111c;color:#fff;outline:none';
+    const row = document.createElement('div');
+    row.style.cssText = 'display:grid;grid-template-columns:1fr 1.4fr;gap:10px';
+    const skip = document.createElement('button'), ok = document.createElement('button');
+    skip.textContent = T('건너뛰기'); ok.textContent = T('확인');
+    const btn = 'font:800 17px Pretendard,system-ui,sans-serif;padding:14px;border-radius:12px;border:0;';
+    skip.style.cssText = btn + 'background:#2a3446;color:#fff'; ok.style.cssText = btn + 'background:#7cf3ff;color:#06121c';
+    const close = (name) => {
+      try { sessionStorage.setItem(ASKED_KEY, '1'); if (name != null) localStorage.setItem(NAME_KEY, name); } catch (e) {}
+      if (name != null) sendName(s, name);
+      box.remove();
+    };
+    skip.onclick = () => close(null);
+    ok.onclick = () => close(input.value.replace(/\s+/g, ' ').trim().slice(0, 10));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); });
+    row.append(skip, ok); card.append(h, sub, input, row); box.append(card);
+    document.body.append(box);
+  }
   function wrap(...a) {
     const s = orig(...a);
     try {
       sock = s;
+      if (isPhone) {
+        s.on('assigned', () => {
+          const name = savedName();
+          if (name) sendName(s, name);
+          let asked = false; try { asked = sessionStorage.getItem(ASKED_KEY) === '1'; } catch (e) {}
+          if (askOwnName && !name && !asked) setTimeout(() => askName(s), 300);
+        });
+        // 틀린 그림 찾기처럼 게임이 이름을 따로 받으면 그 이름도 서버에 알립니다.
+        const emitP = s.emit.bind(s);
+        s.emit = (ev, msg, ...rest) => {
+          if (ev === 'c2d' && msg && msg.event === 'name' && msg.data && typeof msg.data.n === 'string') {
+            try { localStorage.setItem(NAME_KEY, msg.data.n.slice(0, 10)); } catch (e) {}
+            emitP('set_name', { name: msg.data.n });
+          }
+          return emitP(ev, msg, ...rest);
+        };
+      }
       s.on('ready_state', show);
       s.on('room_closing', onClosing);
       s.on('room_expired', onExpired);

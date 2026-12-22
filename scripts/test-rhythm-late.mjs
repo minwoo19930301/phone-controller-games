@@ -91,3 +91,11 @@ test('in-flight mobile inputs get delivery grace but retain the hard timing wind
   judge.update(2.26,.12);
   assert.equal(judge.summary().counts.miss,1);
 });
+
+test('a newcomer lane starts at the next bar line', async () => {
+  const { nextBarTime } = await import('../public/rhythm/late-join.mjs');
+  const beats = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((t) => ({ t, bar: t % 4 === 0 }));
+  assert.equal(nextBarTime(beats, 0), 0);
+  assert.equal(nextBarTime(beats, 4.1), 8);
+  assert.equal(nextBarTime(beats, 8.5), 8.5);
+});

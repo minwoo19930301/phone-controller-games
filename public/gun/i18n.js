@@ -4,6 +4,7 @@
 import { register } from '/common/i18n.js';
 
 const ROWS = [
+  ['큰 화면에서 시작하면 바로 들어가요', 'Start on the main screen and you are in', '大画面で始めるとすぐ参加します', '大屏开始后立即加入'],
   ['다시 준비', 'Ready again', 'もう一度準備', '再次准备'],
   ['참가하기', 'Join', '参加', '加入'],
   ['큰 화면에서 시작해요', 'Start on the main screen', '大画面で開始します', '在大屏幕上开始'],
@@ -48,6 +49,7 @@ const ROWS = [
   ['보스 출현', 'Boss incoming', 'ボス出現', 'Boss 出现'],
   ['보스 출현!', 'Boss incoming!', 'ボス出現！', 'Boss 出现！'],
   ['웨이브 {n}', 'Wave {n}', 'ウェーブ{n}', '第{n}波'],
+  ['{name} 합류', '{name} joined', '{name}さんが参加', '{name} 加入了'],
   ['{p} 부활!', '{p} revived!', '{p}が復活！', '{p}复活了！'],
   ['작전 성공!', 'Mission complete!', '作戦成功！', '任务成功！'],
   ['전멸...', 'Wiped out...', '全滅...', '全军覆没...'],

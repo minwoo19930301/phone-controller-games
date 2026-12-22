@@ -96,7 +96,7 @@ export function createHud(root) {
   const arenaOf = () => cells.find((c) => c.kind === 'arena') || null;
 
   function layout(views) {
-    const k = views.map((v) => `${v.kind}:${v.slot ?? ''}:${v.color ?? ''}`).join('|');
+    const k = views.map((v) => `${v.kind}:${v.slot ?? ''}:${v.color ?? ''}:${v.name ?? ''}`).join('|');
     if (k !== key) {
       key = k;
       root.innerHTML = '';

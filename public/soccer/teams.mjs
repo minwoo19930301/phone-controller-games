@@ -68,6 +68,22 @@ export function buildTeam(picks) {
   return seats;
 }
 
+/**
+ * 경기 중에 들어온 폰이 맡을 선수 id. 접속 중인 사람이 적은 팀의 CPU(FW → MF → DF → GK), 없으면 나간 사람의 선수.
+ * players = [{ id, team: 0|1, role, slot }], online = 이미 뛰고 있는 폰 자리 Set
+ */
+export function pickJoinSeat(players, online) {
+  const humans = [0, 1].map((t) => players.filter((p) => p.team === t && p.slot != null && online.has(p.slot)).length);
+  const rank = { FW: 0, MF: 1, DF: 2, GK: 3 };
+  for (const t of humans[1] < humans[0] ? [1, 0] : [0, 1]) {
+    for (const free of [(p) => p.slot == null, (p) => p.slot != null && !online.has(p.slot)]) {
+      const c = players.filter((p) => p.team === t && free(p)).sort((a, b) => rank[a.role] - rank[b.role] || a.id - b.id)[0];
+      if (c) return c.id;
+    }
+  }
+  return null;
+}
+
 /** 폰 목록 [{ slot, team, pos }] → { A: 6칸, B: 6칸, teams: assignTeams 결과 } */
 export function planMatch(list) {
   const teams = assignTeams(list.map((p) => ({ slot: p.slot, team: p.team })));

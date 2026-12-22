@@ -89,6 +89,7 @@ const DEMO_COLOR = '#a98bff';
 // 스테이션 배치(선수 수 → STATION_X 번호). 5명부터는 한 공간(arena.js SEAT_X)에 섭니다.
 const STATION_ORDER = { 1: [1], 2: [1, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] };
 const SPLIT_MAX = 4;
+const SPAWN_SAFE_MS = 3000; // 경기 중에 들어온 사람의 보호 시간
 
 // 선수 기준 위치(스테이션 원점 기준). 모든 스테이션은 -Z(드론 쪽)를 봅니다.
 const EYE_Y = 1.62;
@@ -175,7 +176,15 @@ socket.on('players', (p) => {
   const before = new Set(serverPlayers.map((x) => x.slot));
   serverPlayers = p.players || [];
   for (const pl of serverPlayers) if (!before.has(pl.slot)) sfx.join();
-  if (game.phase === 'playing' && game.stage !== 'end') joinLivePlayers();
+  if (game.phase === 'playing') {
+    let renamed = false;
+    for (const P of game.players) {
+      const sp = !P.bot && serverPlayers.find((x) => x.slot === P.slot);
+      if (sp && sp.name && sp.name !== P.name) { P.name = sp.name; renamed = true; }
+    }
+    if (renamed) syncSabers();
+    if (game.stage !== 'end') joinLivePlayers();
+  }
   for (const s of [...game.ready]) if (!serverPlayers.some((x) => x.slot === s)) game.ready.delete(s);
   renderLobby();
   pushState(true);
@@ -804,6 +813,7 @@ function deflect(P, b, cBolt, cBlade, tBlade, dtR, now) {
 
 function hurt(P, b, now) {
   b.state = 'dead';
+  if (performance.now() < (P.safeUntil || 0)) return;
   const hitP = b.target;
   view.sparks.emit(_a.copy(hitP).add(_dv.set(0, 0, -0.25)), P.demo ? 10 : 26, { color: ENEMY, color2: '#ffffff', speed: 2.6, life: 0.45, size: 0.03, hot: 3 });
   if (P.demo) return;
@@ -1102,9 +1112,41 @@ function syncSabers() {
       : game.demo ? [{ i: game.demo.station, color: DEMO_COLOR, label: 'DEMO', sub: game.demo.mode === 'duel' ? 'BOSS' : 'AUTO' }] : []);
 }
 
+// 나눈 화면(4칸)이 꽉 찼는데 더 들어오면 판 도중에 한 공간으로 바꿉니다. 점수·체력·보스 체력은 그대로입니다.
+function goShared() {
+  game.shared = true;
+  game.n = Math.max(game.n, SPLIT_MAX + 1);
+  const seats = seatsFor(game.players.length + 1);
+  game.players.forEach((P, k) => {
+    const { parries, strikes } = P;
+    clearField(P);
+    duel.clear(P);
+    P.station = seats[k];
+    P.sx = SEAT_X[P.station];
+    applyLevel(P);
+    P.az = SHARED_AZ;
+    if (isDuel()) {
+      duel.setup(P, { walk: false, core: game.mission.boss });
+      Object.assign(P, { parries, strikes });
+    } else topUpDrones(P);
+  });
+  hud.clear();
+  view.setSabers([]); // 자리를 옮기며 칼 잔상이 길게 그어지지 않게 새로 만듭니다(바로 syncSabers 가 다시 만듦)
+}
+
+let joinToastTimer = 0;
+function joinToast(text) {
+  const e = $('joinToast');
+  e.textContent = text;
+  e.classList.add('on');
+  clearTimeout(joinToastTimer);
+  joinToastTimer = setTimeout(() => e.classList.remove('on'), 3200);
+}
+
 // Each late arrival gets a station and shares the existing team objective.
 function joinLivePlayers() {
   let changed = false;
+  const joined = [];
   for (const player of serverPlayers) {
     if (!player.connected) continue;
     const existing = game.players.find((p) => p.slot === player.slot);
@@ -1114,6 +1156,7 @@ function joinLivePlayers() {
       duel.clear(existing);
       game.players.splice(game.players.indexOf(existing), 1);
     }
+    if (!game.shared && game.players.length >= SPLIT_MAX) goShared();
     // 나눈 화면(1~4명으로 시작한 판)은 4칸까지, 한 공간은 10자리까지 판 도중에 들어옵니다.
     if (game.players.length >= (game.shared ? MAX_SABER : SPLIT_MAX)) continue;
     const occupied = new Set(game.players.map((p) => p.station));
@@ -1125,6 +1168,8 @@ function joinLivePlayers() {
     P.calibrated = game.ready.has(P.slot);
     applyLevel(P);
     P.ignTarget = game.stage === 'live' ? 1 : 0;
+    P.safeUntil = performance.now() + SPAWN_SAFE_MS; // 들어오자마자 맞지 않게
+    joined.push(P.name);
     game.players.push(P);
     game.players.sort((a, b) => a.slot - b.slot);
     if (isDuel()) duel.setup(P, { walk: game.stage !== 'live', core: game.mission.boss });
@@ -1136,7 +1181,7 @@ function joinLivePlayers() {
     }
     changed = true;
   }
-  if (changed) { syncSabers(); pushState(true); }
+  if (changed) { syncSabers(); pushState(true); joinToast(tr('{name} 합류', { name: joined.join(' · ') })); }
 }
 
 const SHARED_AZ = 0.42; // 한 공간에서 드론이 자기 사람 앞에서 좌우로 퍼지는 각(라디안)

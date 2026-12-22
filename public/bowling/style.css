@@ -381,3 +381,8 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 html:lang(en) .slot.away small::after { content: " · Offline"; }
 html:lang(ja) .slot.away small::after { content: " · 切断"; }
 html:lang(zh) .slot.away small::after { content: " · 离线"; }
+
+/* 폰에서 적은 이름(10글자까지)은 좁은 칸에서 줄입니다 */
+.srow .who b, #turnName, .slot b, .podium .who { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .who, .turn-body { min-width: 0; }
+.turn-body b { max-width: 9em; }

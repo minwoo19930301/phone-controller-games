@@ -546,7 +546,7 @@ function paintSong() {
   const el = $('songPicked');
   if (chosen && chosen === s.id) {
     const by = pk && pk.chosenBy;
-    el.innerHTML = by ? t('{p}이 곡으로 정했어요 ✓', { p: `<b style="--pc:${COLORS[by] || '#fff'}">${by}P</b>` }) : t('이 곡으로 정했어요 ✓');
+    el.innerHTML = by ? t('{p}이 곡으로 정했어요 ✓', { p: `<b style="--pc:${COLORS[by] || '#fff'}">${state.players?.[by]?.name || `${by}P`}</b>` }) : t('이 곡으로 정했어요 ✓');
     el.classList.remove('hidden');
   } else el.classList.add('hidden');
 }
@@ -937,7 +937,7 @@ socket.on('cue', (c) => {
   else if (c.type === 'picked') {
     const by = Number(c.by);
     const title = esc(locTitle(c.title, c.en));
-    toast(by ? t('{p}‘{title}’ 골랐어요 · 준비를 누르세요', { p: `<b style="--pc:${COLORS[by] || '#fff'}">${by}P</b>`, title }) : t('‘{title}’ · 준비를 누르세요', { title }), 2600);
+    toast(by ? t('{p}‘{title}’ 골랐어요 · 큰 화면에서 시작해요', { p: `<b style="--pc:${COLORS[by] || '#fff'}">${state.players?.[by]?.name || `${by}P`}</b>`, title }) : t('‘{title}’ · 큰 화면에서 시작해요', { title }), 2600);
   }
 });
 socket.on('judge', onJudge);
