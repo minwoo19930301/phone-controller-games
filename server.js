@@ -217,6 +217,24 @@ const GAMES = {
     fromDisplay: ['game_state', 'anchor', 'fb', 'cue', 'result'],
     volatile: ['status']
   },
+  // 철인 3종: 수영(폰 크게 흔들기) → 말 타기(양쪽 버튼을 잡고 고삐처럼 흔들기) → 달리기(빨리 두드리기).
+  triathlon: {
+    title: '철인 3종',
+    play: '/play/triathlon/',
+    max: 10,
+    fromController: ['stroke', 'rein', 'tap', 'status', 'calibrate', 'start_game', 'unready'],
+    fromDisplay: ['game_state', 'cue', 'fb', 'result'],
+    volatile: ['status']
+  },
+  // 산 넘어 산: 앞사람들이 한 동작을 차례대로 다 따라 하고 새 동작을 하나 보탭니다. 동작은 폰을 허공에 그어서 합니다.
+  chain: {
+    title: '산 넘어 산',
+    play: '/play/chain/',
+    max: 20,
+    fromController: ['motion', 'trace', 'pick', 'calibrate', 'start_game', 'unready'],
+    fromDisplay: ['game_state', 'turn', 'fb', 'cue', 'result'],
+    volatile: ['trace']
+  },
   // 가상 흡연실: 낚시처럼 들어오면 바로 열려 있습니다. 폰에 담배를 올리고, 불을 붙이고, 마이크에 후 불면 연기가 납니다.
   smoke: {
     title: '가상 흡연실',
@@ -363,7 +381,8 @@ const leaderboard = createLeaderboard({
   remote: process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN && process.env.LEADERBOARD_FILE !== 'memory'
     ? { url: process.env.TURSO_DATABASE_URL, token: process.env.TURSO_AUTH_TOKEN } : null
 });
-const lbPerClient = createRateLimit({ limit: 12, windowMs: 60 * 1000 });
+// 큰 화면 하나에 30명까지 낚으므로 한 주소에서 1분에 90개까지 받습니다.
+const lbPerClient = createRateLimit({ limit: 90, windowMs: 60 * 1000 });
 const lbGlobal = createRateLimit({ limit: 240, windowMs: 60 * 1000 });
 // 프록시(Cloudflare·Render) 뒤라 소켓 주소는 모두 같을 수 있습니다. 앞단이 붙인 주소를 먼저 봅니다.
 // 이 값은 꾸밀 수 있으므로 전체 요청 제한(lbGlobal)을 함께 둡니다.
@@ -375,11 +394,12 @@ function clientKey(req) {
 // DB 정보가 없는 운영 서버(대표·2번)는 DB 를 가진 옆 서버에 물어봅니다. 옆 서버가 자고 있으면 이 서버의 기록으로 답하고, 올린 기록은 뒤에서 다시 보냅니다.
 const LB_PEERS = !leaderboard.shared && process.env.RENDER
   ? ['https://phone-controller-games-replica.onrender.com', 'https://phone-controller-games-7.onrender.com'] : [];
-async function askPeer(game, body, ms) {
+// x-pcg-peer: 처음 보낸 쪽 주소. 이 머리글이 붙은 요청은 다시 넘기지 않아 서버끼리 돌고 도는 일이 없습니다.
+async function askPeer(game, body, ms, from) {
   for (const base of LB_PEERS) {
     try {
       const r = await fetch(`${base}/api/leaderboard/${game}`, {
-        signal: AbortSignal.timeout(ms), headers: { 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(ms), headers: { 'content-type': 'application/json', 'x-pcg-peer': from || '1' },
         ...(body ? { method: 'POST', body: JSON.stringify(body) } : {})
       });
       const d = r.ok ? await r.json() : null;
@@ -392,7 +412,7 @@ app.get('/api/leaderboard/:game', async (req, res) => {
   const game = String(req.params.game);
   if (!leaderboard.has(game)) return res.status(404).json({ error: 'unknown game' });
   res.set('Cache-Control', 'no-store');
-  const peer = LB_PEERS.length ? await askPeer(game, null, 3000) : null;
+  const peer = LB_PEERS.length && !req.get('x-pcg-peer') ? await askPeer(game, null, 3000) : null;
   if (peer) return res.json({ game, entries: peer.entries, shared: true });
   const entries = await leaderboard.listFresh(game);
   res.json({ game, entries, shared: leaderboard.shared });
@@ -400,14 +420,15 @@ app.get('/api/leaderboard/:game', async (req, res) => {
 app.post('/api/leaderboard/:game', express.json({ limit: '2kb' }), async (req, res) => {
   const game = String(req.params.game);
   if (!leaderboard.has(game)) return res.status(404).json({ error: 'unknown game' });
-  if (!lbGlobal('all') || !lbPerClient(clientKey(req))) return res.status(429).json({ error: 'too many requests' });
+  if (!lbGlobal('all') || !lbPerClient(String(req.get('x-pcg-peer') || clientKey(req)).slice(0, 64))) return res.status(429).json({ error: 'too many requests' });
   const out = await leaderboard.submitFresh(game, req.body);
   if (!out.ok) return res.status(400).json({ error: out.error });
   res.set('Cache-Control', 'no-store');
-  if (LB_PEERS.length) {
-    const peer = await askPeer(game, req.body, 3000);
+  if (LB_PEERS.length && !req.get('x-pcg-peer')) {
+    const from = clientKey(req);
+    const peer = await askPeer(game, req.body, 3000, from);
     if (peer) return res.json({ game, rank: peer.rank, entries: peer.entries });
-    askPeer(game, req.body, 90000); // 자던 서버가 깨는 데 1분쯤 걸립니다. 같은 id 는 한 줄이라 두 번 가도 괜찮습니다.
+    askPeer(game, req.body, 90000, from); // 자던 서버가 깨는 데 1분쯤 걸립니다. 같은 id 는 한 줄이라 두 번 가도 괜찮습니다.
   }
   res.json({ game, rank: out.rank, entries: out.entries });
 });
@@ -491,9 +512,11 @@ function publicPlayer(entry) {
   const base = PLAYER_SLOTS[entry.slot];
   return { ...base, slotName: base.name, ...(entry.name ? { name: entry.name, custom: true } : {}), connected: entry.connected };
 }
-// 이름은 10글자까지, 제어 문자와 태그·따옴표 글자는 지웁니다(화면은 textContent 로 쓰지만 한 번 더 막습니다).
+// 이름은 10글자까지. 제어 문자, 태그·따옴표 글자, 글 방향을 뒤집는 글자, 잘린 이모지를 지우고, 안 보이는 글자뿐이면 빈 이름으로 봅니다.
 function cleanName(v) {
-  return (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f<>"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 10);
+  const s = Array.from((typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f<>"'`\\\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/\p{Cs}/gu, '').replace(/\s+/g, ' ').trim()).slice(0, 10).join('').trim();
+  return /[^\p{Default_Ignorable_Code_Point}\u2800\s]/u.test(s) ? s : '';
 }
 
 function playerList(room) {

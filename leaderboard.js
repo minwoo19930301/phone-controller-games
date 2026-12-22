@@ -56,6 +56,7 @@ function createLeaderboard({ file = null, remote = null, now = () => Date.now(),
   const db = remote && remote.url && remote.token ? createTurso(remote) : null;
   const loadedAt = {}; // game -> 마지막으로 DB 에서 읽은 시각
   let ready = null; // 표 만들기(한 번)
+  const unsent = new Map(); // id -> DB 에 못 쓴 기록. 다음에 읽을 때 먼저 다시 보냅니다
   let persist = Boolean(file);
   let timer = null;
 
@@ -136,6 +137,7 @@ function createLeaderboard({ file = null, remote = null, now = () => Date.now(),
   }
 
   // ---------- DB 동기화 ----------
+  const newId = () => `r${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   function setup() {
     if (!ready) {
       ready = db.exec([[`CREATE TABLE IF NOT EXISTS pcg_leaderboard (
@@ -149,6 +151,11 @@ function createLeaderboard({ file = null, remote = null, now = () => Date.now(),
   async function refresh(game) {
     if (!db || !BOARDS[game]) return;
     await setup();
+    for (const [id, u] of unsent) {
+      if (u.game !== game) continue;
+      await write(game, u.entry);
+      if (unsent.get(id) === u) unsent.delete(id);
+    }
     const [rows] = await db.exec([['SELECT id, name, score, at, extra FROM pcg_leaderboard WHERE game = ? ORDER BY score DESC, at ASC LIMIT ?', [game, MAX_ENTRIES]]]);
     const list = rows.map((r) => {
       let extra = {};
@@ -166,7 +173,7 @@ function createLeaderboard({ file = null, remote = null, now = () => Date.now(),
     await db.exec([[`INSERT INTO pcg_leaderboard (game, id, name, score, at, extra) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (game, id) DO UPDATE SET name = excluded.name, score = excluded.score, at = excluded.at, extra = excluded.extra
       WHERE excluded.score > pcg_leaderboard.score`,
-    [game, entry.id || `r${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, entry.name, entry.score, entry.at, JSON.stringify(extra)]]]);
+    [game, entry.id || newId(), entry.name, entry.score, entry.at, JSON.stringify(extra)]]]);
   }
   // 기록판 보기: DB 를 쓰면 오래된(refreshMs) 경우 먼저 다시 읽습니다. DB 가 느리거나 안 되면 이 서버에 있는 것을 그대로 줍니다.
   async function listFresh(game) {
@@ -183,7 +190,12 @@ function createLeaderboard({ file = null, remote = null, now = () => Date.now(),
     const out = submit(game, input);
     if (out.ok && db) {
       const entry = sanitize(game, input);
-      try { await write(game, entry); } catch (e) { console.warn('[leaderboard] DB 에 쓰지 못했습니다(이 서버에만 남음):', e.message); }
+      if (!entry.id) entry.id = newId();
+      try { await write(game, entry); } catch (e) {
+        const old = unsent.get(entry.id);
+        if (unsent.size < 200 && (!old || entry.score > old.entry.score)) unsent.set(entry.id, { game, entry });
+        console.warn('[leaderboard] DB 에 쓰지 못해 다음에 다시 보냅니다:', e.message);
+      }
     }
     return out;
   }

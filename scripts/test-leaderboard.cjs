@@ -118,3 +118,16 @@ test('when the database is down the local board still works', async (t) => {
   assert.equal((await lb.submitFresh('fishing', { id: 'x', name: '1P', score: 1 })).ok, true);
   assert.equal((await lb.listFresh('fishing')).length, 1);
 });
+
+test('a record whose database write failed is sent again and does not vanish', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const db = fakeTurso();
+  const lb = createLeaderboard({ remote: { url: 'libsql://records.example.turso.io', token: 'test-token', fetchImpl: db.fetchImpl }, refreshMs: 0 });
+  await lb.listFresh('fishing');
+  db.setDown(true);
+  await lb.submitFresh('fishing', { id: 'late', name: '민우', score: 4 });
+  await lb.submitFresh('fishing', { name: '이름만', score: 2 });
+  db.setDown(false);
+  assert.deepEqual((await lb.listFresh('fishing')).map((e) => [e.name, e.score]), [['민우', 4], ['이름만', 2]]);
+  assert.equal(db.table.size, 2);
+});

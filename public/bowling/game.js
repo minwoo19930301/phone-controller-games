@@ -180,10 +180,10 @@ function syncRoster() {
   for (const sp of serverPlayers) {
     if (sp.slot > MAX_PLAYERS) continue;
     const P = ensureP(sp.slot);
-    const newcomer = !P.present || P.bot;
     P.present = true; P.bot = false; P.connected = Boolean(sp.connected);
     P.name = sp.name || P.name; P.color = sp.color || P.color;
-    if (newcomer && sp.connected && game.phase === 'playing' && !P.play && !game.pending.includes(P)) {
+    // 새 폰뿐 아니라 시작할 때 잠깐 끊겼다 돌아온 폰도 넣습니다(P.play·pending 이 두 번 들어가는 것을 막음).
+    if (sp.connected && game.phase === 'playing' && !P.play && !game.pending.includes(P)) {
       joinMidGame(P);
     }
     seen.add(sp.slot);

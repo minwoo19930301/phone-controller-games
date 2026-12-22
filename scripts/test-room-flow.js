@@ -175,8 +175,11 @@ async function main() {
     const named = until(d, 'players', (x) => x.players.some((q) => q.name === '민우' && q.slotName === '1P' && q.custom));
     p.emit('set_name', { name: ' 민우<> ' });
     await named;
+    // 안 보이는 글자뿐인 이름은 빈 이름, 방향 뒤집기 글자와 잘린 이모지는 지웁니다.
+    p.emit('set_name', { name: '\u202Eabc\ud83d' });
+    await until(d, 'players', (x) => x.players.some((q) => q.name === 'abc'));
     const cleared = until(d, 'players', (x) => x.players.some((q) => q.name === '1P' && !q.custom));
-    p.emit('set_name', { name: '' });
+    p.emit('set_name', { name: '\u200b\u3164' });
     await cleared;
     const go = once(d, 'start_game');
     d.emit('ready_go');

@@ -326,8 +326,8 @@ function syncMembers(m, boundary) {
   syncTable();
 }
 function rosterChanged() {
-  // 경기 밖에서는 바로 인원을 맞추고, 경기 중에는 점수 사이에만 옮깁니다.
-  refreshTeams(game.phase !== 'playing');
+  // 대기실에서는 바로 인원을 맞추고, 경기 중에는 점수 사이에만 옮깁니다. 결과 화면에서는 옮기지 않습니다(승패 표시가 뒤집힘).
+  refreshTeams(game.phase === 'lobby');
   const joined = game.joined.splice(0);
   const m = game.matches[0];
   if (game.phase !== 'playing' || !m || m.demo || m.state === 'over') return;
@@ -1205,11 +1205,15 @@ function statePlayers() {
   const out = {};
   const m = game.matches[0];
   const live = game.phase !== 'lobby' && m && !m.demo;
+  const ended = live && m.state === 'over';
   for (const p of lobbyPlayers()) {
-    const side = game.teamOf[p.slot];
+    // 끝난 판은 실제로 뛴 팀으로 보여 줍니다.
+    const played = ended ? [0, 1].find((s) => m.sides[s].some((x) => x.kind === 'human' && x.slot === p.slot)) : undefined;
+    const side = played ?? game.teamOf[p.slot];
     if (side == null) continue;
     const info = { team: TEAM[side].id, opp: TEAM[1 - side].name, score: [0, 0], serving: false, teamServing: side === 0 };
-    if (live) {
+    if (ended && played == null) { info.score = null; info.done = true; } // 결과 화면에서 들어온 폰
+    else if (live) {
       const server = memberOf(m, m.serverKey);
       info.score = [m.score[side], m.score[1 - side]];
       info.teamServing = m.state !== 'over' && m.server === side;

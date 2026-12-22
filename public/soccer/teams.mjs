@@ -75,8 +75,9 @@ export function buildTeam(picks) {
 export function pickJoinSeat(players, online) {
   const humans = [0, 1].map((t) => players.filter((p) => p.team === t && p.slot != null && online.has(p.slot)).length);
   const rank = { FW: 0, MF: 1, DF: 2, GK: 3 };
-  for (const t of humans[1] < humans[0] ? [1, 0] : [0, 1]) {
-    for (const free of [(p) => p.slot == null, (p) => p.slot != null && !online.has(p.slot)]) {
+  // 잠깐 끊긴 사람의 자리는 두 팀에 CPU 자리가 하나도 없을 때만 내줍니다.
+  for (const free of [(p) => p.slot == null, (p) => p.slot != null && !online.has(p.slot)]) {
+    for (const t of humans[1] < humans[0] ? [1, 0] : [0, 1]) {
       const c = players.filter((p) => p.team === t && free(p)).sort((a, b) => rank[a.role] - rank[b.role] || a.id - b.id)[0];
       if (c) return c.id;
     }
