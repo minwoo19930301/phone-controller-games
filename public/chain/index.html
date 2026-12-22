@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d2a5c">
+<link rel="icon" href="data:,">
+<script src="/common/i18n-wait.js"></script>
+<link rel="stylesheet" href="/common/touch.css">
+<title>산 넘어 산</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
+</script>
+<script type="module" src="/chain/i18n.js"></script>
+</head>
+<body>
+<canvas id="bg"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="score-head">
+    <div class="eyebrow"><span id="hMode"></span><span class="tag" id="hDiff"></span></div>
+    <div class="count"><small id="hCountK">넘은 산</small><b id="hCount">0</b></div>
+    <div class="hearts" id="hHearts"></div>
+  </div>
+  <ul class="roster" id="roster"></ul>
+  <div class="stage" id="stage">
+    <div class="who" id="who"><b id="whoName"></b><span id="whoSub"></span></div>
+    <div class="ringbox" id="ringbox">
+      <canvas id="ring"></canvas>
+      <div class="kj" id="kj"></div>
+      <div class="verdict" id="verdict"></div>
+    </div>
+  </div>
+  <div class="next" id="next"></div>
+  <div class="offers hidden" id="offers"></div>
+  <ol class="strip" id="strip"></ol>
+  <div class="join"><img id="qrMini" alt="참가 QR"><div><span>참가</span><b id="codeMini">----</b></div></div>
+</div>
+
+<section id="lobby" class="screen">
+  <div class="lobby">
+    <div class="copy">
+      <div class="eyebrow">1~20인 · 동작 이어 하기</div>
+      <h1 class="wordmark">산 넘어 산</h1>
+      <p class="lede">앞 동작을 차례대로 따라 하고, 하나를 보태요</p>
+      <div class="moves" id="moves"></div>
+      <div class="pcount"><span>참가</span><b id="playerCount">0 / 20</b></div>
+      <div class="slots" id="slots"></div>
+      <div class="setbox" id="setBox"></div>
+      <div id="tutBox"></div>
+    </div>
+    <div class="qr-card">
+      <img id="qr" alt="참가 QR">
+      <div class="qr-code"><span>방 코드</span><b id="code">----</b></div>
+      <div class="qr-url" id="url"></div>
+      <div class="qr-warn hidden" id="warn">이 주소는 http라서 폰 동작 센서가 꺼져 있어요. https 주소에서 열어 주세요.</div>
+    </div>
+  </div>
+  <div class="lang-box" id="langBox"></div>
+</section>
+
+<section id="over" class="screen hidden">
+  <div class="over">
+    <h1 class="wordmark sm" id="overTitle"></h1>
+    <p class="lede" id="overSub"></p>
+    <div class="setbox" id="setBoxOver"></div>
+    <div id="tutBoxOver"></div>
+    <div class="board"><div id="podium"></div><div class="rest" id="rest"></div></div>
+  </div>
+  <div class="join corner"><img id="qrOver" alt="참가 QR"><div><span>참가</span><b id="codeOver">----</b></div></div>
+</section>
+
+<section id="replaced" class="screen hidden"><div class="over"><h1 class="wordmark sm">다른 화면에서 열었어요</h1><p class="lede">이 방은 마지막으로 연 화면에서 이어져요.</p></div></section>
+<div class="banner hidden" id="banner"><b id="bannerT"></b><span id="bannerS"></span></div>
+<div class="toasts" id="toasts"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>

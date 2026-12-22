@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="stylesheet" href="/common/touch.css">
+<script defer src="/common/touch-guard.js"></script>
+<meta name="theme-color" content="#1d2a5c">
+<title>산 넘어 산 컨트롤러</title>
+<script src="/common/i18n-wait.js"></script>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<style>
+  :root { --c: #ffd86b; --fg: #fff; --dim: rgba(255,255,255,.68); --line: rgba(255,255,255,.16); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; color: var(--fg); overflow: hidden; background: #0d1130;
+    font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+  body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 12px);
+    background: radial-gradient(120% 50% at 50% 0%, color-mix(in srgb, var(--c) 26%, transparent), transparent 72%), linear-gradient(#1c2458, #0d1130 55%); }
+  .hidden { display: none !important; }
+  header { display: flex; align-items: center; gap: 10px; height: 40px; flex: none; }
+  .me { font-weight: 900; font-size: 18px; padding: 4px 14px; border-radius: 999px; background: var(--c); color: #0b0f17; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room { color: var(--dim); font-size: 13px; letter-spacing: .08em; white-space: nowrap; }
+  .stat { margin-left: auto; display: flex; gap: 8px; align-items: center; font-weight: 800; white-space: nowrap; }
+  .stat b { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 26px; font-variant-numeric: tabular-nums; }
+  .stat svg { width: 20px; height: 20px; vertical-align: -3px; }
+  .banner { padding: 8px 12px; border-radius: 12px; background: rgba(255,90,95,.18); color: #ffc0c2; font-size: 13px; text-align: center; flex: none; }
+  main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .view { flex: 1; display: none; flex-direction: column; min-height: 0; }
+  .view.on { display: flex; }
+  .center { align-items: center; justify-content: center; text-align: center; gap: 12px; }
+  h1 { margin: 0; font-size: 26px; line-height: 1.25; }
+  p { margin: 0; color: var(--dim); font-size: 15px; line-height: 1.5; white-space: pre-line; }
+  .logo { font-weight: 900; font-size: 44px; letter-spacing: -.05em; background: linear-gradient(180deg, #fff 35%, #ffd9a0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .mount { width: 220px; height: 90px; }
+  button { font: inherit; border: 0; cursor: pointer; color: inherit; touch-action: manipulation; }
+  .primary { width: 100%; padding: 18px; border-radius: 18px; background: var(--c); color: #0b0f17; font-size: 20px; font-weight: 800; }
+  .primary.waiting { background: rgba(255,255,255,.1); color: var(--fg); border: 1.5px solid var(--c); }
+  .ghost { width: 100%; padding: 13px; border-radius: 15px; background: transparent; border: 1.5px solid var(--line); font-size: 15px; font-weight: 700; }
+  .wait { justify-content: flex-start; overflow-y: auto; padding-top: 10px; } .wait > * { flex: none; }
+  .big { font-size: 32px; font-weight: 900; }
+  .chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .chip { padding: 7px 12px; border-radius: 12px; background: rgba(255,255,255,.08); font-size: 14px; color: var(--dim); } .chip b { color: var(--fg); margin-left: 4px; }
+
+  /* 경기 */
+  .role { flex: none; text-align: center; margin-top: 4px; }
+  .role b { display: block; font-size: 34px; font-weight: 900; letter-spacing: -.03em; line-height: 1.15; }
+  .role span { display: block; font-size: 15px; font-weight: 700; color: var(--dim); min-height: 22px; }
+  .role.lead b { color: var(--c); }
+  .role.soon span { color: #ffd86b; }
+  .pad { position: relative; flex: 1; min-height: 140px; margin-top: 8px; border-radius: 26px; border: 2px solid var(--line); background: rgba(6,9,28,.6); overflow: hidden; }
+  .pad.lead { border-color: var(--c); box-shadow: 0 0 28px color-mix(in srgb, var(--c) 45%, transparent); }
+  .pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .goal { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+  .goal svg { width: 62%; max-height: 66%; opacity: .5; }
+  .goal .q { font-size: 120px; font-weight: 900; line-height: 1; opacity: .8; }
+  .goal .q.ready { font-size: 64px; color: #ffd86b; }
+  .goal { transition: opacity .25s; } .goal.dim { opacity: .14; }
+  .goal em { font-style: normal; font-weight: 900; font-size: 24px; margin-top: 8px; text-align: center; }
+  .mark { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; pointer-events: none; }
+  .mark b { display: block; font-size: 84px; font-weight: 900; line-height: 1.05; text-shadow: 0 5px 0 rgba(0,0,0,.4); }
+  .mark span { font-size: 20px; font-weight: 800; }
+  .mark.ok b { color: #9dffb8; } .mark.no b { color: #ff8a94; }
+  .mark.go { animation: pop .35s cubic-bezier(.2,1.8,.4,1); }
+  @keyframes pop { from { scale: .4; } }
+  .bar { position: relative; flex: none; height: 16px; margin-top: 8px; border-radius: 8px; background: rgba(255,255,255,.1); overflow: hidden; }
+  .bar::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(100%/6 - 2px), #10163c calc(100%/6 - 2px) calc(100%/6)); }
+  .bar i { display: block; height: 100%; width: 100%; background: var(--c); transform-origin: left; transform: scaleX(0); }
+  .offers { flex: none; display: flex; gap: 8px; margin-top: 8px; }
+  .offers button { flex: 1; min-width: 0; padding: 8px 2px 6px; border-radius: 18px; background: rgba(255,255,255,.08); border: 2px solid var(--line); font-weight: 800; font-size: 14px; }
+  .offers button.on { border-color: var(--c); background: rgba(255,255,255,.18); }
+  .offers svg { display: block; width: 56px; height: 56px; margin: 0 auto 2px; }
+  .tools { flex: none; display: flex; gap: 8px; margin-top: 8px; }
+  .tools button { flex: 1; padding: 11px 4px; border-radius: 13px; background: rgba(255,255,255,.09); border: 1.5px solid var(--line); font-size: 14px; font-weight: 700; }
+  .toast { position: fixed; left: 50%; top: 24%; transform: translateX(-50%); padding: 10px 18px; border-radius: 14px; background: rgba(0,0,0,.82); font-weight: 800; z-index: 20; pointer-events: none; white-space: nowrap; }
+  .tutbtn { margin-top: 10px; padding: 14px 24px; border-radius: 14px; background: #ffd86b; color: #111; font-weight: 800; font-size: 17px; }
+  @media (max-height: 640px) { .goal .q { font-size: 72px; } .role b { font-size: 26px; } .offers svg { width: 38px; height: 38px; } .mark b { font-size: 58px; } }
+</style>
+<script type="module">import '/common/i18n-common.js'; import '/chain/i18n.js';</script>
+</head>
+<body>
+<header>
+  <span class="me" id="me">…</span>
+  <span class="room" id="room"></span>
+  <span class="stat hidden" id="stat"><span id="hearts"></span><b id="score">0</b></span>
+</header>
+<div class="banner hidden" id="banner"></div>
+<main>
+  <section class="view center on" id="vStart">
+    <div id="langBox"></div>
+    <div class="logo">산 넘어 산</div>
+    <p>앞 동작을 차례대로 따라 하고<br>새 동작을 하나 보태요.<br>폰을 지휘봉처럼 잡고 허공에 그려요.</p>
+    <button class="primary" id="btnStart">참가하기</button>
+  </section>
+  <section class="view center" id="vMsg"><h1 id="msgT"></h1><p id="msgB"></p></section>
+  <section class="view center wait" id="vWait">
+    <div class="big" id="waitT">대기실</div>
+    <p id="waitB"></p>
+    <div class="chips" id="waitChips"></div>
+    <div class="setbox" id="setBox"></div>
+    <button class="primary" id="btnGo">준비</button>
+    <div id="tutLink"></div>
+  </section>
+  <section class="view" id="vPlay">
+    <div class="role" id="role"><b id="roleT"></b><span id="roleS"></span></div>
+    <div class="pad" id="pad">
+      <canvas id="cv"></canvas>
+      <div class="goal" id="goal"></div>
+      <div class="mark hidden" id="mark"><b id="markB"></b><span id="markS"></span></div>
+    </div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="offers hidden" id="offers"></div>
+    <div class="tools hidden" id="tools">
+      <button id="btnStab">콕 찌르기</button>
+      <button id="btnTwist">비틀기</button>
+    </div>
+  </section>
+</main>
+<div class="toast hidden" id="toast"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="controller.js"></script>
+</body>
+</html>

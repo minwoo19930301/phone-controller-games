@@ -27,7 +27,9 @@
     expand: ['시작 버튼을 중앙에 표시','Show start button in center','開始ボタンを中央に表示','在中央显示开始按钮'],
   };
   function label(key) {
-    const i = ['ko','en','ja','zh'].indexOf(document.documentElement.lang.slice(0,2));
+    // html lang 은 늘 원문(ko)이라 고른 언어는 번역 모듈에 묻습니다.
+    const now = window.PCG?.i18n?.lang?.() || document.documentElement.lang;
+    const i = ['ko','en','ja','zh'].indexOf(String(now).slice(0,2));
     return messages[key][i < 0 ? 0 : i];
   }
   const waiting = () => phase === 'lobby' || phase === 'over' || waitingFlag;

@@ -24,6 +24,8 @@ const proc = spawn(CH, ['--headless=new', ...gpu, '--hide-scrollbars', '--autopl
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cleanup = () => { try { proc.kill('SIGKILL'); } catch (e) {} try { fs.rmSync(prof, { recursive: true, force: true }); } catch (e) {} };
 process.on('exit', cleanup);
+// 시간 제한(perl alarm)이나 Ctrl+C 로 끊겨도 크롬을 남기지 않습니다.
+for (const sig of ['SIGALRM', 'SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { cleanup(); process.exit(1); });
 
 let list = null;
 for (let i = 0; i < 60 && !list; i++) {

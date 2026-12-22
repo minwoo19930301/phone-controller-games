@@ -181,7 +181,11 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
       <strong>Triathlon</strong> (<code>/triathlon/</code>) • 1–10P<br>
       Swim, ride a horse, run. Shake the phone in big strokes, hold both grips and pump the reins in rhythm, then tap left and right to the line.
     </td>
-    <td width="50%" valign="top"></td>
+    <td width="50%" valign="top">
+      <img src="public/previews/chain.gif" alt="Over the Mountains" width="100%"><br>
+      <strong>Over the Mountains</strong> (<code>/chain/</code>) • 1–20P<br>
+      Repeat every motion so far, then add one. Draw circles, stars and hearts in the air with your phone, two or three seconds each, and raise a new mountain every time.
+    </td>
   </tr>
 </table>
 
