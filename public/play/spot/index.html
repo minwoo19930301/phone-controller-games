@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="stylesheet" href="/common/touch.css">
+<script defer src="/common/touch-guard.js"></script>
+<meta name="theme-color" content="#0a0c12">
+<title>틀린 그림 찾기 컨트롤러</title>
+<script src="/common/i18n-wait.js"></script>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<style>
+  :root { --c: #7cf3ff; --bg: #0a0c12; --fg: #f3f5fa; --dim: #aab3c5; --line: rgba(255,255,255,.14); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+  body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 12px);
+    background: radial-gradient(120% 55% at 50% 0%, color-mix(in srgb, var(--c) 22%, transparent), transparent 70%), var(--bg); }
+  .hidden { display: none !important; }
+  header { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; height: 40px; flex: none; }
+  .me { font-weight: 900; font-size: 18px; padding: 4px 14px; border-radius: 999px; background: var(--c); color: #0b0f17; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room { flex: 1; color: var(--dim); font-size: 13px; letter-spacing: .1em; }
+  .langbox { position: absolute; top: 0; right: 0; z-index: 3; }
+  .banner { margin: 4px 0 0; padding: 8px 12px; border-radius: 12px; background: rgba(255,90,95,.14); color: #ffb3b5; font-size: 13px; text-align: center; flex: none; }
+  main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .view { flex: 1; display: none; flex-direction: column; min-height: 0; }
+  .view.on { display: flex; }
+  .center { align-items: center; justify-content: center; text-align: center; gap: 12px; }
+  h1 { margin: 0; font-size: 26px; line-height: 1.25; letter-spacing: -.02em; }
+  p { margin: 0; color: var(--dim); font-size: 15px; line-height: 1.5; white-space: pre-line; }
+  .logo { font-family: Anton, Impact, sans-serif; font-size: 40px; letter-spacing: .03em; background: linear-gradient(100deg, #fff 20%, var(--c)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  button { font: inherit; border: 0; cursor: pointer; color: inherit; }
+  button:disabled { opacity: .5; }
+  .primary { width: 100%; padding: 18px; border-radius: 18px; background: var(--c); color: #0b0f17; font-size: 20px; font-weight: 800; box-shadow: 0 0 30px color-mix(in srgb, var(--c) 35%, transparent); }
+  .primary.waiting { background: rgba(255,255,255,.1); color: var(--fg); box-shadow: none; border: 1.5px solid var(--c); }
+  .ghost { width: 100%; padding: 13px; border-radius: 15px; background: transparent; color: var(--fg); border: 1.5px solid var(--line); font-size: 15px; font-weight: 700; }
+  .namebox { width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+  .namebox label { color: var(--dim); font-size: 13px; font-weight: 700; }
+  .namebox input { width: 100%; padding: 15px 16px; border-radius: 15px; border: 2px solid var(--c); background: rgba(255,255,255,.07); color: var(--fg); font: inherit; font-size: 22px; font-weight: 800; outline: none; user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+  .namebox small { color: var(--dim); font-size: 12px; }
+  .flagprev { display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--c) 68%, transparent); border: 1.5px solid rgba(0,0,0,.5); font-weight: 900; color: #fff; text-shadow: 0 1px 3px #000; font-size: 18px; }
+  .flagprev i { width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px var(--c), 0 0 4px #000; }
+  .big { font-size: 34px; font-weight: 900; letter-spacing: -.03em; }
+  .chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .chip { padding: 7px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: 14px; color: var(--dim); }
+  .chip b { color: var(--fg); font-size: 16px; margin-left: 4px; }
+  .wait { justify-content: flex-start; overflow-y: auto; padding-top: 6px; }
+  .wait > * { flex: none; }
+  .readyrow { color: var(--dim); font-size: 14px; }
+
+  /* 경기 중 */
+  .stat { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 16px; background: rgba(0,0,0,.35); border: 1px solid var(--line); flex: none; }
+  .hearts { display: flex; gap: 6px; }
+  .hearts svg { width: 34px; height: 34px; }
+  .hearts .on path { fill: #ff3d5c; stroke: #000; stroke-width: 1.5; }
+  .hearts .off path { fill: none; stroke: rgba(255,255,255,.4); stroke-width: 2; stroke-dasharray: 4 3; }
+  .hearts svg.shake { animation: shake .5s; }
+  @keyframes shake { 0%,100% { transform: none; } 20% { transform: translateX(-5px) rotate(-12deg); } 40% { transform: translateX(5px) rotate(12deg); } 60% { transform: translateX(-3px); } }
+  .sc { text-align: right; }
+  .sc b { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; }
+  .sc span { color: var(--dim); font-size: 12px; margin-left: 3px; }
+  .status { flex: none; margin: 8px 0 6px; text-align: center; font-weight: 800; font-size: 16px; min-height: 22px; font-variant-numeric: tabular-nums; }
+  .status.ok { color: #7ef0a0; } .status.bad { color: #ff8b9b; } .status.dim { color: var(--dim); }
+  .pad { position: relative; flex: 1; min-height: 90px; border-radius: 18px; border: 1.5px dashed var(--line); background: rgba(255,255,255,.04); overflow: hidden; }
+  .pad.touch { border-style: solid; border-color: var(--c); background: rgba(255,255,255,.07); }
+  .map { position: absolute; left: 6px; right: 6px; top: 50%; transform: translateY(-50%); aspect-ratio: 3 / 1; background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 6px; }
+  .map::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .map i { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px 4px var(--c), 0 0 0 2px #000; }
+  .padhint { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; color: var(--dim); font-size: 12px; }
+  .mark { position: relative; flex: none; margin-top: 10px; height: clamp(120px, 28vh, 230px); width: 100%; border-radius: 28px; background: var(--c); color: #0b0f17; font-size: 34px; font-weight: 900;
+    box-shadow: 0 0 40px color-mix(in srgb, var(--c) 45%, transparent), inset 0 -8px 0 rgba(0,0,0,.18); overflow: hidden; touch-action: none; }
+  .mark:active, .mark.on { transform: scale(.985); filter: brightness(1.12); }
+  .mark .cd { position: absolute; left: 0; bottom: 0; height: 100%; width: 100%; background: rgba(0,0,0,.45); transform-origin: left; transform: scaleX(0); }
+  .mark span { position: relative; }
+  .mark:disabled { background: #565b69; box-shadow: none; }
+  .tools { flex: none; display: flex; gap: 8px; margin-top: 8px; }
+  .tools button { flex: 1; padding: 11px 6px; border-radius: 13px; background: rgba(255,255,255,.08); border: 1.5px solid var(--line); font-size: 14px; font-weight: 700; }
+  .toast { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); padding: 10px 18px; border-radius: 14px; background: rgba(0,0,0,.8); font-weight: 800; z-index: 20; pointer-events: none; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 10; transition: opacity .35s; }
+  #flash.on { opacity: .5; transition: none; }
+  .debug { display: none; position: fixed; left: 6px; bottom: 4px; font-size: 10px; color: #8f8; z-index: 30; }
+  body.dbg .debug { display: block; }
+  @media (max-height: 640px) { .mark { height: 100px; font-size: 26px; } .hearts svg { width: 28px; height: 28px; } .logo { font-size: 32px; } }
+</style>
+<script type="module">import '/common/i18n-common.js'; import '/spot/i18n.js';</script>
+</head>
+<body>
+<header>
+  <span class="me" id="me">…</span>
+  <span class="room" id="room"></span>
+</header>
+<div class="banner hidden" id="banner"></div>
+<main>
+  <!-- 처음: 이름부터 -->
+  <section class="view center on" id="vStart">
+    <div class="langbox" id="langBox"></div>
+    <div class="logo" translate="no">SPOT THE DIFFERENCE</div>
+    <h1>틀린 그림 찾기</h1>
+    <p>폰이 레이저 포인터가 돼요.<br>이름을 적고 들어가요.</p>
+    <div class="namebox">
+      <label for="nameIn">이름</label>
+      <input id="nameIn" type="text" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="이름 (10자까지)">
+    </div>
+    <p class="note hidden" id="httpNote" style="color:#ffcf8a;font-size:13px">https 아니면 터치패드로 해요.</p>
+    <button class="primary" id="btnStart" style="margin-top:4px">참가하기</button>
+  </section>
+
+  <section class="view center" id="vMsg"><h1 id="msgT"></h1><p id="msgB"></p><button class="ghost hidden" id="btnMsg" style="max-width:280px"></button></section>
+
+  <!-- 대기실 · 경기 끝 -->
+  <section class="view center wait" id="vWait">
+    <div class="big" id="waitT">대기실</div>
+    <p id="waitB"></p>
+    <div class="flagprev" id="flagPrev"><i></i><span id="flagName"></span></div>
+    <div class="namebox">
+      <label for="nameEdit">이름 바꾸기</label>
+      <input id="nameEdit" type="text" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+    </div>
+    <div class="chips" id="waitChips"></div>
+    <div class="setbox" id="setBox"></div>
+    <div class="readyrow hidden" id="readyRow"></div>
+    <button class="primary go" id="btnGo">준비</button>
+    <button class="ghost" id="btnCalLobby">조준 다시 맞추기</button>
+  </section>
+
+  <!-- 경기 중 -->
+  <section class="view" id="vPlay">
+    <div class="stat">
+      <div class="hearts" id="hearts"></div>
+      <div class="sc"><b id="score">0</b><span>점</span></div>
+    </div>
+    <div class="status dim" id="status">곧 시작해요</div>
+    <div class="pad" id="pad"><div class="map" id="map"><i id="mapDot"></i></div><div class="padhint" id="padHint"></div></div>
+    <button class="mark" id="btnMark"><div class="cd" id="cd"></div><span>찾았다!</span></button>
+    <div class="tools">
+      <button id="btnRecal">조준 다시 맞추기</button>
+      <button id="btnMode">터치패드로</button>
+    </div>
+  </section>
+</main>
+<div class="toast hidden" id="toast"></div>
+<div id="flash"></div>
+<div class="debug" id="debug"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="controller.js"></script>
+</body>
+</html>

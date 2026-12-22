@@ -189,6 +189,15 @@ const GAMES = {
     fromController: ['move', 'stop', 'pass', 'tackle', 'slide', 'charge', 'shoot', 'sprint', 'pick', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'result'],
     volatile: ['move']
+  },
+  // 틀린 그림 찾기: 최대 50명이 레이저 포인터 점으로 두 사진의 다른 곳을 눌러 찾습니다. 조준은 volatile(20 Hz, 0~1023 정수 두 개).
+  spot: {
+    title: '틀린 그림 찾기',
+    play: '/play/spot/',
+    max: 50,
+    fromController: ['aim', 'mark', 'name', 'calibrate', 'start_game'],
+    fromDisplay: ['game_state', 'cue', 'fb', 'result'],
+    volatile: ['aim']
   }
 };
 
@@ -218,6 +227,8 @@ const PLAYER_SLOTS = {
   13: { slot: 13, name: '13P', color: '#78edbd' },
   14: { slot: 14, name: '14P', color: '#ff77a1' }
 };
+// 15~50번 자리(틀린 그림 찾기가 50명까지). 색은 그 종목이 따로 정하므로 여기선 자리 번호가 비지 않게만 채웁니다.
+for (let s = 15; s <= 50; s++) PLAYER_SLOTS[s] = { slot: s, name: `${s}P`, color: `hsl(${Math.round((s * 137.508) % 360)} 100% 60%)` };
 
 // ---------- 모두 준비 · 큰 화면 시작 · 방 시간 제한 ----------
 // 시험할 때는 서버 환경 변수로 줄일 수 있습니다. 큰 화면 주소의 ?roomlimit=초 는 운영이 아닐 때만 받습니다.

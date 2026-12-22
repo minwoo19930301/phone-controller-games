@@ -22,7 +22,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
 1. **Open on a Big Screen** — Visit the [game menu](https://phone-controller-games.pages.dev/) on your TV, monitor, or laptop and pick a game.
 2. **Scan the QR Code** — Point your phone camera at the screen QR code to join the room instantly in your mobile browser.
 3. **Ready up on each phone** — Once everyone is ready, start the round on the main display. The same rule applies to a rematch.
-4. **Play with Motion & Touch** — Your phone sends motion and touch input to the display. Each game card shows its player limit. Up to nine drivers can race together and up to ten musicians can join an orchestra.
+4. **Play with Motion & Touch** — Your phone sends motion and touch input to the display. Each game card shows its player limit. Up to nine drivers can race together, up to ten musicians can join an orchestra and up to 50 players can hunt for differences in Spot the Difference.
 
 > **Note:** Game servers run on free Render instances and sleep when idle; first load may take ~30–60 seconds to wake up.
 
@@ -150,6 +150,14 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
       <strong><a href="https://phone-controller-games.onrender.com/seoul/">Gwanghwamun Royale</a></strong> (<code>/seoul/</code>) • 1–14P<br>
       Scan the room QR for a personal 3D view. Pick an animal, explore the square and watch for building warnings. The broadcast shows up to 14 viewpoints.
     </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="public/previews/spot.gif" alt="Spot the Difference" width="100%"><br>
+      <strong>Spot the Difference</strong> (<code>/spot/</code>) • 1–50P<br>
+      Two photorealistic pictures, a handful of subtle changes. Steer your own neon laser dot with phone motion (or a touchpad), press to mark a difference, and lose a heart for every wrong press.
+    </td>
+    <td width="50%" valign="top"></td>
   </tr>
 </table>
 
