@@ -2,7 +2,7 @@
 // 이름을 먼저 적고(localStorage 에 기억, 대기실에서 고칠 수 있음) 들어갑니다.
 // 조준: 폰을 화면에 겨누면 방향 센서를 '중앙 맞추기' 때의 자세 기준 화면 위치(0~1)로 바꿔 보냅니다(zombie gun 과 같은 변환).
 //   센서가 없거나 꺼져 있으면 터치패드(끌어서 점 움직이기)로 합니다. 언제든 아래 버튼으로 바꿀 수 있어요.
-// aim 은 약 20Hz 로 volatile, 값은 0~1023 정수 두 개입니다(50대가 서버를 막지 않게). 큰 버튼 = mark(누른 순간 조금 전의 조준 위치).
+// aim 은 약 20Hz(20명 넘으면 10Hz) 로 volatile, 값은 0~1023 정수 두 개입니다(50대가 서버를 막지 않게). 큰 버튼 = mark(누른 순간 조금 전의 조준 위치).
 // 판정은 큰 화면이 하고, 결과(하트·점수)는 fb 로 돌아옵니다.
 import { createPhoneSettings } from '/common/phone-settings.js';
 import { requestMotionPermission } from '/common/motion.js';
@@ -20,6 +20,8 @@ $('room').textContent = ROOM ? tr('방 {code}', { code: ROOM }) : '';
 
 // ---------- 조정 값 (실폰 검증 전) ----------
 const AIM_MS = 50; // 20Hz
+const CROWD = 20; // 이보다 많으면 조준을 10Hz 로 보냅니다(무료 서버 CPU 0.1개로 50명을 버티게). 큰 화면이 사이를 부드럽게 잇습니다.
+let aimTick = 0;
 const RANGE_X = 30; // 중앙에서 좌우로 이 각도(도)를 돌리면 화면 가장자리(화면이 가로로 길어서 넓게)
 const RANGE_Y = 12; // 위아래
 const SMOOTH = 0.45; // 0~1, 클수록 빨리 따라감
@@ -294,6 +296,7 @@ $('btnCalLobby').addEventListener('click', () => { if (usePad || !gotOri) toast(
 let lastSent = { x: -1, y: -1 }, lastSentAt = 0;
 setInterval(() => {
   if (!me || state.phase !== 'playing') return;
+  if (roster.length > CROWD && (aimTick++ & 1)) return; // 사람이 많으면 두 번에 한 번만
   const x = quant(cur.x), y = quant(cur.y);
   const now = performance.now();
   if (x === lastSent.x && y === lastSent.y && now - lastSentAt < 1000) return; // 안 움직이면 1초에 한 번만

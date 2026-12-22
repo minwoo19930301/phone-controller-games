@@ -25,6 +25,7 @@ const REVEAL_MS = 4800; // 장면이 끝난 뒤 못 찾은 곳을 보여 주는 
 const REVEAL_ALL_MS = 3000; // 다 찾았을 땐 짧게
 const FINAL_PAUSE_MS = 600;
 const DOT_LERP = 14; // 점이 폰 값을 따라가는 속도(1/초). 20Hz 로 들어오는 값을 부드럽게 이어 줍니다.
+const DOT_LERP_CROWD = 9; // 20명이 넘으면 폰이 10Hz 로 보내므로 조금 더 느슨하게 이어서 계단처럼 보이지 않게 합니다.
 const HINT_SHOW_MS = 3200;
 const BOT_NAMES = ['봇하나', '봇둘', '봇셋', '봇넷', 'Alex', 'Mina', 'Jun', 'Sora', 'Kai', 'Yuri', 'Leo', 'Nari', 'Ben', 'Hana', 'Noah', 'Doyun', 'Ella', 'Sam', 'Rin', 'Tae'];
 
@@ -693,7 +694,8 @@ function tick(nowT) {
   simNow += dt * 1000;
   frames++;
   if (nowT - fpsAt > 1000) { fps = Math.round(frames * 1000 / (nowT - fpsAt)); frames = 0; fpsAt = nowT; }
-  const k = 1 - Math.exp(-DOT_LERP * real);
+  let humans = 0; for (const e of roster.values()) if (!e.bot) humans++;
+  const k = 1 - Math.exp(-(humans > 20 ? DOT_LERP_CROWD : DOT_LERP) * real);
   for (const e of roster.values()) { e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; }
   if (BOTS) botTick(dt);
   if (game.phase === 'playing') {
