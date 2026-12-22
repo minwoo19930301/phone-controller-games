@@ -163,6 +163,14 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
       A break without a real cigarette. Slide one out on your phone, flip open the lighter, then blow into the microphone and watch the smoke drift across the big screen.
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="public/previews/lasertag.gif" alt="Hue Clash" width="100%"><br>
+      <strong>Hue Clash</strong> (<code>/lasertag/</code>) • 2–20P, same place<br>
+      AR laser tag. Register the clothes you are wearing, then aim the phone camera at real people: the game works out who you hit from their outfit, and no photo leaves the phone.
+    </td>
+    <td width="50%" valign="top"></td>
+  </tr>
 </table>
 
 ---

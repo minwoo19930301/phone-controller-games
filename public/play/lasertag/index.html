@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="stylesheet" href="/common/touch.css">
+<script defer src="/common/touch-guard.js"></script>
+<meta name="theme-color" content="#070914">
+<link rel="icon" href="data:,">
+<title>AR 레이저 태그</title>
+<script src="/common/i18n-wait.js"></script>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/anton/index.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }</script>
+<script type="module">import '/common/i18n-common.js'; import '/lasertag/i18n.js';</script>
+</head>
+<body>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="fake" class="hidden"></canvas>
+  <canvas id="ov"></canvas>
+</div>
+<canvas id="gl"></canvas>
+<div id="edge"></div>
+<div id="dir"><i></i></div>
+
+<!-- 경기 화면 -->
+<div id="hud" class="hidden">
+  <div class="top">
+    <div class="hpbox"><b id="hpN">100</b><div class="hpbar"><i id="hpI"></i></div></div>
+    <div class="clock" id="clock">3:00</div>
+    <div class="scorebox"><b id="kills">0</b><span>태그</span></div>
+  </div>
+  <div class="teamline hidden" id="teamLine"></div>
+  <div class="feed" id="feed"></div>
+  <div class="status" id="status"></div>
+  <div class="weapons" id="weapons"></div>
+  <button class="reload" id="btnReload"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M18 2v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>장전</span></button>
+  <button class="fire" id="btnFire"><svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="46"/><circle class="arc" id="fireArc" cx="50" cy="50" r="46"/></svg><span id="ammoN">12</span><small>발사</small></button>
+</div>
+<div id="downed" class="hidden"><h2>태그당했어요</h2><p id="downBy"></p><b id="downT">6</b><span>초 뒤 복귀</span></div>
+
+<!-- 처음 -->
+<section class="sheet full" id="vStart">
+  <div class="langbox" id="langBox"></div>
+  <div class="logo" translate="no"><span>HUE</span><span>CLASH</span></div>
+  <h1>AR 레이저 태그</h1>
+  <p>카메라로 상대를 겨눠 쏴요.<br>옷 색으로 누군지 알아봐요.</p>
+  <ul class="promise">
+    <li>주변을 보고 천천히 움직여요</li>
+    <li>사진과 영상은 폰 밖으로 나가지 않아요</li>
+    <li>옷 색 숫자만 큰 화면에 보내요</li>
+  </ul>
+  <button class="primary" id="btnStart">카메라 켜기</button>
+</section>
+
+<!-- 불러오기·안내 -->
+<section class="sheet full hidden" id="vLoad">
+  <div class="logo sm" translate="no"><span>HUE</span><span>CLASH</span></div>
+  <h2 id="loadT">사람 찾는 눈을 불러와요</h2>
+  <div class="loadbar"><i id="loadI"></i></div>
+  <p>처음 한 번은 약 11MB를 받아요</p>
+</section>
+<section class="sheet full hidden" id="vMsg"><h2 id="msgT"></h2><p id="msgB"></p><button class="ghost hidden" id="btnMsg"></button></section>
+
+<!-- 대기실·옷 등록 -->
+<section class="sheet bottom hidden" id="vWait">
+  <div class="who"><span class="me" id="me" translate="no">…</span><span class="room" id="room"></span><span class="sw" id="swatch"><i></i><i></i></span></div>
+  <h2 id="waitT">옷 등록</h2>
+  <p id="waitB"></p>
+  <div class="teams hidden" id="teams"><button data-t="A">A팀</button><button data-t="B">B팀</button></div>
+  <div class="regrow" id="regRow">
+    <button class="primary" id="btnShot">친구가 찍어 주기</button>
+    <button class="ghost" id="btnSelf">내가 찍기 (앞 카메라)</button>
+  </div>
+  <div class="setbox" id="setBox"></div>
+  <div class="readyrow" id="readyRow"></div>
+  <button class="primary go hidden" id="btnGo">준비</button>
+  <button class="link hidden" id="btnRedo">옷 다시 찍기</button>
+</section>
+<div id="guide" class="hidden"><div class="frame"></div><b id="guideT"></b><button class="ghost" id="btnGuideCancel">취소</button></div>
+<div class="toast hidden" id="toast"></div>
+<div class="banner hidden" id="banner"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="controller.js"></script>
+</body>
+</html>
