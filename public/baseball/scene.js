@@ -159,9 +159,45 @@ const dirtDetail = detailTex((g, w, h) => {
     g.fillRect(x - 40, y - 40, 80, 80);
   }
 });
+// 잔결 그림의 밝기를 높이로 보고 노멀맵을 만듭니다(알갱이·잎과 같은 자리가 튀어나옵니다).
+function detailNormal(detail, strength) {
+  const src = detail.userData.canvas;
+  const S = src.width;
+  const px = src.getContext('2d').getImageData(0, 0, S, S).data;
+  const at = (x, y) => px[(((y + S) % S) * S + ((x + S) % S)) * 4] / 255;
+  const t = canvasTex(S, S, (g) => {
+    const img = g.createImageData(S, S);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
+        const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
+        const l = Math.hypot(dx, dy, 1);
+        const k = (y * S + x) * 4;
+        img.data[k] = ((-dx / l) * 0.5 + 0.5) * 255;
+        img.data[k + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+        img.data[k + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+        img.data[k + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }, { repeat: [1, 1] });
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+const dirtNormal = detailNormal(dirtDetail, 2.6);
+const grassNormal = detailNormal(grassDetail, 1.4);
+// 노멀맵도 잔결과 같은 칸에 놓습니다(그림은 하나를 같이 쓰고 반복 값만 다름).
+function addBump(mat, normal, scale, k) {
+  const t = normal.clone();
+  t.repeat.copy(mat.map.repeat).multiplyScalar(scale);
+  mat.normalMap = t;
+  mat.normalScale.set(k, k);
+}
 // 표준 재질의 기본 그림(map) 위에 잔결 텍스처를 곱합니다. scale 은 vMapUv 한 칸에 잔결이 몇 번 반복되는지, k 는 세기.
 // 값은 uniform 으로 넘겨 잔디·흙·트랙이 셰이더 프로그램 하나를 같이 씁니다(처음 그릴 때 컴파일 시간을 줄임).
 function addDetail(mat, tex, scale, k) {
+  if (tex === dirtDetail) addBump(mat, dirtNormal, scale, 1.4);
+  else addBump(mat, grassNormal, scale, 0.8);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uDetail = { value: tex };
     sh.uniforms.uDetailS = { value: scale };

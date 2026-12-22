@@ -9,7 +9,7 @@ import {
   makeLane, makePinsetter, makePin, makeBall, setBallColor, makeMonitor, drawMonitor, makeSeat, pinGeometryLite, pinMaterial,
   carpetTexture, makeLaneMirror, LANE_LEN, LANE_SPACING, APPROACH
 } from './models.js';
-import { makeBallReturn, makeBallRack, makeFascia, makeKickbacks, wallTexture, setLayer, mergeStatic, makePoster, ceilingTexture } from './props.js';
+import { makeBallReturn, makeBallRack, makeFascia, makeKickbacks, wallTexture, wallNormal, setLayer, mergeStatic, makePoster, ceilingTexture } from './props.js';
 import { makeHand } from './hands.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -46,8 +46,9 @@ export function createScene(canvas, { low = false } = {}) {
   const NL = 3; // 가운데에서 양쪽으로 레인 몇 개
   const EDGE = NL * LANE_SPACING + LANE_SPACING / 2; // 바깥 레인 바깥 끝
   const W = EDGE + 1.1, WALL_Z = -23.5, CEIL = 5.2;
-  const wallMat = new THREE.MeshStandardMaterial({ map: wallTexture(W * 2 / 2.4, (CEIL + 1) / 2.4), roughness: 0.92 });
-  const sideWallMat = new THREE.MeshStandardMaterial({ map: wallTexture(40 / 2.4, (CEIL + 1) / 2.4), roughness: 0.92 });
+  const wallSurf = (len) => (low ? {} : { normalMap: wallNormal(len / 2.4, (CEIL + 1) / 2.4) });
+  const wallMat = new THREE.MeshStandardMaterial({ map: wallTexture(W * 2 / 2.4, (CEIL + 1) / 2.4), roughness: 0.82, ...wallSurf(W * 2) });
+  const sideWallMat = new THREE.MeshStandardMaterial({ map: wallTexture(40 / 2.4, (CEIL + 1) / 2.4), roughness: 0.82, ...wallSurf(40) });
   const back = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, CEIL + 1), wallMat);
   back.position.set(0, CEIL / 2 - 0.5, WALL_Z); room.add(back);
   for (const s of [-1, 1]) {

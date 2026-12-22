@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { DOCK } from './logic.js';
 import { underwater } from './underwater.js';
+import { weatheredWood } from './finish.js';
 
 const TAU = Math.PI * 2;
 
@@ -67,6 +68,8 @@ const woodTex = (() => {
   });
   return tex(c);
 })();
+// 사진 나뭇결·노멀·거칠기를 얹습니다(makeDock 이 씀).
+const woodMaps = weatheredWood(woodTex);
 // 기둥 마구리: 나이테(가운데에서 조금 비낀 고리), 바깥으로 갈라진 틈, 가장자리 회색 바램
 const endGrainTex = (() => {
   const r = rng(19);
@@ -296,12 +299,13 @@ export function makeDock() {
       }
     }
   }
-  const boardMat = std('#ffffff', 0.86, { map: woodTex, vertexColors: true, bumpMap: woodTex, bumpScale: 0.6 });
+  const boardMat = std('#ffffff', 1, { map: woodTex, vertexColors: true, ...woodMaps });
+  boardMat.color.setScalar(1.3); // 사진 나뭇결을 겹치며 어두워진 만큼 올림
   g.add(new THREE.Mesh(mergeGeometries(geos), boardMat));
   g.add(new THREE.Mesh(mergeGeometries(nails), std('#9a948c', 0.42, { metalness: 0.85 })));
 
   // 테두리 보와 장선(둥근 모서리)
-  const beamMat = std('#6a5644', 0.9, { map: woodTex });
+  const beamMat = std('#6a5644', 1, { map: woodTex, ...woodMaps });
   const beams = [];
   const fy = deckY - thick - 0.11;
   const box = (x, y, z, lx, ly, lz) => beams.push([new RoundedBoxGeometry(lx, ly, lz, 2, 0.008), M4().makeTranslation(x, y, z)]);
@@ -325,7 +329,7 @@ export function makeDock() {
 
   // 기둥: 물속 바닥까지. 결은 세로로, 단면은 살짝 고르지 않고 세로로 갈라진 틈 두세 줄. 위끝은 둥글게 닳고 나이테 마구리.
   // 물에 닿는 선 바로 위는 마른 물때 자국(밝게), 아래는 짙은 이끼.
-  const postMat = underwater(std('#ffffff', 0.95, { map: woodTex, vertexColors: true, bumpMap: woodTex, bumpScale: 2.2 }), 'dock-post');
+  const postMat = underwater(std('#ffffff', 1, { map: woodTex, vertexColors: true, ...woodMaps }), 'dock-post');
   const posts = [];
   const caps = [];
   const bolts = [];

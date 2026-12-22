@@ -670,7 +670,8 @@ export function createScene(cv) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#bcd2e4', 140, 1100);
+  // 먼 땅과 숲이 하늘의 옅은 지평선으로 녹아들게 합니다. 그린 둘레(60m 안)는 흐려지지 않습니다.
+  scene.fog = new THREE.Fog('#bcd2e4', 60, 470);
   const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 6000);
 
   // 하늘과 해(뒤 왼쪽 위에서 비춰 그림자가 홀 쪽으로 비스듬히 떨어집니다)
@@ -1068,15 +1069,23 @@ export function createScene(cv) {
       const W = 420;
       const seg = 168;
       const geo = new THREE.PlaneGeometry(W, W, seg, seg).rotateX(-Math.PI / 2);
+      const tint = new Float32Array(geo.attributes.position.count * 3);
       const pos = geo.attributes.position;
       const uv = geo.attributes.uv;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i) + gcx;
         const z = pos.getZ(i) + gcz;
         const r = Math.hypot(x - gcx, z - gcz);
-        pos.setXYZ(i, x, h.base(x, z) + Math.max(0, r - 90) * 0.12, z);
+        // 멀리는 낮은 구릉: 곧게 솟은 초록 벽처럼 보이지 않게 굴곡을 줍니다.
+        const hill = Math.max(0, r - 90) * 0.035 * (0.3 + 1.6 * vnoise(x / 38, z / 38, 17));
+        pos.setXYZ(i, x, h.base(x, z) + hill, z);
         uv.setXY(i, x / 7, z / 7);
+        // 넓은 얼룩(풀 길이·마른 곳)
+        const patchy = vnoise(x / 21, z / 21, 31) * 0.65 + vnoise(x / 6.5, z / 6.5, 47) * 0.35;
+        const k2 = clamp((r - 26) / 30, 0, 1) * (patchy - 0.5);
+        tint.set([1 + k2 * 0.6, 1 + k2 * 0.42, 1 + k2 * 0.2], i * 3);
       }
+      geo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
       const idx = geo.index.array;
       const keep = [];
       const lim = IN_HALF - 1.0;
@@ -1091,7 +1100,7 @@ export function createScene(cv) {
       }
       geo.setIndex(keep);
       geo.computeVertexNormals();
-      const outer = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: roughTile, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
+      const outer = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: roughTile, vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
       outer.receiveShadow = true;
       enhanceTurf(outer.material);
       holeGroup.add(outer);
@@ -1101,6 +1110,25 @@ export function createScene(cv) {
       const grove = addGrove(holeGroup, kind, trees.filter(t =>
         kind === (t.pine ? 'pine' : t.tint < .45 ? 'oak' : 'canopy')));
       if (grove) disposeList.push(grove.geometry);
+    }
+    // 먼 숲 띠: 두 겹의 나무 실루엣이 땅 끝과 산 사이를 채웁니다.
+    {
+      const r = rng(h.seed * 53 + 9);
+      const far = { tallpine: [], pine: [], oak: [] };
+      for (let i = 0; i < 1100; i++) {
+        const a = r() * Math.PI * 2;
+        // 덩어리로 모이게: 각도에 따라 빈 곳을 둡니다.
+        if (vnoise(a * 9, h.seed, 5) < 0.34) continue;
+        const d = (i % 3 ? 112 : 168) + r() * 30;
+        const x = gcx + Math.sin(a) * d;
+        const z = gcz + Math.cos(a) * d;
+        const y = h.base(x, z) + Math.max(0, d - 90) * 0.035 * (0.3 + 1.6 * vnoise(x / 38, z / 38, 17));
+        far[r() < 0.4 ? 'tallpine' : r() < 0.55 ? 'pine' : 'oak'].push({ x, y: y - 0.4, z, s: 0.7 + r() * 0.55, r: r() * 6.28, tint: r() * 0.55 });
+      }
+      for (const [kind, list] of Object.entries(far)) {
+        const grove = addGrove(holeGroup, kind, list);
+        if (grove) disposeList.push(grove.geometry);
+      }
     }
     // 잔디 포기
     {

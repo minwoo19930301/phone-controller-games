@@ -17,6 +17,7 @@ import { makeDock, makeTackle, makeNet, makeRod, makeBobber, makeBait } from './
 import { createShowcase } from './showcase.js';
 import { makeFish, fishShadowTexture } from './fish.js';
 import { UW, underwater, UW_TRANSMIT_GLSL } from './underwater.js';
+import { normalFromCanvas, depthTexture, grassUniforms, groundDetail, boathouseFinish, GROUND_TIME } from './finish.js';
 
 const RD = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -56,10 +57,10 @@ const under = (o) => {
 
 // ---------- 물결 노멀맵(이음매 없이 반복) ----------
 function waterNormals() {
-  const N = 256;
+  const N = 512;
   const r = rng(42);
   const waves = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 56; i++) {
     let kx = 0;
     let ky = 0;
     while (kx === 0 && ky === 0) {
@@ -81,7 +82,7 @@ function waterNormals() {
   c.height = N;
   const g = c.getContext('2d');
   const img = g.createImageData(N, N);
-  const s = 7;
+  const s = 14; // 해상도가 두 배라 이웃 차이가 절반
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
       const dx = h[y * N + ((x + 1) % N)] - h[y * N + ((x + N - 1) % N)];
@@ -106,6 +107,7 @@ function waterNormals() {
   t.colorSpace = THREE.NoColorSpace;
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -372,7 +374,11 @@ export function createScene(cvEl) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.62;
-  renderer.shadowMap.enabled = false;
+  // 그림자를 드리우는 것은 모두 고정물이라 지도는 첫 화면에서 한 번만 굽습니다(매 프레임 그리기 호출 0).
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   const scene = new THREE.Scene();
   const hazeColor = new THREE.Color('#c4d6e2');
@@ -409,8 +415,13 @@ export function createScene(cvEl) {
   const hemi = new THREE.HemisphereLight('#cfe2ff', '#6f6a4c', 0.85);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff0d8', 2.7);
-  sun.position.copy(sunDir).multiplyScalar(60);
-  sun.target.position.set(0, 0, 12);
+  sun.target.position.set(0, 0, 24);
+  sun.position.copy(sunDir).multiplyScalar(90).add(sun.target.position);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 36, bottom: -36, near: 30, far: 170 });
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
   // 눈 뒤쪽 위에서 오는 약한 보조광: 낚싯대와 들어 올린 물고기의 카메라 쪽 면이 어둡게 죽지 않게
   const fill = new THREE.DirectionalLight('#fff3e2', 0.6);
@@ -510,8 +521,11 @@ export function createScene(cvEl) {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    const mat = underwater(std('#ffffff', 0.95, { vertexColors: true, map: bedTex, bumpMap: bedTex, bumpScale: 1.2 }), 'ground', { caustics: true });
+    const bedNormal = normalFromCanvas(bedTex.image, 2.2);
+    bedNormal.anisotropy = 8;
+    const mat = underwater(groundDetail(std('#ffffff', 0.95, { vertexColors: true, map: bedTex, normalMap: bedNormal }), grassUniforms(renderer)), 'ground', { caustics: true });
     const m = new THREE.Mesh(geo, mat);
+    m.receiveShadow = true;
     scene.add(m);
     return m;
   })();
@@ -524,24 +538,37 @@ export function createScene(cvEl) {
       const N = 160;
       const width = 2800;
       const ph = [r() * 6, r() * 6, r() * 6];
+      const ROWS = 6;
       const pos = [];
+      const col = [];
       const idx = [];
+      const base0 = new THREE.Color(color);
+      const c = new THREE.Color();
       for (let i = 0; i <= N; i++) {
         const x = -width / 2 + (i / N) * width;
         const k = i / N;
         const hgt = base + amp * (0.55 + 0.25 * Math.sin(k * 9 + ph[0]) + 0.15 * Math.sin(k * 23 + ph[1]) + 0.07 * Math.sin(k * 61 + ph[2]));
         const zz = z + Math.sin(i * 0.37) * 30;
-        pos.push(x, -20, zz, x, hgt, zz + 40);
-        if (i < N) {
-          const a = i * 2;
-          idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        for (let j = 0; j <= ROWS; j++) {
+          const v = j / ROWS;
+          pos.push(x, -20 + (hgt + 20) * v + (j && j < ROWS ? (r() - 0.5) * amp * 0.12 : 0), zz + 40 * v + (r() - 0.5) * 18);
+          // 숲 얼룩 + 아래로 갈수록 물안개
+          const patch = 0.82 + 0.3 * r() + 0.12 * Math.sin(k * 140 + j * 2.1);
+          c.copy(base0).multiplyScalar(patch).lerp(hazeColor, 0.55 * Math.pow(1 - v, 1.6));
+          col.push(c.r, c.g, c.b);
+          if (i < N && j < ROWS) {
+            const a = i * (ROWS + 1) + j;
+            const b = a + ROWS + 1;
+            idx.push(a, b, a + 1, a + 1, b, b + 1);
+          }
         }
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       geo.setIndex(idx);
       geo.computeVertexNormals();
-      scene.add(new THREE.Mesh(geo, std(color, 1, { side: THREE.DoubleSide, flatShading: true })));
+      scene.add(new THREE.Mesh(geo, std('#ffffff', 1, { side: THREE.DoubleSide, vertexColors: true })));
     };
     ridge(700, 10, 50, 3, '#5f7f74');
     ridge(1150, 24, 110, 8, '#7e9aa6');
@@ -576,7 +603,7 @@ export function createScene(cvEl) {
   pier.box(0x191d21, 10, 1.95, 53.41, 2.1, 2.73, .2);
   pier.box(0xb9ac91, 10, 3.53, 53.35, 5.72, .21, .24);
   pier.lamp(0xffce88, 10, 3.75, 53.2, .47, .17, .21);
-  pier.build(scene, 'Timber boathouse');
+  boathouseFinish(pier.build(scene, 'Timber boathouse', true));
 
   // 물가 침엽수는 능선을 따라 심고 가까운 가지와 둥근 수관은 아래의 입체 나무로 채운다.
   const forest = [];
@@ -871,6 +898,7 @@ export function createScene(cvEl) {
       const leafs = list.filter((t) => !t.pine);
       if (pines.length) {
         const m = mk(near ? pineHi : pineLo, pineMat, pines, pineCol);
+        m.castShadow = true;
         if (near) {
           treeSwap.hi.push(m);
           const lo = mk(pineLo, pineMat, pines, pineCol);
@@ -880,6 +908,7 @@ export function createScene(cvEl) {
       }
       if (leafs.length) {
         const m = mk(near ? leafHi : leafLo, leafMat, leafs, leafCol);
+        m.castShadow = true;
         if (near) {
           treeSwap.hi.push(m);
           const lo = mk(leafLo, leafMat, leafs, leafCol);
@@ -887,7 +916,7 @@ export function createScene(cvEl) {
           treeSwap.lo.push(lo);
         }
       }
-      mk(trunkGeo(near ? 10 : 5, near ? 5 : 2), trunkMat, list, null);
+      mk(trunkGeo(near ? 10 : 5, near ? 5 : 2), trunkMat, list, null).castShadow = true;
     }
   }
 
@@ -1183,16 +1212,25 @@ export function createScene(cvEl) {
     // 판자 밑 그늘판은 물 반사에서 뺍니다(밑면이 비칠 일이 없음).
     const shade = dock.getObjectByName('deckShade');
     if (shade) shade.layers.set(L_UNDER);
+    dock.traverse((o) => {
+      if (o.isMesh && o !== shade) o.castShadow = o.receiveShadow = true;
+    });
     scene.add(dock);
   }
   {
     // 선착장 위 소품의 물 반사는 선착장 판자 밑에 가려 보이지 않으므로 반사에서 뺍니다(삼각형 절약).
     const tb = makeTackle();
-    tb.traverse((o) => o.layers.set(L_UNDER));
+    tb.traverse((o) => {
+      o.layers.set(L_UNDER);
+      if (o.isMesh) o.castShadow = o.receiveShadow = true;
+    });
     tb.position.set(DOCK.x1 - 0.4, DOCK.y, DOCK.z1 - 0.3);
     tb.rotation.y = Math.PI + 0.45;
     scene.add(tb);
     const net = makeNet();
+    net.traverse((o) => {
+      if (o.isMesh) o.castShadow = o.receiveShadow = true;
+    });
     net.position.set(DOCK.x0 + 0.16, DOCK.y, DOCK.z1 - 0.18);
     net.rotation.set(-0.08, 0.4, -0.13);
     scene.add(net);
@@ -1214,7 +1252,8 @@ export function createScene(cvEl) {
       uTintA: { value: 0.085 },
       uReflK: { value: 0.66 },
       uFogColor: { value: hazeColor },
-      uFogDensity: { value: 0.0016 }
+      uFogDensity: { value: 0.0016 },
+      uHeight: { value: null }
     },
     vertexShader: `
       uniform mat4 textureMatrix;
@@ -1237,6 +1276,7 @@ export function createScene(cvEl) {
       uniform float uReflK;
       uniform vec3 uFogColor;
       uniform float uFogDensity;
+      uniform sampler2D uHeight;
       varying vec4 vRUv;
       varying vec3 vW;
       vec3 outTone(vec3 c) {
@@ -1253,7 +1293,16 @@ export function createScene(cvEl) {
         vec3 a = texture2D(uNormals, p * 0.07 + uTime * vec2(0.010, 0.007)).xyz * 2.0 - 1.0;
         vec3 b = texture2D(uNormals, p * 0.19 + uTime * vec2(-0.016, 0.012)).xyz * 2.0 - 1.0;
         vec3 c = texture2D(uNormals, p * 0.47 + uTime * vec2(0.022, -0.026)).xyz * 2.0 - 1.0;
-        vec2 g = a.xy * 0.5 + b.xy * 0.38 + c.xy * 0.3;
+        // 잔바람 결(작은 물결)과 크고 느린 너울을 겹칩니다. 바람 얼룩(windy)에 따라 잔물결 세기가 달라집니다.
+        vec3 d = texture2D(uNormals, mat2(0.8, 0.6, -0.6, 0.8) * p * 1.13 + uTime * vec2(-0.035, -0.021)).xyz * 2.0 - 1.0;
+        float windy = 0.65 + 0.7 * texture2D(uNormals, p * 0.013 + uTime * vec2(0.003, 0.001)).x;
+        vec2 g = a.xy * 0.5 + b.xy * 0.4 + (c.xy * 0.34 + d.xy * 0.2 * (1.0 - smoothstep(8.0, 30.0, dist))) * windy;
+        g += 0.035 * cos(dot(p, vec2(0.62, 0.34)) - uTime * 1.1) * vec2(0.88, 0.48) + 0.025 * cos(dot(p, vec2(-0.41, 1.05)) - uTime * 1.5) * vec2(-0.36, 0.93);
+        // 구운 지형 높이에서 물 깊이(m). 가장자리는 잔물결 무늬로 살짝 들쭉날쭉하게.
+        float depth = -texture2D(uHeight, (p - vec2(-32.0, -24.0)) / vec2(64.0, 96.0)).r;
+        float lap = texture2D(uNormals, p * 0.31 + uTime * vec2(0.014, -0.01)).x;
+        float dn = depth + (lap - 0.5) * 0.22;
+        float shallow = 1.0 - smoothstep(0.15, 2.2, depth);
         float far = smoothstep(18.0, 70.0, dist);
         g *= mix(1.0, 0.45, far);
         vec3 n = normalize(vec3(g.x, 1.0 / 0.32, g.y));
@@ -1271,11 +1320,25 @@ export function createScene(cvEl) {
         vec3 nh = normalize(vec3(c.x * 2.6 + b.x, 1.0, c.y * 2.6 + b.y));
         vec3 H = normalize(V + uSunDir);
         float glit = pow(max(dot(nh, H), 0.0), 1600.0) * smoothstep(9.0, 22.0, dist) * (1.0 - far * 0.5);
-        vec3 spec = uSunCol * (pow(sd, 700.0) * 4.0 + pow(sd, 60.0) * 0.05 + glit * 0.7);
+        vec3 spec = uSunCol * (pow(sd, 700.0) * 4.0 + pow(sd, 60.0) * 0.05 + glit * 0.45);
         // 비치는 물: 가까이·내려다볼수록 맑고, 멀수록 조금 더 물빛
         float tintA = uTintA * (0.7 + 0.6 * smoothstep(3.0, 30.0, dist));
-        vec3 col = outTone(refl) * F + outTone(uTint) * tintA * (1.0 - F) + outTone(spec);
+        // 얕은 곳은 맑고 모래빛, 깊은 곳은 짙고 푸르게
+        float deep = smoothstep(1.4, 4.0, depth);
+        tintA = tintA * mix(1.0, 0.45, shallow) + deep * 0.13;
+        vec3 body = mix(mix(uTint, vec3(0.42, 0.52, 0.36), shallow), vec3(0.025, 0.11, 0.13), deep);
+        vec3 col = outTone(refl) * F + outTone(body) * tintA * (1.0 - F) + outTone(spec);
         float alpha = F + tintA * (1.0 - F);
+        // 물가: 물은 땅에 닿기 전에 스르르 사라지고, 그 위에 거품 띠와 밀려오는 가는 거품 줄을 얹습니다.
+        float edge = smoothstep(-0.02, 0.22, dn);
+        col *= edge;
+        alpha *= edge;
+        float band = smoothstep(0.02, 0.1, dn) * (1.0 - smoothstep(0.18, 0.36, dn));
+        float roll = smoothstep(0.8, 1.0, sin(depth * 15.0 + uTime * 1.5 + lap * 7.0)) * smoothstep(0.3, 0.45, depth) * (1.0 - smoothstep(0.6, 0.95, depth));
+        float breakup = 0.45 + 0.55 * smoothstep(0.35, 0.62, texture2D(uNormals, p * 0.83 + uTime * vec2(-0.02, 0.017)).y);
+        float foam = clamp(band + roll * 0.55, 0.0, 1.0) * breakup;
+        col = col * (1.0 - foam) + outTone(vec3(1.3, 1.34, 1.26)) * foam;
+        alpha = alpha + foam * (1.0 - alpha);
         float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
         col = mix(col, outTone(uFogColor) * alpha, fogF);
         gl_FragColor = vec4(col, alpha);
@@ -1291,6 +1354,7 @@ export function createScene(cvEl) {
   });
   // 복제된 유니폼 대신 원본을 씁니다(노멀맵 텍스처를 두 번 올리지 않게).
   water.material.uniforms.uNormals.value = waterNormal;
+  water.material.uniforms.uHeight.value = depthTexture(terrainH, -32, -24, 64, 96);
   water.material.transparent = true;
   water.material.depthWrite = false;
   water.material.blending = THREE.CustomBlending;
@@ -2048,6 +2112,7 @@ export function createScene(cvEl) {
     const t = now / 1000;
     wU.uTime.value += dt;
     UW.uTime.value += dt;
+    GROUND_TIME.value = UW.uTime.value;
     windU.uTime.value = t;
     // 숨 쉬듯 아주 조금 흔들리는 시선
     camera.position.set(EYE.x + Math.sin(t * 0.23) * 0.006, EYE.y + Math.sin(t * 0.85) * 0.005, EYE.z);

@@ -4,6 +4,8 @@ import { Structure, surface } from '/common/sport-venues.js';
 import * as THREE from 'three';
 import { makeHuman, makeCrowd } from '/common/human.js';
 import { PITCH } from './sim.mjs';
+import { grassNormal, stripeRoughness, trackMaterial, lawnMaterial, concreteMaterial, boxUV, skyEnvironment } from './ground.js';
+import { addGrove } from '/golf/nature.js';
 
 const { HL, HW, GW, GH, GD, R } = PITCH;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -61,7 +63,10 @@ export function createScene(canvas, opts = {}) {
   camera.position.set(0, 16, 30);
 
   // ---------- 빛 ----------
-  scene.add(new THREE.HemisphereLight('#d6e9ff', '#58803f', 1.15));
+  scene.add(new THREE.HemisphereLight('#d6e9ff', '#58803f', 0.8));
+  // 환경맵: 반사와 은은한 하늘빛. 반구광을 줄인 만큼 채워 밝기는 유지합니다.
+  scene.environment = skyEnvironment(renderer, new THREE.Vector3(-20, 34, 29));
+  scene.environmentIntensity = 0.27;
   const sun = new THREE.DirectionalLight('#fff0d2', 2.4);
   sun.position.set(-20, 34, 29);
   sun.castShadow = true;
@@ -119,7 +124,12 @@ export function createScene(canvas, opts = {}) {
       g.stroke();
     }
   });
-  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 }));
+  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.97 }));
+  if (!LOW) {
+    pitch.material.normalMap = grassNormal(PW, PH, 3.4);
+    pitch.material.normalScale.set(0.75, 0.75);
+    pitch.material.roughnessMap = stripeRoughness(14);
+  }
   pitch.rotation.x = -Math.PI / 2;
   pitch.receiveShadow = true;
   surface(pitch.material, `
@@ -133,19 +143,20 @@ export function createScene(canvas, opts = {}) {
     diffuseColor.rgb = mix(diffuseColor.rgb, lawn, field);
   `);
   scene.add(pitch);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshStandardMaterial({ color: '#6b8a52', roughness: 1 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), lawnMaterial(500, LOW));
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
+  ground.receiveShadow = true;
   scene.add(ground);
   // 경기장 둘레 트랙
-  const track = new THREE.Mesh(new THREE.PlaneGeometry(PW + 14, PH + 14), new THREE.MeshStandardMaterial({ color: '#b7573f', roughness: 1 }));
+  const track = new THREE.Mesh(new THREE.PlaneGeometry(PW + 14, PH + 14), trackMaterial(PW + 14, PH + 14, 7, LOW));
   track.rotation.x = -Math.PI / 2;
   track.position.y = -0.01;
   track.receiveShadow = true;
   scene.add(track);
 
   // ---------- 골대 ----------
-  const white = new THREE.MeshStandardMaterial({ color: '#f6f7f8', roughness: 0.4, metalness: 0.1 });
+  const white = new THREE.MeshStandardMaterial({ color: '#f6f7f8', roughness: 0.4, metalness: 0.35 });
   const netTex = canvasTex(64, 64, (g, w, h) => {
     g.clearRect(0, 0, w, h);
     g.strokeStyle = 'rgba(255,255,255,0.95)';
@@ -220,13 +231,12 @@ export function createScene(canvas, opts = {}) {
       g.fillText(txt, i * bw + bw / 2, h / 2 + 2);
     }
   }, { aniso: 4 });
-  const adMat = new THREE.MeshStandardMaterial({ map: adTex, roughness: 0.6 });
   const board = (len, x, z, ry) => {
     const t = adTex.clone();
     t.needsUpdate = true;
     t.wrapS = THREE.RepeatWrapping;
     t.repeat.set(len / 40, 1);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.9, 0.2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.9, 0.2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.38, metalness: 0.08 }));
     m.position.set(x, 0.45, z);
     m.rotation.y = ry;
     m.castShadow = true;
@@ -238,7 +248,7 @@ export function createScene(canvas, opts = {}) {
   board(PITCH.W + 6, HL + GD + 2.4, 0, -Math.PI / 2);
 
   // ---------- 관중석 + 관중 ----------
-  const concrete = new THREE.MeshStandardMaterial({ color: '#424b57', roughness: 0.95 });
+  const concrete = concreteMaterial('#dce4f0', LOW);
   const seatMats = ['#2d4fa6', '#d65a2a', '#e8e8ea'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
   const stand = new Structure();
   const aisles = [-30, -18, -6, 6, 18, 30];
@@ -249,7 +259,7 @@ export function createScene(canvas, opts = {}) {
     for (let k = 0; k < count; k++) {
       const floorY = 0.5 + k * 0.85;
       const off = k * step;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(along === 'x' ? w : step, floorY, along === 'x' ? step : w), concrete);
+      const mesh = new THREE.Mesh(boxUV(along === 'x' ? w : step, floorY, along === 'x' ? step : w), concrete);
       const seat = new THREE.Mesh(new THREE.BoxGeometry(along === 'x' ? w : 0.5, 0.06, along === 'x' ? 0.5 : w), seatMats[k % 3]);
       if (along === 'x') {
         const z = centerZ + yaw * off;
@@ -291,7 +301,8 @@ export function createScene(canvas, opts = {}) {
   });
   scene.add(crowd.root);
   // 먼 스탠드 뒤 벽과 지붕 그림자 띠
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(PITCH.L + 14, 14, 0.6), new THREE.MeshStandardMaterial({ color: '#59627a', roughness: 1 }));
+  const wall = new THREE.Mesh(boxUV(PITCH.L + 14, 14, 0.6, 3.5), concreteMaterial('#a9b6d6', LOW));
+  wall.receiveShadow = true;
   wall.position.set(0, 7, -(HW + 5.2) - 8 * 1.05 - 0.6);
   scene.add(wall);
   // 맨 앞 난간과 단층 관람석 뒤 중계석 창, 차양 및 조명.
@@ -314,26 +325,24 @@ export function createScene(canvas, opts = {}) {
   stand.build(scene, 'Grandstand');
   // 조명탑
   for (const [x, z] of [[-(HL + 10), -(HW + 12)], [HL + 10, -(HW + 12)], [-(HL + 14), HW + 8], [HL + 14, HW + 8]]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 24, 8), new THREE.MeshStandardMaterial({ color: '#c9ced8', roughness: 0.6 }));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 24, 8), new THREE.MeshStandardMaterial({ color: '#c9ced8', roughness: 0.35, metalness: 0.7 }));
     pole.position.set(x, 12, z);
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 0.5), new THREE.MeshBasicMaterial({ color: '#fffbe8' }));
     lamp.position.set(x, 25, z);
     lamp.lookAt(0, 8, 0);
     scene.add(pole, lamp);
   }
-  // 멀리 숲
-  const treeG = new THREE.ConeGeometry(2.4, 7, 7);
-  const trees = new THREE.InstancedMesh(treeG, new THREE.MeshStandardMaterial({ color: '#2f5a3a', roughness: 1 }), 90);
-  const td = new THREE.Object3D();
+  // 멀리 숲: 골프 코스와 같은 나무 그림을 씁니다(스탠드 뒤와 양옆).
   const R4 = seeded(77);
-  for (let i = 0; i < 90; i++) {
-    td.position.set(-120 + R4() * 240, 3.5 + R4() * 1.5, -(HW + 38) - R4() * 40);
-    const s = 0.8 + R4() * 1.2;
-    td.scale.set(s, s * (0.9 + R4() * 0.5), s);
-    td.updateMatrix();
-    trees.setMatrixAt(i, td.matrix);
+  const groves = { pine: [], oak: [] };
+  for (let i = 0; i < (LOW ? 90 : 220); i++) {
+    const side = i % 5;
+    const x = side === 3 ? -62 - R4() * 45 : side === 4 ? 62 + R4() * 45 : -115 + R4() * 230;
+    const z = side < 3 ? -(HW + 27) - R4() * 45 : -(HW + 25) + R4() * 70;
+    groves[R4() < 0.55 ? 'pine' : 'oak'].push({ x, z, y: 0, s: 0.75 + R4() * 0.55, r: R4() * Math.PI, tint: R4() });
   }
-  scene.add(trees);
+  // 나무 색은 노출이 낮은 골프 코스에 맞춰져 있어, 여기서는 어둡게 눌러 바래 보이지 않게 합니다.
+  for (const [kind, list] of Object.entries(groves)) addGrove(scene, kind, list)?.material.color.setScalar(0.55);
 
   // ---------- 공 ----------
   const ballTex = canvasTex(256, 128, (g, w, h) => {

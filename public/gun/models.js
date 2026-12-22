@@ -893,6 +893,53 @@ function wornFloor(material, finish) {
   };
 }
 
+// 물웅덩이: 잔물결 노멀맵(정수 주파수라 이음매 없음) + 가장자리가 부드럽게 마르는 알파
+let puddleMaps = null;
+function puddleTextures() {
+  if (puddleMaps) return puddleMaps;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const img = g.createImageData(S, S);
+  const waves = [[3, 1, 0.3, 1], [-2, 4, 1.7, 0.7], [5, -3, 4.1, 0.45], [7, 6, 2.2, 0.25], [-9, 2, 5.3, 0.18]];
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      let dx = 0, dy = 0;
+      for (const [fx, fy, ph, a] of waves) {
+        const k = Math.cos((fx * x + fy * y) / S * Math.PI * 2 + ph) * a / Math.hypot(fx, fy);
+        dx += k * fx * 0.14;
+        dy += k * fy * 0.14;
+      }
+      const l = Math.hypot(dx, dy, 1);
+      const i = (y * S + x) * 4;
+      img.data[i] = (-dx / l * 0.5 + 0.5) * 255;
+      img.data[i + 1] = (dy / l * 0.5 + 0.5) * 255;
+      img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const normalMap = new THREE.CanvasTexture(c);
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.repeat.set(2, 2);
+  normalMap.anisotropy = 8;
+  const a = document.createElement('canvas');
+  a.width = a.height = S;
+  const ag = a.getContext('2d');
+  ag.fillStyle = '#000';
+  ag.fillRect(0, 0, S, S);
+  const grad = ag.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  grad.addColorStop(0, '#fff');
+  grad.addColorStop(0.62, '#eee');
+  grad.addColorStop(0.82, '#888');
+  grad.addColorStop(0.98, '#000');
+  ag.fillStyle = grad;
+  ag.fillRect(0, 0, S, S);
+  puddleMaps = { normalMap, alphaMap: new THREE.CanvasTexture(a) };
+  return puddleMaps;
+}
+
 export function makeWorld() {
   R = seeded(20261207);
   const T = textures();
@@ -906,7 +953,7 @@ export function makeWorld() {
   const VC = { vertexColors: true };
   const M = {
     asphalt: new THREE.MeshStandardMaterial({ ...VC, map: T.asphalt, roughness: 0.9, metalness: 0 }),
-    puddle: new THREE.MeshPhysicalMaterial({ ...VC, roughness: 0.15, metalness: 0.42, envMapIntensity: 1.1, transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
+    puddle: new THREE.MeshPhysicalMaterial({ ...VC, roughness: 0.07, metalness: 0.42, envMapIntensity: 1.7, ...puddleTextures(), normalScale: new THREE.Vector2(0.9, 0.9), transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
     bag: new THREE.MeshStandardMaterial({ ...VC, roughness: 0.48, metalness: 0.0 }),
     paving: new THREE.MeshStandardMaterial({ ...VC, map: T.paving, roughness: 0.85 }),
     concrete: new THREE.MeshStandardMaterial({ ...VC, map: T.concrete, roughness: 0.88 }),

@@ -1,5 +1,7 @@
 import * as T from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeHuman, makeCrowd } from '/common/human.js';
+import { REFLECT, arenaEnvironment, floorMaps, floorReflection, pebbleMap, glassStreaks } from './finish.js';
 import { HOOP, RIM, clamp } from './sim.mjs';
 const PI = Math.PI, TAU = PI * 2;
 const colors = ['#0477c5','#ec4124'];
@@ -12,7 +14,7 @@ function texture(w,h,draw) {
   map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
   return map;
 }
-function hardwood(low) {
+function hardwood(low,planks) {
   const k=low?64:96;
   return texture(32*k,19*k,ctx=>{
     let seed=37;
@@ -34,7 +36,7 @@ function hardwood(low) {
         const w=1.2+rand()*2.35;
         rect(x,y,w-.006,.146,'hsl('+(30+rand()*6)+'deg '+(54+rand()*19)+'% '+(61+rand()*15)+'%)');
         for(let j=0;j<10;j++)rect(x+.14*rand(),y+rand()*.144,w*.8*rand(),.005+rand()*.01,rand()>.6?'#fff1c735':'#86482323');
-        x+=w;
+        planks.push([x,y,w]);x+=w;
       }
     }
     ctx.restore();
@@ -71,13 +73,6 @@ function hardwood(low) {
     for(let j=0;j<3;j++)rect(-1.52+j*.23,-.5+j*.42,2.62,.28,j===1?'#fff8e9':trim[j/2]);
     txt('M E T R O',0,1,.32,'#fff8e9');ctx.restore();
     txt('M E T R O     •     B A S K E T B A L L',0,8.57,.54,'#dcefff');
-    for(let i=0;i<8;i++) {
-      const x=(i-3.5)*3.7;
-      ctx.save();ctx.translate(x,-6);ctx.scale(1,3);
-      const shine=ctx.createRadialGradient(0,0,0,0,0,2.5);
-      shine.addColorStop(0,'#fffad337');shine.addColorStop(1,'#fffad300');
-      rect(-2.5,-2.5,5,5,shine);ctx.restore();
-    }
   });
 }
 function ballMap() {
@@ -99,10 +94,14 @@ export function makeCourt(canvas,{low=false}={}) {
   renderer.shadowMap.enabled=!low;
   renderer.shadowMap.type=T.PCFSoftShadowMap;
   renderer.toneMapping=T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure=1.06;
+  renderer.toneMappingExposure=1.02;
   const scene=new T.Scene(),cam=new T.PerspectiveCamera(38,1,.1,95);
   scene.background=new T.Color('#0b1323');scene.fog=new T.FogExp2('#0c1934',.009);
+  scene.environment=arenaEnvironment(renderer);
+  scene.environmentIntensity=.42;
   const std=(c,extra)=>new T.MeshStandardMaterial({color:c,...extra});
+  const gloss=(c,extra)=>new T.MeshPhysicalMaterial({color:c,...extra});
+  const mirrored=o=>(o.traverse(c=>c.layers.enable(REFLECT)),o);
   const flat=c=>new T.MeshBasicMaterial({color:c,toneMapped:false});
   const mesh=(geometry,material,x=0,y=0,z=0)=>{
     const m=new T.Mesh(geometry,material);scene.add(m);m.position.set(x,y,z);return m;
@@ -113,28 +112,43 @@ export function makeCourt(canvas,{low=false}={}) {
     const m=mesh(new T.CylinderGeometry(r,r,axis.length(),10),mat);
     m.position.copy(a).lerp(b,.5);
     m.quaternion.setFromUnitVectors(vec(0,1,0),axis.normalize());
+    m.castShadow=true;mirrored(m);
   };
-  const floor=mesh(new T.PlaneGeometry(32,19),std('#ffffff',{map:hardwood(low),roughness:.37,metalness:.025}));
+  const pad=(x,y,z,w,h,d,mat,r=.06)=>mirrored(mesh(new RoundedBoxGeometry(w,h,d,3,r),mat,x,y,z));
+  const planks=[];
+  const wood=hardwood(low,planks);
+  const varnish=gloss('#ffffff',{map:wood,roughness:.55,metalness:0,clearcoat:low?0:.45,clearcoatRoughness:.2});
+  if(!low)Object.assign(varnish,floorMaps(planks));
+  const floor=mesh(new T.PlaneGeometry(32,19),varnish);
   floor.rotation.x=-PI/2;floor.receiveShadow=true;
-  const blue=std('#162944'),metal=std('#536579',{metalness:.45}),white=std('#f7f7f4');
+  const reflect=low?null:floorReflection(renderer,scene,varnish);
+  const blue=std('#162944',{roughness:.7}),white=gloss('#f7f7f4',{roughness:.35,clearcoat:.6});
+  const vinyl=gloss('#1a3357',{roughness:.52,clearcoat:.45,clearcoatRoughness:.3});
+  const metal=std('#8797a8',{metalness:.9,roughness:.27,envMap:scene.environment,envMapIntensity:1.1});
   const led=flat('#67d7ff'),orange=flat('#ff5727');
-  const glass=std('#99d7f6',{transparent:true,opacity:.21,roughness:.1,depthWrite:false});
+  const steel=gloss('#ff5320',{metalness:.55,roughness:.26,clearcoat:1,clearcoatRoughness:.12,emissive:'#d42c00',emissiveIntensity:.45,envMap:scene.environment,envMapIntensity:1});
+  // 강화유리: 옅은 색 유리 한 겹 + 반사만 더하는 가산 합성 한 겹 (transmission 은 장면을 한 번 더 그려서 쓰지 않습니다)
+  const glass=std('#a6dcef',{transparent:true,opacity:.13,roughness:.04,depthWrite:false});
+  const glare=std('#000000',{transparent:true,roughness:.05,depthWrite:false,blending:T.AdditiveBlending,
+    envMap:scene.environment,envMapIntensity:1.4,emissive:'#ffffff',emissiveMap:glassStreaks(),emissiveIntensity:.2});
   for(const s of [-1,1]) {
-    box(15.03*s,.85,0,1.14,1.7,1.28,blue).castShadow=true;
-    box(15.03*s,.92,0,1.19,.19,1.3,flat(trim[s>0?0:1]));
+    pad(15.03*s,.85,0,1.14,1.7,1.28,vinyl,.16).castShadow=true;
+    pad(15.03*s,.92,0,1.19,.19,1.32,gloss(trim[s>0?0:1],{roughness:.3,clearcoat:1,emissive:trim[s>0?0:1],emissiveIntensity:.4}),.04);
     rail(vec(15*s,1.7,0),vec(14*s,3.52,0),.13,metal);
     rail(vec(15*s,1.25,0),vec(12.93*s,3.23,0),.09,metal);
-    box(13.63*s,3.46,0,1.55,.18,.22,blue);
+    pad(13.63*s,3.46,0,1.55,.18,.22,vinyl,.05);
     box(12.82*s,3.47,0,.045,1.08,1.87,glass);
+    box(12.82*s,3.47,0,.047,1.08,1.87,glare);
     for(const j of [-1,1]) {
-      box(12.8*s,3.47,.94*j,.09,1.14,.06,white);
-      box(12.8*s,3.47+.55*j,0,.09,.07,1.92,white);
+      pad(12.8*s,3.47,.94*j,.09,1.14,.06,white,.02);
+      pad(12.8*s,3.47+.55*j,0,.09,.07,1.92,white,.02);
       box(12.77*s,3.31,.33*j,.035,.49,.036,white);
       box(12.77*s,3.31+.225*j,0,.035,.036,.66,white);
     }
-    box(12.74*s,RIM,0,.18,.06,.22,orange);
-    const rim=mesh(new T.TorusGeometry(.266,.027,8,36),orange,s*HOOP,RIM,0);
-    rim.rotation.x=PI/2;
+    pad(12.8*s,2.89,0,.14,.11,1.9,vinyl,.045);
+    pad(12.74*s,RIM,0,.18,.06,.22,steel,.015);
+    const rim=mesh(new T.TorusGeometry(.266,.027,12,48),steel,s*HOOP,RIM,0);
+    rim.rotation.x=PI/2;rim.castShadow=true;mirrored(rim);
     const net = [];
     const knot=(j,l)=>[s*HOOP+(.25-l*.013)*Math.cos(j*TAU/12),RIM-l*.076,(.25-l*.013)*Math.sin(j*TAU/12)];
     for(let j=0;j<12;j++)for(let l=0;l<6;l++)for(const d of [-.5,.5]) {
@@ -143,7 +157,7 @@ export function makeCourt(canvas,{low=false}={}) {
     }
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(net,3));
-    scene.add(new T.LineSegments(g,new T.LineBasicMaterial({color:0xffffff})));
+    scene.add(mirrored(new T.LineSegments(g,new T.LineBasicMaterial({color:0xffffff}))));
   }
   const ad = texture(2048,64,c=>{
     for(let i=0;i<8;i++) {
@@ -152,17 +166,33 @@ export function makeCourt(canvas,{low=false}={}) {
       c.fillText(i%2?'M E T R O':'●   5   ON   5',128+i*256,47);
     }
   });
+  const loader=new T.TextureLoader();
+  const concrete=(name)=>{
+    const t=loader.load('/burger/finish/concrete_tiles_02-'+name+'.webp');
+    t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;return t;
+  };
+  const riser=std('#1b3050',low?{roughness:.8}:{roughness:1,roughnessMap:concrete('Rough'),normalMap:concrete('nor_gl'),map:concrete('Diffuse')});
+  if(!low){riser.color.set('#4a6c9c');riser.map.colorSpace=T.SRGBColorSpace;}
+  // 상자 면 크기에 맞춰 UV 를 늘려, 긴 계단에서도 콘크리트 결이 늘어지지 않게 합니다.
+  const step=(x,y,z,w,h,d)=>{
+    const g=new T.BoxGeometry(w,h,d),uv=g.attributes.uv,dims=[[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]];
+    for(let i=0;i<24;i++){const [u,v]=dims[i>>2];uv.setXY(i,uv.getX(i)*u/2.4,uv.getY(i)*v/2.4);}
+    mesh(g,riser,x,y,z).receiveShadow=true;
+  };
+  const nosing=std('#6f85a0',{metalness:.85,roughness:.35});
   const seats=[];
   for(let row=0;row<(low?4:8);row++) {
     const y=row*.53;
-    box(0,y-.03,-10.4-row,35,.8,1.02,blue);
+    step(0,y-.03,-10.4-row,35,.8,1.02);
+    box(0,y+.375,-9.9-row,35,.022,.035,nosing);
     for(let i=-22;i<=22;i++)if(i%8!==0)seats.push({x:i*.74,y:y+.31,z:-10.05-row,yaw:0});
     for(const s of [-1,1]){
-      box((16.62+row)*s,y-.03,-.96,1.02,.8,19,blue);
+      step((16.62+row)*s,y-.03,-.96,1.02,.8,19);
+      box((16.12+row)*s,y+.375,-.96,.035,.022,19,nosing);
       for(let j=-12;j<12;j++)if(j%7)seats.push({x:s*(16.4+row),y:y+.31,z:.74*j,yaw:-s*PI/2});
     }
   }
-  const chairs=new T.InstancedMesh(new T.BoxGeometry(.58,.085,.44),std('#2d547a'),seats.length);
+  const chairs=new T.InstancedMesh(new RoundedBoxGeometry(.58,.085,.44,1,.035),std('#2d5a86',{roughness:.32,metalness:.1,envMap:scene.environment,envMapIntensity:.9}),seats.length);
   const frame=new T.Object3D();
   seats.forEach(({x,y,z,yaw},i)=>{
     frame.position.set(x,y+.39,z);frame.rotation.y=yaw;frame.updateMatrix();
@@ -171,23 +201,23 @@ export function makeCourt(canvas,{low=false}={}) {
   scene.add(chairs);
   const crowd=makeCrowd({positions:seats,seated:true,seed:93,variants:low?4:8,colours:['#163695','#3a8dcc','#da5734','#2c4a70','#f3eee5','#0f263f','#c15033','#28333e']});
   scene.add(crowd.root);
-  box(0,.47,-9.25,32,.96,.36,blue);
-  mesh(new T.PlaneGeometry(32,.78),new T.MeshBasicMaterial({map:ad}),0,.54,-9.05);
-  box(0,.99,-9.2,32,.043,.33,led);
+  pad(0,.47,-9.25,32,.96,.36,vinyl,.08);
+  mirrored(mesh(new T.PlaneGeometry(32,.78),new T.MeshBasicMaterial({map:ad}),0,.54,-9.05));
+  mirrored(box(0,.99,-9.2,32,.043,.33,led));
   for(const s of [-1,1]) {
-    box(16*s,.37,0,.1,.77,19,blue);
-    box(16*s,.78,0,.15,.037,19,led);
+    pad(16*s,.37,0,.1,.77,19,vinyl,.04);
+    mirrored(box(16*s,.78,0,.15,.037,19,led));
   }
-  scene.add(new T.HemisphereLight('#f7fbff','#cab59e',1.36));
-  const key=new T.DirectionalLight('#fff2de',2.12);
+  const hemi=new T.HemisphereLight('#f7fbff','#cab59e',.84);scene.add(mirrored(hemi));
+  const key=new T.DirectionalLight('#fff2de',1.85);
   key.position.set(-8,20,6);key.castShadow=true;
   Object.assign(key.shadow.camera,{left:-18,right:18,top:15,bottom:-15,near:1,far:52});
   key.shadow.mapSize.set(2048,2048);key.shadow.normalBias=.018;key.shadow.bias=-.00022;
-  scene.add(key);
-  const fill = new T.DirectionalLight('#87b5ff',1.14);fill.position.set(4,4,-7);scene.add(fill);
+  scene.add(mirrored(key));
+  const fill = new T.DirectionalLight('#87b5ff',1.14);fill.position.set(5,15,-6);scene.add(mirrored(fill));
 
-  const ball=mesh(new T.SphereGeometry(.188,28,20),std('#ffffff',{map:ballMap(),roughness:.81}));
-  ball.castShadow=true;
+  const ball=mesh(new T.SphereGeometry(.188,28,20),std('#ffffff',{map:ballMap(),roughness:.56,bumpMap:pebbleMap(),bumpScale:1.4}));
+  ball.castShadow=true;mirrored(ball);
   const shadow=mesh(new T.CircleGeometry(.23,24),new T.MeshBasicMaterial({color:'#382112',transparent:true,opacity:.42,depthWrite:false}));
   shadow.rotation.x=-PI/2;
   const actors=Array.from({length:10},(_,id)=>{
@@ -200,7 +230,7 @@ export function makeCourt(canvas,{low=false}={}) {
       face:{expression:'focused'},pose:'idle'
     });
     human.root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;}});
-    scene.add(human.root);
+    scene.add(mirrored(human.root));
     const disc=mesh(new T.RingGeometry(.52,.61,40),flat(trim[team]));
     disc.rotation.x=-PI/2;
     const tag=new T.Sprite(new T.SpriteMaterial({depthTest:false,depthWrite:false,transparent:true}));
@@ -221,6 +251,8 @@ export function makeCourt(canvas,{low=false}={}) {
     a.tag.material.needsUpdate=true;
   }
   let follow=0,zoom=1,depth=0;
+  const target=vec(0,0,0);
+  renderer.info.autoReset=false;
   function resize(){renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();}
   resize();window.addEventListener('resize',resize);
   function draw(S,dt,mode='play') {
@@ -263,7 +295,10 @@ export function makeCourt(canvas,{low=false}={}) {
     zoom+=((lobby?1.08:focus ? .48 : 1.05)-zoom)*k;
     const d=Math.max(1,(focus?1.63:1.68)/cam.aspect)*zoom;
     cam.position.set(follow,(focus?14.8:18.8)*d,23.5*d+depth);
-    cam.lookAt(follow,0,depth-.3);
+    target.set(follow,0,depth-.3);
+    cam.lookAt(target);cam.updateMatrixWorld();
+    renderer.info.reset();
+    reflect?.(cam,target);
     renderer.render(scene,cam);
   }
   return {draw,stats:()=>({calls:renderer.info.render.calls,tris:renderer.info.render.triangles})};

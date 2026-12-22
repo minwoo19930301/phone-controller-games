@@ -1,5 +1,6 @@
 // 경기장 전용 재질과 정적 구조물. 단위는 m. 공과 선수의 충돌에는 관여하지 않는다.
 import * as THREE from 'three';
+import { materialKind, venueMaterial } from './venue-tex/materials.js';
 
 export function seeded(seed) {
   let state = seed >>> 0;
@@ -34,16 +35,24 @@ export class Structure {
     const root = new THREE.Group();
     root.name = name;
     for (const [kind, parts] of this.parts) {
+      // 색과 크기로 재질을 나눠 같은 재질끼리 한 번에 그린다.
+      const groups = new Map();
+      for (const part of parts) {
+        const finish = kind === 'light' ? 'light' : materialKind(kind, part[1], new THREE.Vector3().setFromMatrixScale(part[0]).toArray().reduce((a, b) => Math.max(a, b)));
+        if (!groups.has(finish)) groups.set(finish, []);
+        groups.get(finish).push(part);
+      }
       const geo = kind === 'round' ? new THREE.CylinderGeometry(1, 1, 1, 12) : new THREE.BoxGeometry();
-      const mat = kind === 'light' ? new THREE.MeshBasicMaterial({ toneMapped: false })
-        : kind === 'panel' ? new THREE.MeshStandardMaterial({ roughness: .78 })
-        : new THREE.MeshStandardMaterial({ metalness: .62, roughness: .35 });
-      const mesh = new THREE.InstancedMesh(geo, mat, parts.length);
-      parts.forEach(([matrix, color], i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, color); });
-      mesh.receiveShadow = kind !== 'light';
-      mesh.castShadow = castShadow && kind !== 'light';
-      mesh.computeBoundingSphere();
-      root.add(mesh);
+      for (const [finish, list] of groups) {
+        const mat = finish === 'light' ? new THREE.MeshBasicMaterial({ toneMapped: false })
+          : venueMaterial(finish, kind === 'round');
+        const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+        list.forEach(([matrix, color], i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, color); });
+        mesh.receiveShadow = kind !== 'light';
+        mesh.castShadow = castShadow && kind !== 'light';
+        mesh.computeBoundingSphere();
+        root.add(mesh);
+      }
     }
     scene.add(root);
     return root;

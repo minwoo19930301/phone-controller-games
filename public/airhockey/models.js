@@ -1264,6 +1264,82 @@ function wallTex() {
     g.fillRect(0, h * 0.82, w, h * 0.18);
   }), true, true);
 }
+// 회색 높이 그림(밝을수록 튀어나옴)을 이음매 없는 노멀맵으로 바꿉니다.
+function heightNormal(c, strength) {
+  const { width: w, height: h } = c;
+  const src = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const at = (x, y) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+  return tex(canvas(w, h, (g) => {
+    const img = g.createImageData(w, h);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const dx = (at(i + 1, j) - at(i - 1, j)) * strength;
+        const dy = (at(i, j + 1) - at(i, j - 1)) * strength;
+        const l = Math.hypot(dx, dy, 1);
+        const k = (j * w + i) * 4;
+        img.data[k] = ((-dx / l) * 0.5 + 0.5) * 255;
+        img.data[k + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+        img.data[k + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+        img.data[k + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }), false, true);
+}
+// 카펫: 짧은 털 뭉치의 노멀맵
+function carpetPile() {
+  const r = rand(17);
+  const height = canvas(256, 256, (g, w, h) => {
+    g.fillStyle = '#505050';
+    g.fillRect(0, 0, w, h);
+    g.lineCap = 'round';
+    for (let i = 0; i < 2600; i++) {
+      const x = r() * w, y = r() * h, a = r() * Math.PI * 2, l = 3 + r() * 5;
+      const v = Math.floor(90 + r() * 165);
+      g.strokeStyle = `rgb(${v},${v},${v})`;
+      g.lineWidth = 2.5 + r() * 2;
+      for (const ox of [-w, 0, w]) {
+        for (const oy of [-h, 0, h]) {
+          g.beginPath();
+          g.moveTo(x + ox, y + oy);
+          g.lineTo(x + ox + Math.cos(a) * l, y + oy + Math.sin(a) * l);
+          g.stroke();
+        }
+      }
+    }
+  });
+  // 거칠기(G)는 0.85~1.0 로만 흔들어 평균은 예전 값 근처입니다.
+  const rough = canvas(256, 256, (g, w, h) => {
+    g.drawImage(height, 0, 0);
+    g.globalCompositeOperation = 'screen';
+    g.fillStyle = 'rgb(217,217,217)';
+    g.fillRect(0, 0, w, h);
+  });
+  return { normalMap: heightNormal(height, 1.6), roughnessMap: tex(rough, false, true) };
+}
+// 벽: 색 그림의 128px 판 이음(홈)과 아래 굽도리 턱, 고운 도장 알갱이
+function wallPanelNormal() {
+  const r = rand(23);
+  return heightNormal(canvas(512, 512, (g, w, h) => {
+    g.fillStyle = '#909090';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) {
+      const v = Math.floor(128 + r() * 32);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(r() * w, r() * h, 2, 2);
+    }
+    for (let x = 0; x <= w; x += 128) {
+      for (const [half, v] of [[7, 112], [5, 80], [2.5, 32]]) {
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(x - half, 0, half * 2, h * 0.82);
+      }
+    }
+    for (const [off, hh, v] of [[-6, 6, 190], [0, 8, 230], [8, 5, 60]]) {
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(0, h * 0.82 + off, w, hh);
+    }
+  }), 2.4);
+}
 function neonSign(text, color, w, h, font) {
   const c = canvas(1024, Math.round((1024 * h) / w), (g, cw, ch) => {
     g.clearRect(0, 0, cw, ch);
@@ -1871,13 +1947,18 @@ export function makeRoom() {
   const g = new THREE.Group();
   const carpet = carpetTex();
   carpet.repeat.set(9, 9);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), new THREE.MeshStandardMaterial({ map: carpet, color: '#8a86a0', roughness: 0.95, metalness: 0 }));
+  const pile = carpetPile();
+  pile.normalMap.repeat.set(30, 30); // 한 칸 0.6m
+  pile.roughnessMap.repeat.set(30, 30);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), new THREE.MeshStandardMaterial({ map: carpet, color: '#8a86a0', roughness: 1, metalness: 0, ...pile, normalScale: new THREE.Vector2(0.8, 0.8) }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   g.add(floor);
   const wt = wallTex();
   wt.repeat.set(4, 1);
-  const wallMat = new THREE.MeshStandardMaterial({ map: wt, roughness: 0.85 });
+  const seamMap = wallPanelNormal();
+  seamMap.repeat.set(4, 1);
+  const wallMat = new THREE.MeshStandardMaterial({ map: wt, roughness: 0.68, normalMap: seamMap });
   const WALL = 7;
   const HGT = 4.6;
   for (const [x, z, ry] of [[0, -WALL, 0], [-WALL, 0, Math.PI / 2], [WALL, 0, -Math.PI / 2], [0, WALL, Math.PI]]) {

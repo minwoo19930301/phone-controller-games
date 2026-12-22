@@ -542,6 +542,40 @@ export function wallTexture(repeatX, repeatY) {
   }, { repeat: [repeatX, repeatY] });
 }
 
+// 벽 노멀맵: 색 그림의 2×2 흡음판(모서리가 둥글게 눕는 판)과 천 결
+let wallBump = null;
+export function wallNormal(repeatX, repeatY) {
+  if (!wallBump) {
+    const S = 256, H = new Float32Array(S * S), half = S / 2;
+    const r = mkRng(31);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const edge = Math.min(x % half, half - (x % half), y % half, half - (y % half));
+        const k = Math.min(1, edge / 7);
+        H[y * S + x] = Math.sqrt(k * (2 - k)) * 3.2 + r() * 0.55 + ((x + y) % 4 < 2 ? 0.12 : 0);
+      }
+    }
+    const c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'), img = g.createImageData(S, S);
+    const at = (x, y) => H[((y + S) % S) * S + ((x + S) % S)];
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = (at(x + 1, y) - at(x - 1, y)) * 0.6, dy = (at(x, y + 1) - at(x, y - 1)) * 0.6;
+        const l = Math.hypot(dx, dy, 1), k = (y * S + x) * 4;
+        img.data[k] = (-dx / l * 0.5 + 0.5) * 255; img.data[k + 1] = (dy / l * 0.5 + 0.5) * 255;
+        img.data[k + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[k + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    wallBump = new THREE.CanvasTexture(c);
+    wallBump.wrapS = wallBump.wrapT = THREE.RepeatWrapping;
+    wallBump.anisotropy = 8;
+  }
+  const t = wallBump.clone();
+  t.repeat.set(repeatX, repeatY);
+  return t;
+}
+
 // ---------- 벽 장식: 레트로 볼링 포스터 라이트박스(세 가지 그림을 한 장에) ----------
 let posterAtlas = null;
 function posterTexture() {

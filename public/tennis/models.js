@@ -98,6 +98,70 @@ function grainNormal(size, strength, seed) {
   return tex(c, false, true);
 }
 
+// 회색 높이 그림(밝을수록 튀어나옴)을 이음매 없는 노멀맵으로 바꿉니다.
+function heightNormal(c, strength) {
+  const { width: w, height: h } = c;
+  const src = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const at = (x, y) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+  return tex(canvas(w, h, (g) => {
+    const img = g.createImageData(w, h);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const dx = (at(i + 1, j) - at(i - 1, j)) * strength;
+        const dy = (at(i, j + 1) - at(i, j - 1)) * strength;
+        const l = Math.hypot(dx, dy, 1);
+        const k = (j * w + i) * 4;
+        img.data[k] = ((-dx / l) * 0.5 + 0.5) * 255;
+        img.data[k + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+        img.data[k + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+        img.data[k + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }), false, true);
+}
+
+// 뒷벽: 색 그림과 같은 64px 간격의 콘크리트 판(이음 홈, 거푸집 구멍, 잔 알갱이)
+function wallSurface() {
+  const r = rng(11);
+  const height = canvas(256, 320, (g, w, h) => {
+    g.fillStyle = '#808080';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 7000; i++) {
+      const v = Math.floor(90 + r() * 76);
+      g.fillStyle = `rgba(${v},${v},${v},.55)`;
+      const s = 1 + r() * 2.5;
+      g.fillRect(r() * w, r() * h, s, s);
+    }
+    for (let x = 0; x <= w; x += 64) {
+      for (const [half, v] of [[4, 100], [3, 66], [1.5, 30]]) {
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(x - half, 0, half * 2, h);
+      }
+      for (const y of [40, h - 56]) {
+        g.fillStyle = '#303030';
+        for (const dx of [13, 51]) {
+          g.beginPath();
+          g.arc(x + dx, y, 3, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+    g.fillStyle = '#404040';
+    g.fillRect(0, h - 16, w, 2);
+  });
+  const rough = canvas(128, 128, (g, w, h) => {
+    g.fillStyle = 'rgb(200,200,200)';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i++) {
+      const v = Math.floor(165 + r() * 75);
+      g.fillStyle = `rgba(${v},${v},${v},.5)`;
+      g.fillRect(r() * w, r() * h, 1 + r() * 5, 1 + r() * 5);
+    }
+  });
+  return { normalMap: heightNormal(height, 2.4), roughnessMap: tex(rough, false, true) };
+}
+
 // ================================================================
 // 코트
 // ================================================================
@@ -955,9 +1019,24 @@ export function makeStadium() {
     }
     g.fillStyle = 'rgba(0,0,0,0.25)';
     g.fillRect(0, h - 6, w, 6);
+    // 콘크리트 얼룩과 알갱이
+    for (let i = 0; i < 1400; i++) {
+      g.fillStyle = r() < 0.5 ? 'rgba(170,190,225,0.07)' : 'rgba(0,0,0,0.14)';
+      const s = 1 + r() * 3;
+      g.fillRect(r() * w, r() * h, s, s);
+    }
   }), true, true);
   wallTex.repeat.set(8, 1);
-  const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.8 });
+  const wallSurf = wallSurface();
+  wallSurf.normalMap.repeat.set(8, 1);
+  wallSurf.roughnessMap.repeat.set(8, 1);
+  const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.82, ...wallSurf, normalScale: new THREE.Vector2(1.1, 1.1) });
+  // 옆 보드는 40.8m×1.2m 라 반복을 따로 둬야 판 폭과 구멍이 늘어나지 않습니다.
+  const sideMat = wallMat.clone();
+  for (const [key, ry] of [['map', 1], ['normalMap', 1.2 / 3.2], ['roughnessMap', 1.2 / 3.2]]) {
+    sideMat[key] = wallMat[key].clone();
+    sideMat[key].repeat.set(16, ry);
+  }
   const trimMat = std('#2c3a58', 0.5, { metalness: 0.3 });
   const boards = [];
   const mkBoard = (len, h, hue, text, sub) => {
@@ -980,7 +1059,7 @@ export function makeStadium() {
     b.position.set(0, 0.62, s * (wz - 0.012));
     b.rotation.y = s > 0 ? Math.PI : 0;
     group.add(b);
-    const side = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.2, wz * 2), wallMat);
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.2, wz * 2), sideMat);
     side.position.set(s * (wx + 0.15), 0.6, 0);
     side.receiveShadow = true;
     group.add(side);

@@ -50,6 +50,19 @@ export function createScene(canvas) {
   const envTex = pmrem.fromScene(envScene, 0.02).texture;
   scene.environment = envTex;
   viewScene.environment = envTex;
+  // 하늘 사진이 도착하면 보이는 하늘 그대로를 반사에 씁니다(그 전에는 위의 그라데이션 하늘).
+  const skyMap = sky.material.uniforms.pano.value;
+  const bakeSky = () => {
+    if (!skyMap.image?.complete) { setTimeout(bakeSky, 200); return; }
+    const photo = new THREE.Scene();
+    panorama(photo, 'alpine');
+    photo.add(envGround);
+    const baked = pmrem.fromScene(photo, 0.02).texture;
+    scene.environment = viewScene.environment = baked;
+    envTex.dispose();
+    pmrem.dispose();
+  };
+  bakeSky();
 
   // 빛
   const sun = new THREE.DirectionalLight('#fff1d6', 3.0);
