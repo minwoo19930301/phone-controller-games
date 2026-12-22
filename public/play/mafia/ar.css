@@ -1,0 +1,68 @@
+/* AR 마피아 폰: 카메라 화면. 밤은 어두운 야간 투시, 낮은 따뜻한 햇살. */
+#ar { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #02080a; color: #fff9ed; touch-action: none; --tint: #ffd797; }
+#ar[data-mode="night"] { --tint: #9fe8bd; }
+#ar.idle { opacity: 0; pointer-events: none; z-index: -1; }
+#ar.idle button { pointer-events: none; }
+.arStage, .arStage video, .arStage canvas, .arShade, #arOv { position: absolute; inset: 0; width: 100%; height: 100%; }
+.arStage video, .arStage canvas { object-fit: cover; filter: sepia(.18) saturate(1.12) contrast(1.04); }
+#ar.mirror .arStage video { transform: scaleX(-1); }
+#ar[data-mode="night"] .arStage :is(video, canvas) { filter: grayscale(1) sepia(1) hue-rotate(78deg) saturate(1.5) brightness(.46) contrast(1.25); }
+#ar[data-cam="off"] .arStage, #ar[data-cam="off"] #arOv { visibility: hidden; }
+.arShade { pointer-events: none; background: radial-gradient(ellipse at 50% 46%, transparent 48%, rgba(30,14,0,.5) 100%), linear-gradient(rgba(12,8,4,.72), transparent 24%, transparent 66%, rgba(12,8,4,.8)); }
+#ar[data-mode="night"] .arShade { background: radial-gradient(circle at 50% 50%, transparent 26%, rgba(0,8,6,.72) 62%, #000403 88%), repeating-linear-gradient(0deg, rgba(120,255,170,.045) 0 1px, transparent 1px 3px), linear-gradient(rgba(0,6,5,.6), transparent 30%, transparent 60%, rgba(0,6,5,.82)); }
+#arOv { pointer-events: none; }
+.arTop { position: absolute; left: 14px; right: 14px; top: calc(env(safe-area-inset-top) + 10px); pointer-events: none; text-align: center; text-shadow: 0 1px 6px #000; word-break: keep-all; }
+.arHead { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 800; color: #d9e4e2; }
+.arHead span { font-family: Anton, Impact, sans-serif; font-size: 32px; line-height: 1; color: var(--tint); font-variant-numeric: tabular-nums; }
+.arCue { margin-top: 10px; font-size: 24px; font-weight: 900; letter-spacing: -.03em; line-height: 1.25; }
+.arSub { margin-top: 5px; font-size: 14px; font-weight: 650; color: #cfdcda; }
+.arNote { position: absolute; left: 20px; right: 20px; top: 24%; text-align: center; pointer-events: none; word-break: keep-all; }
+.arNote b { display: block; font-size: 17px; }
+.arNote span { font-size: 13px; color: #b2c9cf; }
+.arList { position: absolute; left: 14px; right: 14px; top: 32%; bottom: calc(env(safe-area-inset-bottom) + 196px); overflow-y: auto; touch-action: pan-y; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; align-content: start; }
+#ar[data-cam="on"] .arList { background: rgba(2,10,12,.9); border-radius: 16px; padding: 8px; }
+.arList button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,.09); border: 2px solid transparent; font-weight: 800; font-size: 15px; min-width: 0; color: inherit; }
+.arList button i { width: 12px; height: 12px; border-radius: 50%; background: var(--pc); flex: none; }
+.arList button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arList button.sel { border-color: var(--tint); background: rgba(255,233,168,.18); }
+.arBottom { position: absolute; left: 14px; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 12px); display: flex; flex-direction: column; gap: 8px; }
+.arPeek { min-height: 20px; text-align: center; font-size: 13px; font-weight: 750; line-height: 1.45; word-break: keep-all; color: #cfe0da; }
+.arPeek.on { background: rgba(0,6,8,.88); border-radius: 12px; padding: 8px 10px; }
+.arStatus { min-height: 20px; text-align: center; font-size: 15px; font-weight: 850; color: var(--tint); text-shadow: 0 1px 6px #000; }
+.arActs { display: flex; gap: 10px; }
+.arActs:empty { display: none; }
+#ar button { font: inherit; color: inherit; touch-action: manipulation; -webkit-touch-callout: none; }
+.arActs button { flex: 1; min-height: 58px; border-radius: 18px; background: rgba(8,26,30,.78); border: 1.5px solid rgba(255,255,255,.22); font-size: 19px !important; font-weight: 900 !important; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.arActs button.main { background: linear-gradient(180deg, #ffe2ad, #f0bd6c); color: #241604 !important; border-color: transparent; }
+.arActs button.yes { background: rgba(176,46,52,.82); }
+.arActs button.no { background: rgba(32,118,76,.82); }
+.arActs button.sel { border: 3px solid var(--tint); }
+.arTools { display: flex; gap: 8px; justify-content: center; }
+.arTools button { flex: 1; min-height: 44px; border-radius: 12px; background: rgba(0,0,0,.52); border: 1px solid rgba(255,255,255,.18); font-size: 13.5px !important; font-weight: 800 !important; white-space: nowrap; }
+.arTools button.sel { border-color: var(--tint); }
+#ar[data-mode="night"] :is(.arActs, .arTools) button { background: rgba(5,30,22,.6); border-color: rgba(150,240,190,.22); color: #bfe6d0; }
+#ar[data-mode="night"] .arActs button.sel { border-color: var(--tint); }
+#ar[data-mode="night"] .arActs button { min-height: 48px; font-size: 16px !important; }
+#ar[data-mode="night"] :is(.arTop, .arStatus) { color: #c9ecd9; }
+
+/* 대기실 옷 등록 칸 */
+#vWait.armode .village { display: none; }
+#arBox { width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; background: linear-gradient(150deg, #17414a, #0c222c); border: 1px solid rgba(255,215,151,.35); }
+#arBox .abHead { display: flex; align-items: center; justify-content: center; gap: 8px; }
+#arBox .abHead b { font-size: 17px; font-weight: 900; }
+#arBox em { font-style: normal; font-size: 12.5px; font-weight: 800; color: #9fe8bd; }
+.abSw { display: inline-flex; border-radius: 6px; overflow: hidden; }
+.abSw i { width: 14px; height: 18px; }
+.abRow { display: flex; gap: 8px; }
+#arBox button { flex: 1; min-height: 48px; border-radius: 13px; background: #24505b; font-weight: 850; font-size: 15px; }
+#arBox button.abMain { background: var(--c); color: #0b1f29; flex: none; }
+#arBox p { font-size: 12.5px; line-height: 1.45; word-break: keep-all; }
+#arBox p.abWarn { color: #ffd797; font-weight: 750; }
+.abLoad { height: 8px; border-radius: 4px; background: rgba(255,255,255,.14); overflow: hidden; }
+.abLoad i { display: block; height: 100%; background: var(--c); }
+.arbtn { flex: none; min-height: 48px; border-radius: 13px; background: #24505b; font-size: 16px; font-weight: 850; }
+body.aron .banner { position: fixed; z-index: 12; left: 40px; right: 40px; top: calc(env(safe-area-inset-top) + 124px); background: rgba(0,0,0,.78); color: #fff9ed; }
+.arList.many { grid-template-columns: repeat(3, 1fr); }
+.arList.many button { padding: 6px 8px; gap: 6px; font-size: 14px; }
+/* 폰을 들고 내리는 동안은 고를 수 없습니다 */
+#ar[data-mode="night"]:not([data-cue="sweep"]) :is(.arActs, .arList) button { opacity: .34; }

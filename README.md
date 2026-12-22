@@ -136,7 +136,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
     <td width="50%" valign="top">
       <img src="public/previews/mafia.gif" alt="Mafia Game" width="100%"><br>
       <strong>Mafia Game</strong> (<code>/mafia/</code>) • 4–20P<br>
-      Mafia-style social deduction: secret roles on phones, night actions, then talk out loud or type or speak into the chat and vote.
+      Mafia-style social deduction: secret roles on phones, night actions, then talk out loud or type or speak into the chat and vote. In AR mode you vote and act by pointing the phone camera at the real person.
     </td>
   </tr>
   <tr>

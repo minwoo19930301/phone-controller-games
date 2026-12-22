@@ -167,8 +167,8 @@ const GAMES = {
     title: '마피아 게임',
     play: '/play/mafia/',
     max: 20,
-    fromController: ['act', 'vote', 'verdict', 'chat', 'seen', 'calibrate', 'start_game'],
-    fromDisplay: ['game_state', 'you', 'chat', 'check', 'result', 'cue'],
+    fromController: ['act', 'vote', 'verdict', 'chat', 'seen', 'calibrate', 'start_game', 'profile'],
+    fromDisplay: ['game_state', 'you', 'chat', 'check', 'result', 'cue', 'roster'],
     volatile: []
   },
   // 그려서 맞혀요: 한 명이 폰으로 제시어를 그리면 나머지가 채팅(글·말)으로 맞힙니다. 혼자 연습 또는 2~10명 대전.

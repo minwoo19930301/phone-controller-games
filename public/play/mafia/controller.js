@@ -60,6 +60,7 @@ function message(t, b, btn) {
   $('btnMsg').classList.toggle('hidden', !btn);
   if (btn) { $('btnMsg').textContent = btn.label; $('btnMsg').onclick = btn.onClick; }
   show('vMsg');
+  arSync();
 }
 function banner(text) { $('banner').textContent = text || ''; $('banner').classList.toggle('hidden', !text); }
 let toastTimer = null;
@@ -258,7 +259,7 @@ function panelHtml() {
   if (!p || !p.alive) {
     const roles = (you && you.roles) || {};
     const rows = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn" translate="no">${esc(nm(q.slot))}</span><span class="rl" data-r="${roles[q.slot] || ''}">${roles[q.slot] ? esc(roleName(roles[q.slot])) : '?'}</span></div>`).join('');
-    return `<div class="tip"><b>${T('유령이 되었어요')}</b><br>${T('끝까지 지켜보고 유령끼리 이야기해요')}</div><div class="rolesum ghost2">${rows}</div>`;
+    return `<div class="tip"><b>${T('유령이 되었어요')}</b><br>${T('끝까지 지켜보고 유령끼리 이야기해요')}</div>${arButton('카메라로 보기')}<div class="rolesum ghost2">${rows}</div>`;
   }
   if (st === 'roles') return '';
   if (st === 'night') {
@@ -286,7 +287,7 @@ function panelHtml() {
   }
   if (st === 'dawn' || st === 'tally' || st === 'exec') return `<div class="tip">${T('큰 화면을 봐 주세요')}</div>${st === 'tally' && state.counts ? tallyHtml() : ''}`;
   if (st === 'day') {
-    return `${state.final ? `<div class="tip"><b>${T('마지막 재판이에요. 마피아를 골라야 이겨요')}</b></div>` : ''}<button class="endtalk${pick.skip ? ' sel' : ''}" data-k="skip">${pick.skip ? T('끝내기를 눌렀어요. 모두 누르면 투표해요') : T('토론 끝내기')} <small>${state.skipped || 0}/${state.skippers || 0}</small></button>${aliveChips()}`;
+    return `${state.final ? `<div class="tip"><b>${T('마지막 재판이에요. 마피아를 골라야 이겨요')}</b></div>` : ''}<button class="endtalk${pick.skip ? ' sel' : ''}" data-k="skip">${pick.skip ? T('끝내기를 눌렀어요. 모두 누르면 투표해요') : T('토론 끝내기')} <small>${state.skipped || 0}/${state.skippers || 0}</small></button>${arButton('카메라로 보기')}${aliveChips()}`;
   }
   if (st === 'vote') {
     const btns = alive().filter((q) => q.slot !== me.slot).map((q) => {
@@ -294,7 +295,7 @@ function panelHtml() {
       const mark = c ? T(c === 'mafia' ? '마피아' : '아님') : you.role === 'mafia' && (you.mates || []).includes(q.slot) ? T('동료') : '';
       return pickBtn(q, { kind: 'target', mark, markCls: c === 'mafia' ? 'bad' : c ? 'ok' : '', sel: selectedTarget() === q.slot });
     }).join('');
-    return `<div class="tip"><b>${T(state.final ? '마지막 재판이에요. 마피아를 골라야 이겨요' : '누구를 쫓아낼까요?')}</b></div><div class="picks">${btns}<button class="pick skip${selectedTarget() === 0 ? ' sel' : ''}" data-k="target" data-s="0">${T('기권')}</button></div><div class="votebar">${T('투표 {a}/{b}', { a: state.voted || 0, b: state.voters || 0 })}</div>`;
+    return `<div class="tip"><b>${T(state.final ? '마지막 재판이에요. 마피아를 골라야 이겨요' : '누구를 쫓아낼까요?')}</b></div>${arButton('카메라로 지목')}<div class="picks">${btns}<button class="pick skip${selectedTarget() === 0 ? ' sel' : ''}" data-k="target" data-s="0">${T('기권')}</button></div><div class="votebar">${T('투표 {a}/{b}', { a: state.voted || 0, b: state.voters || 0 })}</div>`;
   }
   if (st === 'defense') {
     if (state.candidate === me.slot) return `<div class="tip"><b>${T('최후 변론 시간이에요')}</b><br>${T('억울하다면 지금 말해요')}</div>`;
@@ -302,13 +303,46 @@ function panelHtml() {
   }
   if (st === 'verdict') {
     if (state.candidate === me.slot) return `<div class="tip"><b>${T('다른 사람들이 정하고 있어요')}</b></div>`;
-    return `<div class="tip"><b>${T('{name} 님을 쫓아낼까요?', { name: esc(nm(state.candidate)) })}</b></div><div class="yn"><button data-y="1" class="${pick.verdict === true ? 'sel' : ''}">${T('찬성')}</button><button data-y="0" class="${pick.verdict === false ? 'sel' : ''}">${T('반대')}</button></div><div class="votebar">${T('찬반 {a}/{b}', { a: state.verdicted || 0, b: Math.max(0, (state.voters || 0) - 1) })}</div>`;
+    return `<div class="tip"><b>${T('{name} 님을 쫓아낼까요?', { name: esc(nm(state.candidate)) })}</b></div>${arButton('카메라로 지목')}<div class="yn"><button data-y="1" class="${pick.verdict === true ? 'sel' : ''}">${T('찬성')}</button><button data-y="0" class="${pick.verdict === false ? 'sel' : ''}">${T('반대')}</button></div><div class="votebar">${T('찬반 {a}/{b}', { a: state.verdicted || 0, b: Math.max(0, (state.voters || 0) - 1) })}</div>`;
   }
   return '';
 }
 function tallyHtml() {
   const rows = Object.entries(state.counts || {}).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<div class="rs" style="--pc:${slotColor(Number(s))}"><span class="pn" translate="no">${esc(nm(s))}</span><span class="rl" data-r="">${T('{n}표', { n })}</span></div>`).join('');
   return `<div class="rolesum">${rows}</div>`;
+}
+
+// ---------- 카메라 지목(AR) ----------
+// 큰 화면이 '카메라(AR)'로 정한 방에서만 ar.js 를 불러옵니다. 목록 방식은 그대로입니다.
+let ar = null;
+let arLoading = false;
+let arList = [];
+const arOn = () => Boolean(state.ar);
+function arSync() {
+  if (ar) { ar.update(); return; }
+  if (!arOn() || arLoading || !me) return;
+  arLoading = true;
+  import('./ar.js').then((m) => {
+    ar = m.createMafiaAr({
+      T, esc, send, nm, roleName, roleHint, stageName, arOn,
+      me: () => me, you: () => you, state: () => state, mode: () => mode,
+      since: () => (performance.now() - stateAt) / 1000,
+      colorOf: (s) => slotColor(Number(s)),
+      selectable: selectableTargets, selected: selectedTarget, select: selectTarget,
+      verdictPick: () => pick.verdict, verdict: sendVerdict,
+      online: () => socket.connected, toast, refresh: render
+    });
+    ar.setRoster(arList);
+    ar.hello();
+    ar.update();
+  }).catch((e) => { arLoading = false; console.warn('[mafia] ar', e.message); });
+}
+const arButton = (label) => (arOn() ? `<button class="arbtn" data-k="ar">${T(label)}</button>` : '');
+function sendVerdict(yes) {
+  if (state.stage !== 'verdict') return;
+  pick.verdict = Boolean(yes);
+  send('verdict', { yes: pick.verdict });
+  showPlay();
 }
 
 const NIGHT_STAGES = new Set(['roles', 'night']);
@@ -347,6 +381,7 @@ function showPlay() {
   chat.setPlaceholder(cm.ph);
   $('chatLog').dataset.empty = T('아직 말이 없어요');
   show('vPlay');
+  arSync();
 }
 function showWait() {
   mode = 'wait';
@@ -384,6 +419,7 @@ function showWait() {
   $('waitChips').innerHTML = `<div class="chip">${T('참가자')}<b>${T('{n}명', { n: roster.length })}</b></div>`;
   paintReadyRow();
   show('vWait');
+  arSync();
 }
 let roster = [];
 function paintReadyRow() {
@@ -420,6 +456,7 @@ $('panel').addEventListener('click', (e) => {
   if (!b || b.disabled || !me) return;
   if (b.dataset.k === 'target') selectTarget(b.dataset.s);
   else if (b.dataset.k === 'skip') skipTalk();
+  else if (b.dataset.k === 'ar') { if (ar) ar.open(); }
   else if (b.dataset.y != null && state.stage === 'verdict') {
     pick.verdict = b.dataset.y === '1';
     send('verdict', { yes: pick.verdict });
@@ -461,6 +498,7 @@ socket.on('assigned', (p) => {
   haptics.config({ color: p.color });
   paintMe();
   send('calibrate', {}); // 다시 들어온 폰이 내 정보를 다시 받도록
+  if (ar) ar.hello();
   if (mode === 'connecting' || mode === 'msg') mode = 'idle';
   render();
 });
@@ -472,7 +510,7 @@ function paintMe() {
 }
 socket.on('players', (payload) => { roster = payload && Array.isArray(payload.players) ? payload.players : []; paintMe(); if (mode === 'wait') render(); });
 socket.on('ready_state', (st) => { readyInfo = st || null; readyList = st && Array.isArray(st.ready) ? st.ready : []; if (mode === 'wait') render(); });
-socket.on('display_status', ({ connected } = {}) => { banner(connected ? '' : T('큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.')); render(); });
+socket.on('display_status', ({ connected } = {}) => { banner(connected ? '' : T('큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.')); if (connected && ar) ar.hello(); render(); }); // 새로 연 화면은 옷 명단을 잊었을 수 있습니다
 socket.on('no_room', () => {
   if (noRoomTries++ < 15) {
     message(T('방에 다시 연결하는 중'), T('잠시만 기다려 주세요.'));
@@ -504,6 +542,7 @@ socket.on('chat', (m) => {
   if (!m) return;
   addChat(m);
 });
+socket.on('roster', (d) => { arList = d && Array.isArray(d.list) ? d.list : []; if (ar) ar.setRoster(arList); });
 socket.on('cue', (c) => { if (c && c.text) toast(c.text); });
 socket.on('result', (r) => {
   if (!lastResult && r) {
@@ -541,4 +580,4 @@ document.addEventListener('visibilitychange', () => {
   render();
 });
 if (DEBUG) setInterval(() => { $('debug').textContent = `mode ${mode} stage ${state.stage || '-'} role ${you ? you.role : '-'}`; }, 400);
-window.__mafiaPhone = { selectTarget, selectableTargets, selectedTarget, skipTalk, get state() { return state; }, get you() { return you; }, get mode() { return mode; }, send, socket, chat, get me() { return me; } };
+window.__mafiaPhone = { selectTarget, selectableTargets, selectedTarget, skipTalk, get state() { return state; }, get you() { return you; }, get mode() { return mode; }, send, socket, chat, get me() { return me; }, get ar() { return ar; } };

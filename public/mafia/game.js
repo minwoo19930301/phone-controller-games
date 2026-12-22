@@ -1,5 +1,6 @@
 import { speaker, soundEnabled } from '/common/sound-output.js';
 // 마피아 게임(마피아) 큰 화면: 진행자 역할을 합니다. 규칙은 logic.mjs, 장면은 scene.js.
+// 카메라 방식일 때만: 폰 → 화면 profile(옷 특징값), 화면 → 폰 roster(명단)
 // 폰 → 화면: act(밤 행동) vote(투표) verdict(찬반) chat(채팅) seen(역할 확인) calibrate(접속 알림) start_game(준비)
 // 화면 → 폰: game_state(공개 상태) you(그 사람만 아는 정보) chat(채팅 줄) check(경찰 조사 결과) result(최종 결과) cue(짧은 안내)
 // 시험: ?bots=N&autostart=1 (봇이 알아서 행동) &fast=4(진행 빠르게), window.__mafia
@@ -10,6 +11,8 @@ import { sendHaptic } from '/common/haptics.js';
 import { t as tr, lang, mountSwitcher } from '/common/i18n.js';
 import { mountChatFeed } from '/common/chat.js';
 import { cleanChat, chatRateCheck } from '/common/chat-core.mjs';
+import { validDescriptor, lookalikes } from '/common/ar-person/person.mjs';
+import { nightCue } from './ar-logic.mjs';
 
 const $ = (id) => document.getElementById(id);
 const t = (key, vars) => (lang() === 'ko' ? koOrdinal(tr(key, vars)) : tr(key, vars));
@@ -43,6 +46,7 @@ const settings = createSettings({
   game: 'mafia',
   keys: false,
   fields: [
+    fields.choice('aim', '지목 방식', [{ value: 'list', label: '목록' }, { value: 'ar', label: '카메라(AR)' }], { default: 'list', hint: '카메라는 사람을 겨눠서 골라요. 안 되는 폰은 목록으로 골라요' }),
     fields.choice('discuss', '토론 시간', [{ value: 'auto', label: '자동' }, { value: '30', label: '30초' }, { value: '45', label: '45초' }, { value: '60', label: '1분' }, { value: '90', label: '1분 30초' }], { default: 'auto', hint: '자동은 사람이 적을수록 길어요. 13명부터는 45초까지예요' }),
     fields.toggle('extras', '특수 직업', { on: '켜기', off: '끄기', default: true, hint: '7명부터 군인, 13명부터 기자가 나와요' }),
     fields.toggle('reveal', '죽으면 역할 공개', { on: '공개', off: '비공개', default: true, hint: '쫓겨나거나 희생된 사람의 역할을 알려 줘요' }),
@@ -55,6 +59,41 @@ const settings = createSettings({
 settings.attach(socket);
 settings.mount($('setBox'));
 settings.mount($('setBoxOver'), { compact: true });
+
+// ---------- 카메라 지목(AR) ----------
+// 폰은 옷 색 특징값만 보냅니다(사진은 폰 밖으로 안 나감). 판정은 각 폰이 하고, 화면은 명단만 나눠 줍니다.
+const profiles = new Map(); // slot -> { d, cu, cl }
+const arNow = () => (game.phase === 'playing' ? game.ar : settings.get('aim') === 'ar');
+let rosterTimer = null;
+function sendRoster() {
+  if (!arNow()) return;
+  clearTimeout(rosterTimer);
+  rosterTimer = setTimeout(() => send('roster', { list: [...profiles].filter(([s]) => game.phase !== 'playing' || !game.players[s] || !game.players[s].bot).map(([s, p]) => ({ s, ...p })) }), 150);
+}
+function onProfile(d) {
+  if (!d || !Number.isInteger(d.slot)) return;
+  const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
+  if (validDescriptor(d.d)) profiles.set(d.slot, { d: d.d, cu: hex(d.cu), cl: hex(d.cl) });
+  else profiles.delete(d.slot);
+  sendRoster();
+  renderLobby();
+}
+// 누가 누구를 지목했는지 모두에게 크게 보여 줍니다(겨누는 모습이 어차피 보이는 방식).
+function arShot(from, to, text) {
+  const el = document.createElement('div');
+  el.className = 'shot';
+  el.style.setProperty('--a', game.players[from].color);
+  el.style.setProperty('--b', to ? game.players[to].color : '#9fb2b8');
+  el.innerHTML = `<span class="pn" translate="no">${esc(nameOf(from))}</span><i></i><span class="pn to" translate="no">${esc(to ? nameOf(to) : t('기권'))}</span>${text ? `<b>${esc(text)}</b>` : ''}`;
+  const box = $('arShots');
+  box.querySelector(`[data-from="${from}"]`)?.remove();
+  el.dataset.from = from;
+  box.prepend(el);
+  while (box.children.length > 5) box.lastChild.remove();
+  setTimeout(() => el.remove(), 7000);
+  if (to) view.pose(from, 'point');
+  tone(300, 0.1, 'square', 0.05); tone(150, 0.3, 'sine', 0.1, 0.07);
+}
 
 // ---------- 소리(아주 작은 합성음) ----------
 let actx = null, output = null;
@@ -195,6 +234,8 @@ socket.on('players', (p) => {
   }
   for (const sp of serverPlayers) if (!knownSlots.has(sp.slot)) sfx.join();
   knownSlots = new Set(serverPlayers.map((x) => x.slot));
+  for (const s of profiles.keys()) if (game.phase !== 'playing' && !knownSlots.has(s)) profiles.delete(s); // 자리를 새 사람이 쓰면 옷이 섞이지 않게
+  sendRoster();
   syncRoster();
   renderLobby();
   if (game.phase === 'playing') renderPlist();
@@ -203,6 +244,7 @@ socket.on('players', (p) => {
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
 socket.on('ready_state', (st) => { readyNow = new Set(st && Array.isArray(st.ready) ? st.ready : []); renderLobby(); });
 socket.on('start_game', () => startGame());
+socket.on('profile', onProfile);
 
 function syncRoster() {
   for (const sp of serverPlayers) {
@@ -230,7 +272,7 @@ function renderLobby() {
     const col = slotColor(s);
     if (p) {
       const rdy = readyNow.has(s);
-      html += `<div class="slot on${rdy ? ' rdy' : ''}${p.connected === false ? ' away' : ''}" style="--pc:${col}"><span class="sn" translate="no">${esc(p.name || `${s}P`)}</span></div>`;
+      html += `<div class="slot on${rdy ? ' rdy' : ''}${p.connected === false ? ' away' : ''}" style="--pc:${col}"><span class="sn" translate="no">${esc(p.name || `${s}P`)}</span>${arNow() && profiles.has(s) ? `<span class="wear"><i style="background:${profiles.get(s).cu}"></i><i style="background:${profiles.get(s).cl}"></i></span>` : ''}</div>`;
     } else html += `<div class="slot" style="--pc:${col}"><span class="sn" translate="no">${s}P</span></div>`;
   }
   el.innerHTML = html;
@@ -239,6 +281,14 @@ function renderLobby() {
   $('comp').textContent = `${t('{n}명', { n: total })} · ${compText(roleCounts(total, Boolean(settings.get('extras'))))}`;
   $('hintGo').textContent = `${t('큰 화면에서 시작을 누르면 바로 시작해요')}${n < MIN_PLAYERS ? ` · ${t('4명부터, 모자라면 봇이 채워요')}` : ''}`;
   $('hintAgain').textContent = t('큰 화면에서 시작을 누르면 바로 시작해요');
+  const note = $('arNote');
+  note.classList.toggle('hidden', !arNow());
+  if (arNow()) {
+    const here = serverPlayers.filter((p) => p.connected !== false);
+    const pair = lookalikes([...profiles].map(([slot, p]) => ({ slot, d: p.d })))[0];
+    note.innerHTML = `<b>${t('카메라 지목: 폰에서 서로 옷을 찍어 주세요 {a}/{b}', { a: here.filter((p) => profiles.has(p.slot)).length, b: here.length })}</b>`
+      + (pair ? `<span class="warnline">${esc(t('{a} 님과 {b} 님의 옷이 비슷해요', { a: seatName(pair.a), b: seatName(pair.b) }))}</span>` : `<span>${t('건너뛴 사람은 목록으로 골라요. 사진은 폰 밖으로 나가지 않아요')}</span>`);
+  }
 }
 
 // ---------- 시작 ----------
@@ -269,6 +319,8 @@ function startGame() {
   game.discuss = discussSeconds(settings.get('discuss'), game.order.length);
   game.accused = new Set();
   game.hadHumans = humans.length > 0;
+  game.ar = settings.get('aim') === 'ar';
+  $('arShots').textContent = '';
   game.day = 0;
   game.timeline = [];
   game.winner = null;
@@ -312,6 +364,7 @@ function backToLobby(why) {
   game.phase = 'lobby';
   game.stage = '';
   settings.lock(false);
+  $('arShots').textContent = '';
   $('board').classList.add('hidden');
   $('hud').classList.add('hidden');
   $('over').classList.add('hidden');
@@ -334,9 +387,12 @@ function setStage(name, dur) {
   game.t = 0;
   const al = aliveList();
   game.dur = dur || stageSeconds(name, { alive: al.length, discuss: game.discuss, final: game.final });
+  if (game.ar && name === 'verdict') game.dur += 4; // 폰을 들어 겨누거나 숙일 시간
   lastSecond = -1;
   $('stageBar').style.setProperty('--remaining', 1);
   game.botQ = [];
+  game.cue = '';
+  $('arShots').textContent = '';
   const live = name === 'night' || name === 'roles' ? 'night' : 'day';
   view.setPhase(live);
   if (name === 'roles') view.setFiguresOut(true);
@@ -360,7 +416,8 @@ function setStage(name, dur) {
       game.peace = game.day === 1 && peaceFirstNight(game.order.length);
       cap(t('{n}번째 밤', { n: game.day }));
       sfx.night();
-      if (game.peace) narrate('{n}번째 밤이 되었습니다. 마을이 잠듭니다.', { n: game.day }, '첫날 밤은 습격이 없습니다. 모두 폰에서 한 명을 고르세요.');
+      if (game.ar) narrate('{n}번째 밤이 되었습니다. 모두 폰을 드세요.', { n: game.day }, game.peace ? '첫날 밤은 습격이 없습니다. 천천히 훑으면서 화면을 살짝 눌러 고르세요.' : nightKills(al.length) > 1 ? '오늘 밤은 두 명이 위험합니다. 천천히 훑으면서 화면을 살짝 눌러 고르세요.' : '사람들을 천천히 훑으세요. 고를 때는 멈추지 말고 화면을 살짝 누르세요.');
+      else if (game.peace) narrate('{n}번째 밤이 되었습니다. 마을이 잠듭니다.', { n: game.day }, '첫날 밤은 습격이 없습니다. 모두 폰에서 한 명을 고르세요.');
       else if (nightKills(al.length) > 1) narrate('{n}번째 밤이 되었습니다. 마을이 잠듭니다.', { n: game.day }, '마을이 커서 오늘 밤은 두 명이 위험합니다. 모두 폰에서 한 명을 고르세요.');
       else narrate('{n}번째 밤이 되었습니다. 마을이 잠듭니다.', { n: game.day }, '모두 폰에서 한 명을 고르세요.');
       view.focus(null);
@@ -414,7 +471,8 @@ function setStage(name, dur) {
       break;
     case 'vote':
       game.votes = {};
-      narrate('투표 시간입니다.', null, '폰에서 가장 수상한 사람을 고르세요.');
+      if (game.ar) narrate('투표 시간입니다.', null, '가장 수상한 사람을 폰으로 겨누세요.');
+      else narrate('투표 시간입니다.', null, '폰에서 가장 수상한 사람을 고르세요.');
       sfx.vote();
       for (const s of al) if (game.players[s].bot) {
         game.botQ.push({ at: rnd(3, 13), fn: () => {
@@ -444,7 +502,8 @@ function setStage(name, dur) {
       break;
     case 'verdict':
       game.verdicts = {};
-      narrate('{name} 님을 쫓아낼까요?', { name: nameOf(game.candidate) }, '폰에서 찬성이나 반대를 눌러 주세요.');
+      if (game.ar) narrate('{name} 님을 쫓아낼까요?', { name: nameOf(game.candidate) }, '처형은 폰으로 겨누고, 살리려면 폰을 아래로 숙이세요.');
+      else narrate('{name} 님을 쫓아낼까요?', { name: nameOf(game.candidate) }, '폰에서 찬성이나 반대를 눌러 주세요.');
       for (const s of al) if (game.players[s].bot && s !== game.candidate) game.botQ.push({ at: rnd(1, 6), fn: () => doVerdict(s, Math.random() < (isMafia(game.candidate) ? 0.5 : 0.6)) });
       break;
     case 'exec': {
@@ -485,7 +544,8 @@ function subText() {
   const al = aliveList();
   const parts = [t('생존 {a}명', { a: al.length })];
   if (game.reveal) parts.push(t('마피아 {m}명', { m: al.filter(isMafia).length }));
-  if (game.stage === 'night') parts.push(t('고른 사람 {a}/{b}', { a: al.filter((s) => game.acted.has(s)).length, b: al.length }));
+  // 카메라 방식의 밤에는 '몇 명이 골랐는지'도 숨깁니다. 숫자가 오르는 순간 누가 눌렀는지 보입니다.
+  if (game.stage === 'night' && !game.ar) parts.push(t('고른 사람 {a}/{b}', { a: al.filter((s) => game.acted.has(s)).length, b: al.length }));
   if (game.stage === 'vote') parts.push(t('투표 {a}/{b}', { a: Object.keys(game.votes).length, b: al.length }));
   if (game.stage === 'day') { const n = al.filter((s) => !game.players[s].bot && game.skip.has(s)).length; if (n) parts.push(t('토론 끝내기 {a}/{b}', { a: n, b: al.filter((s) => !game.players[s].bot).length })); }
   if (game.stage === 'verdict') parts.push(t('찬반 {a}/{b}', { a: Object.keys(game.verdicts).length, b: al.length - 1 }));
@@ -619,6 +679,7 @@ function doVote(slot, target) {
   const p = game.players[slot];
   if (game.stage !== 'vote' || !p || !p.alive) return false;
   if (target && (!game.players[target] || !game.players[target].alive || target === slot)) return false;
+  if (game.ar && game.votes[slot] !== (target || 0)) arShot(slot, target || 0);
   game.votes[slot] = target || 0;
   $('stageSub').textContent = subText();
   pushState();
@@ -627,6 +688,7 @@ function doVote(slot, target) {
 function doVerdict(slot, yes) {
   const p = game.players[slot];
   if (game.stage !== 'verdict' || !p || !p.alive || slot === game.candidate) return false;
+  if (game.ar && game.verdicts[slot] !== Boolean(yes)) arShot(slot, game.candidate, t(yes ? '처형' : '살리기'));
   game.verdicts[slot] = Boolean(yes);
   $('stageSub').textContent = subText();
   pushState();
@@ -643,6 +705,7 @@ socket.on('verdict', (d) => { if (d && seated(d.slot)) doVerdict(d.slot, d.yes);
 socket.on('seen', (d) => { if (d && seated(d.slot)) game.seen.add(d.slot); });
 socket.on('calibrate', (d) => {
   if (!d) return;
+  sendRoster();
   if (game.phase !== 'playing') return;
   if (!seated(d.slot) && !spectators.has(d.slot)) {
     spectators.add(d.slot);
@@ -717,11 +780,12 @@ function buildState() {
     phase: game.phase, stage: game.stage, day: game.day, dur: game.dur * 1, left: Math.max(0, game.dur - game.t), players,
     narr: game.narr, candidate: game.candidate, code: roomCode, settings: settings.forState({ lite: true }),
     voted: Object.keys(game.votes).length, voters: al.length, verdicted: Object.keys(game.verdicts).length,
-    acted: al.filter((s) => game.acted.has(s)).length, skipped: al.filter((s) => !game.players[s].bot && game.skip.has(s)).length,
+    acted: game.ar && game.stage === 'night' ? 0 : al.filter((s) => game.acted.has(s)).length, skipped: al.filter((s) => !game.players[s].bot && game.skip.has(s)).length,
     skippers: al.filter((s) => !game.players[s].bot).length, final: game.final, comp: game.comp
   };
   if (game.stage === 'tally' && game.tally) { st.counts = game.tally.counts; st.skips = game.tally.skips; }
   if (game.phase === 'over') st.result = { winner: game.winner, roles: game.roles };
+  if (arNow()) st.ar = true;
   return st;
 }
 let lastPush = 0;
@@ -733,7 +797,7 @@ function pushState(force) {
     return;
   }
   lastPush = now;
-  send('game_state', game.phase === 'playing' || game.phase === 'over' ? buildState() : { phase: 'lobby', code: roomCode, settings: settings.forState({ lite: true }) });
+  send('game_state', game.phase === 'playing' || game.phase === 'over' ? buildState() : { phase: 'lobby', code: roomCode, settings: settings.forState({ lite: true }), ...(arNow() ? { ar: true } : {}) });
 }
 setInterval(() => { if (game.phase === 'playing') pushState(true); }, 1000);
 
@@ -850,6 +914,8 @@ function frame(ts) {
 function earlyDone() {
   const al = aliveList();
   const here = al.filter(present);
+  // 카메라 방식: 밤은 누가 언제 골라도 같은 길이(끝나는 때로 티가 나지 않게), 투표와 찬반은 시간 끝까지 바꿀 수 있습니다.
+  if (game.ar && ['night', 'vote', 'verdict'].includes(game.stage)) return false;
   if (game.stage === 'roles') return game.t >= T_ROLES_MIN && humanSlots().every((s) => game.seen.has(s) || !present(s));
   if (game.stage === 'night') return game.t >= T_NIGHT_MIN && here.every((s) => game.acted.has(s));
   // 사람이 모두 떨어지고 봇만 남으면 토론을 길게 끌지 않습니다.
@@ -861,6 +927,11 @@ function earlyDone() {
 function step(dt) {
   game.t += dt;
   game.clock += dt;
+  if (game.ar && game.stage === 'night') {
+    const cue = nightCue(game.t, game.dur).name;
+    if (cue === 'lower' && game.cue !== cue) { narrate('모두 폰을 내리세요.', null, '곧 날이 밝습니다.'); tone(392, 0.5, 'sine', 0.09); tone(262, 0.8, 'sine', 0.09, 0.22); }
+    game.cue = cue;
+  }
   for (let i = game.botQ.length - 1; i >= 0; i--) {
     if (game.t >= game.botQ[i].at) { const q = game.botQ.splice(i, 1)[0]; try { q.fn(); } catch (e) { console.error(e); } }
   }
@@ -889,4 +960,4 @@ view.setPlayers([]);
 view.setPhase('night', { instant: true });
 requestAnimationFrame(frame);
 if (AUTOSTART && BOTS > 0) setTimeout(() => { if (!serverPlayers.length) startGame(); }, 1500);
-window.__mafia = { game, view, settings, socket, startGame, backToLobby, advance, finish, doAct, doSkip, doVote, doVerdict, handleChat, buildState, FAST, get readyNow() { return readyNow; } };
+window.__mafia = { game, profiles, view, settings, socket, startGame, backToLobby, advance, finish, doAct, doSkip, doVote, doVerdict, handleChat, buildState, FAST, get readyNow() { return readyNow; } };
