@@ -71,3 +71,6 @@ body:has(#play:not([hidden])) #pcg-sound{bottom:auto!important;top:max(8px,env(s
 #left{margin-right:48px}
 @media(orientation:landscape){#pad{top:21%} #call{top:11.5vh} }
 @media(orientation:portrait){#score{left:45%;font-size:5vw} #left{font-size:5vw} #me{font-size:5vw;padding:3px 8px} }
+
+/* touch-guard.js 가 나중에 넣는 * 규칙이 위의 * 를 덮으므로, 끄는 칸에는 직접 적어 드래그가 끊기지 않게 합니다. */
+#pad,#pad *,#area,#area *{touch-action:none}

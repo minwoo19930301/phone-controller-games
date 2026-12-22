@@ -132,7 +132,19 @@ function convert(src) {
   const hit = lookup(normKey(m[2]));
   return hit == null ? src : m[1] + hit + m[3];
 }
+// 사전으로 이미 옮긴 글자를 자동 번역(Google 위젯)이 한 번 더 옮기지 않게 표시합니다(이름 Mina → ミナ 같은 일도 막음).
+// 사전에 없는 한국어가 남은 칸은 표시를 떼어 자동 번역이 맡게 합니다.
+function mark(node) {
+  const el = node.parentNode;
+  if (!el || el.nodeType !== 1 || !useDict() || !node.nodeValue.trim()) return;
+  if (HANGUL.test(el.textContent)) { if (el.dataset.gtOff) { delete el.dataset.gtOff; el.classList.remove('notranslate'); } }
+  else if (!el.classList.contains('notranslate')) { el.dataset.gtOff = '1'; el.classList.add('notranslate'); }
+}
 function doText(node) {
+  putText(node);
+  mark(node);
+}
+function putText(node) {
   const raw = node.nodeValue;
   const rec = textRec.get(node);
   if (rec && rec.out === raw) {
