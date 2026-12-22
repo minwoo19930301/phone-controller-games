@@ -1,20 +1,20 @@
 // 마피아 게임 폰: 역할을 몰래 받고(꾹 눌러야 보임), 밤엔 몰래 고르고, 낮엔 말하거나 채팅해서 투표합니다.
-// 화면 → 폰: game_state(공개) you(나만 아는 정보) chat(채팅 줄) check(경찰 결과) result cue
+// 화면 → 폰: game_state(공개) you(나만 아는 정보, 경찰 조사 결과 포함) chat(채팅 줄) result cue
 // 폰 → 화면: act vote verdict chat seen calibrate start_game
 import { haptics } from '/common/haptics.js';
 import { createPhoneSettings } from '/common/phone-settings.js';
-import { t as T, lang, mountSwitcher } from '/common/i18n.js';
+import { t as tr, lang, mountSwitcher } from '/common/i18n.js';
 import { mountPhoneChat } from '/common/chat.js';
-import { ROLE_KO } from '/mafia/logic.mjs';
+import { ROLE_KO, ROLE_HINT, ROLES, slotColor, koOrdinal } from '/mafia/logic.mjs';
 
 const $ = (id) => document.getElementById(id);
+const T = (key, vars) => (lang() === 'ko' ? koOrdinal(tr(key, vars)) : tr(key, vars));
 const params = new URLSearchParams(location.search);
 const ROOM = (params.get('room') || '').toUpperCase();
 const DEBUG = params.has('debug');
 $('room').textContent = ROOM ? T('방 {code}', { code: ROOM }) : '';
 mountSwitcher($('langBox'), { reload: true, compact: true });
 
-const COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa' };
 const PLAY_URL = (g) => (g === 'baseball' ? '/play/' : `/play/${g}/`);
 const SPEECH = { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP', zh: 'zh-CN' };
 const LOG_MAX = 40;
@@ -43,10 +43,11 @@ let readyInfo = null;
 let lastResult = null;
 let noRoomTries = 0;
 let stageKey = '';
-let pick = { night: null, vote: undefined, verdict: undefined };
+let pick = { night: undefined, vote: undefined, verdict: undefined, skip: false };
 let holding = false;
 let seenSent = false;
 const chatLog = [];
+let nightVoiceUntil = 0; // 밤에 시작한 받아쓰기가 아침에 끝날 수 있는 시각
 
 function show(id) {
   if (id !== 'vPlay' && holding) holdOff();
@@ -77,7 +78,13 @@ haptics.listen(socket, { slot: () => me && me.slot });
 
 // ---------- 채팅 ----------
 const chat = mountPhoneChat($('chatBox'), {
-  send: (text, via) => send('chat', { text, via }),
+  send: (text, via) => {
+    // 밤 쪽지는 카드를 누른 동안에만 보이므로, 보냈다는 것만 모든 폰에 똑같이 알려 줍니다.
+    if (state.phase === 'playing' && state.stage === 'night' && you && you.alive && !you.spectator) toast('쪽지를 썼어요. 카드를 꾹 누르면 보여요', 2200);
+    // 언제 쓴 말인지 함께 보냅니다. 밤에 쓴 쪽지가 늦게 도착해 낮 채팅으로 공개되면 정체가 드러납니다.
+    const stage = via === 'voice' && performance.now() < nightVoiceUntil ? 'night' : state.stage;
+    return send('chat', { text, via, stage });
+  },
   lang: SPEECH[lang()] || 'ko-KR',
   placeholder: T('채팅 입력'),
   voice: true
@@ -103,14 +110,17 @@ function paintChat() {
     row.append(n, tx);
     box.appendChild(row);
   }
+  // 숨은 밤 쪽지만 있는 폰도 '아직 말이 없어요'가 똑같이 보여야 티가 나지 않습니다.
+  box.classList.toggle('quiet', !chatLog.some((m) => m.scope !== 'mafia' && m.scope !== 'memo'));
+  box.classList.toggle('notes', chatLog.some((m) => m.scope === 'mafia' || m.scope === 'memo'));
   if (stick) box.scrollTop = box.scrollHeight;
 }
 function chatMode() {
   if (!me || state.phase !== 'playing' || !you) return { on: false, ph: T('관전 중') };
   if (you.spectator) return state.stage === 'night' ? { on: false, ph: T('밤에는 말할 수 없어요') } : { on: true, ph: T('채팅 입력') };
-  const night = state.stage === 'night';
   if (!you.alive) return { on: true, ph: T('유령 채팅 (죽은 사람끼리)') };
-  if (night) return you.role === 'mafia' ? { on: true, ph: T('마피아 비밀 채팅') } : { on: false, ph: T('밤에는 말할 수 없어요') };
+  // 밤에는 모든 폰이 같은 모습이어야 해서 마피아만의 문구를 쓰지 않습니다.
+  if (state.stage === 'night') return { on: true, ph: T('밤 쪽지 (마피아만 서로 보여요)') };
   return { on: true, ph: T('채팅 입력') };
 }
 
@@ -120,16 +130,32 @@ const alive = () => (state.players || []).filter((p) => p.alive);
 const nm = (s) => ((state.players || []).find((p) => p.slot === Number(s)) || roster.find((p) => p.slot === Number(s)) || {}).name || `${s}P`;
 const roleName = (r) => T(ROLE_KO[r] || r);
 
+// 카드를 누르고 있는 동안에만 보이는 내 역할과 이번에 할 일
 function roleHint() {
   if (!you) return '';
-  if (you.role === 'mafia') return you.mates && you.mates.length ? T('동료 {names}', { names: you.mates.map(nm).join(' ') }) : T('혼자예요');
-  if (you.role === 'doctor') return T('밤마다 한 명을 지켜요');
-  if (you.role === 'police') return T('밤마다 한 명이 마피아인지 알아봐요');
-  return T('토론으로 마피아를 찾아요');
+  if (!you.alive) return T('유령이 되었어요');
+  const lines = [];
+  if (state.stage === 'night') {
+    if (you.role === 'mafia') lines.push(T(you.peace ? '첫날 밤은 습격이 없어요. 동료를 확인해요' : you.kills > 1 ? '오늘 밤은 두 명을 노려요. 의견을 모아요' : '오늘 밤 누구를 없앨지 골라요'));
+    else if (you.role === 'doctor') lines.push(T('오늘 밤 지킬 사람을 골라요'));
+    else if (you.role === 'police') lines.push(T('오늘 밤 조사할 사람을 골라요'));
+    else if (you.role === 'reporter') lines.push(T(you.used ? '특종은 이미 냈어요' : (state.day || 1) < 2 ? '첫날 밤은 특종을 낼 수 없어요' : '정체를 알릴 사람을 골라요. 아끼려면 넘기기'));
+    else lines.push(T('아무것도 안 해도 돼요. 수상한 사람을 골라 보세요'));
+  } else if (you.role === 'soldier') lines.push(T(you.used ? '갑옷을 이미 썼어요' : '갑옷이 한 번 막아 줘요'));
+  else lines.push(T(ROLE_HINT[you.role]));
+  // 조사 결과는 낮에도 카드에서 볼 수 있어야 투표에 쓸 수 있습니다.
+  if (you.role === 'police') {
+    const living = new Set(alive().map((p) => p.slot));
+    for (const [s, v] of Object.entries(you.checks || {})) if (living.has(Number(s))) lines.push(`${nm(s)} ${T(v === 'mafia' ? '마피아' : '아님')}`);
+  }
+  if (you.role === 'mafia') lines.push(you.mates && you.mates.length ? T('동료 {names}', { names: you.mates.map(nm).join(', ') }) : T('혼자예요'));
+  return lines.join(' · ');
 }
 const rc = $('roleCard');
 function paintRoleCard() {
-  if (holding && you && you.role) {
+  const peek = holding && you && you.role;
+  document.body.classList.toggle('peek', Boolean(peek));
+  if (peek) {
     rc.classList.add('show');
     rc.dataset.r = you.role;
     $('rcName').textContent = roleName(you.role);
@@ -138,7 +164,7 @@ function paintRoleCard() {
     rc.classList.remove('show');
     rc.dataset.r = '';
     $('rcName').textContent = T('내 역할');
-    $('rcSub').textContent = T('꾹 누르고 있는 동안만 보여요');
+    $('rcSub').textContent = T(you && !you.alive && !you.spectator ? '카드를 꾹 누르면 모두의 역할이 보여요' : '꾹 누르고 있는 동안만 보여요');
   }
 }
 function holdOn(e) {
@@ -172,7 +198,8 @@ rc.addEventListener('contextmenu', (e) => e.preventDefault());
 function stageName() {
   const n = state.day || 1;
   const map = { roles: '역할 확인', night: '{n}번째 밤', dawn: '{n}번째 아침', day: '{n}번째 낮 · 토론', vote: '{n}번째 낮 · 투표', tally: '{n}번째 낮 · 개표', defense: '{n}번째 낮 · 최후 변론', verdict: '{n}번째 낮 · 찬반', exec: '{n}번째 낮 · 결과' };
-  return T(map[state.stage] || '진행 중', { n });
+  const fin = { day: '마지막 재판 · 토론', vote: '마지막 재판 · 투표', tally: '마지막 재판 · 개표', exec: '마지막 재판 · 결과' };
+  return T((state.final && fin[state.stage]) || map[state.stage] || '진행 중', { n });
 }
 function narrText() {
   const nr = state.narr;
@@ -181,27 +208,65 @@ function narrText() {
   const sub = nr.sub ? `<span>${esc(T(nr.sub.tpl, nr.sub.vars || undefined))}</span>` : '';
   return main + sub;
 }
-function pickBtn(p, { kind, mark, markCls, disabled, sel }) {
-  return `<button class="pick${sel ? ' sel' : ''}" data-k="${kind}" data-s="${p.slot}" style="--pc:${p.color}"${disabled ? ' disabled' : ''}><span class="pn">${esc(nm(p.slot))}</span>${p.bot ? '<span>BOT</span>' : ''}${mark ? `<span class="mk ${markCls || ''}">${esc(mark)}</span>` : ''}</button>`;
+// 표시(mk)는 카드를 누르고 있는 동안에만 보입니다(옆 사람에게 역할이 새지 않게).
+function pickBtn(p, { kind, mark, markCls, sel }) {
+  return `<button class="pick${sel ? ' sel' : ''}" data-k="${kind}" data-s="${p.slot}" style="--pc:${p.color}"><span class="pn" translate="no">${esc(nm(p.slot))}</span>${mark ? `<span class="mk ${markCls || ''}">${esc(mark)}</span>` : ''}</button>`;
 }
+// ---------- 고르기 ----------
+// 지금 단계에서 내가 고를 수 있는 자리 목록. 0 은 넘기기·기권. (목록 화면도, 카메라 조준 화면도 이 둘만 쓰면 됩니다.)
+function selectableTargets() {
+  const p = myInfo();
+  if (!me || !you || you.spectator || !p || !p.alive || state.phase !== 'playing') return [];
+  if (state.stage === 'night') return [...alive().map((q) => q.slot), 0];
+  if (state.stage === 'vote') return [...alive().filter((q) => q.slot !== me.slot).map((q) => q.slot), 0];
+  return [];
+}
+function selectedTarget() {
+  if (state.stage === 'night') return pick.night ?? (you && you.pick != null ? you.pick : undefined);
+  if (state.stage === 'vote') return pick.vote ?? (you && you.vote != null ? you.vote : undefined); // 다시 들어온 폰은 서버가 기억한 표
+  return undefined;
+}
+// 누구를 가리켰는지 정하는 곳은 여기 하나입니다.
+function selectTarget(slot) {
+  const s = Number(slot);
+  if (!selectableTargets().includes(s)) return false;
+  if (state.stage === 'night') {
+    pick.night = s;
+    if (you.role === 'mafia' && s && !(you.mates || []).includes(s) && s !== me.slot) you.picks = { ...(you.picks || {}), [me.slot]: s };
+    send('act', { target: s });
+  } else {
+    pick.vote = s;
+    send('vote', { target: s });
+  }
+  haptics.tick();
+  showPlay();
+  return true;
+}
+function skipTalk() {
+  if (state.stage !== 'day' || pick.skip || !you || !you.alive) return;
+  pick.skip = true;
+  send('act', { skip: true });
+  haptics.tick();
+  showPlay();
+}
+const isMany = () => (state.players || []).length > 10;
+const aliveChips = () => `<div class="chips">${alive().map((q) => `<span class="chip" translate="no" style="--pc:${q.color}"><i></i>${esc(nm(q.slot))}</span>`).join('')}</div>`;
 function panelHtml() {
   const st = state.stage;
   const p = myInfo();
-  const role = you && you.role;
-  if (you && you.spectator) return `<div class="tip"><b>${T('지금은 관전이에요')}</b><br>${T('다음 판부터 같이 해요')}</div>`;
+  if (you && you.spectator) return `<div class="tip"><b>${T('지금은 관전이에요')}</b><br>${T('다음 판부터 같이 해요')}</div>${aliveChips()}`;
   if (!p || !p.alive) {
     const roles = (you && you.roles) || {};
-    const rows = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn">${esc(nm(q.slot))}</span><span class="rl" data-r="${roles[q.slot] || ''}">${roles[q.slot] ? esc(roleName(roles[q.slot])) : '?'}</span></div>`).join('');
-    return `<div class="tip"><b>${T('유령이 되었어요')}</b><br>${T('끝까지 지켜보고 유령끼리 이야기해요')}</div><div class="rolesum">${rows}</div>`;
+    const rows = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn" translate="no">${esc(nm(q.slot))}</span><span class="rl" data-r="${roles[q.slot] || ''}">${roles[q.slot] ? esc(roleName(roles[q.slot])) : '?'}</span></div>`).join('');
+    return `<div class="tip"><b>${T('유령이 되었어요')}</b><br>${T('끝까지 지켜보고 유령끼리 이야기해요')}</div><div class="rolesum ghost2">${rows}</div>`;
   }
   if (st === 'roles') return '';
   if (st === 'night') {
-    if (role === 'citizen') return `<div class="zz" aria-hidden="true"></div><div class="tip"><b>${T('눈을 감고 기다려요')}</b><br>${T('밤이 끝나면 토론이 시작돼요')}</div>`;
+    const role = you.role;
     const mates = new Set(you.mates || []);
     const mp = you.picks || {};
-    const title = role === 'mafia' ? '오늘 밤 누구를 없앨까요?' : role === 'doctor' ? '오늘 밤 누구를 지킬까요?' : '오늘 밤 누구를 조사할까요?';
-    const chosen = role === 'mafia' ? mp[me.slot] ?? pick.night : pick.night;
-    const btns = alive().filter((q) => (role === 'doctor' ? true : q.slot !== me.slot)).map((q) => {
+    const chosen = selectedTarget();
+    const btns = alive().map((q) => {
       let mark = '';
       let cls = '';
       if (role === 'mafia') {
@@ -213,20 +278,23 @@ function panelHtml() {
       } else if (role === 'police' && you.checks && you.checks[q.slot]) {
         mark = you.checks[q.slot] === 'mafia' ? T('마피아') : T('아님');
         cls = you.checks[q.slot] === 'mafia' ? 'bad' : 'ok';
-      } else if (role === 'doctor' && q.slot === me.slot) mark = T('나');
-      return pickBtn(q, { kind: 'night', mark, markCls: cls, disabled: role === 'mafia' && mates.has(q.slot), sel: chosen === q.slot });
+      }
+      if (!mark && q.slot === me.slot) mark = T('나');
+      return pickBtn(q, { kind: 'target', mark, markCls: cls, sel: chosen === q.slot });
     }).join('');
-    const note = role === 'mafia' ? T('동료와 의견이 갈리면 표가 많은 쪽, 같으면 무작위예요. 아래 채팅으로 상의하세요.') : '';
-    return `<div class="tip"><b>${T(title)}</b>${note ? `<br>${note}` : ''}</div><div class="picks">${btns}</div>`;
+    return `<div class="tip"><b>${T('밤이에요. 한 명을 골라 주세요')}</b><br>${T(chosen === undefined ? '카드를 꾹 누르면 내가 할 일이 보여요' : '골랐어요. 다시 눌러 바꿀 수 있어요')}</div><div class="picks">${btns}<button class="pick skip${chosen === 0 ? ' sel' : ''}" data-k="target" data-s="0">${T('이번엔 넘기기')}</button></div>`;
   }
   if (st === 'dawn' || st === 'tally' || st === 'exec') return `<div class="tip">${T('큰 화면을 봐 주세요')}</div>${st === 'tally' && state.counts ? tallyHtml() : ''}`;
   if (st === 'day') {
-    const rows = alive().map((q) => `<span class="chip" style="--pc:${q.color}">${esc(nm(q.slot))}</span>`).join('');
-    return `<div class="tip"><b>${T('토론 중')}</b><br>${T('말로 해도 되고 채팅으로 해도 돼요')}</div><div class="chips">${rows}</div>`;
+    return `${state.final ? `<div class="tip"><b>${T('마지막 재판이에요. 마피아를 골라야 이겨요')}</b></div>` : ''}<button class="endtalk${pick.skip ? ' sel' : ''}" data-k="skip">${pick.skip ? T('끝내기를 눌렀어요. 모두 누르면 투표해요') : T('토론 끝내기')} <small>${state.skipped || 0}/${state.skippers || 0}</small></button>${aliveChips()}`;
   }
   if (st === 'vote') {
-    const btns = alive().filter((q) => q.slot !== me.slot).map((q) => pickBtn(q, { kind: 'vote', sel: pick.vote === q.slot })).join('');
-    return `<div class="tip"><b>${T('누구를 쫓아낼까요?')}</b></div><div class="picks">${btns}<button class="pick skip${pick.vote === 0 ? ' sel' : ''}" data-k="vote" data-s="0">${T('기권')}</button></div><div class="votebar">${T('투표 {a}/{b}', { a: state.voted || 0, b: state.voters || 0 })}</div>`;
+    const btns = alive().filter((q) => q.slot !== me.slot).map((q) => {
+      const c = you.role === 'police' && you.checks && you.checks[q.slot];
+      const mark = c ? T(c === 'mafia' ? '마피아' : '아님') : you.role === 'mafia' && (you.mates || []).includes(q.slot) ? T('동료') : '';
+      return pickBtn(q, { kind: 'target', mark, markCls: c === 'mafia' ? 'bad' : c ? 'ok' : '', sel: selectedTarget() === q.slot });
+    }).join('');
+    return `<div class="tip"><b>${T(state.final ? '마지막 재판이에요. 마피아를 골라야 이겨요' : '누구를 쫓아낼까요?')}</b></div><div class="picks">${btns}<button class="pick skip${selectedTarget() === 0 ? ' sel' : ''}" data-k="target" data-s="0">${T('기권')}</button></div><div class="votebar">${T('투표 {a}/{b}', { a: state.voted || 0, b: state.voters || 0 })}</div>`;
   }
   if (st === 'defense') {
     if (state.candidate === me.slot) return `<div class="tip"><b>${T('최후 변론 시간이에요')}</b><br>${T('억울하다면 지금 말해요')}</div>`;
@@ -239,7 +307,7 @@ function panelHtml() {
   return '';
 }
 function tallyHtml() {
-  const rows = Object.entries(state.counts || {}).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<div class="rs" style="--pc:${COLORS[s] || '#fff'}"><span class="pn">${esc(nm(s))}</span><span class="rl" data-r="">${T('{n}표', { n })}</span></div>`).join('');
+  const rows = Object.entries(state.counts || {}).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<div class="rs" style="--pc:${slotColor(Number(s))}"><span class="pn" translate="no">${esc(nm(s))}</span><span class="rl" data-r="">${T('{n}표', { n })}</span></div>`).join('');
   return `<div class="rolesum">${rows}</div>`;
 }
 
@@ -249,21 +317,31 @@ function showPlay() {
   const key = `${state.day}:${state.stage}`;
   if (key !== stageKey) {
     holdOff();
+    if (stageKey.endsWith(':night')) { // 쓰다 만 밤 쪽지는 지웁니다(아침에 그대로 보내면 모두에게 보임)
+      $('chatBox').querySelector('input').value = '';
+      chat.setEnabled(false);
+      nightVoiceUntil = performance.now() + 2500;
+    }
     $('vPlay').dataset.stage = state.stage;
     stageKey = key;
     if (you.alive && (state.stage === 'vote' || (state.stage === 'verdict' && state.candidate !== me.slot))) {
       haptics.play('great', 1, { noFlash: true, silent: true });
     }
-    if (state.stage === 'night' || state.stage === 'vote' || state.stage === 'verdict') pick = { night: null, vote: undefined, verdict: undefined };
-    else if (state.stage === 'tally') { /* 투표 결과는 선택 유지 */ }
+    if (['night', 'day', 'vote', 'verdict'].includes(state.stage)) pick = { night: undefined, vote: undefined, verdict: undefined, skip: false };
+    $('panel').scrollTop = 0;
   }
+  $('vPlay').classList.toggle('watching', !you.alive || Boolean(you.spectator)); // 유령·관전은 밤에도 채팅이 보입니다
   document.body.dataset.night = NIGHT_STAGES.has(state.stage) ? '1' : '0';
   $('stName').textContent = stageName();
   $('narr').innerHTML = narrText();
   rc.classList.toggle('big', state.stage === 'roles');
   rc.classList.toggle('hidden', Boolean(you.spectator));
   if (!holding) paintRoleCard();
-  $('panel').innerHTML = panelHtml();
+  const panel = $('panel');
+  panel.classList.toggle('many', isMany());
+  panel.classList.toggle('three', selectableTargets().length > 15); // 고를 사람이 많으면 세 줄로(스크롤 없이 다 보이게)
+  const html = panelHtml();
+  if (html !== panel.lastHtml) { const top = panel.scrollTop; panel.innerHTML = html; panel.scrollTop = top; panel.lastHtml = html; } // 같은 내용이면 다시 그리지 않아야 누르는 중에 단추가 바뀌지 않습니다
   const cm = chatMode();
   chat.setEnabled(cm.on);
   chat.setPlaceholder(cm.ph);
@@ -285,7 +363,7 @@ function showWait() {
     $('waitT').textContent = lastResult ? T(lastResult.win ? '우리 팀 승리!' : '아쉬워요') : T('게임 끝');
     $('waitB').textContent = state.result ? T(state.result.winner === 'town' ? '시민팀이 이겼어요' : '마피아팀이 이겼어요') : '';
     if (state.result) {
-      sum.innerHTML = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn">${esc(nm(q.slot))}</span><span class="rl" data-r="${state.result.roles[q.slot]}">${esc(roleName(state.result.roles[q.slot]))}</span></div>`).join('');
+      sum.innerHTML = (state.players || []).map((q) => `<div class="rs${q.alive ? '' : ' dead'}" style="--pc:${q.color}"><span class="pn" translate="no">${esc(nm(q.slot))}</span><span class="rl" data-r="${state.result.roles[q.slot]}">${esc(roleName(state.result.roles[q.slot]))}</span></div>`).join('');
       sum.classList.remove('hidden');
     }
     go.innerHTML = T('다시 준비');
@@ -318,7 +396,7 @@ function paintReadyRow() {
   const mine = me && ready.has(me.slot);
   const head = !waitFor.length ? T('모두 준비 완료!') : mine ? T('{names} 기다리는 중', { names: waitFor.map((s) => `${s}P`).join('·') }) : T('준비 {a}/{b}', { a: ready.size, b: st.players.length });
   box.innerHTML = `<span class="rr-h">${esc(head)}</span>` + st.players.map((s) =>
-    `<span class="rr${ready.has(s) ? ' on' : ''}${away.has(s) ? ' away' : ''}${me && s === me.slot ? ' mine' : ''}" style="--pc:${COLORS[s] || '#fff'}">${s}P${ready.has(s) ? ' ✓' : ''}</span>`).join('');
+    `<span class="rr${ready.has(s) ? ' on' : ''}${away.has(s) ? ' away' : ''}${me && s === me.slot ? ' mine' : ''}" style="--pc:${slotColor(s)}">${s}P${ready.has(s) ? ' ✓' : ''}</span>`).join('');
   box.classList.remove('hidden');
 }
 function render() {
@@ -340,21 +418,24 @@ setInterval(() => {
 $('panel').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || b.disabled || !me) return;
-  if (b.dataset.k === 'night') {
-    const s = Number(b.dataset.s);
-    pick.night = s;
-    if (you && you.role === 'mafia') you.picks = { ...(you.picks || {}), [me.slot]: s };
-    send('act', { target: s });
-  } else if (b.dataset.k === 'vote') {
-    const s = Number(b.dataset.s);
-    pick.vote = s;
-    send('vote', { target: s });
-  } else if (b.dataset.y != null) {
+  if (b.dataset.k === 'target') selectTarget(b.dataset.s);
+  else if (b.dataset.k === 'skip') skipTalk();
+  else if (b.dataset.y != null && state.stage === 'verdict') {
     pick.verdict = b.dataset.y === '1';
     send('verdict', { yes: pick.verdict });
-  } else return;
-  haptics.tick();
-  showPlay();
+    haptics.tick();
+    showPlay();
+  }
+});
+
+// ---------- 화면 가리기 ----------
+// 옆 사람이 볼 것 같으면 한 번에 덮고, 두 번 눌러 다시 엽니다.
+let lastTap = 0;
+$('btnHide').addEventListener('click', () => { holdOff(); lastTap = 0; $('cover').classList.remove('hidden'); });
+$('cover').addEventListener('pointerup', () => {
+  const now = performance.now();
+  if (now - lastTap < 600) $('cover').classList.add('hidden');
+  lastTap = now;
 });
 
 // ---------- 소켓 ----------
@@ -376,14 +457,20 @@ socket.on('assigned', (p) => {
   }
   me = p;
   noRoomTries = 0;
-  document.documentElement.style.setProperty('--slot', p.color);
+  document.documentElement.style.setProperty('--slot', slotColor(p.slot));
   haptics.config({ color: p.color });
-  $('me').textContent = p.name;
+  paintMe();
   send('calibrate', {}); // 다시 들어온 폰이 내 정보를 다시 받도록
   if (mode === 'connecting' || mode === 'msg') mode = 'idle';
   render();
 });
-socket.on('players', (payload) => { roster = payload && Array.isArray(payload.players) ? payload.players : []; if (mode === 'wait') render(); });
+// 이름은 접속한 뒤에 정해지므로 명단이 올 때마다 다시 씁니다.
+function paintMe() {
+  if (!me) return;
+  $('me').textContent = (roster.find((p) => p.slot === me.slot) || me).name || `${me.slot}P`;
+  $('me').style.background = slotColor(me.slot);
+}
+socket.on('players', (payload) => { roster = payload && Array.isArray(payload.players) ? payload.players : []; paintMe(); if (mode === 'wait') render(); });
 socket.on('ready_state', (st) => { readyInfo = st || null; readyList = st && Array.isArray(st.ready) ? st.ready : []; if (mode === 'wait') render(); });
 socket.on('display_status', ({ connected } = {}) => { banner(connected ? '' : T('큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.')); render(); });
 socket.on('no_room', () => {
@@ -394,7 +481,7 @@ socket.on('no_room', () => {
   }
   message(T('방을 찾을 수 없어요'), T('큰 화면의 QR을 다시 찍어 주세요.'));
 });
-socket.on('room_full', () => message(T('10명이 꽉 찼어요'), T('빈자리가 생기면 다시 찍어 주세요.')));
+socket.on('room_full', () => message(T('20명이 꽉 찼어요'), T('빈자리가 생기면 다시 찍어 주세요.')));
 socket.on('replaced', () => message(T('다른 탭에서 열었어요'), T('마지막으로 연 화면에서 조작해요.')));
 socket.on('room_closed', () => message(T('방이 닫혔어요'), T('큰 화면의 새 QR을 찍어 주세요.')));
 socket.on('game_state', (s) => {
@@ -403,30 +490,19 @@ socket.on('game_state', (s) => {
   stateAt = performance.now();
   if (state.phase === 'playing' && prev.phase !== 'playing') {
     lastResult = null; readyList = []; readyInfo = null; you = null; chatLog.length = 0; paintChat();
-    seenSent = false; holding = false; stageKey = ''; pick = { night: null, vote: undefined, verdict: undefined };
+    seenSent = false; holding = false; stageKey = ''; pick = { night: undefined, vote: undefined, verdict: undefined, skip: false };
   }
   render();
 });
 socket.on('you', (d) => {
   const prevAlive = you && you.alive;
-  const checks = you && you.checks;
   you = d || null;
-  if (you && you.role === 'police') you.checks = { ...(checks || {}), ...(you.checks || {}) };
   if (prevAlive && you && you.alive === false) flash(); // 탈락 진동은 큰 화면의 fail 신호로 한 번만
-  render();
-});
-socket.on('check', (d) => {
-  if (!d || !you) return;
-  you.checks = { ...(you.checks || {}), [d.target]: d.isMafia ? 'mafia' : 'clear' };
-  flash();
-  haptics.buzz([60, 40, 60], { noFlash: true });
-  toast(T(d.isMafia ? '{name} 님은 마피아예요!' : '{name} 님은 마피아가 아니에요', { name: nm(d.target) }), 6000);
   render();
 });
 socket.on('chat', (m) => {
   if (!m) return;
   addChat(m);
-  if (m.scope === 'mafia' && me && m.slot !== me.slot) haptics.tick();
 });
 socket.on('cue', (c) => { if (c && c.text) toast(c.text); });
 socket.on('result', (r) => {
@@ -440,6 +516,7 @@ socket.on('result', (r) => {
   render();
 });
 
+document.addEventListener('keydown', (e) => { if (e.code === 'Escape') $('cover').classList.add('hidden'); });
 $('btnStart').addEventListener('click', () => {
   if (mode !== 'start') return;
   mode = 'connecting';
@@ -464,4 +541,4 @@ document.addEventListener('visibilitychange', () => {
   render();
 });
 if (DEBUG) setInterval(() => { $('debug').textContent = `mode ${mode} stage ${state.stage || '-'} role ${you ? you.role : '-'}`; }, 400);
-window.__mafiaPhone = { get state() { return state; }, get you() { return you; }, get mode() { return mode; }, send, socket, chat, get me() { return me; } };
+window.__mafiaPhone = { selectTarget, selectableTargets, selectedTarget, skipTalk, get state() { return state; }, get you() { return you; }, get mode() { return mode; }, send, socket, chat, get me() { return me; } };
