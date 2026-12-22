@@ -30,7 +30,7 @@ const ROWS = [
   ['담배를 위로 밀어 꺼내요', 'Slide one up out of the pack', '一本を上にスライド', '把一支往上滑出'],
   ['한 개비 꺼내기', 'Take one out', '一本取り出す', '取出一支'],
   ['뚜껑을 위로 튕겨요', 'Flick the cap open', 'フタを上にはじく', '向上弹开盖子'],
-  ['톱니를 드래그해 불꽃을 내요', 'Drag the wheel to spark', 'ホイールをこすって着火', '拨动滚轮打火'],
+  ['롤러를 굴려 불꽃을 내요', 'Roll the wheel to spark', 'ローラーを回して着火', '拨动滚轮打火'],
   ['불꽃을 담배 끝에 대 주세요', 'Bring the flame to the tip', '炎を先端に近づける', '把火苗靠近烟头'],
   ['뚜껑을 닫아요', 'Close the cap', 'フタを閉める', '合上盖子'],
   ['폰을 입에 대고 후 불어요', 'Hold the phone to your mouth and blow', '端末を口元にあてて、ふーっと吹く', '把手机靠近嘴边，呼一口气'],

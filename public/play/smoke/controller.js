@@ -14,8 +14,6 @@ const ROOM = (params.get('room') || '').toUpperCase();
 const DEMO = params.has('demo');
 // 센서 문턱값(실폰 검증 전)
 const FLICK_ACC = 13;     // m/s² (중력 제외) 이보다 세게 톡 치면 털기·뚜껑 열기
-const MOUTH_BETA = 48;    // 이만큼 세우고
-const MOUTH_STILL = 900;  // ms 동안 가만히 있으면 입에 문 것으로 봅니다
 
 // 사전이 있는 언어(en·ja·zh)는 브라우저 자동 번역이 다시 손대지 않게 막습니다.
 if (['en', 'ja', 'zh'].includes(lang())) document.body.classList.add('notranslate');
@@ -27,9 +25,9 @@ const stage = createStage($('cv'));
 let mode = 'gate';          // gate → pack → lighter → smoke → done
 let cig = newCig();
 let has = false;            // 갑에서 꺼냈는지
-const L = { open: 0, openT: 0, flame: 0, on: false, wheel: 0, wheelV: 0, x: 0, y: -2.3, sway: 0, swayV: 0, touch: 0 };
+const L = { open: 0, openT: 0, flame: 0, on: false, wheel: 0, wheelV: 0, x: -0.36, y: -2.3, sway: 0, swayV: 0, touch: 0 };
 let packY = 0, pull = 0, anim = null, stubT = 0;
-let tilt = { gamma: 0, beta: 0 }, lastMove = 0, upright = false, shake = 0;
+let tilt = { gamma: 0, beta: 0 }, betaBase = null, gx = 0, gy = 0;
 let holdDraw = false, holdBlow = 0, micEnd = null, drawing = false, blowing = false, blowLv = 0, blowFrom = 0, blowPeak = 0, micLv = 0, micState = 'off', demoBlow = 0;
 
 // ---------- 소켓 ----------
@@ -89,7 +87,7 @@ function ui() {
   else if (mode === 'lighter') {
     if (cig.lit) { hint = '뚜껑을 닫아요'; btn = '뚜껑을 닫아요'; }
     else if (L.openT < 0.5) { hint = '뚜껑을 위로 튕겨요'; btn = '뚜껑을 위로 튕겨요'; }
-    else if (!L.on) { hint = '톱니를 드래그해 불꽃을 내요'; btn = '톱니를 드래그해 불꽃을 내요'; }
+    else if (!L.on) { hint = '롤러를 굴려 불꽃을 내요'; btn = '롤러를 굴려 불꽃을 내요'; }
     else hint = '불꽃을 담배 끝에 대 주세요';
   } else if (mode === 'smoke') { hint = '폰을 입에 대고 후 불어요'; sub = micState === 'denied' ? '마이크 없이 버튼으로 불어요' : '길게 눌러 한 모금'; }
   else if (mode === 'done') { hint = '잘 쉬었나요?'; sub = '꽁초는 재떨이에 뒀어요'; btn = '한 대 더'; }
@@ -111,7 +109,7 @@ function takeNew() {
   toLighter();
 }
 function toLighter() {
-  mode = 'lighter'; L.on = false; L.open = L.openT = L.flame = 0; L.x = 0.95; L.y = -1.9; L.touch = 0;
+  mode = 'lighter'; L.on = false; L.open = L.openT = L.flame = 0; L.x = -0.36; L.y = -1.9; L.touch = 0;
   if (!anim) anim = { t: 0, from: { x: stage.cig.position.x, y: stage.cig.position.y, r: stage.cig.rotation.z } };
 }
 function openLid() { if (mode !== 'lighter' || L.openT) return; L.openT = 1; snd.open(); send('lighter', { open: 1 }); }
@@ -182,14 +180,13 @@ function smokeStep(now, dt) {
   if (src > 0.05) {
     if (!blowing) { blowing = true; blowFrom = now; blowPeak = 0; send('exhale', { on: 1 }); }
     blowLv = src; blowPeak = Math.max(blowPeak, src);
-    const amt = Math.min(1, 0.25 + cig.charge);
+    const amt = Math.min(1, 0.5 + cig.charge * 0.5);
     exhale(cig, dt, src);
     if (now - pushAt > 60) { pushAt = now; send('msg_v', { type: 'blow', l: +src.toFixed(2), a: +amt.toFixed(2) }); }
     if (Math.random() < dt * 26 * src) stage.puff((Math.random() - 0.5) * 1.4, -5.2, { vx: (Math.random() - 0.5) * 1.6, vy: 3 + src * 5, size: 0.8, grow: 2.2, alpha: 0.28 * amt + 0.1, life: 1.9 });
   } else { blowLv = 0; endBlow(); }
-  // 빨기: 화면을 누르고 있거나, 입에 댄 채 조용할 때
-  const atMouth = upright && now - lastMove > MOUTH_STILL && cig.charge < 0.9;
-  const want = cig.lit && !blowing && (holdDraw || atMouth);
+  // 빨기는 화면을 누르고 있을 때만. 폰을 든 각도로는 불씨가 바뀌지 않아요(불기는 소리로만 판단).
+  const want = cig.lit && !blowing && holdDraw;
   if (drawing) busyAt = now;
   if (want !== drawing) { drawing = want; send('inhale', { on: want ? 1 : 0 }); }
   if (drawing && Math.random() < dt * 22) snd.crackle();
@@ -206,7 +203,7 @@ cv.addEventListener('pointerdown', (e) => {
   if (mode === 'smoke') { ptr.what = 'draw'; holdDraw = true; }
   else if (mode === 'pack') ptr.what = w.y > -4.6 ? 'pull' : 'none';
   else if (mode === 'lighter') {
-    const rx = w.x - (L.x - 0.4), ry = w.y - (L.y + stage.BH / 2 + 0.34);
+    const wh = stage.anchor('roller'), rx = w.x - wh.x, ry = w.y - wh.y;
     const top = w.y - (L.y + stage.BH / 2);
     if (!L.openT) ptr.what = Math.abs(w.x - L.x) < 1.5 && Math.abs(w.y - L.y - 0.4) < 2.4 ? 'lid' : 'none';
     else if (!L.on && Math.hypot(rx, ry) < 0.8) ptr.what = 'wheel';
@@ -222,7 +219,7 @@ cv.addEventListener('pointermove', (e) => {
   else if (ptr.what === 'wheel') { L.wheel += (e.clientX - ptr.x + e.clientY - ptr.y) * 0.03; if (Math.hypot(dx, dy) > 26) { ptr.what = 'none'; sparkIt(); } }
   else if (ptr.what === 'shut' && dy > 30) { ptr.what = 'none'; closeLid(); }
   else if (ptr.what === 'move' || ptr.what === 'shut') {
-    const nx = Math.max(-1.4, Math.min(1.4, ptr.lx + w.x - ptr.w0.x)), ny = Math.max(-3.2, Math.min(2.6, ptr.ly + w.y - ptr.w0.y));
+    const nx = Math.max(-0.7, Math.min(1.3, ptr.lx + w.x - ptr.w0.x)), ny = Math.max(-3.2, Math.min(2.6, ptr.ly + w.y - ptr.w0.y));
     L.swayV -= (nx - L.x) * 5; L.x = nx; L.y = ny;
     if (L.openT && cig.lit && dy > 120) { ptr.what = 'none'; closeLid(); }
   }
@@ -261,15 +258,12 @@ $('btnPass').addEventListener('click', () => { if (!atLips()) send('lighter', { 
 let flickAt = 0;
 function onOrientation(e) {
   if (typeof e.beta !== 'number') return;
-  if (Math.abs(e.beta - tilt.beta) + Math.abs(e.gamma - tilt.gamma) > 3) lastMove = performance.now();
-  tilt = { beta: e.beta, gamma: e.gamma };
-  upright = e.beta > MOUTH_BETA && e.beta < 130;
+  tilt = { beta: e.beta, gamma: e.gamma }; // 담배 굴림과 금속 반사에만 씁니다
 }
 function onMotion(e) {
   const a = e.acceleration; if (!a || a.x == null) return;
   const m = Math.hypot(a.x, a.y, a.z), now = performance.now();
-  L.swayV += a.x * 0.06; shake = Math.max(shake, m);
-  if (m > 3) lastMove = now;
+  L.swayV += a.x * 0.06;
   if (m > FLICK_ACC && now - flickAt > 800) {
     flickAt = now;
     if (mode === 'smoke') tapAsh();
@@ -316,7 +310,7 @@ function frame(now) {
   stage.roll.rotation.y = lerp(stage.roll.rotation.y, roll * 2.2 + Math.sin(tm * 0.5) * 0.08, k);
   let tx = 0, ty = -3.75, tr = 0, tz = -0.09;
   if (mode === 'pack') { tx = 0; ty = 1.15 + pull + packY; tr = Math.PI; tz = 0; }
-  else if (mode === 'lighter') { tx = -1.2; ty = -3.9; }
+  else if (mode === 'lighter') { tx = 1.12; ty = -3.9; }
   else if (mode === 'done') { tr = 1.12; tz = 0; const half = (CIG.FILTER + cig.len * CIG.PAPER) / 2; tx = 0.15 + Math.sin(tr) * half * 0.85; ty = -0.75 - Math.cos(tr) * half * 0.85; }
   else { tx = roll * 0.22; tr = -roll * 0.05; }
   if (anim) {
@@ -345,8 +339,8 @@ function frame(now) {
   stage.lighter.position.set(L.x, L.y, 0.35);
   if (mode === 'lighter' && L.on && !cig.lit && !anim) {
     // 불꽃(노즐 위 0.2~1.5)이 담배 끝에 닿으면 조금 뒤에 붙습니다
-    const fx = L.x + 0.36, fy = L.y + stage.BH / 2 + 0.58;
-    const near = Math.abs(stage.tip.x - fx) < 0.55 && stage.tip.y > fy + 0.1 && stage.tip.y < fy + 1.75;
+    const f = stage.anchor('flame');
+    const near = Math.abs(stage.tip.x - f.x) < 0.55 && stage.tip.y > f.y - 0.05 && stage.tip.y < f.y + 1.5;
     L.touch = near ? L.touch + dt : Math.max(0, L.touch - dt * 2);
     cig.heat = Math.max(cig.heat, L.touch * 0.9);
     if (L.touch > 0.8) ignite();
@@ -362,7 +356,10 @@ function frame(now) {
   wisp += dt * (cig.lit ? 9 : mode === 'done' && stubT < 4 ? 5 : 0);
   while (wisp >= 1) { wisp--; const x = mode === 'done' ? c.position.x - 1 : stage.tip.x, y = mode === 'done' ? c.position.y + 0.7 : stage.tip.y + cig.ash * CIG.PAPER + 0.1; stage.puff(x, y, { vy: 1.1, size: 0.14, grow: 0.34, alpha: 0.5, life: 2.6 }); }
 
-  stage.update(dt, tm, { open: L.open, wheel: L.wheel, flame: L.flame, sway: L.sway });
+  // 반사: 지금 잡고 있는 각도를 천천히 기준으로 삼아 그보다 기운 만큼
+  betaBase = betaBase == null ? tilt.beta : lerp(betaBase, tilt.beta, 1 - Math.exp(-dt * 0.4));
+  gx = lerp(gx, roll, k); gy = lerp(gy, Math.max(-1, Math.min(1, (tilt.beta - betaBase) / 30)), k);
+  stage.update(dt, tm, { open: L.open, wheel: L.wheel, flame: L.flame, sway: L.sway, gx, gy });
   const m = Math.floor((now - bornAt) / 60000);
   if (m !== zeroM) { zeroM = m; $('zero').textContent = m < 1 ? t('진짜 담배 0개비') : t('{m}분째 쉬는 중 · 진짜 담배 0개비', { m }); }
   ui();
@@ -376,7 +373,7 @@ const STEPS = {
   lighter: () => { STEPS.pack(); takeNew(); anim.t = 0.99; },
   open: () => { STEPS.lighter(); openLid(); },
   flame: () => { STEPS.open(); setTimeout(() => sparkIt(), 200); },
-  lit: () => { STEPS.flame(); setTimeout(() => { L.x = -1.3; L.y = stage.tip.y - stage.BH / 2 - 1.5; }, 900); },
+  lit: () => { STEPS.flame(); setTimeout(() => { const f = stage.anchor('flame'); L.x += stage.tip.x - f.x; L.y += stage.tip.y - 0.75 - f.y; }, 900); },
   smoke: () => { $('gate').classList.add('hidden'); has = true; cig = newCig(); light(cig); cig.len = 0.8; cig.ash = 0.09; mode = 'smoke'; anim = null; demoBlow = 0; holdDraw = false; },
   draw: () => { STEPS.smoke(); holdDraw = true; },
   blow: () => { STEPS.smoke(); cig.charge = 1; demoBlow = 0.85; },
@@ -385,10 +382,12 @@ const STEPS = {
 };
 window.__smokePhone = {
   get state() { return { mode, micState, ...snapshot(), open: L.openT, flame: L.on, drawing, blowing }; },
-  sent, send, socket,
+  sent, send, socket, anchor: (n) => stage.anchor(n),
   step(name) { clearTimeout(auto); demoBlow = 0; holdDraw = false; STEPS[name](); return name; }
 };
 let auto = 0;
+// ?tilt=-1~1: 기울인 모습 캡처용
+if (DEMO && params.has('tilt')) tilt = { gamma: 45 * Number(params.get('tilt')), beta: 0 };
 if (DEMO && params.get('demo') !== 'hold') {
   const script = [['pack', 2500], ['slide', 1200], ['lighter', 1800], ['open', 1600], ['flame', 2000], ['lit', 4000], ['smoke', 2000], ['draw', 3000], ['blow', 2500], ['ash', 1800], ['stub', 3500]];
   let i = 0;

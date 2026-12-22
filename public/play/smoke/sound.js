@@ -9,14 +9,15 @@ export function unlock() {
   return ctx;
 }
 const ok = (ms = 0) => { if (!ctx || ctx.state !== 'running') return false; if (ms) quietUntil = Math.max(quietUntil, performance.now() + ms); return true; };
+/** 맑은 금속 '팅—'. 살짝 어긋난 두 음이 맥놀이를 만들며 오래 남습니다. 시험에서 따로 그려 볼 수 있게 내보냅니다. */
+export function ringOpen(c, dst) {
+  grit(c, dst, { sec: 0.02, freq: 5200, q: 1.2, gain: 0.45 });
+  modal(c, dst, [[2489, 0.5, 4.2], [2495, 0.4, 3.9], [3322, 0.16, 3.0], [3951, 0.2, 2.6], [5587, 0.18, 1.9], [6645, 0.13, 1.5], [8870, 0.09, 1.0], [11175, 0.05, 0.6], [1244, 0.08, 0.7]], { gain: 0.6, when: 0.012 });
+  modal(c, dst, [[610, 0.5, 0.07], [1830, 0.3, 0.05]], { gain: 0.4 }); // 뚜껑이 걸리는 '톡'
+}
 export const snd = {
-  // 뚜껑 열기: 가장 중요한 소리. 맑은 금속 울림이 길게 남습니다(살짝 어긋난 두 음이 맥놀이를 만듭니다).
-  open() {
-    if (!ok(900)) return;
-    grit(ctx, out, { sec: 0.02, freq: 5200, q: 1.2, gain: 0.5 });
-    modal(ctx, out, [[2489, 0.55, 2.9], [2496, 0.45, 2.7], [3951, 0.22, 2.0], [5589, 0.2, 1.4], [6645, 0.14, 1.1], [8870, 0.1, 0.7], [1244, 0.12, 0.5]], { gain: 0.55, when: 0.012 });
-    modal(ctx, out, [[610, 0.5, 0.07], [1830, 0.3, 0.05]], { gain: 0.4 });
-  },
+  // 뚜껑 열기: 가장 중요한 소리
+  open() { if (!ok(900)) return; ringOpen(ctx, out); },
   close() {
     if (!ok(500)) return;
     grit(ctx, out, { sec: 0.025, freq: 2600, q: 0.9, gain: 0.8 });

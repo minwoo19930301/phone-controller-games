@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createLighter, BH, LH } from './lighter.js';
 
 export const CIG = { R: 0.25, FILTER: 1.55, PAPER: 5.15 };
 
@@ -12,17 +13,24 @@ function tex(w, h, draw, srgb = true) {
   const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
 }
 const specks = (g, w, h, n, colors, rw, rh) => { for (let i = 0; i < n; i++) { g.fillStyle = colors[(rnd() * colors.length) | 0]; g.fillRect(rnd() * w, rnd() * h, rw * (0.4 + rnd()), rh * (0.4 + rnd())); } };
-const paperTex = () => tex(256, 1024, (g, w, h) => {
-  g.fillStyle = '#f1ece2'; g.fillRect(0, 0, w, h);
-  specks(g, w, h, 9000, ['rgba(120,100,80,.08)', 'rgba(255,255,255,.5)', 'rgba(150,130,100,.06)'], 2, 3);
-  for (let y = 0; y < h; y += 9) { g.fillStyle = 'rgba(130,115,95,.05)'; g.fillRect(0, y, w, 2); }
-  for (let x = 0; x < w; x += 6) { g.fillStyle = 'rgba(130,115,95,.04)'; g.fillRect(x, 0, 2, h); }
-  g.fillStyle = 'rgba(120,105,85,.16)'; g.fillRect(w * 0.82, 0, 3, h);
+// 종이: 아주 옅은 세로 결과 가로 줄무늬, 풀칠한 이음선 하나
+const paperTex = () => tex(512, 1024, (g, w, h) => {
+  g.fillStyle = '#f0ebe1'; g.fillRect(0, 0, w, h);
+  specks(g, w, h, 26000, ['rgba(120,100,80,.07)', 'rgba(255,255,255,.4)'], 1.4, 2.2);
+  for (let y = 0; y < h; y += 11) { g.fillStyle = 'rgba(135,120,98,.075)'; g.fillRect(0, y, w, 2.5); g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(0, y + 3, w, 2); }
+  for (let x = 0; x < w; x += 5) { g.fillStyle = `rgba(135,118,96,${0.02 + rnd() * 0.04})`; g.fillRect(x, 0, 1.4, h); }
+  const s = w * 0.9;
+  g.fillStyle = 'rgba(110,95,74,.2)'; g.fillRect(s, 0, 2.2, h);
+  g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(s + 2.2, 0, 2, h);
+  g.fillStyle = 'rgba(150,132,105,.06)'; g.fillRect(s - 16, 0, 16, h);
 });
-const corkTex = () => tex(256, 256, (g, w, h) => {
-  g.fillStyle = '#c98f4f'; g.fillRect(0, 0, w, h);
-  specks(g, w, h, 1500, ['#a96d33', '#e3b374', '#b97d40', '#8f5a2a', '#efc991'], 7, 4);
-  g.fillStyle = '#d9b56a'; g.fillRect(0, 10, w, 7); g.fillStyle = '#f4dc9c'; g.fillRect(0, 12, w, 2);
+// 필터의 코르크 종이: 잘고 옅은 알갱이
+const corkTex = () => tex(512, 512, (g, w, h) => {
+  const base = g.createLinearGradient(0, 0, 0, h); base.addColorStop(0, '#cd9a62'); base.addColorStop(1, '#c79259'); g.fillStyle = base; g.fillRect(0, 0, w, h);
+  specks(g, w, h, 1400, ['rgba(232,190,134,.6)', 'rgba(168,112,60,.42)'], 7, 3);
+  specks(g, w, h, 3200, ['rgba(132,80,38,.62)', 'rgba(245,214,164,.7)', 'rgba(110,66,32,.45)'], 2.6, 1.7);
+  specks(g, w, h, 9000, ['rgba(120,78,40,.16)', 'rgba(255,230,190,.2)'], 1.3, 1.3);
+  g.fillStyle = '#cfae6a'; g.fillRect(0, 20, w, 9); g.fillStyle = '#efd998'; g.fillRect(0, 23, w, 3);
 });
 // 다이아몬드 커팅: 작은 사각뿔 격자의 법선 지도
 const diamondNormal = () => tex(256, 256, (g, w, h) => {
@@ -96,45 +104,9 @@ export function createStage(canvas) {
     cigShadow.visible = cig.visible;
   }
 
-  // ---------- 라이터 (원점 = 몸통 가운데) ----------
-  const BW = 1.9, BH = 2.55, BD = 0.62, LH = 0.86;
-  const nMap = diamondNormal(); nMap.repeat.set(3.4, 4.6);
-  const lidN = diamondNormal(); lidN.repeat.set(3.4, 1.55);
-  const gold = new THREE.MeshPhysicalMaterial({ color: 0xe6b65c, metalness: 1, roughness: 0.14, envMapIntensity: 1.25 });
-  const cut = gold.clone(); cut.normalMap = nMap; cut.normalScale.set(0.75, 0.75);
-  const lidCut = gold.clone(); lidCut.normalMap = lidN; lidCut.normalScale.set(0.75, 0.75);
-  const sheen = tex(256, 420, (g, w, h) => {
-    g.fillStyle = '#120406'; g.fillRect(0, 0, w, h);
-    const band = g.createLinearGradient(0, 0, w, h * 0.55);
-    [[0, 'rgba(90,14,20,.75)'], [0.3, 'rgba(160,50,48,.55)'], [0.36, 'rgba(255,215,190,.34)'], [0.42, 'rgba(120,30,30,.3)'], [0.7, 'rgba(20,0,4,0)'], [0.86, 'rgba(150,60,40,.22)'], [1, 'rgba(20,0,4,0)']].forEach(([o, c]) => band.addColorStop(o, c));
-    g.fillStyle = band; g.fillRect(0, 0, w, h);
-    specks(g, w, h, 260, ['rgba(255,200,120,.5)', 'rgba(255,235,180,.35)'], 1.6, 1.6);
-  });
-  const lacquer = new THREE.MeshPhysicalMaterial({ map: sheen, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 0.9 });
-  const lighter = new THREE.Group(), lid = new THREE.Group(), roller = new THREE.Group(); scene.add(lighter);
-  const box = (w, h, d, r, m, x = 0, y = 0, z = 0, parent = lighter) => { const b = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, r), m); b.position.set(x, y, z); parent.add(b); return b; };
-  box(BW, BH, BD, 0.08, cut);
-  box(1.24, 2.02, 0.05, 0.02, gold, 0, -0.04, BD / 2 + 0.005);
-  box(1.13, 1.91, 0.05, 0.02, lacquer, 0, -0.04, BD / 2 + 0.022);
-  box(BW + 0.015, 0.09, BD + 0.015, 0.03, gold, 0, BH / 2 - 0.05);
-  box(BW + 0.015, 0.09, BD + 0.015, 0.03, gold, 0, -BH / 2 + 0.05);
-  lid.position.set(-BW / 2, BH / 2 + 0.015, 0); lighter.add(lid);
-  box(BW, LH, BD, 0.08, lidCut, BW / 2, LH / 2, 0, lid);
-  box(BW + 0.015, 0.08, BD + 0.015, 0.03, gold, BW / 2, 0.05, 0, lid);
-  box(BW + 0.015, 0.09, BD + 0.015, 0.03, gold, BW / 2, LH - 0.04, 0, lid);
-  // 뚜껑 속: 노즐, 바람막이, 옆 톱니
-  const inner = new THREE.Group(); inner.position.y = BH / 2; lighter.add(inner);
-  box(0.72, 0.5, 0.36, 0.06, gold, 0.36, 0.25, 0, inner);
-  const holeM = new THREE.MeshBasicMaterial({ color: 0x140d06 });
-  for (let i = 0; i < 6; i++) { const c = new THREE.Mesh(new THREE.CircleGeometry(0.052, 20), holeM); c.position.set(0.17 + (i % 3) * 0.19, 0.19 + ((i / 3) | 0) * 0.17, 0.182); inner.add(c); }
-  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.16, 24), gold); nozzle.position.set(0.36, 0.54, 0); inner.add(nozzle);
-  const gear = new THREE.Shape();
-  for (let i = 0; i <= 56; i++) { const a = i / 56 * Math.PI * 2, r = i % 2 ? 0.335 : 0.29; gear[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
-  const gm = new THREE.Mesh(new THREE.ExtrudeGeometry(gear, { depth: 0.3, bevelEnabled: false }), new THREE.MeshStandardMaterial({ color: 0x9a8256, metalness: 1, roughness: 0.34, flatShading: true }));
-  gm.position.z = -0.15; roller.add(gm);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.36, 24), gold); hub.rotation.x = Math.PI / 2; roller.add(hub);
-  for (let i = 0; i < 3; i++) { const d = new THREE.Mesh(new THREE.CircleGeometry(0.026, 10), holeM); const a = i / 3 * Math.PI * 2; d.position.set(Math.cos(a) * 0.19, Math.sin(a) * 0.19, 0.152); roller.add(d); }
-  roller.position.set(-0.4, 0.34, 0.02); inner.add(roller);
+  // ---------- 라이터 (lighter.js) ----------
+  const lt = createLighter(renderer);
+  const lighter = lt.group; scene.add(lighter);
   const lighterShadow = shadow(3.4, 5.2);
 
   // 불꽃
@@ -149,10 +121,14 @@ export function createStage(canvas) {
       col*=1.-.55*(1.-smoothstep(0.,.5,d))*(1.-smoothstep(.1,.3,p.y));
       gl_FragColor=vec4(col, body*uA*(1.-smoothstep(.82,1.,p.y)*.6)); }` });
   const fg = new THREE.PlaneGeometry(0.62, 1.55, 8, 24); fg.translate(0, 0.775, 0);
-  const flame = new THREE.Mesh(fg, flameMat); flame.renderOrder = 5; inner.add(flame); flame.position.set(0.36, 0.58, 0.1);
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial([[0, 'rgba(255,150,60,.5)'], [1, 'rgba(255,120,30,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
-  inner.add(halo); halo.position.set(0.36, 1.1, 0.2); halo.scale.setScalar(4);
-  const sparks = Array.from({ length: 16 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial([[0, '#fff6c8'], [0.3, 'rgba(255,170,50,.8)'], [1, 'rgba(255,120,0,0)']], 32), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false })); s.scale.setScalar(0.14); s.visible = false; inner.add(s); return { s, vx: 0, vy: 0, life: 0 }; });
+  const flame = new THREE.Mesh(fg, flameMat); flame.renderOrder = 5; scene.add(flame); // 불꽃은 라이터가 기울어도 늘 위로
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial([[0, 'rgba(255,150,60,.3)'], [1, 'rgba(255,120,30,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
+  scene.add(halo); halo.scale.setScalar(4);
+  const sparks = Array.from({ length: 16 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial([[0, '#fff6c8'], [0.3, 'rgba(255,170,50,.8)'], [1, 'rgba(255,120,0,0)']], 32), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false })); s.scale.setScalar(0.1); s.visible = false; scene.add(s); return { s, vx: 0, vy: 0, life: 0 }; });
+
+  const v = new THREE.Vector3();
+  // 화면에 보이는 자리를 z=0 평면 좌표로
+  function anchor(name) { lt.point(name, v); const k = camera.position.z / (camera.position.z - v.z); return { x: v.x * k, y: v.y * k }; }
 
   // ---------- 담뱃갑 (상표 없음) ----------
   const pack = new THREE.Group(); scene.add(pack);
@@ -204,7 +180,7 @@ export function createStage(canvas) {
     const n = Math.min(flakes.length, Math.round(8 + amount * 100));
     for (let i = 0; i < n; i++) { const f = flakes[i]; f.life = 1.1; f.vx = (rnd() - 0.5) * 3; f.vy = rnd() * 1.2; f.m.visible = true; f.m.position.set(tip.x + (rnd() - 0.5) * 0.4, tip.y + rnd() * amount * PAPER, 0.3); f.m.scale.setScalar(0.5 + rnd()); }
   }
-  function spark() { for (const p of sparks) { p.life = 0.15 + rnd() * 0.25; const a = rnd() * 2.6 + 0.3; p.vx = Math.cos(a) * (1 + rnd() * 2); p.vy = Math.sin(a) * (1 + rnd() * 2.4); p.s.position.set(0.05, 0.55, 0.3); p.s.visible = true; } }
+  function spark() { for (const p of sparks) { p.life = 0.15 + rnd() * 0.25; const a = rnd() * 2.6 + 0.3; p.vx = Math.cos(a) * (1 + rnd() * 2); p.vy = Math.sin(a) * (1 + rnd() * 2.4); lt.point('roller', v); p.s.position.set(v.x + 0.2, v.y + 0.12, v.z + 0.2); p.s.visible = true; } }
 
   function resize() {
     const w = innerWidth, h = innerHeight;
@@ -218,14 +194,16 @@ export function createStage(canvas) {
   /** 화면 px → z=0 평면 좌표 */
   const world = (px, py) => ({ x: (px - innerWidth / 2) / innerHeight * 10, y: (innerHeight / 2 - py) / innerHeight * 10 });
 
-  const v = new THREE.Vector3();
   function update(dt, t, st) {
     const open = st.open; // 0 닫힘 → 1 열림
-    lid.rotation.z = open * 2.05; inner.visible = open > 0.02;
-    roller.rotation.z = st.wheel;
-    flameMat.uniforms.uT.value = t; flameMat.uniforms.uSway.value = st.sway; flameMat.uniforms.uA.value = st.flame; flame.visible = st.flame > 0.01;
+    lt.lid.rotation.z = open * 2.12; lt.inner.visible = open > 0.02;
+    lt.roller.rotation.z = -st.wheel;
+    lt.pose(st.gx, st.gy, t);
+    lt.point('flame', v);
+    flame.position.copy(v); halo.position.set(v.x, v.y + 0.55, v.z + 0.1);
+    flameMat.uniforms.uT.value = t; flameMat.uniforms.uSway.value = st.sway; flameMat.uniforms.uA.value = st.flame; flame.visible = st.flame > 0.01 && lighter.visible;
     halo.material.opacity = st.flame * (0.8 + 0.2 * Math.sin(t * 19)); halo.visible = flame.visible;
-    lighter.updateMatrixWorld(); v.set(0.36, 1.1, 1.9).applyMatrix4(inner.matrixWorld); flameLight.position.copy(v); flameLight.intensity = st.flame * (1.7 + Math.sin(t * 23) * 0.35) * (lighter.visible ? 1 : 0);
+    flameLight.position.set(v.x, v.y + 0.5, v.z + 1.7); flameLight.intensity = flame.visible ? st.flame * (0.65 + Math.sin(t * 23) * 0.15) : 0;
     lighterShadow.visible = lighter.visible; lighterShadow.position.set(lighter.position.x + 0.3, lighter.position.y - 0.25, -0.9);
     packShadow.visible = pack.visible; packShadow.position.set(pack.position.x + 0.3, pack.position.y - 0.2, -0.95);
     trayShadow.visible = tray.visible; trayShadow.position.set(tray.position.x + 0.2, tray.position.y - 0.25, -0.95);
@@ -238,5 +216,5 @@ export function createStage(canvas) {
     for (const f of flakes) if (f.life > 0) { f.life -= dt; f.vy -= dt * 9; f.m.position.x += f.vx * dt; f.m.position.y += f.vy * dt; f.m.rotation.x += dt * 8; if (f.life <= 0) f.m.visible = false; }
     renderer.render(scene, camera);
   }
-  return { cig, roll, lighter, pack, tray, others, tip, setCig, update, world, puff, dropAsh, spark, BH, LH };
+  return { cig, roll, lighter, pack, tray, others, tip, setCig, update, world, anchor, puff, dropAsh, spark, BH, LH };
 }
