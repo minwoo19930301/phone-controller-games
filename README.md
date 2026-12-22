@@ -157,7 +157,11 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
       <strong>Spot the Difference</strong> (<code>/spot/</code>) • 1–50P<br>
       Two photorealistic pictures, a handful of subtle changes. Steer your own neon laser dot with phone motion (or a touchpad), press to mark a difference, and lose a heart for every wrong press.
     </td>
-    <td width="50%" valign="top"></td>
+    <td width="50%" valign="top">
+      <img src="public/previews/smoke.gif" alt="Smoke Lounge" width="100%"><br>
+      <strong>Smoke Lounge</strong> (<code>/smoke/</code>) • 1–20P, adults<br>
+      A break without a real cigarette. Slide one out on your phone, flip open the lighter, then blow into the microphone and watch the smoke drift across the big screen.
+    </td>
   </tr>
 </table>
 

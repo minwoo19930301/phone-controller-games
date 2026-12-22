@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="stylesheet" href="/common/touch.css">
+<script defer src="/common/touch-guard.js"></script>
+<meta name="theme-color" content="#120b07">
+<link rel="icon" href="data:,">
+<title>가상 흡연실 컨트롤러</title>
+<script src="/common/i18n-wait.js"></script>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }
+</script>
+<style>
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; background: #120b07; color: #f6ecda; overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none;
+    font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; word-break: keep-all; }
+  .hidden { display: none !important; }
+  #cv { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  header { position: fixed; left: 14px; right: 14px; top: calc(env(safe-area-inset-top) + 10px); display: flex; align-items: center; gap: 8px; font-size: 13px; pointer-events: none; }
+  #me { font-weight: 800; padding: 5px 12px; border-radius: 999px; background: var(--c, #d9a94f); color: #160d05; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #me:empty { display: none; }
+  #room { flex: 1; color: #d5c4a6; letter-spacing: .08em; }
+  #zero { color: #d5c4a6; text-align: right; }
+  #hint { position: fixed; left: 16px; right: 16px; top: calc(env(safe-area-inset-top) + 48px); text-align: center; font-size: 18px; font-weight: 800; text-shadow: 0 2px 10px #000, 0 0 3px #000; pointer-events: none; }
+  #hint small { display: block; font-size: 13px; font-weight: 500; color: #d5c4a6; margin-top: 3px; }
+  #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 108px); transform: translateX(-50%); width: max-content; max-width: 90%; text-align: center; padding: 8px 14px; border-radius: 999px; background: #1c1109ee; border: 1px solid #d9b26a88; font-size: 14px; font-weight: 700; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #toast.on { opacity: 1; }
+  .bar { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 14px); display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; pointer-events: none; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  button { pointer-events: auto; font: 800 15px/1.2 "Pretendard Variable", Pretendard, system-ui, sans-serif; color: #f6ecda; background: #1d1209e6; border: 1px solid #d9b26a77; border-radius: 999px; padding: 14px 18px; min-height: 48px; box-shadow: 0 6px 18px #0008; touch-action: none; }
+  button:active, button.on { background: #6b451d; }
+  button.gold { background: linear-gradient(#ffe3a0, #c99436); color: #1d1003; border: 0; font-size: 17px; }
+  #primary { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 20px); min-width: 190px; white-space: nowrap; }
+  #gate { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; text-align: center; gap: 12px; padding: 24px 22px calc(env(safe-area-inset-bottom) + 26px); background: linear-gradient(#120b0700 20%, #120b07e8 62%, #120b07), url(/smoke/img/lounge.webp) 58% center / cover; }
+  #gate h1 { font-size: 34px; color: #f7dca2; letter-spacing: .03em; }
+  #gate .age { font-size: 16px; font-weight: 700; }
+  #gate .age small { display: block; font-weight: 500; font-size: 13px; color: #d5c4a6; margin-top: 4px; }
+  #gate .priv { font-size: 12px; color: #b9a788; max-width: 290px; line-height: 1.5; }
+  #gate button { width: min(300px, 100%); }
+  #msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; background: #120b07f2; }
+  #msg p { color: #d5c4a6; font-size: 14px; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<header><span id="me" class="notranslate" translate="no" data-i18n="off"></span><span id="room"></span><span id="zero">진짜 담배 0개비</span></header>
+<div id="hint"></div>
+<div id="toast"></div>
+<div class="bar hidden" id="bar">
+  <div class="col"><button id="btnAsh">재 털기</button><button id="btnPass">라이터 건네기</button></div>
+  <div class="col"><button id="btnStub">비벼 끄기</button><button id="btnBlow">길게 눌러 후 불기</button></div>
+</div>
+<button id="primary" class="gold hidden"></button>
+<section id="gate">
+  <h1>가상 흡연실</h1>
+  <p class="age">만 19세 이상만 들어와 주세요<small>실제 흡연은 건강에 해로워요</small></p>
+  <p class="priv">마이크 소리는 폰 안에서만 살피고, 보내거나 저장하지 않아요</p>
+  <button class="gold" id="btnEnter">19세 이상이에요, 들어가기</button>
+  <div id="langBox"></div>
+</section>
+<section id="msg" class="hidden"><h2 id="msgT"></h2><p id="msgB"></p></section>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="/smoke/i18n.js"></script>
+<script type="module" src="controller.js"></script>
+</body>
+</html>
