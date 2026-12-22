@@ -92,7 +92,8 @@ export const LOOKALIKE = 0.8; // 로비에서 "옷이 비슷해요" 경고
 // candidates: [{ slot, d }] (쏜 사람을 뺀 등록한 모두). anyPerson: 두 명이 하는 판.
 export function identify(obs, candidates, { anyPerson = false } = {}) {
   if (anyPerson && candidates.length === 1) return { slot: candidates[0].slot, conf: 1, why: null, score: 1 };
-  if (!obs || !candidates.length) return { slot: null, conf: 0, why: 'unsure', score: 0 };
+  if (!candidates.length) return { slot: null, conf: 0, why: 'stranger', score: 0 };
+  if (!obs) return { slot: null, conf: 0, why: 'unsure', score: 0 };
   const ranked = candidates.map((c) => ({ slot: c.slot, score: similarity(obs, c.d) })).sort((a, b) => b.score - a.score);
   const best = ranked[0], second = ranked[1];
   if (best.score < MATCH_MIN) return { slot: null, conf: 0, why: 'stranger', score: best.score };

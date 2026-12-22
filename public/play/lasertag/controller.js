@@ -45,14 +45,18 @@ let myTeam = 'A';
 const my = { hp: L.HP, ammo: L.WEAPONS.map((g) => g.mag), w: 0, reloadW: -1, reloadEnd: 0, kills: 0, downUntil: 0, safeUntil: 0, nextShot: 0 };
 let gun = null, loaded = false, camOk = false;
 let capture = null; // { self, text }
+let redo = false; // 옷 다시 찍기를 눌렀지만 아직 새로 찍지 않음(예전 옷은 그대로 씁니다)
 
 // ---------- 안내 ----------
+let netText = '', camText = '';
 let toastT = null;
 function toast(text, ms = 1800, vars) {
   const el = $('toast'); el.textContent = t(text, vars); el.classList.remove('hidden');
   clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hidden'), ms);
 }
-function banner(text) { $('banner').textContent = text ? t(text) : ''; $('banner').classList.toggle('hidden', !text); }
+function paintBanner() { const text = netText || camText; $('banner').textContent = text ? t(text) : ''; $('banner').classList.toggle('hidden', !text); }
+function banner(text) { netText = text; paintBanner(); }
+function cameraBanner(text) { if (camText !== text) { camText = text; paintBanner(); } }
 function page(id) { for (const v of ['vStart', 'vLoad', 'vMsg']) $(v).classList.toggle('hidden', v !== id); if (id) { $('vWait').classList.add('hidden'); $('hud').classList.add('hidden'); } }
 function message(title, body, btn) {
   $('msgT').textContent = t(title); $('msgB').textContent = body ? t(body) : '';
@@ -100,6 +104,7 @@ function hitDirection(deg, color) {
 }
 
 // ---------- 방향 센서: 장전(숙이기)·맞은 방향(나침반) ----------
+let sensorsOn = false, absolute = false; // absolute: 북쪽 기준 값이 정말 오는 폰(나침반 없는 폰은 안 옵니다)
 let tiltArmed = false, lowSince = 0, heading = null, headingOffset = null;
 const RD = Math.PI / 180;
 // 뒤 카메라가 향하는 방위(자이로 기준, 임의의 북쪽)
@@ -126,13 +131,25 @@ function onOrientation(e) {
 const look = (params.get('look') || '0.5,0.4').split(',').map(Number);
 const ap = createArPerson({ video: $('cam'), canvas: $('fake'), fake: FAKE ? { scene: params.get('scene') || 1, look, zoom: Number(params.get('zoom')) || 1.3 } : null });
 if (FAKE) { $('fake').classList.remove('hidden'); $('cam').classList.add('hidden'); }
+let opening = 0, reopenAt = 0, camDenied = false;
 async function openCamera(face) {
-  await ap.openCamera(face);
+  opening++;
+  try { await ap.openCamera(face); camDenied = false; } catch (e) { camDenied = e.name === 'NotAllowedError'; throw e; } finally { opening--; reopenAt = performance.now(); }
   $('stage').classList.toggle('mirror', face === 'user' && !FAKE);
   camOk = true;
 }
+// 둘이서 옷 등록 없이 하는 판에 내가 있는지(큰 화면이 정합니다)
+const duel = () => { const mine = me && roster.find((p) => p.s === me.slot); return Boolean(mine && mine.x); };
 function syncRoster() {
-  ap.setRoster(roster.map((p) => ({ slot: p.s, d: p.d })), { self: me && me.slot });
+  const two = duel();
+  ap.setRoster(roster.filter((p) => !two || p.x).map((p) => ({ slot: p.s, d: p.d })), { self: me && me.slot, anyPerson: two });
+}
+// 전화·다른 앱 때문에 카메라가 멈추면 알리고 다시 켭니다.
+function watchCamera() {
+  if (FAKE || !loaded || !camOk || opening || document.hidden) return;
+  if (!ap.cameraStalled) { cameraBanner(''); return; }
+  cameraBanner(camDenied ? '카메라가 꺼졌어요. 브라우저 설정에서 허용해 주세요' : '카메라가 멈췄어요. 다시 켜는 중…');
+  if (!camDenied && performance.now() - reopenAt > 4000) openCamera(ap.camera.facing).catch(() => {});
 }
 const personOf = (slot) => (slot == null ? null : roster.find((p) => p.s === slot) || null);
 
@@ -140,7 +157,11 @@ const personOf = (slot) => (slot == null ? null : roster.find((p) => p.s === slo
 async function startCapture(self) {
   if (!loaded || capture) return;
   audio();
-  try { await openCamera(self ? 'user' : 'environment'); } catch (e) { toast('카메라를 바꾸지 못했어요'); return; }
+  try { await openCamera(self ? 'user' : 'environment'); } catch (e) {
+    toast('카메라를 바꾸지 못했어요');
+    if (self) openCamera('environment').catch(() => {}); // 바꾸려고 뒤 카메라를 이미 놓았습니다
+    return;
+  }
   const sec = params.has('quick') ? 0.6 : self ? SELF_SEC : CAPTURE_SEC;
   capture = { self, text: '' };
   const mine = capture;
@@ -150,7 +171,7 @@ async function startCapture(self) {
     if (text !== mine.text) { mine.text = text; $('guideT').textContent = text; if (left > 0 && left <= 3) beep(880, 880, 0.08, 'sine', 0.1); }
   } });
   if (got) {
-    profile = got;
+    profile = got; redo = false;
     try { sessionStorage.setItem('pcg-lt-profile', JSON.stringify(profile)); } catch (e) {}
     send('profile', profile);
     if (!play('ui/success', { gain: 0.8 })) beep(660, 1320, 0.2, 'sine');
@@ -191,7 +212,9 @@ function brackets(r, color, len, lw) {
 }
 function pill(x, y, text, color, sub) {
   og.font = '900 15px "Pretendard Variable", sans-serif';
-  const w = Math.min(view.W - 20, og.measureText(text).width + 26), h = sub ? 38 : 26;
+  let tw = og.measureText(text).width;
+  if (sub) { og.font = '800 11px "Pretendard Variable", sans-serif'; tw = Math.max(tw, og.measureText(sub).width); og.font = '900 15px "Pretendard Variable", sans-serif'; }
+  const w = Math.min(view.W - 20, tw + 26), h = sub ? 38 : 26;
   x = clamp(x - w / 2, 8, view.W - w - 8); y = clamp(y - h, 96, view.H - 200);
   og.fillStyle = 'rgba(8,10,22,.78)'; og.beginPath(); og.roundRect(x, y, w, h, 8); og.fill();
   og.fillStyle = color; og.fillRect(x, y + 4, 4, h - 8);
@@ -202,7 +225,7 @@ function draw(now) {
   layoutView();
   og.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   og.clearRect(0, 0, view.W, view.H);
-  const playing = state.phase === 'playing';
+  const playing = state.phase === 'playing' && !$('hud').classList.contains('hidden'); // 옷 등록 중에는 조준 표시를 그리지 않습니다
   const tg = target();
   const registering = capture && ap.registrationTarget();
   for (const tr of ap.tracks) {
@@ -218,8 +241,7 @@ function draw(now) {
     brackets(full, st === 'friend' ? '#7ef0a0' : st === 'down' ? '#8b93a8' : color, Math.min(26, r.w * 0.24), locked ? 4 : 2);
     og.restore();
     if (playing) {
-      const two = roster.length === 2;
-      const name = p ? p.n : two ? t('상대') : tr.why === 'unsure' ? '?' : t('모르는 사람');
+      const name = p ? p.n : duel() ? t('상대') : tr.why === 'unsure' ? '?' : t('모르는 사람');
       const sub = st === 'friend' ? t('같은 편') : st === 'down' ? t('다운') : st === 'shield' ? t('보호 중') : locked && p ? t(tg.zone === 'torso' ? '몸통 조준' : '팔다리 조준') : !p && tr.why === 'unsure' ? t('비슷해서 헷갈려요') : '';
       pill(r.x + r.w / 2, r.y - 6, name, p ? p.c : '#8b93a8', sub);
     } else if (tr === registering) { og.save(); og.shadowColor = '#57f0ff'; og.shadowBlur = 14; brackets(full, '#57f0ff', 30, 4); og.restore(); }
@@ -312,7 +334,7 @@ const fireBtn = $('btnFire');
 fireBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); audio(); holding = true; fireBtn.classList.add('press'); fire(); });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) fireBtn.addEventListener(ev, () => { holding = false; fireBtn.classList.remove('press'); });
 $('btnReload').addEventListener('pointerdown', (e) => { e.preventDefault(); doReload(); });
-addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); fire(); } if (e.code === 'KeyR') doReload(); });
+addEventListener('keydown', (e) => { if (e.target.closest && e.target.closest('input, textarea')) return; if (e.code === 'Space') { e.preventDefault(); fire(); } if (e.code === 'KeyR') doReload(); });
 
 // ---------- HUD ----------
 function paintHud() {
@@ -345,8 +367,10 @@ function render() {
   if (!me || !started || !loaded) return;
   page(null);
   const playing = state.phase === 'playing';
-  const two = roster.length === 2;
+  const two = duel();
   const needReg = !profile && !two;
+  if (playing) redo = false;
+  const form = !profile || redo;
   // 판 중에 들어온 사람은 옷부터 등록합니다
   const inGame = playing && !needReg;
   $('hud').classList.toggle('hidden', !inGame || Boolean(capture));
@@ -355,18 +379,18 @@ function render() {
   if (inGame) { paintHud(); return; }
   $('downed').classList.add('hidden');
   const over = state.phase === 'over';
-  $('waitT').textContent = over && lastResult ? t(lastResult.text, { rank: lastResult.rank, n: lastResult.kills }) : profile ? t('옷 등록 완료') : t('옷 등록');
+  $('waitT').textContent = over && lastResult ? t(lastResult.text, { rank: lastResult.rank, n: lastResult.kills }) : form ? t('옷 등록') : t('옷 등록 완료');
   $('waitB').textContent = over && lastResult ? t('태그 {k} · 당함 {d}', { k: lastResult.kills, d: lastResult.downs })
     : playing ? t('옷을 등록하면 바로 들어가요')
-      : profile ? t('큰 화면에서 시작하면 바로 겨눠요')
+      : !form ? t('큰 화면에서 시작하면 바로 겨눠요')
         : two ? t('둘이 하면 등록 없이도 돼요') : t('친구에게 폰을 주고 나를 찍어 달라고 해요');
   const sw = $('swatch');
   sw.classList.toggle('none', !profile);
   if (profile) { sw.children[0].style.background = profile.cu; sw.children[1].style.background = profile.cl; }
-  $('teams').classList.toggle('hidden', state.mode !== 'team');
+  $('teams').classList.toggle('hidden', state.mode !== 'team' || playing);
   $('teams').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === myTeam));
-  $('regRow').classList.toggle('hidden', Boolean(profile));
-  $('btnRedo').classList.toggle('hidden', !profile);
+  $('regRow').classList.toggle('hidden', !form);
+  $('btnRedo').classList.toggle('hidden', form);
   const ready = readyList.includes(me.slot);
   const go = $('btnGo');
   go.classList.toggle('hidden', playing || needReg);
@@ -379,7 +403,7 @@ function render() {
 $('btnShot').addEventListener('click', () => startCapture(false));
 $('btnSelf').addEventListener('click', () => startCapture(true));
 $('btnGuideCancel').addEventListener('click', endCapture);
-$('btnRedo').addEventListener('click', () => { profile = null; try { sessionStorage.removeItem('pcg-lt-profile'); } catch (e) {} render(); });
+$('btnRedo').addEventListener('click', () => { redo = true; render(); });
 $('btnGo').addEventListener('click', () => { keepAwake(); audio(); if (state.phase === 'playing') return; send('start_game', {}); if (me && !readyList.includes(me.slot)) readyList.push(me.slot); render(); });
 $('teams').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { myTeam = b.dataset.t; send('team', { team: myTeam }); render(); }));
 
@@ -433,7 +457,7 @@ socket.on('roster', (d) => {
   if (mine) myTeam = mine.t;
   syncRoster();
   if (state.phase !== 'playing') render();
-  else if ($('hud').classList.contains('hidden') !== (!profile && roster.length !== 2)) render();
+  else if ($('hud').classList.contains('hidden') !== (!profile && !duel())) render();
 });
 socket.on('fb', (f) => {
   if (!f) return;
@@ -461,7 +485,7 @@ socket.on('hit', (h) => {
   if (!play('gun/impact', { rate: 0.7, gain: 1 })) beep(150, 50, 0.2, 'square', 0.3);
   beep(320, 90, 0.16, 'square', 0.12);
   if (h.tag) { my.downUntil = performance.now() + h.down; holding = false; $('downBy').textContent = t('{name} 님이 쐈어요', { name: h.name }); if (!play('ui/fail')) beep(400, 80, 0.5, 'triangle'); }
-  else statusText(t('{name} 에게 맞았어요', { name: h.name }), h.color, 900);
+  else statusText(t('{name}에게 맞았어요', { name: h.name }), h.color, 900);
   paintHud();
 });
 socket.on('cue', (c) => { if (!c || !c.text) return; if (c.kind === 'feed') { const el = document.createElement('span'); el.textContent = t(c.text, c); el.style.setProperty('--c', c.color || '#fff'); $('feed').prepend(el); while ($('feed').children.length > 3) $('feed').lastChild.remove(); setTimeout(() => el.remove(), 4500); } else toast(c.text, 2200, c); });
@@ -469,6 +493,7 @@ socket.on('result', (r) => { lastResult = r; render(); });
 
 setInterval(() => {
   const i = ap.info;
+  watchCamera();
   if (me) send('status', { fps: Math.round(i.fps), h: heading }, true);
   if (DEBUG) console.log('[lt]', JSON.stringify(i), ap.tracks.length);
 }, 1000);
@@ -496,8 +521,11 @@ async function start() {
   keepAwake(); audio();
   // 센서 권한은 탭 안에서 먼저 묻습니다(iOS). 거절해도 장전 버튼으로 할 수 있습니다.
   try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
-  addEventListener('deviceorientationabsolute', onOrientation);
-  addEventListener('deviceorientation', (e) => { if (!('ondeviceorientationabsolute' in window) || typeof e.webkitCompassHeading === 'number') onOrientation(e); });
+  if (!sensorsOn) {
+    sensorsOn = true;
+    addEventListener('deviceorientationabsolute', (e) => { if (e.beta != null) absolute = true; onOrientation(e); });
+    addEventListener('deviceorientation', (e) => { if (!absolute || typeof e.webkitCompassHeading === 'number') onOrientation(e); });
+  }
   if (!ROOM) { message('방 코드가 없어요', '큰 화면의 QR을 찍어 주세요.'); return; }
   page('vLoad');
   try { await openCamera('environment'); } catch (e) {

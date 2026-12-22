@@ -17,7 +17,7 @@ https://polyhaven.com/a/<이름> · 삼각형 수를 줄이고 텍스처를 512~
 | models/env.hdr | studio_small_09 (256×128 로 줄임) |
 
 ## 직접 만든 것
-- 파란 공, 마우스, 헤드폰, 머그컵, 우산, 곰 인형: `models.js` 에서 three.js 로 만듭니다(텍스처도 코드로 그림).
+- 파란 공, 마우스, 헤드폰, 머그컵, 우산, 곰 인형, 운동화(상표 없는 캔버스화): `models.js` 에서 three.js 로 만듭니다(텍스처도 코드로 그림).
 - thumbs/*.webp: 위 모델을 직접 렌더한 그림.
 - 소리: WebAudio 합성(`sfx.js`).
 

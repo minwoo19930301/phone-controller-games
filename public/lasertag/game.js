@@ -103,7 +103,8 @@ socket.on('team', (m) => {
   e.team = m.team; renderLobby(); sendRoster();
 });
 socket.on('status', (m) => { const e = m && roster.get(m.slot); if (e) e.h = typeof m.h === 'number' && Number.isFinite(m.h) ? m.h : null; });
-socket.on('calibrate', () => { sendRoster(); pushState(); });
+// 새로 붙거나 다시 붙은 폰은 지금 체력·탄약·점수도 받아야 합니다.
+socket.on('calibrate', (m) => { sendRoster(); pushState(); if (m) fb(m.slot, { k: 'st' }); });
 socket.on('reload', (m) => {
   if (game.phase !== 'playing' || !m || !L.reload(game.match, m.slot, Number(m.w), simNow)) return;
   dirty = true;
@@ -132,21 +133,22 @@ function syncRoster() {
   }
   syncMembers();
 }
+const duel = () => { const m = game.phase === 'playing' ? game.match : null; return L.isDuel([...roster.values()].map((e) => ({ d: e.d, here: e.connected, playing: Boolean(m && m.players.has(e.slot)) }))); };
 // 판에 들어가는 사람: 옷을 등록한 사람. 둘이서 하면 등록이 없어도 됩니다.
 function syncMembers() {
   const m = game.match;
   if (!m || game.phase !== 'playing') return;
   const present = [...roster.values()].filter((e) => e.connected);
-  const two = present.length === 2;
+  const two = duel();
   m.anyPerson = two;
   for (const e of roster.values()) {
     let p = m.players.get(e.slot);
     if (p) { p.away = !e.connected; continue; }
-    if (!e.connected || (!e.d && !two)) continue;
+    if (!e.connected || (!e.d && !(two && present.length === 2))) continue;
     p = L.addPlayer(m, e.slot, { team: e.team, d: e.d, now: simNow });
     if (game.sub === 'round') { fb(e.slot, { k: 'st' }); dirty = true; }
   }
-  if (present.length > 2 && !game.askedReg && present.some((e) => !e.d)) { game.askedReg = true; send('cue', { text: '세 명부터는 옷 등록이 필요해요' }); }
+  if (present.length > 2 && !two && !game.askedReg && present.some((e) => !e.d)) { game.askedReg = true; send('cue', { text: '세 명부터는 옷 등록이 필요해요' }); }
 }
 
 // ---------- 대기실 ----------
@@ -180,11 +182,12 @@ let rosterTimer = null;
 function sendRoster() {
   clearTimeout(rosterTimer);
   rosterTimer = setTimeout(() => {
-    const m = game.phase === 'playing' ? game.match : null;
+    const m = game.phase === 'playing' ? game.match : null, two = duel();
     send('roster', {
       list: [...roster.values()].filter((e) => e.connected).map((e) => {
         const p = m && m.players.get(e.slot);
-        return { s: e.slot, n: e.name, c: e.color, t: p ? p.team : e.team, d: p ? p.d : e.d, down: Boolean(p && L.isDown(p, simNow)), prot: Boolean(p && simNow < p.safeUntil) };
+        // x: 옷 등록 없이 하는 두 사람
+        return { s: e.slot, x: two && (!m || Boolean(p)), n: e.name, c: e.color, t: p ? p.team : e.team, d: p ? p.d : e.d, down: Boolean(p && L.isDown(p, simNow)), prot: Boolean(p && simNow < p.safeUntil) };
       })
     });
   }, 60);
@@ -202,6 +205,8 @@ function startGame() {
   audio();
   const present = [...roster.values()].filter((e) => e.connected);
   if (!present.length) { toast(t('폰을 먼저 연결해 주세요. QR을 찍고 들어오면 자리가 생겨요.')); return; }
+  // 혼자 시작하면 맞힐 사람이 없는 빈 판이 끝까지 흐릅니다.
+  if (present.length < 2) { toast(t('두 명부터 할 수 있어요. 친구도 QR을 찍어 주세요'), 4000); return; }
   settings.lock(true);
   game.mode = params.get('mode') || settings.get('mode');
   if (game.mode === 'team' && (present.every((e) => e.team === 'A') || present.every((e) => e.team === 'B'))) present.forEach((e, i) => { e.team = i % 2 ? 'B' : 'A'; });
@@ -309,10 +314,11 @@ function renderHud() {
     if (!c) continue;
     const down = p && L.isDown(p, simNow);
     c.el.classList.toggle('down', Boolean(down));
-    c.el.classList.toggle('wait', !p);
+    const wait = !p || (!p.d && !m.anyPerson);
+    c.el.classList.toggle('wait', wait);
     c.el.classList.toggle('shield', Boolean(p && !down && game.sub === 'round' && simNow < p.safeUntil));
     c.el.classList.toggle('away', !e.connected);
-    c.veil.textContent = !p ? t('옷 등록 중') : down ? t('{n}초 뒤 복귀', { n: Math.ceil((p.downUntil - simNow) / 1000) }) : '';
+    c.veil.textContent = wait ? t('옷 등록 중') : down ? t('{n}초 뒤 복귀', { n: Math.ceil((p.downUntil - simNow) / 1000) }) : '';
     const hp = p ? Math.max(0, p.hp) : 0;
     c.hp.style.width = `${hp}%`; c.hp.classList.toggle('low', hp <= 35);
     const w = e.w || 0;

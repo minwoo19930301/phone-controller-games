@@ -69,9 +69,10 @@ function sync() {
   for (const s of serverPlayers) {
     let p = people.get(s.slot);
     if (p?.bot) { drop(p); p = null; }
-    if (!p) { p = makePerson(s.slot, s.name, s.color, false); joined = s.name; changed = true; }
+    if (!p) { p = makePerson(s.slot, s.name, s.color, false); joined = p; changed = true; }
     else setName(p, s.name, s.color);
     p.connected = s.connected !== false;
+    if (!p.connected) p.drawing = p.blowing = false; // 빨던 중에 끊긴 폰
   }
   for (const p of [...people.values()]) if (!p.bot && !now.has(p.slot)) { drop(p); changed = true; }
   let need = BOTS - [...people.values()].filter((p) => p.bot).length;
@@ -80,10 +81,16 @@ function sync() {
     makePerson(s, BOT_NAMES[(s - 1) % BOT_NAMES.length], BOT_COLORS[(s - 1) % 8], true); need--; changed = true;
   }
   if (changed) layout();
-  if (joined && performance.now() - bootedAt > 1500) { banner(t('{name} 님 합류', { name: joined }), 2500); sound.join(); }
+  if (joined && performance.now() - bootedAt > 1500) {
+    sound.join();
+    // 폰이 이름을 보내는 건 들어온 바로 뒤라 잠깐 기다렸다가 부릅니다(바로 쓰면 '5P 님 합류')
+    setTimeout(() => people.get(joined.slot) === joined && banner(t('{name} 님 합류', { name: joined.name }), 2500), 500);
+  }
   $('empty').classList.toggle('hidden', people.size > 0);
 }
 
+// 손 모양은 자리 번호로 정합니다. 누가 나가거나 들어와도 내 손이 남의 손으로 바뀌지 않게(한 줄·두 줄 어느 쪽이든 옆 사람과는 다른 손)
+const LOOK = [0, 1, 2, 3, 1, 0, 3, 2];
 // 손 자리: 8명까지는 한 줄, 넘으면 뒷줄(작고 어둡게)과 앞줄
 function layout() {
   const list = [...people.values()].sort((a, b) => a.slot - b.slot);
@@ -95,7 +102,7 @@ function layout() {
     const gap = Math.min(n <= 3 ? 500 : 330, (W - 150) / row.length);
     row.forEach((p, i) => {
       const h = view.hands.get(p.slot);
-      view.setLook(h, (i + r * 2) % 4, (i + r) % 2 === 1);
+      view.setLook(h, LOOK[(p.slot - 1) % LOOK.length], (i + r) % 2 === 1);
       p.hx = W / 2 + (i - (row.length - 1) / 2) * gap + (rows.length === 2 ? (back ? -gap * 0.22 : gap * 0.22) : 0);
       p.hy = back ? H - 290 + (i % 2) * 12 : H + 30 + (i % 2) * 14;
       h.h = hh; h.w = hh * 2 / 3; h.z = back ? 1 + i * 0.01 : 2 + i * 0.01;

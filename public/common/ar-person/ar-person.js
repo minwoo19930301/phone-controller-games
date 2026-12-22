@@ -5,6 +5,7 @@ import { createDetector } from './detector.js';
 import * as P from './person.mjs';
 
 const DETECT_GAP_MS = 55; // 초당 18번까지만(배터리)
+const STALL_MS = 2000; // 이만큼 새 장면이 없으면 카메라가 멈춘 것
 const iou = (a, b) => {
   const x = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)), y = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
   return x * y / (a.w * a.h + b.w * b.h - x * y || 1);
@@ -15,7 +16,7 @@ export function createArPerson({ video, canvas, fake = null }) {
   const work = document.createElement('canvas');
   const wg = work.getContext('2d', { willReadFrequently: true });
   let detector = null, tracks = [], nextId = 1, busy = false, lastAt = 0, ms = 0, count = 0, fps = 0, fpsAt = performance.now();
-  let roster = [], self = null, anyPerson, reg = null, raf = 0, closed = false;
+  let roster = [], self = null, anyPerson, reg = null, raf = 0, closed = false, seenAt = 0;
   const listeners = new Set();
 
   const grab = (r) => (r.w >= 3 && r.h >= 3 ? wg.getImageData(Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h)).data : null);
@@ -49,8 +50,9 @@ export function createArPerson({ video, canvas, fake = null }) {
     tracks = tracks.filter((tr) => now - tr.seen < 320);
     if (reg) collect(now);
   }
+  const stalled = () => !camera.fake && camera.frameAt > 0 && performance.now() - camera.frameAt > STALL_MS;
   async function step(now) {
-    if (!detector || busy || closed || now - lastAt < DETECT_GAP_MS || document.hidden) return;
+    if (!detector || busy || closed || now - lastAt < DETECT_GAP_MS || document.hidden || stalled()) return;
     const { w, h } = camera.size();
     if (!w || !h) return;
     busy = true; lastAt = now;
@@ -60,13 +62,15 @@ export function createArPerson({ video, canvas, fake = null }) {
     try {
       const res = await detector.detect(work);
       ms += (res.ms - ms) * 0.2; count++;
-      if (!closed) update(res.boxes, performance.now());
+      if (!closed) { seenAt = performance.now(); update(res.boxes, seenAt); }
     } catch (e) { console.warn('[ar-person] detect', e.message); }
     busy = false;
   }
   function loop(now) {
     camera.draw(now);
     step(now);
+    // 멈춘 그림 속 사람을 계속 겨누지 않게 합니다.
+    if (tracks.length && (stalled() || performance.now() - seenAt > STALL_MS)) tracks = [];
     if (now - fpsAt > 1000) { fps = count * 1000 / (now - fpsAt); count = 0; fpsAt = now; }
     if (reg) progress(now);
     for (const fn of listeners) fn(now);
@@ -120,6 +124,8 @@ export function createArPerson({ video, canvas, fake = null }) {
       return P.aimAt(tracks, work.width, work.height, { pad, roster, self, anyPerson: anyPerson ?? roster.length === 2 });
     },
     get tracks() { return tracks; },
+    // 카메라 그림이 2초 넘게 멈췄는지. true 면 openCamera 를 다시 부르세요.
+    get cameraStalled() { return stalled(); },
     get frame() { return { w: work.width, h: work.height }; },
     // 검출 좌표 상자를 화면(viewW×viewH, object-fit: cover) 좌표로
     toScreen(b, viewW, viewH) {

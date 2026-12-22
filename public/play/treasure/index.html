@@ -66,14 +66,22 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);ma
 #reticle .ring{fill:none;stroke:var(--gold);stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%;stroke-dasharray:289;stroke-dashoffset:289}
 body.seek #reticle{display:block}
 .meter{height:12px;border-radius:8px;background:#ffffff1c;overflow:hidden}
-.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#57a6ff,#ffd257,#ff5a36);background-size:var(--full,300px) 100%;transition:width .25s}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#57a6ff,#ffd257,#ff5a36);background-size:calc(100vw - 54px) 100%;transition:width .25s}
 .hbtn{background:#ffffff14;border:1px solid #ffffff2b;border-radius:14px;padding:10px 4px;font-size:13px;font-weight:750;line-height:1.3}
 .hbtn small{display:block;color:var(--gold);font-weight:700}
 .hbtn:disabled{opacity:.4}
+@media (orientation:landscape) and (max-height:500px){ /* 눕혀 들면 조작 칸을 오른쪽으로 비켜 조준 네모를 가리지 않게 */
+.arv .bar{width:226px;align-self:flex-end;padding:10px}
+.arv .guide{margin-top:-46px;max-width:calc(100% - 270px)}
+.arv .hbtn{font-size:12px}
+.meter i{background-size:204px 100%}
+#reticle{width:min(52vw,62vh)}
+}
 .burst{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;background:radial-gradient(circle,#6b5119,#15120ef2 70%);z-index:8;text-shadow:0 3px 14px #000c}
 .burst b{font-size:44px;font-weight:900;color:#ffe39a}
 .burst span{font-size:20px;font-weight:800}
 #toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 68px);transform:translateX(-50%);white-space:nowrap;z-index:9}
+body.ar #toast{top:calc(env(safe-area-inset-top) + 134px)}
 #banner{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);text-align:center;border-radius:14px;z-index:9}
 .scoreline{font-size:44px;font-weight:900;color:var(--gold);font-variant-numeric:tabular-nums}
 .eyes{width:120px;height:120px}
@@ -107,7 +115,8 @@ body.seek #reticle{display:block}
 </section>
 
 <section class="view center" id="vEyes">
-  <svg class="eyes" viewBox="0 0 120 120" fill="none" stroke="#e8b64c" stroke-width="6" stroke-linecap="round"><path d="M14 56q18 20 46 20t46-20M30 72l-8 13M60 78v15M90 72l8 13"/></svg>
+  <svg class="eyes" id="eyeShut" viewBox="0 0 120 120" fill="none" stroke="#e8b64c" stroke-width="6" stroke-linecap="round"><path d="M14 56q18 20 46 20t46-20M30 72l-8 13M60 78v15M90 72l8 13"/></svg>
+  <svg class="eyes hidden" id="eyeOpen" viewBox="0 0 120 120" fill="none" stroke="#e8b64c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 60q18-26 46-26t46 26q-18 26-46 26T14 60z"/><circle cx="60" cy="60" r="13"/></svg>
   <h1 id="eyesT">눈을 감아요</h1>
   <p id="eyesB"></p>
   <div class="scoreline" id="eyesTime"></div>
@@ -137,7 +146,9 @@ body.seek #reticle{display:block}
 </section>
 
 <section class="view center" id="vHint">
-  <h2>힌트를 하나 남겨요</h2>
+  <div class="scoreline" id="hintTime"></div>
+  <h2>다 담았어요. 이제 폰을 내려도 돼요</h2>
+  <p><b>힌트를 하나 남겨요</b></p>
   <p>찾는 사람이 점수를 내고 볼 수 있어요. 큰 화면에도 시간이 절반 남으면 떠요.</p>
   <div class="chips" id="areas"></div>
   <input id="words" maxlength="20" placeholder="한마디 힌트 (안 써도 돼요)">

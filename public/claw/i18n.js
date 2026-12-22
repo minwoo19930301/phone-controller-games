@@ -1,5 +1,5 @@
 import '/common/i18n-common.js'
-import {register} from '/common/i18n.js'
+import {register,lang} from '/common/i18n.js'
 const rows=[
  ['{name} 합류','{name} joined','{name}が参加','{name} 加入'],
  ['‹ 게임 목록','‹ Games','‹ ゲーム一覧','‹ 游戏列表'],
@@ -11,6 +11,12 @@ const rows=[
  ['어려움','Hard','むずかしい','困难'],
  ['마지막 집게까지 기다려요','Waiting for the last claws','最後のクレーンを待っています','等待最后的抓手'],
  ['▼  여기로 떨어뜨리면 내 것  ▼','▼  Drop it here to win  ▼','▼  ここに落とせばゲット  ▼','▼  掉进这里就归你  ▼'],
+ ['인형을 채우는 중…','Filling the machine…','ぬいぐるみを入れています…','正在装满玩偶…'],
+ ['곧 시작해요','Starting soon','まもなく開始','马上开始'],
+ ['게임을 못 불러왔어요. 새로 고침해 주세요','Could not load the game. Please refresh.','読み込めませんでした。再読み込みしてください','加载失败，请刷新页面'],
+ ['아무도 못 뽑았어요','Nobody won a plush','だれも取れませんでした','没有人抓到'],
+ ['QR 연결을 확인하세요','Check the QR connection','QRの接続を確認してください','请检查二维码连接'],
+ ['다른 화면에서 열린 방입니다','This room is open on another screen','別の画面で開いている部屋です','房间已在另一块屏幕打开'],
  ['아…','Aww…','あぁ…','啊…'],
  ['혼자 연습하기','Solo practice','ひとりで練習','单人练习'],
  ['방향키로 이동 · 스페이스로 뽑기','Arrow keys to move · Space to grab','矢印で移動 · スペースでつかむ','方向键移动 · 空格抓取'],
@@ -54,3 +60,5 @@ const rows=[
  ['방이 가득 찼어요','Room full','満員です','房间已满']
 ]
 register(Object.fromEntries(['en','ja','zh'].map((lang,i)=>[lang,Object.fromEntries(rows.map(r=>[r[0],r[i+1]]))])))
+// 사전이 있는 언어는 브라우저 자동 번역이 다시 손대지 않게 합니다. 중국어 문구와 사람 이름을 엉뚱하게 바꿔 놓습니다.
+if(typeof document!=='undefined'&&['en','ja','zh'].includes(lang()))document.body.classList.add('notranslate')

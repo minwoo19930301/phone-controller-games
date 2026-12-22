@@ -1,5 +1,4 @@
 import './i18n.js'
-import RAPIER from './vendor/rapier.mjs'
 import {createScene} from './scene.js'
 import {createWorld} from './world.mjs'
 import {durations,levels,toys,random} from './rules.mjs'
@@ -10,6 +9,7 @@ const $=id=>document.getElementById(id)
 const scene=createScene($('stage'))
 const socket=io({transports:['websocket','polling'],tryAllTransports:true})
 let players=[],seats=[],ready=[],world=null,phase='lobby',duration=90,level='normal',solo=false
+let RAPIER=null,queued='',broken=false
 let previous=performance.now(),lastFrame=0,frames=0,lastTime=-1,sent='',code,finishing=false
 const keys=new Set(),badges=new Map(),scores=new Map()
 const nameOf=slot=>players.find(p=>p.slot===slot)?.name||seats.find(p=>p.slot===slot)?.name||slot+'P'
@@ -79,6 +79,9 @@ function updatePlayers(data){
 // 이름은 판 중간에도 적을 수 있어, 이름표와 점수판을 그때 고칩니다.
 function rename(){
  for(const [slot,badge] of badges){
+  // 나간 사람의 집게는 흐리게 두어 멈춘 까닭을 알 수 있게 합니다.
+  const here=solo||players.some(p=>p.slot===slot&&p.connected)
+  badge.style.opacity=scores.get(slot).parentNode.style.opacity=here?1:.45
   badge.firstChild.textContent=nameOf(slot);scores.get(slot).previousSibling.textContent=nameOf(slot)
  }
 }
@@ -142,7 +145,11 @@ $('level').onclick=e=>{
  level=next;pick('level','level',next);play('tick')
 }
 function start(practice){
- if(!world||phase==='playing'||(practice&&players.length))return
+ if(!world){
+  if(!broken){queued=practice?'solo':'game';$('loading').textContent='곧 시작해요'}
+  return
+ }
+ if(phase==='playing'||(practice&&players.length))return
  solo=practice;seats=practice?[{slot:1,color:'#ff6283'}]:players.filter(p=>p.connected)
  if(!seats.length)return
  newWorld(seats.map(p=>p.slot),duration)
@@ -155,11 +162,13 @@ function finish(){
  const list=[...world.players.values()].sort((a,b)=>b.score-a.score||b.count-a.count)
  const top=list.filter(p=>p.score===list[0].score)
  $('winner').textContent=top.length===1?nameOf(top[0].slot)+' · '+top[0].score:'공동 우승'
+ if(!list[0].score)$('winner').textContent='아무도 못 뽑았어요'
  $('ranking').replaceChildren();$('ranking').style.setProperty('--rows',Math.min(7,list.length))
  for(const p of list){
   const row=el($('ranking'),'div')
   el(row,'b',nameOf(p.slot),palette(p.slot));el(row,'span',p.count+' ×');el(row,'strong',p.score)
  }
+ $('pops').replaceChildren();pops.clear()
  solo=false;mode('over');play('over')
 }
 function back(){
@@ -243,9 +252,17 @@ function tick(now){
  }
  requestAnimationFrame(tick)
 }
-RAPIER.init().then(()=>{
+// 물리 파일은 4MB 가 넘어 느린 인터넷에서 오래 걸립니다. 그동안에도 QR 로 들어올 수 있게 따로 받습니다.
+import('./vendor/rapier.mjs').then(async module=>{
+ RAPIER=module.default
+ await RAPIER.init()
  newWorld([1,2,3],1e7)
+ $('loading').hidden=true
  window.__claw={scene,get world(){return world},get phase(){return phase},start,stats:scene.stats}
  previous=performance.now()
  requestAnimationFrame(tick)
+ if(queued)start(queued==='solo')
+}).catch(e=>{
+ broken=true;console.error(e);$('loading').hidden=false
+ $('loading').textContent='게임을 못 불러왔어요. 새로 고침해 주세요'
 })

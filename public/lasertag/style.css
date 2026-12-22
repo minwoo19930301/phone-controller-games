@@ -104,6 +104,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .banner span { color: #ffd98a; font-weight: 800; font-size: clamp(16px, 2vw, 32px); }
 
 /* 결과 */
+/* 시작 버튼이 1등 이름을 가리지 않게 위로 */
+#over { padding-top: 84px; }
+body:has(#over:not(.hidden)) #pcgHostControls.center { top: 10px !important; transform: translateX(-50%) !important; }
 .over { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.6vh; padding: 3vh 4vw; background: rgba(7,9,20,.72); }
 .over h1 { margin: 0; font-size: clamp(34px, 5vw, 86px); font-weight: 900; text-align: center; }
 .podium { display: flex; gap: 2vw; align-items: flex-end; justify-content: center; width: 100%; }
@@ -121,3 +124,4 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .msg { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); padding: 10px 18px; border-radius: 12px; background: rgba(20,24,48,.95); border: 1px solid var(--line); font-weight: 800; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 30; white-space: nowrap; }
 .msg.on { opacity: 1; }
 @media (max-height: 760px) { .steps { display: none; } .rosterbox { top: max(58vh, 390px); } }
+@media (max-height: 760px) { #over { gap: 1vh; } #over h1 { font-size: clamp(28px, 7vh, 52px); } #over .pod { padding-block: 1vh; gap: 2px; } #over .pod.r1 { padding-block: 2vh; } #over .pod .fig { height: 9vh; } #over .pod .rk { font-size: 24px; } #over .rest { max-height: none; flex: none; } }

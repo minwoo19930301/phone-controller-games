@@ -7,8 +7,9 @@ import { t as tr, mountSwitcher } from '/common/i18n.js';
 import '/treasure/i18n.js';
 import { ITEMS, itemOf, SCALE_MIN, SCALE_MAX } from '/treasure/items.mjs';
 import { intrinsics, makePlane, decompose, rotatePose, upInCamera, upForPitch, pitchDown, aimState, holdStep, project, objectAxes } from '/treasure/pose.mjs';
-import { HINT_COST, AREAS, warmth, warmthWord } from '/treasure/logic.mjs';
+import { HINT_COST, AREAS, warmth, warmthWord, closeness } from '/treasure/logic.mjs';
 import { createStage } from '/treasure/stage3d.js';
+import { loadItem } from '/treasure/models.js';
 import { realCamera, fakeCamera } from './camera.js';
 
 const $ = (id) => document.getElementById(id);
@@ -80,6 +81,7 @@ function startWorker() {
 function myHideTurn() { return state.phase === 'playing' && state.sub === 'hide' && me && (state.hiders || []).includes(me.slot) && !(state.done || []).includes(me.slot); }
 const myTargets = () => (state.objects || []).filter((o) => me && o.owner !== me.slot && !o.found.includes(me.slot));
 
+function showEyes(closed) { $('eyeShut').classList.toggle('hidden', !closed); $('eyeOpen').classList.toggle('hidden', closed); show('vEyes'); }
 function render() {
   if (!me) return;
   if (state.phase !== 'playing') { hider = null; seek = null; renderWait(); return; }
@@ -90,16 +92,22 @@ function render() {
       return;
     }
     const mine = (state.done || []).includes(me.slot);
-    show('vEyes');
+    showEyes(true);
     $('eyesT').textContent = tr(mine ? '잘 숨겼어요' : '눈을 감아요');
-    $('eyesB').textContent = tr(mine ? '다른 사람이 숨기는 동안 눈을 감고 기다려요.' : '{name} 님이 숨기는 중이에요.', { name: state.hiderName || '' });
+    $('eyesB').textContent = tr(mine ? '다른 사람이 숨기는 동안 눈을 감고 기다려요.' : state.hiderName ? '{name} 님이 숨기는 중이에요.' : '다른 사람이 숨기는 중이에요.', { name: state.hiderName });
     return;
   }
   hider = null;
-  if (state.sub === 'ready') { show('vEyes'); $('eyesT').textContent = tr('곧 찾기 시작해요'); $('eyesB').textContent = tr('숨긴 사람은 그 자리에서 물러나 주세요.'); return; }
+  if (state.sub === 'ready') {
+    const mine = (state.objects || []).some((o) => o.owner === me.slot);
+    showEyes(!mine);
+    $('eyesT').textContent = tr(mine ? '폰을 내리고 물러나요' : '아직 눈을 감고 있어요');
+    $('eyesB').textContent = tr(mine ? '다 숨겼어요. 곧 찾기 시작해요.' : '숨긴 사람이 물러나면 바로 시작해요.');
+    return;
+  }
   if (state.sub === 'seek') {
     if (!myTargets().length) {
-      show('vEyes');
+      showEyes(false);
       const own = (state.objects || []).every((o) => o.owner === me.slot);
       $('eyesT').textContent = tr(own ? '들키지 않게 지켜보세요' : '다 찾았어요!');
       $('eyesB').textContent = own ? tr('내 물건은 {a}명이 찾았어요', { a: new Set((state.objects || []).flatMap((o) => o.found)).size }) : tr('큰 화면에서 다른 사람을 응원해요.');
@@ -109,7 +117,7 @@ function render() {
     show('vSeek'); paintSeek();
     return;
   }
-  show('vEyes');
+  showEyes(false);
   $('eyesT').textContent = tr('결과를 보는 중');
   $('eyesB').textContent = tr('큰 화면을 봐 주세요.');
 }
@@ -150,16 +158,14 @@ for (const it of ITEMS) {
 function choose(id) {
   if (!hider) return;
   Object.assign(hider, { step: 'place', item: id, mode: hider.mode || 'flat', scale: 1, yaw: 0, u: null, v: null, G: null, score: null, count: 0 });
-  $('scale').value = 100; $('yaw').value = 0;
+  $('scale').value = 100; $('yaw').value = 0; paintMode();
   $('placeBar').classList.remove('hidden'); $('sweepBar').classList.add('hidden');
   $('placeGuide').textContent = tr('끌어서 옮기고, 두 손가락으로 크기를 바꿔요');
   show('vPlace');
 }
 $('btnRepick').onclick = () => { if (!hider) return; hider.step = 'pick'; stage?.hide('me'); show('vPick'); };
-for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => {
-  if (hider) hider.mode = b.dataset.mode;
-  for (const x of document.querySelectorAll('[data-mode]')) x.classList.toggle('on', x === b);
-};
+const paintMode = () => { for (const x of document.querySelectorAll('[data-mode]')) x.classList.toggle('on', x.dataset.mode === hider.mode); };
+for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => { if (hider) { hider.mode = b.dataset.mode; paintMode(); } };
 $('scale').oninput = (e) => { if (hider) hider.scale = e.target.value / 100; };
 $('yaw').oninput = (e) => { if (hider) hider.yaw = (e.target.value * Math.PI) / 180; };
 
@@ -211,7 +217,7 @@ $('btnPlace').onclick = () => {
   const f = cam.frame();
   if (!f) return;
   const p = placement(f);
-  Object.assign(hider, { step: 'sweep', K: p.K, G: p.plane.G, size: p.size, u: p.u, v: p.v, pose: { R: p.plane.R, t: p.plane.t }, C: f.C, pitch: f.C ? pitchDown(f.C) : hider.mode === 'wall' ? 5 : 45, count: 1, lostAt: 0 });
+  Object.assign(hider, { step: 'sweep', K: p.K, G: p.plane.G, size: p.size, u: p.u, v: p.v, pose: { R: p.plane.R, t: p.plane.t }, C: f.C, pitch: f.C ? pitchDown(f.C) : null, count: 1, lostAt: 0 });
   busy = true; sentAt = performance.now();
   worker.postMessage({ type: 'begin', rgba: f.rgba, w: f.w, h: f.h, G: p.plane.G, u: p.u, v: p.v });
   $('placeBar').classList.add('hidden'); $('sweepBar').classList.remove('hidden');
@@ -232,21 +238,23 @@ function onSweep(d) {
   paintSweep();
   if (d.count >= MAXKEYS()) finishSweep();
 }
+const canFinish = () => Boolean(hider?.score) && hider.score.level !== 'plain' && hider.count >= 3;
 function paintSweep() {
   const max = MAXKEYS(), s = hider.score;
   $('dots').innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < hider.count ? 'on' : ''}"></i>`).join('');
   const q = $('quality');
   if (!s) q.textContent = tr('자리를 살펴보는 중');
   else {
-    q.className = `quality ${s.level}`;
-    q.textContent = tr(s.level === 'good' ? '찾기 좋은 자리예요' : s.level === 'fair' ? '조금 밋밋해요. 더 많이 둘러 담아 주세요' : '너무 밋밋해서 못 찾을 수 있어요. 무늬 있는 곳에 다시 놓아요');
+    const bad = s.level === 'plain', lost = !bad && hider.lostAt && performance.now() - hider.lostAt > 1200;
+    q.className = `quality ${bad || lost ? 'plain' : s.level}`;
+    q.textContent = tr(lost ? (s.repeat && hider.count < 3 ? '똑같은 무늬가 되풀이돼서 헷갈려요. 다른 곳에 다시 놓아요' : '자리를 놓쳤어요. 처음 비춘 쪽을 다시 천천히 비춰요') : s.level === 'good' ? '찾기 좋은 자리예요' : s.level === 'fair' ? '조금 밋밋해요. 더 많이 둘러 담아 주세요' : '너무 밋밋해서 못 찾을 수 있어요. 무늬 있는 곳에 다시 놓아요');
   }
-  $('btnSweepDone').disabled = !s || s.level === 'plain' || hider.count < 3;
+  $('btnSweepDone').disabled = !canFinish();
 }
 $('btnRedo').onclick = () => { if (hider) choose(hider.item); };
 $('btnSweepDone').onclick = () => finishSweep();
 function finishSweep() {
-  if (!hider || hider.step !== 'sweep' || !hider.score || hider.score.level === 'plain') return;
+  if (!hider || hider.step !== 'sweep' || !canFinish()) return;
   hider.step = 'exporting';
   worker.postMessage({ type: 'export', max: MAXKEYS(), features: manyObjects() > 12 ? 200 : manyObjects() > 6 ? 240 : 300 });
 }
@@ -266,9 +274,16 @@ function onExport(d) {
   }
   show('vHint');
 }
+// 시간이 다 되면 담아 둔 것을 그대로 냅니다. 힌트를 쓰다가 물건까지 잃지 않게
+function hideDeadline() {
+  if (!hider || state.sub !== 'hide' || stateAt === 0) return;
+  const left = leftNow();
+  if (hider.step === 'sweep' && left < 4000) finishSweep();
+  else if (hider.step === 'hint' && left < 2500) $('btnSubmit').click();
+}
 $('btnSubmit').onclick = () => {
   if (!hider || hider.step !== 'hint') return;
-  const meta = { item: hider.item, mode: hider.mode, size: Number(hider.size.toPrecision(5)), yaw: Number(hider.yaw.toFixed(3)), pitch: Math.round(hider.pitch), area: hider.area, words: $('words').value.trim().slice(0, 20), level: hider.score.level };
+  const meta = { item: hider.item, mode: hider.mode, size: Number(hider.size.toPrecision(5)), yaw: Number(hider.yaw.toFixed(3)), pitch: hider.pitch == null ? null : Math.round(hider.pitch), area: hider.area, words: $('words').value.trim().slice(0, 20), level: hider.score.level };
   if (!send('place', { meta, keys: hider.keys })) { toast('연결이 끊겼어요'); return; }
   hider.step = 'sent';
   $('btnSubmit').disabled = true;
@@ -284,25 +299,29 @@ function paintSeek() {
   $('seekCount').textContent = tr('남은 보물 {n}개', { n: targets.length });
   const set = (id, cost, on) => { const b = $(id); b.querySelector('small').textContent = tr('{n}점', { n: -cost }); b.disabled = !on; };
   set('hRadar', HINT_COST.radar, seek && performance.now() > seek.radarUntil);
-  set('hArea', HINT_COST.area, targets.some((o) => anchors.has(o.id)));
-  set('hSide', HINT_COST.side, targets.some((o) => anchors.has(o.id)));
+  set('hArea', HINT_COST.area, targets.some((o) => canHint('area', o)));
+  set('hSide', HINT_COST.side, targets.some((o) => canHint('side', o)));
 }
-function hintTarget() {
-  const list = myTargets().filter((o) => anchors.has(o.id));
+// 숨긴 사람이 힌트를 안 남겼거나 방향 센서가 없으면 그 힌트는 팔지 않습니다
+function canHint(kind, o) {
+  const a = anchors.get(o.id);
+  return Boolean(a) && (kind === 'area' ? Boolean(a.meta.area || a.meta.words) : kind === 'side' ? a.meta.pitch != null && Boolean(cam?.orientation) : true);
+}
+function hintTarget(kind) {
+  const list = myTargets().filter((o) => canHint(kind, o));
   list.sort((a, b) => (seek.raw.get(b.id)?.m || 0) - (seek.raw.get(a.id)?.m || 0));
   return list[0] && anchors.get(list[0].id);
 }
 function useHint(kind) {
-  const a = hintTarget();
+  const a = hintTarget(kind);
   if (!a || !seek) return;
   const key = kind === 'radar' ? `radar${Math.floor(performance.now() / 1000)}` : `${kind}:${a.id}`;
   if (!seek.used.has(key)) { send('hint', { kind, id: a.id }); seek.used.add(key); }
   const name = tr(itemOf(a.meta.item).name);
   if (kind === 'radar') { seek.radarUntil = performance.now() + 20000; $('radar').classList.remove('hidden'); }
-  else if (kind === 'area') toast('{name}: {hint}', { name, hint: [a.meta.area ? tr(a.meta.area) : '', a.meta.words].filter(Boolean).join(' · ') || tr('힌트를 남기지 않았어요') }, 5000);
+  else if (kind === 'area') toast('{name}: {hint}', { name, hint: [a.meta.area ? tr(a.meta.area) : '', a.meta.words].filter(Boolean).join(' · ') }, 5000);
   else {
-    const f = cam?.orientation;
-    const d = a.meta.pitch - (f ? pitchDown(f) : 45);
+    const d = a.meta.pitch - pitchDown(cam.orientation);
     toast(d > 12 ? '{name}: 폰을 더 숙여 보세요' : d < -12 ? '{name}: 폰을 더 들어 보세요' : '{name}: 숙인 각도는 맞아요. 다른 곳을 비춰요', { name }, 4000);
   }
   paintSeek();
@@ -388,13 +407,15 @@ function tick() {
     const dt = now - seek.last; seek.last = now;
     const a = seek.id != null && anchors.get(seek.id);
     const age = now - seek.at;
-    let ring = 0, visible = false;
+    let ring = 0, close = 0;
     if (a && seek.pose && age < 1600 && targets.some((o) => o.id === seek.id) && !seek.foundWait.has(seek.id)) {
       const pose = seek.C && C ? rotatePose(seek.pose, seek.C, C) : seek.pose;
       const aim = aimState(pose, K, a.meta.size, a.meta.mode);
-      stage.place('me', a.meta.item, { pose, size: a.meta.size, yaw: a.meta.yaw, mode: a.meta.mode });
-      visible = true;
-      const h = holdStep(seek.held, dt, aim, age);
+      const e = stage.place('me', a.meta.item, { pose, size: a.meta.size, yaw: a.meta.yaw, mode: a.meta.mode });
+      close = closeness(aim);
+      // 그림이 아직 안 왔으면 보이지도 않는 물건을 찾은 셈이 되므로 잠깐(4초까지) 기다립니다
+      if (e.obj) seek.noModel = 0; else seek.noModel ||= now;
+      const h = holdStep(seek.held, seek.noModel && now - seek.noModel < 4000 ? 0 : dt, aim, age);
       seek.held = h.held; ring = h.progress; seek.aim = aim;
       $('seekGuide').textContent = tr(!aim.inView ? '바로 근처예요! 조금만 돌려 봐요' : !aim.big ? '보여요! 더 가까이 가요' : !aim.centered ? '가운데 네모에 담아요' : '그대로 있어요');
       if (h.found) {
@@ -418,7 +439,7 @@ function tick() {
         for (const o of targets) {
           const x = anchors.get(o.id);
           const s = seek.raw.get(o.id);
-          if (x) w = Math.max(w, warmth(s?.m || 0, s?.raw || 0, visible && o.id === seek.id, C ? pitchDown(C) - x.meta.pitch : 90));
+          if (x) w = Math.max(w, warmth(s?.m || 0, s?.raw || 0, o.id === seek.id ? close : 0, C && x.meta.pitch != null ? pitchDown(C) - x.meta.pitch : 90));
         }
         $('meter').style.width = `${Math.round(8 + w * 92)}%`;
         $('radarWord').textContent = tr(warmthWord(w));
@@ -481,6 +502,7 @@ socket.on('anchor', (a) => {
   if (!a || typeof a.id !== 'number' || !a.meta || !Array.isArray(a.keys) || anchors.has(a.id)) return;
   anchors.set(a.id, a);
   worker?.postMessage({ type: 'load', id: a.id, keys: a.keys });
+  loadItem(a.meta.item).catch(() => {}); // 발견한 순간 바로 보이게 미리 받아 둠
   if (seek) paintSeek();
 });
 socket.on('fb', (f) => {
@@ -491,7 +513,8 @@ socket.on('fb', (f) => {
 socket.on('cue', (c) => { if (c && c.text && me) toast(c.text, c); });
 socket.on('result', (r) => { lastResult = r || null; if (state.phase !== 'playing') render(); });
 setInterval(() => {
-  needAnchors();
+  needAnchors(); hideDeadline();
+  $('hintTime').textContent = mmss(leftNow());
   if (state.phase === 'playing' && (state.sub === 'hide' || state.sub === 'ready')) $('eyesTime').textContent = mmss(leftNow());
   else if (state.sub === 'seek') $('eyesTime').textContent = mmss(leftNow());
   else $('eyesTime').textContent = '';

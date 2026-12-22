@@ -84,12 +84,12 @@ function startGame() {
   settings.lock(true);
   Object.assign(game, { phase: 'playing', round: 0, rounds: num(settings.get('rounds'), 3), mode: settings.get('mode') || 'one', count: num(settings.get('count'), 1), seekMs: num(params.get('time'), num(settings.get('time'), 180)) * 1000 });
   if (game.mode === 'all' && here().length > 8 && game.count > 1) { game.count = 1; toast(tr('사람이 많아서 하나씩만 숨겨요')); }
-  game.totals = new Map(); game.hid = new Map();
+  game.totals = new Map(); // hid(숨긴 횟수)는 남겨 둬서 다시 해도 안 숨겨 본 사람부터 숨깁니다
   $('feed').innerHTML = '';
   nextRound();
 }
-function nextRound() {
-  game.round += 1;
+function nextRound(again = false) { // again: 숨길 사람이 나가 버린 판은 다음 사람이 이어받음
+  if (!again) game.round += 1;
   if (game.round > game.rounds || here().length < 2) return finish();
   Object.assign(game, { objects: [], done: new Set(), hints: new Set(), pending: new Map() });
   game.awaySince.clear();
@@ -104,7 +104,7 @@ function setSub(sub, ms) {
 }
 function maybeHidden() {
   if (game.sub !== 'hide' || !game.hiders.every((s) => game.done.has(s))) return;
-  if (!game.objects.length) return nextRound();
+  if (!game.objects.length) return nextRound(game.hiders.every((s) => game.awaySince.has(s)));
   for (const s of new Set(game.objects.map((o) => o.owner))) game.hid.set(s, (game.hid.get(s) || 0) + 1);
   setSub('ready', READY_MS);
 }
@@ -129,12 +129,13 @@ function endSeek(reason) {
     const n = seekersOf(o).length;
     o.ownerPoints = Math.round(L.hidePoints(o.found.length, n) / game.count);
     total(o.owner).score += o.ownerPoints;
-    if (!o.found.length) total(o.owner).survived += 1;
+    if (n && !o.found.length) total(o.owner).survived += 1;
   }
   for (const [s, cost] of game.pending) total(s).score = Math.max(0, total(s).score - cost); // 못 찾은 채 쓴 힌트값
-  feed(reason === 'all' ? tr('모두 찾았어요!') : tr('시간 끝!'));
+  const why = reason === 'all' ? '모두 찾았어요!' : reason === 'empty' ? '찾는 사람이 없어서 끝내요' : '시간 끝!';
+  feed(tr(why));
   sfx.end();
-  send('cue', { text: reason === 'all' ? '모두 찾았어요!' : '시간 끝!' });
+  send('cue', { text: why });
   setSub('reveal', Math.min(L.REVEAL_MS * game.objects.length, 36000));
 }
 function finish() {
@@ -159,7 +160,7 @@ function render() {
   const title = game.sub === 'hide' ? (game.mode === 'all' ? tr('모두 숨기는 중') : tr('{name} 님이 숨기는 중', { name: nameOf(game.hiders[0]) })) : game.sub === 'ready' ? tr('숨기기 끝! 곧 찾아요') : tr('보물을 찾아요');
   $('hTitle').textContent = title;
   $('hSub').textContent = game.sub === 'hide' ? (game.mode === 'all' ? tr('다 숨긴 사람 {a} / {b}', { a: game.done.size, b: game.hiders.length }) : tr('나머지는 눈을 감고 기다려요'))
-    : game.sub === 'ready' ? tr('숨긴 사람은 그 자리에서 물러나 주세요') : tr('폰 카메라로 방을 비춰 보세요');
+    : game.sub === 'ready' ? (game.mode === 'all' ? tr('숨긴 사람은 그 자리에서 물러나 주세요') : tr('숨긴 사람은 물러나고, 나머지는 아직 눈을 감아요')) : tr('폰 카메라로 방을 비춰 보세요');
   const key = JSON.stringify([game.sub, game.objects.map((o) => [o.id, o.found.length]), game.hiders, [...game.done], players.map((p) => p.name)]);
   if (key !== cardsKey) {
     cardsKey = key;
@@ -181,7 +182,7 @@ function renderLobby() {
     ? players.map((p) => `<span class="slot${p.connected === false ? ' away' : ''}" style="--c:${p.color}"><i></i><b>${esc(p.name)}</b>${readyNow.has(p.slot) ? '<em>✓</em>' : ''}</span>`).join('')
     : `<span class="slot empty">${esc(tr('QR을 찍고 들어오면 자리가 생겨요'))}</span>`;
 }
-$('shelf').innerHTML = ['teddy', 'succulent', 'ball', 'headphones', 'duck', 'boot', 'clock', 'mug', 'apple'].map((id) => `<figure><img src="/treasure/thumbs/${id}.webp" alt=""></figure>`).join('');
+$('shelf').innerHTML = ['teddy', 'succulent', 'ball', 'headphones', 'duck', 'sneaker', 'clock', 'mug', 'apple'].map((id) => `<figure><img src="/treasure/thumbs/${id}.webp" alt=""></figure>`).join('');
 
 function renderClue() {
   const half = game.sub === 'seek' && game.endAt - now < game.len / 2;
@@ -221,13 +222,16 @@ function loop() {
     for (const s of game.hiders) {
       if (here().includes(s)) { game.awaySince.delete(s); continue; }
       if (!game.awaySince.has(s)) game.awaySince.set(s, real);
-      else if (real - game.awaySince.get(s) > 12000 && !game.done.has(s)) { game.done.add(s); feed(tr('{name} 님이 나가서 건너뛰어요', { name: nameOf(s) })); maybeHidden(); push(); }
+      else if (real - game.awaySince.get(s) > 12000 && !game.done.has(s)) { game.done.add(s); game.hid.set(s, (game.hid.get(s) || 0) + 1); feed(tr('{name} 님이 나가서 건너뛰어요', { name: nameOf(s) })); maybeHidden(); push(); }
     }
     if (game.sub === 'hide' && left <= 0) hideTimeout();
   } else if (game.sub === 'ready' && left <= 0) startSeek();
   else if (game.sub === 'seek') {
     if (left <= 0) endSeek('time');
     else if (L.allFound(game.objects, here()) && real - game.foundAt > 2200) endSeek('all'); // 마지막 사람이 '찾았어요'를 볼 시간
+    else if (!L.nobodyLooking(game.objects, here())) game.awaySince.delete('all');
+    else if (!game.awaySince.has('all')) game.awaySince.set('all', real);
+    else if (real - game.awaySince.get('all') > 12000) endSeek('empty'); // 찾는 사람이 모두 나감
   } else if (game.sub === 'reveal' && left <= 0) nextRound();
   if (game.phase !== 'playing') return;
   const rem = Math.max(0, game.endAt - now);
@@ -284,7 +288,7 @@ socket.on('place', (d) => {
   if (game.phase !== 'playing' || game.sub !== 'hide' || !game.hiders.includes(s) || game.done.has(s)) return;
   const m = d.meta, keys = d.keys;
   if (!m || !ITEMS.some((i) => i.id === m.item) || !Array.isArray(keys) || !keys.length || keys.length > 8 || !Number.isFinite(m.size) || JSON.stringify(keys).length > 300000) { send('fb', { k: 'bad', text: '전송에 실패했어요. 다시 놓아 주세요.' }, s); return; }
-  const meta = { item: m.item, mode: m.mode === 'wall' ? 'wall' : 'flat', size: m.size, yaw: Number(m.yaw) || 0, pitch: Number(m.pitch) || 0, area: L.AREAS.includes(m.area) ? m.area : '', words: String(m.words || '').replace(/[<>]/g, '').slice(0, 20), level: m.level };
+  const meta = { item: m.item, mode: m.mode === 'wall' ? 'wall' : 'flat', size: m.size, yaw: Number(m.yaw) || 0, pitch: Number.isFinite(m.pitch) ? m.pitch : null, area: L.AREAS.includes(m.area) ? m.area : '', words: String(m.words || '').replace(/[<>]/g, '').slice(0, 20), level: m.level };
   game.objects.push({ id: game.nextId++, owner: s, item: meta.item, meta, keys, found: [] });
   if (game.objects.filter((o) => o.owner === s).length >= game.count) game.done.add(s);
   sfx.hide();
@@ -311,6 +315,8 @@ socket.on('found', (d) => {
 socket.on('hint', (d) => {
   if (game.sub !== 'seek' || !d || !L.HINT_COST[d.kind]) return;
   const key = `${d.slot}:${d.kind}:${d.id}`;
+  const o = game.objects.find((x) => x.id === d.id);
+  if (!o || (d.kind === 'area' && !o.meta.area && !o.meta.words) || (d.kind === 'side' && o.meta.pitch == null)) return; // 알려 줄 것이 없으면 값을 받지 않음
   if (d.kind !== 'radar' && game.hints.has(key)) return;
   game.hints.add(key);
   game.pending.set(d.slot, (game.pending.get(d.slot) || 0) + L.HINT_COST[d.kind]);

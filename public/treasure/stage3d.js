@@ -88,7 +88,7 @@ export function createStage(canvas, { preserve = false } = {}) {
       const sh = contactShadow(renderer, obj);
       e.group.add(sh);
       e.onload?.();
-    }).catch((err) => console.error('[treasure model]', id, err));
+    }).catch((err) => { console.error('[treasure model]', id, err); setTimeout(() => { if (items.get(key) === e) remove(key); }, 1500); }); // 다음에 그릴 때 다시 받음
     return e;
   }
   function remove(key) {

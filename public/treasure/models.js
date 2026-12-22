@@ -1,4 +1,4 @@
-// 물건 3D 모델. 스캔 모델(Poly Haven CC0, glb)과 직접 만든 모델(공·마우스·헤드폰·머그·우산·곰 인형).
+// 물건 3D 모델. 스캔 모델(Poly Haven CC0, glb)과 직접 만든 모델(공·마우스·헤드폰·머그·우산·곰 인형·운동화).
 // 모두 '가장 긴 변 = 1', 바닥 y=0, 가로·앞뒤 가운데로 맞춰 돌려줍니다.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -201,17 +201,17 @@ function teddy() {
   const muzzle = phys({ color: 0xd9b48a, roughness: 0.9, sheen: 1, sheenColor: 0xfff0d8 });
   g.add(mesh(new THREE.SphereGeometry(0.085, 32, 24), muzzle, [0, 0.575, 0.185], null, [1.1, 0.82, 0.8]));
   const black = phys({ color: 0x120c0a, roughness: 0.12, clearcoat: 1 });
-  g.add(mesh(new THREE.SphereGeometry(0.032, 24, 16), black, [0, 0.603, 0.258], null, [1.3, 0.85, 0.8]));
+  g.add(mesh(new THREE.SphereGeometry(0.032, 24, 16), black, [0, 0.603, 0.247], null, [1.3, 0.85, 0.8]));
   for (const s of [-1, 1]) {
-    g.add(mesh(new THREE.SphereGeometry(0.025, 24, 16), black, [s * 0.078, 0.672, 0.205]));
+    g.add(mesh(new THREE.SphereGeometry(0.025, 24, 16), black, [s * 0.078, 0.672, 0.187]));
     g.add(mesh(new THREE.SphereGeometry(0.066, 32, 20), muzzle, [s * 0.219, 0.092, 0.352], [0, s * 0.35, 0], [1, 0.92, 0.5])); // 발바닥
   }
   g.add(mesh(tube([[0, 0.578, 0.255], [0, 0.545, 0.25], [-0.025, 0.532, 0.243]], 0.005, 12, 6), black));
   g.add(mesh(tube([[0, 0.545, 0.25], [0.025, 0.532, 0.243]], 0.005, 8, 6), black));
   const ribbon = phys({ color: 0x1f5f8b, roughness: 0.4, sheen: 0.6 });
   g.add(mesh(new THREE.TorusGeometry(0.145, 0.02, 16, 64), ribbon, [0, 0.47, 0.012], [Math.PI / 2 + 0.12, 0, 0], [1, 0.9, 1]));
-  for (const s of [-1, 1]) g.add(mesh(new THREE.ConeGeometry(0.04, 0.09, 20), ribbon, [s * 0.042, 0.455, 0.185], [0, 0, s * Math.PI / 2], [1, 1, 0.45]));
-  g.add(mesh(new THREE.SphereGeometry(0.022, 16, 12), ribbon, [0, 0.455, 0.19]));
+  for (const s of [-1, 1]) g.add(mesh(new THREE.ConeGeometry(0.04, 0.09, 20), ribbon, [s * 0.042, 0.455, 0.165], [0, 0, s * Math.PI / 2], [1, 1, 0.45]));
+  g.add(mesh(new THREE.SphereGeometry(0.022, 16, 12), ribbon, [0, 0.455, 0.17]));
   return g;
 }
 
@@ -235,7 +235,153 @@ function pile(scene) {
   scene.clear(); scene.add(out);
 }
 
-const BUILD = { ball, mouse, mug, headphones, umbrella, teddy };
+/** 끈 있는 캔버스 운동화 한 켤레. 상표·줄무늬 없음. z 앞이 코, 길이 1 */
+function sneaker() {
+  const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const mix = (a, b, t) => a + (b - a) * t;
+  const curve = (pts) => (x) => { // 점 사이를 부드럽게 잇기
+    for (let i = 1; i < pts.length; i++) if (x <= pts[i][0] || i === pts.length - 1) return mix(pts[i - 1][1], pts[i][1], sm(pts[i - 1][0], pts[i][0], x));
+  };
+  const spring = (z) => 0.045 * sm(0.2, 0.5, z) ** 1.6; // 코 쪽이 살짝 들림
+  const half = curve([[-0.5, 0.15], [-0.34, 0.142], [-0.08, 0.116], [0.18, 0.168], [0.36, 0.186], [0.5, 0.19]]);
+  const midX = (z) => 0.032 * sm(-0.1, 0.35, z) - 0.012 * sm(0.3, 0.5, z);
+  /** 밑창 테두리. a: 코 0 → 뒤꿈치 π → 코 2π, out: 바깥으로 더 */
+  const outline = (a, out = 0) => {
+    const c = Math.cos(a), s = Math.sin(a), z = 0.5 * Math.sign(c) * Math.abs(c) ** 0.92;
+    const x = midX(z) + half(z) * Math.sign(s) * Math.abs(s) ** 0.93;
+    const L = Math.hypot(c, s * 1.2) || 1;
+    return [x + (out * s * 1.2) / L, z + (out * c) / L];
+  };
+  const soleTop = (z) => mix(0.088, 0.07, sm(-0.3, 0.3, z)) + spring(z);
+  const collarY = curve([[-0.45, 0.315], [-0.4, 0.312], [-0.22, 0.262], [-0.06, 0.335], [0.02, 0.325], [0.2, 0.225]]);
+  const collar = (a) => { // 발 넣는 곳 + 끈 매는 틈(물방울 모양)
+    const c = Math.cos(a), s = Math.sin(a), z = -0.13 + 0.315 * c;
+    const w = mix(0.079, 0.026, sm(-0.2, 0.0, z));
+    return [midX(z) * 0.8 + w * Math.sign(s) * Math.abs(s) ** 0.6, collarY(z), z];
+  };
+  /** 갑피 면. t: 밑창 0 → 발목 1 */
+  const skin = (a, t, inset = 0) => {
+    const [sx, sz] = outline(a, -0.006 - inset), C = collar(a), f = (t * Math.PI) / 2, front = sm(-0.05, 0.85, Math.cos(a)); // 코 쪽은 둥글게 부풀고 발등으로 비스듬히 올라감
+    const k = 1 - Math.cos(f) ** mix(0.9, 0.7, front), y0 = soleTop(sz) - 0.022;
+    const lift = mix(C[1] - y0, 0.128, front);
+    const y = y0 + lift * Math.sin(f) ** mix(0.95, 0.68, front) + (C[1] - y0 - lift) * k ** mix(1, 1.25, front);
+    const dent = 0.012 * Math.sin(Math.PI * t) * sm(0.2, 0.9, Math.abs(Math.sin(a))); // 옆은 조금 들어감
+    const x = mix(sx, C[0], k), z = mix(sz, C[2], k);
+    return [x - Math.sign(x) * dent, y - inset * k, z];
+  };
+  const grid = (fn, NA, NT, ta = 0, tb = 1) => {
+    const pos = [], uv = [], idx = [];
+    for (let i = 0; i <= NA; i++) for (let j = 0; j <= NT; j++) { const t = ta + ((tb - ta) * j) / NT; pos.push(...fn((i / NA) * Math.PI * 2, t)); uv.push(i / NA, t); }
+    for (let i = 0; i < NA; i++) for (let j = 0; j < NT; j++) { const a = i * (NT + 1) + j, b = a + NT + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    const n = g.attributes.normal; // 코에서 만나는 이음매
+    for (let j = 0; j <= NT; j++) { const q = NA * (NT + 1) + j, v = new THREE.Vector3().fromBufferAttribute(n, j).add(new THREE.Vector3().fromBufferAttribute(n, q)).normalize(); n.setXYZ(j, v.x, v.y, v.z); n.setXYZ(q, v.x, v.y, v.z); }
+    return g;
+  };
+  // --- 재질 ---
+  const weave = canvasTex(256, 256, (x, w, h) => {
+    x.fillStyle = '#777'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 32; i++) for (let j = 0; j < 32; j++) {
+      const v = (i + j) & 1 ? 190 : 95, k = rnd() * 30 - 15; x.fillStyle = `rgb(${v + k},${v + k},${v + k})`;
+      if ((i + j) & 1) x.fillRect(i * 8, j * 8 + 1, 8, 6); else x.fillRect(i * 8 + 1, j * 8, 6, 8);
+    }
+  }, { srgb: false, repeat: [15, 5] });
+  const W = 2048, H = 512, Y = (t) => H * (1 - t);
+  const seams = (g, paint) => { // 앞코 덧댐·뒤꿈치 덧댐·끈 구멍 자리의 박음질
+    const line = (f, a, b) => { g.beginPath(); for (let i = 0; i <= 80; i++) { const u = mix(a, b, i / 80); g[i ? 'lineTo' : 'moveTo'](u * W, Y(f(u))); } g.stroke(); };
+    const wrap = (f, a, b) => { line(f, a, b); line((u) => f(1 - u), 1 - b, 1 - a); };
+    const eyestay = (u) => 0.79 - 0.2 * sm(0.17, 0.33, u) + 0.34 * sm(0.3, 0.36, u);
+    const heel = (u) => 0.06 + 1.1 * sm(0.4, 0.455, u);
+    paint(wrap, eyestay, heel);
+  };
+  const cloth = canvasTex(W, H, (g) => {
+    g.fillStyle = '#33475c'; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '190,205,225'},${rnd() * 0.07})`; g.fillRect(rnd() * W, rnd() * H, 2 + rnd() * 9, 1 + rnd() * 2); }
+    const low = g.createLinearGradient(0, H, 0, H * 0.72); low.addColorStop(0, 'rgba(8,12,20,.55)'); low.addColorStop(1, 'rgba(8,12,20,0)');
+    g.fillStyle = low; g.fillRect(0, 0, W, H); // 밑창과 만나는 곳의 그늘
+    seams(g, (wrap, eyestay, heel) => {
+      g.lineWidth = 7; g.strokeStyle = 'rgba(8,12,20,.6)';
+      const cap = (u) => 0.6 * Math.sqrt(Math.max(0, 1 - (u / 0.15) ** 2)); // 앞코 이음선
+      wrap(eyestay, 0, 0.36); wrap(heel, 0.4, 0.46); wrap(cap, 0, 0.15);
+      g.setLineDash([9, 6]); g.lineWidth = 3; g.strokeStyle = '#cfd4d6';
+      for (const d of [0.028, 0.06]) { wrap((u) => eyestay(u) + d, 0, 0.352); wrap((u) => heel(u + 0.004) - d, 0.41, 0.46); }
+      wrap(() => 0.965, 0.0, 0.5); wrap((u) => cap(u) - 0.035, 0, 0.149); wrap((u) => cap(u) - 0.07, 0, 0.147);
+      g.setLineDash([]);
+    });
+  });
+  const upper = phys({ map: cloth, bumpMap: weave, bumpScale: 1.1, roughness: 0.92, sheen: 0.35, sheenRoughness: 0.6, sheenColor: 0x8aa0bb });
+  const lining = std({ color: 0xb9b2a4, roughness: 1, bumpMap: weave, bumpScale: 0.8, side: THREE.DoubleSide });
+  const worn = (base) => canvasTex(1024, 128, (g, w, h) => { grain(base, 0.05, 2600, 1.2)(g, w, h); for (let i = 0; i < 90; i++) { g.strokeStyle = `rgba(95,82,64,${rnd() * 0.13})`; g.lineWidth = 0.6 + rnd() * 2; const x = rnd() * w, y = rnd() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + rnd() * 34 - 17, y + rnd() * 7 - 3); g.stroke(); } });
+  const rubber = phys({ map: worn('#ebe6da'), roughness: 0.55, clearcoat: 0.12, clearcoatRoughness: 0.6 });
+  const tread = std({ color: 0x9a7650, roughness: 0.85 });
+  const lace = std({ color: 0xf1ede3, roughness: 0.95, bumpMap: weave, bumpScale: 1 });
+  const metal = std({ color: 0xc9ccd0, metalness: 1, roughness: 0.32 }), dark = std({ color: 0x0b0e13, roughness: 1 }), plastic = phys({ color: 0xf4f1ea, roughness: 0.25, clearcoat: 0.6 });
+  // --- 모양 ---
+  const shoe = new THREE.Group();
+  shoe.add(mesh(grid((a, t) => skin(a, t), 220, 44), upper));
+  shoe.add(mesh(grid((a, t) => skin(a, t, 0.009), 120, 20, 0.25), lining));
+  const rim = Array.from({ length: 90 }, (_, i) => new THREE.Vector3(...skin((i / 90) * Math.PI * 2, 0.995, 0.004)));
+  shoe.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim, true), 240, 0.0085, 10, true), std({ color: 0x263a51, roughness: 0.95, bumpMap: weave })));
+  // 밑창: 옆 테두리(살짝 볼록, 얕은 홈) + 바닥
+  const prof = [[0.0, 0.004], [0.06, 0.012], [0.14, 0.014], [0.2, 0.009], [0.26, 0.015], [0.7, 0.017], [0.92, 0.014], [1.0, 0.004], [1.0, -0.02]];
+  const side = grid((a, t) => { const i = Math.min(prof.length - 2, Math.floor(t * (prof.length - 1))), f = t * (prof.length - 1) - i; const v = mix(prof[i][0], prof[i + 1][0], f), o = mix(prof[i][1], prof[i + 1][1], f); const [x, z] = outline(a, o); return [x, spring(z) + v * (soleTop(z) - spring(z)), z]; }, 200, 40);
+  shoe.add(mesh(side, rubber));
+  shoe.add(mesh(grid((a, t) => { const [x, z] = outline(a, 0.004); return [midX(z) + (x - midX(z)) * (1 - t), spring(z) + 0.001, z]; }, 120, 4), tread));
+  shoe.add(mesh(grid((a, t) => { const [x, z] = outline(a, -0.012); return [midX(z) + (x - midX(z)) * (1 - t), soleTop(z) + 0.006, z]; }, 120, 4), lining)); // 깔창
+  // 뒤꿈치 위 고리
+  shoe.add(mesh(tube([[0, 0.2, -0.497], [0, 0.27, -0.487], [0, 0.325, -0.466], [0, 0.318, -0.442], [0, 0.27, -0.44]], 0.011, 30, 10), std({ color: 0xa9774a, roughness: 0.7 }), null, null, [1.5, 1, 1]));
+  // 혀: 끈 아래로 올라와 발목 위로 나옴
+  const tw = (t) => mix(0.034, 0.062, sm(0.35, 1, t));
+  const tongueAt = (t, s) => { const z = mix(0.19, -0.13, t); return [midX(z) * 0.8 + s * tw(t), mix(0.205, 0.405, t ** 0.92) - 0.014 * s * s, z - 0.016 * s * s + 0.03 * sm(0.8, 1, t) * t]; };
+  const tongue = (off) => { const pos = [], uv = [], idx = [], N = 64, M = 16; for (let i = 0; i <= N; i++) for (let j = 0; j <= M; j++) { const s = (j / M) * 2 - 1, round = i / N > 0.86 ? Math.sqrt(1 - ((i / N - 0.86) / 0.145) ** 2) : 1; const p = tongueAt(i / N, s * round); pos.push(p[0], p[1] + off, p[2] - off * 0.4); uv.push(j / M / 8, i / N / 2); } for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = i * (M + 1) + j, b = a + M + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g; };
+  shoe.add(mesh(tongue(0.004), phys({ color: 0x2c425b, bumpMap: weave, bumpScale: 1.6, roughness: 0.92, side: THREE.DoubleSide })), mesh(tongue(-0.006), lining));
+  // 끈 구멍 5쌍 + 엇갈려 맨 끈 + 리본
+  const holes = [];
+  for (let i = 0; i < 5; i++) {
+    const wantZ = mix(0.155, -0.045, i / 4), pair = [];
+    for (const s of [1, -1]) {
+      let best = 9, p = null, q = null;
+      for (let k = 1; k < 260; k++) { const a = (s * k * Math.PI) / 520, P = skin(a, 0.885), d = Math.abs(P[2] - wantZ); if (d < best) { best = d; p = P; q = [skin(a + 0.02, 0.885), skin(a, 0.9)]; } }
+      const v = (m) => new THREE.Vector3(...m), n = v(q[0]).sub(v(p)).cross(v(q[1]).sub(v(p))).normalize(); if (n.y < 0) n.negate();
+      const ring = mesh(new THREE.TorusGeometry(0.0095, 0.0032, 10, 24), metal); ring.position.copy(v(p).addScaledVector(n, 0.002)); ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+      const hole = mesh(new THREE.CircleGeometry(0.0085, 18), dark); hole.position.copy(v(p).addScaledVector(n, 0.0022)); hole.quaternion.copy(ring.quaternion);
+      shoe.add(ring, hole);
+      pair.push(v(p).addScaledVector(n, 0.004));
+    }
+    holes.push(pair);
+  }
+  const cord = (pts, r = 0.0088, seg = 40) => { const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, 10); shoe.add(mesh(g, lace)); };
+  const over = (A, B, up) => { const m = A.clone().add(B).multiplyScalar(0.5); m.y += up; m.z += up * 0.45; const q1 = A.clone().lerp(m, 0.45); q1.y += up * 0.42; const q2 = B.clone().lerp(m, 0.45); q2.y += up * 0.42; return [A, q1, m, q2, B]; };
+  cord(over(holes[0][0], holes[0][1], 0.012));
+  for (let i = 0; i < 4; i++) { cord(over(holes[i][0], holes[i + 1][1], 0.015)); cord(over(holes[i][1], holes[i + 1][0], 0.026)); }
+  const [L, Rr] = holes[4], K = L.clone().add(Rr).multiplyScalar(0.5).add(new THREE.Vector3(0, 0.034, 0.02));
+  cord([L, L.clone().lerp(K, 0.6).add(new THREE.Vector3(0, 0.008, 0)), K]); cord([Rr, Rr.clone().lerp(K, 0.6).add(new THREE.Vector3(0, 0.008, 0)), K]);
+  shoe.add(mesh(new THREE.SphereGeometry(0.0155, 20, 14), lace, K.toArray(), [0.4, 0, 0], [1.25, 0.95, 1]));
+  for (const s of [1, -1]) {
+    const o = (x, y, z) => K.clone().add(new THREE.Vector3(s * x, y, z));
+    cord([o(0, 0, 0), o(0.045, 0.022, 0.012), o(0.1, 0.006, 0.03), o(0.128, -0.04, 0.045), o(0.106, -0.052, 0.058), o(0.06, -0.012, 0.042), o(0.004, 0.002, 0.008)], 0.0082, 64);
+    const end = [o(0, 0, 0.004), o(0.026, -0.002, 0.04), o(0.06, -0.034, 0.082), o(0.09, -0.082, 0.1 + s * 0.012), o(0.104, -0.128, 0.108 + s * 0.02)];
+    cord(end, 0.0078, 48);
+    const tip = end[4].clone().sub(end[3]).normalize(), cap = mesh(new THREE.CylinderGeometry(0.0075, 0.0065, 0.034, 12), plastic); cap.position.copy(end[4]).addScaledVector(tip, 0.012); cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip); shoe.add(cap);
+  }
+  // 재질이 같은 조각을 합쳐 그리는 횟수를 줄임
+  const by = new Map();
+  for (const m of shoe.children) { m.updateMatrix(); const g = m.geometry.clone().applyMatrix4(m.matrix); (by.get(m.material) || by.set(m.material, []).get(m.material)).push(g); }
+  shoe.clear();
+  for (const [m, gs] of by) shoe.add(mesh(mergeGeometries(gs), m));
+  const other = shoe.clone(); other.scale.x = -1;
+  const pair = new THREE.Group();
+  shoe.position.set(-0.2, 0, 0.03); shoe.rotation.y = 0.07;
+  other.position.set(0.2, 0, -0.05); other.rotation.y = -0.16;
+  pair.add(shoe, other);
+  pair.rotation.y = 0.5;
+  return new THREE.Group().add(pair);
+}
+
+const BUILD = { ball, mouse, mug, headphones, umbrella, teddy, sneaker };
 
 /** 가장 긴 변 1, 바닥 0, 가운데 정렬. userData.half: 가로·높이·깊이의 절반 */
 function normalize(obj) {

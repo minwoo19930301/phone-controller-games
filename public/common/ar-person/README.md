@@ -24,7 +24,7 @@ const ap = createArPerson({
 
 // 1) 카메라 열기 (탭 안에서). 'environment' 뒤, 'user' 앞. 실패하면 던집니다(e.name).
 await ap.openCamera('environment');
-// 2) 모델 받기 (처음 한 번 약 11MB, 진행률 0~1). 실패하면 던집니다.
+// 2) 모델 받기 (처음 한 번 약 11MB, 진행률 0~1). 실패하거나 15초 동안 아무것도 안 오면 던집니다.
 await ap.load((p) => bar(p));
 ap.start();                       // 매 프레임 검출·추적 시작
 ap.onFrame((now) => draw(now));   // 선택
@@ -44,6 +44,7 @@ const hit = ap.aim({ pad: 0.04 });
 //   box : 검출 좌표. ap.toScreen(box, innerWidth, innerHeight) 로 화면 좌표
 //   zone: 'torso' | 'limb'.  size: 사람 키 / 화면 높이 (거리 어림은 distanceFor(size))
 //   descriptor: 큰 화면에서 다시 판정할 때 보낼 값
+ap.cameraStalled; // 카메라 그림이 2초 넘게 멈춤(전화·다른 앱). true 면 안내하고 openCamera 를 다시 부르기. 이때 tracks 는 비어 있습니다
 ap.tracks;   // 보이는 모든 사람 [{ box, slot, confidence, why, d }]
 
 // 6) 끄기 (카메라·워커 해제). 다시 쓰려면 새로 만듭니다

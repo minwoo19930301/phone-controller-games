@@ -5,9 +5,21 @@ import { mul3, inv3 } from '/treasure/vision.mjs';
 export const PROC = 560; // 처리할 영상의 긴 변
 
 export async function realCamera(video) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
-  video.srcObject = stream;
-  await video.play();
+  let track = null, wakeAt = 0;
+  async function open() {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    track = stream.getVideoTracks()[0];
+    video.srcObject = stream;
+    await video.play();
+  }
+  /** 화면을 껐다 켜거나 전화를 받으면 영상이 멈추거나 카메라가 끊깁니다. 2초에 한 번 다시 켜 봅니다 */
+  function wake() {
+    const dead = !track || track.readyState === 'ended';
+    if (document.hidden || (!dead && !video.paused) || performance.now() < wakeAt) return;
+    wakeAt = performance.now() + 2000;
+    (dead ? open() : video.play()).catch(() => {});
+  }
+  await open();
   let C = null;
   const angle = () => (screen.orientation && screen.orientation.angle) || window.orientation || 0;
   window.addEventListener('deviceorientation', (e) => {
@@ -20,6 +32,7 @@ export async function realCamera(video) {
     el: video,
     get orientation() { return C; },
     frame() {
+      wake();
       const vw = video.videoWidth, vh = video.videoHeight;
       if (!vw) return null;
       const k = PROC / Math.max(vw, vh), w = Math.round(vw * k), h = Math.round(vh * k);
@@ -58,6 +71,7 @@ export async function fakeCamera(canvas, scene = 'desk') {
   async function load(name) {
     const c = document.createElement('canvas'); c.width = 1024; c.height = 1024;
     if (name === 'plain') { const x = c.getContext('2d'); x.fillStyle = '#b9b2a6'; x.fillRect(0, 0, 1024, 1024); } // 밋밋한 자리 시험
+    else if (name === 'check') { const x = c.getContext('2d'); for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { x.fillStyle = (i + j) & 1 ? '#d8d2c6' : '#40464e'; x.fillRect(i * 64, j * 64, 64, 64); } } // 되풀이 무늬 시험
     else {
       const img = new Image();
       img.src = `/treasure/scenes/${name}.jpg`;

@@ -19,11 +19,15 @@ p{line-height:1.52;margin:.5em 0 1em}
 #help{font-size:.73em;color:#e4cfea;margin-top:1em}
 #joining{display:flex;align-items:center;gap:1em}
 #qr{width:min(16vw,23vh);aspect-ratio:1;background:white;border-radius:14px;padding:5px;display:block}
+#qr:not([src]){visibility:hidden}
 #room{font:400 2.1em Anton,Impact,sans-serif;letter-spacing:.1em}
 #count{font-size:.85em}
 #guests{display:flex;gap:4px;flex-wrap:wrap;max-width:20vw;margin-top:.48em}
 #guests span,.label,#scores b,#ranking b{background:var(--p);padding:.23em .48em;color:#210c3b;border-radius:10px;font-size:.81em;font-weight:900;white-space:nowrap}
 .label{position:absolute;transform:translate(-50%,-100%);border:2px solid white;box-shadow:0 2px 8px #210b4399;font-size:clamp(12px,1.62vh,23px)}
+/* 물리 파일을 받는 동안 기계 자리에 띄웁니다. */
+#loading{position:absolute;left:70%;top:50%;transform:translate(-50%,-50%);padding:.7em 1.3em;border-radius:999px;background:#211338e8;box-shadow:0 4px #ff87b0;font-size:clamp(18px,3.2vh,36px);font-weight:900;white-space:nowrap;animation:wait 1.4s ease-in-out infinite alternate}
+@keyframes wait{to{opacity:.55}}
 #pops span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-weight:950}
 #pops .got{font-size:clamp(20px,4.4vh,48px);background:var(--p);color:#1f0c38;border:3px solid white;border-radius:18px;padding:.15em .6em;box-shadow:0 8px 24px #0006;animation:got 1.8s forwards}
 #pops .sigh{font-size:clamp(24px,5.4vh,60px);color:white;-webkit-text-stroke:6px #3a1457;paint-order:stroke fill;animation:sigh 1.4s forwards}
@@ -38,6 +42,14 @@ p{line-height:1.52;margin:.5em 0 1em}
 #scores div{min-width:6%;justify-content:space-between}
 #ranking{display:grid;gap:.45em;grid-auto-flow:column;grid-template-rows:repeat(var(--rows),1fr);font-size:.86em}
 #ranking div{justify-content:space-between;min-width:8.25em}
+/* 14명이어도 가운데 시작 버튼과 겹치지 않게 왼쪽 안에서 두 줄로 접습니다. */
+#result h1{font-size:3em;white-space:nowrap}
+#ranking{width:max-content;max-width:35vw;grid-auto-columns:minmax(0,1fr)}
+#ranking div>span,#ranking strong{flex:none}
+#ranking b{min-width:0}
+[data-phase=over] #guests{display:none}
+[data-phase=over] main{gap:2.4vh;padding-top:4vh}
+[data-phase=over] #qr{width:min(12vw,17vh)}
 #exit,#status{position:absolute;top:2vh;left:2vw;font-size:.84em;background:#221339cf}
 #status{left:auto;top:auto;right:2vw;bottom:2vh;padding:.65em;border-radius:12px}
 #late{position:absolute;top:1.6vh;right:1.4vw;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px;border-radius:10px;background:#211338aa;opacity:.82;pointer-events:none}
@@ -49,4 +61,4 @@ p{line-height:1.52;margin:.5em 0 1em}
 .join-toasts{position:fixed;left:50%;top:15vh;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:60}
 .join-toasts>div{padding:.45em 1.1em;border-radius:999px;background:#000c;color:#fff;border:1px solid #ffffff55;font-weight:800;font-size:clamp(16px,2.8vh,30px);white-space:nowrap}
 /* 이름은 10글자까지라 좁은 칸은 줄입니다. */
-#guests span,#scores b,#ranking b{max-width:8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#guests span,#scores b,#ranking b,.label{max-width:8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -361,7 +361,7 @@ export function locate(ref, live, minInliers = MIN_INLIERS) {
 }
 
 // ---------- 놓을 자리 점수 ----------
-/** 물건 자리 근처에 특징이 얼마나 있는지. level: good | fair | plain */
+/** 물건 자리 근처에 특징이 얼마나 있는지. level: good | fair | plain, repeat: 닮은 무늬가 많음 */
 export function spotScore(f, x, y) {
   const R = Math.max(f.w, f.h) * 0.36;
   let near = 0;
@@ -370,9 +370,15 @@ export function spotScore(f, x, y) {
     if (Math.hypot(f.pts[2 * i] - x, f.pts[2 * i + 1] - y) < R) near++;
     cells.add((((f.pts[2 * i] / f.w) * 5) | 0) + 5 * (((f.pts[2 * i + 1] / f.h) * 5) | 0));
   }
+  // 똑같은 무늬가 되풀이되는 자리(타일·체크): 특징은 많아도 서로 헷갈려 다시 못 찾을 수 있습니다.
+  // 양탄자처럼 되풀이돼도 잘 찾는 자리가 있어 막지는 않고, 담다가 놓쳤을 때 까닭을 알려 주는 데만 씁니다
+  let twins = 0;
+  for (let i = 0; i < f.n; i++) for (let j = 0; j < f.n; j++) {
+    if (Math.abs(f.pts[2 * i] - f.pts[2 * j]) + Math.abs(f.pts[2 * i + 1] - f.pts[2 * j + 1]) > 8 && hamming(f.desc, i, f.desc, j) < 40) { twins++; break; }
+  }
   const score = Math.round(100 * Math.min(1, (0.6 * near) / 110 + (0.4 * cells.size) / 20));
   const level = near >= 60 && cells.size >= 12 && f.n >= 140 ? 'good' : near >= 25 && f.n >= 70 ? 'fair' : 'plain';
-  return { score, level, near, n: f.n };
+  return { score, level, near, n: f.n, repeat: twins > 0.25 * f.n };
 }
 
 // ---------- 직렬화(폰 → 서버 → 폰) ----------
@@ -382,10 +388,11 @@ function toB64(u8) {
   return btoa(s);
 }
 const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-export function packKey(f, G) {
+/** z: 물건 면과 넓은 평면의 높이 차이(pose.mjs 의 anchorG) */
+export function packKey(f, G, z = 0) {
   const xy = new Uint16Array(f.n * 2);
   for (let i = 0; i < f.n * 2; i++) xy[i] = Math.max(0, Math.min(65535, Math.round(f.pts[i] * 16)));
-  return { w: f.w, h: f.h, n: f.n, G: G.map((v) => Number(v.toPrecision(7))), p: toB64(new Uint8Array(xy.buffer)), d: toB64(new Uint8Array(f.desc.buffer, 0, f.n * 32)) };
+  return { w: f.w, h: f.h, n: f.n, G: G.map((v) => Number(v.toPrecision(7))), z: Number(z.toFixed(2)), p: toB64(new Uint8Array(xy.buffer)), d: toB64(new Uint8Array(f.desc.buffer, 0, f.n * 32)) };
 }
 export function unpackKey(k) {
   const n = k && k.n | 0;
@@ -393,5 +400,5 @@ export function unpackKey(k) {
   const pb = fromB64(k.p), db = fromB64(k.d);
   if (pb.length !== n * 4 || db.length !== n * 32) return null;
   const xy = new Uint16Array(pb.buffer);
-  return { w: k.w, h: k.h, n, G: k.G, pts: Float32Array.from(xy, (v) => v / 16), desc: new Uint32Array(db.buffer) };
+  return { w: k.w, h: k.h, n, G: k.G, z: Number.isFinite(k.z) && Math.abs(k.z) < 2 ? k.z : 0, pts: Float32Array.from(xy, (v) => v / 16), desc: new Uint32Array(db.buffer) };
 }

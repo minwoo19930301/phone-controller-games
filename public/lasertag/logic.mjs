@@ -13,6 +13,7 @@ export const WEAPONS = [
   { id: 'burst', name: '스캐터', mag: 4, cool: 900, reload: 1900, dmg: 46, near: 2.5, far: 7, floor: 0.15, pad: 0.14 },
   { id: 'lance', name: '랜스', mag: 3, cool: 1500, reload: 2400, dmg: 55, near: 30, far: 40, floor: 1, pad: 0 }
 ];
+export const RELOAD_EARLY_MS = 250; // 폰이 장전을 마치고 쏜 첫 발이 네트워크 차이로 조금 일찍 와도 받습니다
 export const LIMB = 0.6; // 팔다리는 몸통 피해의 60%
 
 export function damageFor(w, zone, dist, conf = 1) {
@@ -20,6 +21,18 @@ export function damageFor(w, zone, dist, conf = 1) {
   if (!g || (zone !== 'torso' && zone !== 'limb')) return 0;
   const k = dist <= g.near ? 1 : dist >= g.far ? g.floor : 1 - (1 - g.floor) * (dist - g.near) / (g.far - g.near);
   return Math.max(1, Math.round(g.dmg * k * (zone === 'limb' ? LIMB : 1) * conf));
+}
+
+// 옷 색을 안 보고 '보이는 사람 = 상대'로 해도 되는 판인지. people: [{ d, here: 연결됨, playing: 판에 있음 }]
+export function isDuel(people) {
+  const here = people.filter((p) => p.here);
+  if (here.length === 2) {
+    // 옷을 등록한 사람이 잠깐 끊긴 것뿐이면 그 사람을 쏜 것이 남은 상대에게 들어가면 안 됩니다.
+    return !people.some((p) => !p.here && p.d) || here.every((p) => !p.d);
+  }
+  // 등록 없이 하던 둘의 판은 나중에 온 사람이 옷을 등록할 때까지 그대로 이어집니다.
+  const pair = here.filter((p) => p.playing);
+  return pair.length === 2 && pair.some((p) => !p.d) && here.every((p) => p.playing || !p.d);
 }
 
 // ---------- 판 ----------
@@ -57,7 +70,10 @@ export function fire(m, slot, shot, now) {
   if (!p || !g) return { k: 'ignore' };
   if (now >= m.end) return { k: 'ignore' };
   if (isDown(p, now)) return { k: 'ignore' };
-  if (p.reloadW === w) return { k: 'reloading' };
+  if (p.reloadW === w) {
+    if (now < p.reloadEnd - RELOAD_EARLY_MS) return { k: 'reloading' };
+    p.ammo[w] = g.mag; p.reloadW = -1;
+  }
   if (p.ammo[w] <= 0) return { k: 'empty' };
   if (now < p.nextShot) return { k: 'ignore' };
   // 네트워크가 몰려 두 발이 붙어 와도 버려지지 않게 간격은 70%만 따집니다.

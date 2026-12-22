@@ -30,7 +30,7 @@ export function createWorld(R,{slots=[],duration=90,seed=1,level='normal',fill=T
  const rand=random(seed),spawnRand=random(seed^0x9e3779b9)
  const L=levels[level]||levels.normal
  const players=new Map(),prizes=[],events=[]
- const tops=[]
+ const tops=[],doubts=[]
  let clock=0,over=false,nextId=1,accumulator=0,frameNo=0,spawnAt=0
 
  function fixed(hx,hy,hz,x,y,z,friction=.75){
@@ -226,7 +226,24 @@ export function createWorld(R,{slots=[],duration=90,seed=1,level='normal',fill=T
   const z=prize.body.translation().z
   if(inTrough(z))return
   const kind=slipKind(phase,p.progress,z)
-  events.push({type:kind,slot:p.slot,kind:prize.kind,prize:prize.id})
+  const event={type:kind,slot:p.slot,kind:prize.kind,prize:prize.id}
+  if(kind==='close')doubt(prize,event)
+  else events.push(event)
+ }
+ // 벽 가까이에서 놓친 인형은 넘어가서 점수가 되기도 합니다. 안쪽에 멈춘 것을 보고 나서 아깝다고 알립니다.
+ function doubt(prize,event){
+  if(!doubts.some(d=>d.prize===prize))doubts.push({prize,event,at:clock})
+ }
+ function settle(){
+  for(let i=doubts.length-1;i>=0;i--){
+   const {prize,event,at}=doubts[i],age=clock-at
+   if(prizes.includes(prize)&&!inTrough(prize.body.translation().z)){
+    const v=prize.body.linvel()
+    if(age<1.3&&(age<.3||Math.hypot(v.x,v.y,v.z)>.6))continue
+    events.push(event)
+   }
+   doubts.splice(i,1)
+  }
  }
  function claw(p){
   p.t+=STEP
@@ -326,9 +343,10 @@ export function createWorld(R,{slots=[],duration=90,seed=1,level='normal',fill=T
    // 벽에 부딪혔다가 안쪽에 남으면 아까운 순간입니다.
    else if(frameNo%6===0&&v.z>D/2-.62&&v.z<D/2+.05&&v.y>wall+.05&&v.y<wall+.9&&clock-prize.byAt<2.5&&clock-prize.near>5){
     const p=players.get(prize.by)
-    if(p&&p.held!==prize&&prize.body.linvel().y<-1){prize.near=clock;events.push({type:'near',slot:p.slot,kind:prize.kind,prize:prize.id})}
+    if(p&&p.held!==prize&&prize.body.linvel().y<-1){prize.near=clock;doubt(prize,{type:'near',slot:p.slot,kind:prize.kind,prize:prize.id})}
    }
   }
+  if(frameNo%6===0)settle()
   if(frameNo%12===0&&clock<duration)refill()
   if(clock>=duration&&[...players.values()].every(p=>p.phase==='aim')&&![...prizes].some(q=>inTrough(q.body.translation().z)))over=true
   if(clock>=duration+14)over=true

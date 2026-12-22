@@ -8,8 +8,18 @@ export const VARIANTS = [
   { delegate: 'CPU', url: `${MODELS}/int8/1/efficientdet_lite0.tflite`, bytes: 4602795 }
 ];
 
-export async function download(url, bytes, onProgress) {
-  const res = await fetch(url);
+const STALL_MS = 15000; // 한 바이트도 안 오면 끊고 알립니다(막대만 멈춘 채 기다리지 않게)
+export async function download(url, bytes, onProgress, stallMs = STALL_MS) {
+  const ctl = new AbortController();
+  let stalled = false, timer = 0;
+  const beat = () => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; ctl.abort(); }, stallMs); };
+  beat();
+  try { return await receive(url, bytes, onProgress, ctl.signal, beat); } catch (e) {
+    throw stalled ? Object.assign(new Error(`stalled ${url}`), { stalled: true }) : e;
+  } finally { clearTimeout(timer); }
+}
+async function receive(url, bytes, onProgress, signal, beat) {
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   if (!res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer());
   const reader = res.body.getReader(), parts = [];
@@ -17,6 +27,7 @@ export async function download(url, bytes, onProgress) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    beat();
     parts.push(value); got += value.length;
     onProgress(Math.min(1, got / bytes));
   }

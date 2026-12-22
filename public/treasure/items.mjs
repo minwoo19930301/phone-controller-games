@@ -2,6 +2,7 @@
 export const ITEMS = [
   { id: 'succulent', name: '다육 화분', h: 0.2, glb: 'succulent' },
   { id: 'plant', name: '큰 화분', h: 0.5, glb: 'plant' },
+  { id: 'sneaker', name: '운동화', h: 0.3 },
   { id: 'boot', name: '장화', h: 0.34, glb: 'boot' },
   { id: 'ball', name: '파란 공', h: 0.17 },
   { id: 'mouse', name: '마우스', h: 0.12 },

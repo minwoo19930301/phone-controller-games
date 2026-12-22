@@ -18,10 +18,17 @@ export function hidePoints(foundBy, seekers) {
 export function nextHider(slots, hidCount) {
   return [...slots].sort((a, b) => (hidCount.get(a) || 0) - (hidCount.get(b) || 0) || a - b)[0] ?? null;
 }
+/** 자리를 알아본 뒤 물건이 조준 가운데에 얼마나 가까운지. 화면 밖 멀리 0.3 → 가운데에 크게 1 */
+export function closeness(aim) {
+  if (!aim) return 0;
+  if (aim.centered && aim.big) return 1;
+  const near = Math.max(0, 1 - Math.max(0, aim.off - 0.2)), size = Math.min(1, aim.apparent / 0.085);
+  return 0.3 + 0.62 * near * size;
+}
 /** 탐지기 따뜻함 0~1. m: 비슷해 보이는 특징 짝 수(다른 방에서도 40개 안팎), raw: 그중 위치까지 맞는 수,
- *  pitchDiff: 지금 숙인 각도와 숨길 때의 차이(도). 각도만 맞아서는 올라가지 않습니다. */
-export function warmth(m, raw, matched, pitchDiff = 90) {
-  if (matched) return 1;
+ *  pitchDiff: 지금 숙인 각도와 숨길 때의 차이(도). 각도만 맞아서는 올라가지 않습니다. close: closeness() 값(자리를 못 알아봤으면 0) */
+export function warmth(m, raw, close, pitchDiff = 90) {
+  if (close) return close;
   const see = Math.max(0, Math.min(1, Math.max((m - 44) / 56, raw / 60)));
   const tilt = Math.max(0, 1 - Math.abs(pitchDiff) / 45);
   return see > 0 ? Math.min(0.92, see * 0.82 + tilt * 0.1) : 0;
@@ -34,6 +41,8 @@ export function allFound(objects, seekerSlots) {
     return can.length > 0 && can.every((s) => o.found.some((f) => f.slot === s));
   });
 }
+/** 이제 찾을 사람이 아무도 없는지(남은 물건마다 접속한 사람이 주인뿐이거나 이미 찾음) */
+export const nobodyLooking = (objects, slots) => objects.every((o) => slots.every((s) => s === o.owner || o.found.some((f) => f.slot === s)));
 export function rank(totals) {
   const list = [...totals].map(([slot, v]) => ({ slot, ...v })).sort((a, b) => b.score - a.score || a.slot - b.slot);
   let r = 0, prev = null;

@@ -19,6 +19,8 @@ canvas{border-radius:16px;border:3px solid #e2cef9;width:min(100%,50vh);aspect-r
 button{font:900 1em "Pretendard Variable",sans-serif;border:0;border-radius:16px;color:#241336;background:#d7d4f1;padding:.6em 1em;box-shadow:inset 0 3px 0 #fffa,0 5px #240b41;cursor:pointer}
 button:active,#drop:disabled{filter:brightness(.66);transform:translateY(4px)}
 #pad{grid-area:pad;position:relative;display:grid;place-items:center;width:min(100%,27vh);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#1c0d3a 16%,#12062cd0 17%);border:3px solid #7d62b3;box-shadow:inset 0 5px 20px #0b071b}
+/* touch-guard.js 가 모든 요소에 스크롤을 허용해서, 끄는 자리는 여기서 직접 막아야 끌기가 끊기지 않습니다. */
+#pad,#pad *,#drop{touch-action:none}
 #pad.touch{border-color:#72ffdd;border-style:dashed}
 #pad.active{border-color:var(--p)}
 #knob{width:38%;aspect-ratio:1;border-radius:50%;background:linear-gradient(#fcf7ff,#c8b0f8 72%,#a28bd0);box-shadow:0 6px 0 #755a99,0 12px 12px #140725}

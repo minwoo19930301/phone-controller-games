@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import RAPIER from '../public/claw/vendor/rapier.mjs'
 import {BOX,OPEN,SHUT,timing,levels,random,planGrip,gripAt,angleAt,fellThrough,creditFor,CREDIT,slipKind,swingStep,toys} from '../public/claw/rules.mjs'
 import {createWorld} from '../public/claw/world.mjs'
-import {stick,upVector,DEAD,FULL} from '../public/claw/tilt.mjs'
+import {stick,tracker,upVector,DEAD,FULL,SETTLE} from '../public/claw/tilt.mjs'
 
 await RAPIER.init()
 const make=(o={})=>createWorld(RAPIER,{slots:[1],seed:9,...o})
@@ -64,6 +65,20 @@ test('tilt has a dead zone, grows with the angle and maps to screen directions',
  // 가로로 돌려 든 폰(90도)은 기기의 아래쪽(-y)이 화면 오른쪽입니다.
  assert.ok(stick(upVector(20,0),flat,90)[0]>.9)
 })
+test('turning the phone recentres on the pose it stops in, not on a half-turned one',()=>{
+ const hand=tracker(),pose=k=>upVector(45*(1-k),-45*k)
+ assert.deepEqual(hand.read(pose(0),0,0),[0,0])
+ // 65% 돌았을 때 화면이 돌아가고, 손은 그 뒤 0.3초 더 움직입니다.
+ hand.turned(1000)
+ for(let i=0;i<=6;i++)assert.deepEqual(hand.read(pose(.65+.35*i/6),1000+i*50,90),[0,0])
+ hand.read(pose(1),1000+SETTLE-1,90)
+ assert.deepEqual(hand.read(pose(1),1000+SETTLE+50,90),[0,0])
+ assert.ok(hand.read(upVector(20,-45),1000+SETTLE+100,90)[0]>.3)
+})
+test('the drag pad beats the scroll rule that touch-guard adds to every element',()=>{
+ const css=readFileSync(new URL('../public/play/claw/style.css',import.meta.url),'utf8')
+ assert.match(css,/#pad,#pad \*,#drop\{touch-action:none\}/)
+})
 test('a drop runs the whole cycle and returns to aiming, and a second drop waits',()=>{
  const g=make(),p=g.players.get(1),home={x:p.x,z:p.z}
  assert.equal(g.drop(1),true)
@@ -115,6 +130,26 @@ test('14 claws fit, a late one joins mid round, and stale input stops',()=>{
  assert.ok(Math.abs(p.x-stop)<.02)
  g.move(1,Infinity,NaN);g.move(99,1,1)
  g.free()
+})
+test('a near miss is called only after the prize stays inside, never for one that goes over and scores',()=>{
+ let calls=0,wins=0,wrong=0
+ for(const seed of [3,8]){
+  const g=make({slots:[1,2,3,4,5,6],seed,duration:1e6}),rand=random(seed),called=new Map()
+  for(let i=0;i<60*80;i++){
+   for(const p of g.players.values())if(p.phase==='aim'){
+    const list=g.prizes.filter(q=>at(g,q).z>0),v=at(g,list[Math.floor(rand()*list.length)])
+    g.aim(p.slot,v.x+(rand()-.5)*.3,v.z-.2+(rand()-.5)*.3);g.drop(p.slot)
+   }
+   g.tick()
+   for(const e of g.events.splice(0)){
+    if(e.type==='close'||e.type==='near'){calls++;called.set(e.prize,g.time)}
+    if(e.type==='win'){wins++;if(g.time-called.get(e.prize)<1)wrong++}
+   }
+  }
+  g.free()
+ }
+ assert.ok(calls>20&&wins>20,calls+' '+wins)
+ assert.ok(wrong<=wins*.03,`${wrong} of ${wins} wins were called near misses`)
 })
 test('the last attempt finishes after time runs out and no new one starts',()=>{
  const g=make({slots:[1,2],duration:5})

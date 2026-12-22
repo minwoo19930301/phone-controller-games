@@ -6,6 +6,20 @@ export function upVector(beta,gamma){
  const b=beta*RD,g=gamma*RD
  return [-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)]
 }
+// 중앙 자세를 들고 있습니다. 화면이 돌아갔다는 알림은 폰을 아직 돌리는 중에 오므로,
+// 손이 멈출 때까지 잠깐은 중앙을 계속 새로 잡고 집게는 세워 둡니다.
+export const SETTLE=700
+export function tracker(){
+ let neutral=null,until=-1
+ return {
+  center(up){neutral=up},
+  turned(now){until=now+SETTLE},
+  read(up,now,angle){
+   if(!neutral||now<until){neutral=up;return [0,0]}
+   return stick(up,neutral,angle)
+  }
+ }
+}
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 // angle 은 screen.orientation.angle. x 는 화면 오른쪽, z 는 몸쪽(+)입니다.

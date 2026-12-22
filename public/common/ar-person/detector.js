@@ -52,11 +52,11 @@ async function selfTest(det) {
 export async function createDetector(onProgress = () => {}, { delegate } = {}) {
   onProgress(0.02);
   // wasm 은 MediaPipe 가 다시 받지만 브라우저 캐시에서 나옵니다. 여기서는 진행 막대를 위해 먼저 받습니다.
-  await download(`${MP}/wasm/vision_wasm_module_internal.wasm`, 11153641, (p) => onProgress(0.02 + p * 0.4)).catch(() => {});
+  await download(`${MP}/wasm/vision_wasm_module_internal.wasm`, 11153641, (p) => onProgress(0.02 + p * 0.4)).catch((e) => { if (e.stalled) throw e; });
   let lastError = null;
   for (const variant of VARIANTS.filter((v) => !delegate || v.delegate === delegate)) {
     let model;
-    try { model = await download(variant.url, variant.bytes, (p) => onProgress(0.42 + p * 0.5)); } catch (e) { lastError = e; continue; }
+    try { model = await download(variant.url, variant.bytes, (p) => onProgress(0.42 + p * 0.5)); } catch (e) { if (e.stalled) throw e; lastError = e; continue; }
     for (const make of [inWorker, onMain]) {
       let det = null;
       try {

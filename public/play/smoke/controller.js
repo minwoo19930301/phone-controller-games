@@ -34,7 +34,7 @@ let holdDraw = false, holdBlow = 0, micEnd = null, drawing = false, blowing = fa
 let token = null; try { token = localStorage.getItem('pcg-token'); } catch (e) {}
 if (!token) { token = Math.random().toString(36).slice(2) + Date.now().toString(36); try { localStorage.setItem('pcg-token', token); } catch (e) {} }
 const socket = io({ autoConnect: false, transports: ['websocket', 'polling'], tryAllTransports: true });
-let me = null, noRoom = 0;
+let me = null, noRoom = 0, crowd = 0;
 const sent = [];
 function send(event, data = {}, volatile = false) {
   if (DEMO) { sent.push(event); return; }
@@ -63,6 +63,7 @@ socket.on('no_room', () => {
 socket.on('room_full', () => message(t('20명이 꽉 찼어요'), t('빈자리가 생기면 다시 찍어 주세요.')));
 socket.on('replaced', () => message(t('다른 탭에서 열었어요'), t('마지막으로 연 화면에서 조작해요.')));
 socket.on('room_closed', () => message(t('방이 닫혔어요'), t('큰 화면의 새 QR을 찍어 주세요.')));
+socket.on('game_state', (g) => { crowd = (g && g.count) || 0; });
 socket.on('cue', (c) => {
   if (!c) return;
   if (c.kind === 'together') toast(t('같이 한 대'), 2600);
@@ -89,15 +90,16 @@ function ui() {
     else if (L.openT < 0.5) { hint = '뚜껑을 위로 튕겨요'; btn = '뚜껑을 위로 튕겨요'; }
     else if (!L.on) { hint = '롤러를 굴려 불꽃을 내요'; btn = '롤러를 굴려 불꽃을 내요'; }
     else hint = '불꽃을 담배 끝에 대 주세요';
-  } else if (mode === 'smoke') { hint = '폰을 입에 대고 후 불어요'; sub = micState === 'denied' ? '마이크 없이 버튼으로 불어요' : '길게 눌러 한 모금'; }
+  } else if (mode === 'smoke') { hint = micState === 'denied' ? '마이크 없이 버튼으로 불어요' : '폰을 입에 대고 후 불어요'; sub = '길게 눌러 한 모금'; }
   else if (mode === 'done') { hint = '잘 쉬었나요?'; sub = '꽁초는 재떨이에 뒀어요'; btn = '한 대 더'; }
-  const k = [mode, hint, sub, btn].join('|');
+  const alone = !DEMO && crowd < 2; // 혼자면 라이터를 건넬 사람이 없어요
+  const k = [mode, hint, sub, btn, alone].join('|');
   if (k === uiKey) return; uiKey = k;
   $('hint').textContent = hint ? t(hint) : '';
   if (sub) { const s = document.createElement('small'); s.textContent = t(sub); $('hint').append(s); }
   $('primary').classList.toggle('hidden', !btn); if (btn) $('primary').textContent = t(btn);
   $('bar').classList.toggle('hidden', mode !== 'smoke');
-  if (mode === 'smoke') $('btnPass').classList.toggle('hidden', !me && !DEMO);
+  if (mode === 'smoke') $('btnPass').classList.toggle('hidden', alone);
 }
 
 // ---------- 단계 ----------
@@ -132,7 +134,7 @@ function tapAsh() {
   stage.dropAsh(a); snd.ash(); send('ash', { len: +cig.len.toFixed(3) }); sync();
 }
 function stubOut() {
-  if (mode !== 'smoke' && !(mode === 'lighter' && cig.lit)) return; // 라이터를 닫기 전에 다 타도 마무리
+  if (mode !== 'smoke' && !(mode === 'lighter' && (cig.lit || cig.out))) return; // 라이터를 닫기 전에 다 타도 마무리
   endBlow(); drawing = false; send('inhale', { on: 0 });
   L.on = false; L.openT = L.open = 0; stub(cig); has = false; mode = 'done'; stubT = 0; snd.stub(); send('stub'); sync();
 }
@@ -147,20 +149,23 @@ async function startMic() {
     // 잡음 제거를 켜면 바람 소리(후)가 지워지므로 모두 끕니다.
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
     const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), mute = ctx.createGain();
-    an.fftSize = 2048; mute.gain.value = 0; src.connect(an); an.connect(mute).connect(ctx.destination);
+    an.fftSize = BLOW.frame; mute.gain.value = 0; src.connect(an); an.connect(mute).connect(ctx.destination);
     const det = createBlowDetector(ctx.sampleRate), buf = new Float32Array(an.fftSize);
     let last = performance.now();
     micState = 'on';
-    setInterval(() => {
+    const timer = setInterval(() => {
       const now = performance.now(), dt = Math.min(100, now - last); last = now;
-      if (document.hidden || now < quietUntil) { det.reset(); micLv = 0; return; }
+      // 화면 잠금 뒤 소리 장치가 멈춰 있으면 같은 파형만 되풀이되므로 보지 않습니다
+      if (document.hidden || ctx.state !== 'running' || now < quietUntil) { det.reset(); micLv = 0; return; }
       an.getFloatTimeDomainData(buf);
       const o = det.push(buf, dt);
       if (o.end) micEnd = { at: now, puff: o.end.puff };
       micLv = o.on ? Math.max(0.08, o.level) : 0;
     }, 33);
+    // 전화·화면 잠금으로 마이크가 끊기면 다시 엽니다(숨은 동안이면 돌아왔을 때)
+    stream.getAudioTracks()[0].addEventListener('ended', () => { clearInterval(timer); micLv = 0; micState = 'off'; if (!document.hidden && mode === 'smoke') startMic(); }, { once: true });
     addEventListener('pagehide', () => stream.getTracks().forEach((tr) => tr.stop()));
-  } catch (e) { micState = 'denied'; toast('마이크 없이 버튼으로 불어요', 3500); }
+  } catch (e) { micState = 'denied'; } // 안내 글이 '마이크 없이 버튼으로'로 바뀝니다
 }
 
 // ---------- 내뿜기 ----------
@@ -284,7 +289,16 @@ $('btnEnter').addEventListener('click', async () => {
   if (await requestMotionPermission() === 'granted') { addEventListener('deviceorientation', onOrientation); addEventListener('devicemotion', onMotion); }
 });
 try { if (localStorage.getItem('pcg-smoke-adult') === '1') $('btnEnter').textContent = '들어가기'; } catch (e) {} // 한 번 확인한 폰은 짧게
-document.addEventListener('visibilitychange', () => { if (document.hidden) { holdDraw = false; holdBlow = 0; endBlow(); } else if (mode !== 'gate' && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); });
+document.addEventListener('visibilitychange', () => { 
+  if (document.hidden) { // 숨은 동안엔 루프가 멈추므로 여기서 바로 마무리
+    holdDraw = false; holdBlow = 0; endBlow();
+    if (drawing) { drawing = false; send('inhale', { on: 0 }); }
+    return;
+  }
+  if (mode === 'gate') return;
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+  unlock(); if (mode === 'smoke') startMic(); // 꺼져 있을 때만 다시 엽니다
+});
 
 // ---------- 루프 ----------
 const bornAt = performance.now();
@@ -312,7 +326,7 @@ function frame(now) {
   if (mode === 'pack') { tx = 0; ty = 1.15 + pull + packY; tr = Math.PI; tz = 0; }
   else if (mode === 'lighter') { tx = 1.12; ty = -3.9; }
   else if (mode === 'done') { tr = 1.12; tz = 0; const half = (CIG.FILTER + cig.len * CIG.PAPER) / 2; tx = 0.15 + Math.sin(tr) * half * 0.85; ty = -0.75 - Math.cos(tr) * half * 0.85; }
-  else { tx = roll * 0.22; tr = -roll * 0.05; }
+  else { tx = roll * 0.22; tr = -roll * 0.05; ty -= Math.max(0, 760 - innerHeight) / 400; } // 낮은 화면에서는 불씨가 안내 글에 가리지 않게 조금 내립니다
   if (anim) {
     anim.t += dt / 0.75;
     const u = Math.min(1, anim.t), s = u * u * (3 - 2 * u);

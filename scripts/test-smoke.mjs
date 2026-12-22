@@ -3,10 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createBlowDetector } from '../public/smoke/blow.mjs';
+import { createBlowDetector, BLOW } from '../public/smoke/blow.mjs';
 import { newCig, light, tick, tap, exhale, stub, BURN } from '../public/smoke/burn.mjs';
 
-const SR = 48000, HOP = 1600, N = 2048;
+const SR = 48000, HOP = 1600, N = BLOW.frame;
 const rng = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const buf = (sec) => new Float32Array(Math.round(SR * sec));
 function room(x, r, amp = 0.003) { for (let i = 0; i < x.length; i++) x[i] += (r() * 2 - 1) * amp; return x; }
@@ -45,6 +45,8 @@ const KINDS = {
   silence: (r) => room(buf(3), r),
   speech: (r) => { const x = room(buf(4), r); for (let t = 0.7; t < 3.6;) { const d = 0.12 + r() * 0.35; voiced(x, r, { from: t, to: t + d, rms: 0.05 + r() * 0.2, f0: 90 + r() * 170 }); t += d + 0.03 + r() * 0.15; } return x; },
   voicedHoo: (r) => voiced(room(buf(3), r), r, { from: 1, to: 2.4, rms: 0.08 + r() * 0.2, f0: 110 + r() * 200, vib: 0.01 }),
+  // 낮고 거친 남자 목소리: 높이 60~90Hz, 주기가 조금씩 흔들림. 배음 간격이 좁아 바람으로 잘못 잡히던 소리
+  lowVoice: (r) => { const x = room(buf(4), r); for (let t = 0.7; t < 3.5;) { const d = 0.3 + r() * 0.4; voiced(x, r, { from: t, to: t + d, rms: 0.06 + r() * 0.2, f0: 60 + r() * 30, vib: 0.05 }); lowNoise(x, r, { from: t, to: t + d, rms: 0.012, cut: 1500, wobble: 0 }); t += d + 0.05 + r() * 0.1; } return x; },
   music: (r) => { const x = room(buf(4), r); const root = 55 * 2 ** (Math.floor(r() * 12) / 12); for (const m of [1, 2, 2.52, 3, 3.78]) voiced(x, r, { from: 0.6, to: 4, rms: 0.04 + r() * 0.05, f0: root * m, vib: 0.005 }); return x; },
   kick: (r) => { const x = room(buf(4), r); for (let t = 0.7; t < 3.6; t += 0.5) for (let i = 0; i < SR * 0.22; i++) { const s = i / SR; x[Math.round(t * SR) + i] += 0.6 * Math.exp(-s * 16) * Math.sin(2 * Math.PI * (48 * s + 60 * (1 - Math.exp(-s * 30)) / 30)); } return x; },
   thump: (r) => lowNoise(room(buf(3), r), r, { from: 1, to: 1.06 + r() * 0.05, rms: 0.3, cut: 90, wobble: 0 }),

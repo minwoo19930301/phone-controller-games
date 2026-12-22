@@ -2,22 +2,30 @@
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export function createCamera(video) {
-  let stream = null;
-  const stop = () => { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; };
+  let stream = null, turn = 0, frameAt = 0, lastTime = -1, counting = false, counted = false;
+  // 새 장면이 들어온 시각. 그림이 멈춘 것(전화·다른 앱·절전)을 알아차리는 데 씁니다.
+  const tick = () => { counted = true; frameAt = performance.now(); video.requestVideoFrameCallback(tick); };
+  const stop = () => { turn++; if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; };
   return {
     fake: false, el: video, facing: 'environment',
     async open(facing = 'environment') {
       stop(); // iOS 는 앞·뒤를 바꿀 때 먼저 놓아야 합니다
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('no camera api'), { name: 'NotSupportedError' });
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      const mine = turn;
+      const got = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      // 여는 사이에 다시 열었거나 껐으면 이 카메라는 놓습니다.
+      if (mine !== turn) { got.getTracks().forEach((t) => t.stop()); return; }
+      stream = got; frameAt = performance.now();
       this.facing = facing;
       video.muted = true; video.playsInline = true;
       video.srcObject = stream;
+      if (!counting && video.requestVideoFrameCallback) { counting = true; video.requestVideoFrameCallback(tick); }
       await video.play().catch(() => {});
     },
     get mirrored() { return this.facing === 'user'; },
     size() { return { w: video.videoWidth, h: video.videoHeight }; },
-    draw() {},
+    draw(now) { if (!counted && video.currentTime !== lastTime) { lastTime = video.currentTime; frameAt = now; } },
+    get frameAt() { return frameAt; },
     stop
   };
 }

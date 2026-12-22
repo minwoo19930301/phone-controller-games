@@ -170,3 +170,29 @@ test('방에 셋이 있고 둘만 등록했으면 모르는 옷은 빗나가요'
   m.anyPerson = true; // 방에 둘만 남으면 아무 사람이나
   assert.equal(L.fire(m, 1, { w: 0, zone: 'torso', size: 0.5, d: stranger }, 1000).victim, 2);
 });
+
+test('폰이 장전을 마치고 쏜 첫 발은 조금 일찍 와도 버려지지 않아요', () => {
+  const { m, shot } = setup();
+  let now = 0;
+  for (let i = 0; i < 3; i++) L.fire(m, 1, shot(1, 2), (now += 1600));
+  assert.ok(L.reload(m, 1, 2, now));
+  const end = now + L.WEAPONS[2].reload;
+  assert.equal(L.fire(m, 1, shot(1, 2), end - L.RELOAD_EARLY_MS - 1).k, 'reloading');
+  assert.notEqual(L.fire(m, 1, shot(1, 2), end - 60).k, 'reloading');
+  assert.equal(m.players.get(1).ammo[2], 2);
+  L.tick(m, end + 1);
+  assert.equal(m.players.get(1).ammo[2], 2); // 늦게 다시 채워지지 않아요
+});
+
+test('옷을 안 보고 쏴도 되는 판', () => {
+  const who = (d, here, playing) => ({ d: d ? {} : null, here, playing });
+  assert.equal(L.isDuel([who(0, true), who(0, true)]), true);
+  assert.equal(L.isDuel([who(1, true), who(1, true)]), true);
+  assert.equal(L.isDuel([who(1, true), who(1, true), who(1, true)]), false);
+  // 셋이 하다가 한 폰이 잠깐 잠기면: 그 사람을 쏜 것이 남은 사람에게 들어가면 안 돼요
+  assert.equal(L.isDuel([who(1, true, true), who(1, true, true), who(1, false, true)]), false);
+  // 등록 없이 둘이 하는 중에 셋째가 QR만 찍었으면 그대로, 옷을 등록하면 모두 등록해요
+  assert.equal(L.isDuel([who(0, true, true), who(0, true, true), who(0, true, false)]), true);
+  assert.equal(L.isDuel([who(0, true, true), who(0, true, true), who(1, true, false)]), false);
+  assert.equal(L.isDuel([who(0, true, true), who(0, true, true), who(1, false, true)]), true);
+});
