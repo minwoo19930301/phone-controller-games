@@ -25,6 +25,8 @@ function exhaustCycle(ctx, bank) {
   return ctx.createPeriodicWave(re, im)
 }
 
+// 전체 크기와 엔진 비중. 거실 TV 에서 시끄럽다는 말이 있어 전체는 약 7 dB, 엔진은 약 10 dB 낮췄습니다(효과음은 엔진에 안 묻힘).
+const LEVEL = .3, ENGINE = .72
 export class Motor {
   start() {
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext
@@ -95,7 +97,7 @@ export class Motor {
     this.samples.preload(['kart/crash-', 'kart/skid-', 'kart/item-pickup', 'kart/rocket', 'kart/boost'])
     this.lastCue = new Map()
     this.cabin = filter(this.mix, 'lowpass', 8000)
-    this.motor = gain(this.cabin, 1)
+    this.motor = gain(this.cabin, ENGINE)
     this.cut = gain(this.motor, 1)
     this.echo = c.createGain()
     this.echo.gain.value = .13
@@ -167,7 +169,7 @@ export class Motor {
   tick({rpm, speed, throttle, brake, gear, kerb, grass, paused, muted, view, dt}) {
     if (!this.ctx) return
     const off = paused || muted || (typeof document !== 'undefined' && document.hidden)
-    this.set(this.gate.gain, off ? 0 : .69, .014)
+    this.set(this.gate.gain, off ? 0 : LEVEL, .014)
     const gas = clamp(throttle), stop = clamp(brake)
     const v = clamp(Math.abs(speed) / 93)
     const hz = Math.max(18, clamp(rpm, 16700) / 120)
@@ -224,7 +226,7 @@ export class Motor {
     this.set(this.dirt.level, grass ? .59 * Math.sqrt(v) : 0, .03)
     this.set(this.ridges.frequency, 26 + v * 108, .031)
     this.set(this.rumble.gain, kerb ? .156 * Math.sqrt(v) : 0, .015)
-    this.set(this.motor.gain, cockpit ? .76 : view === 1 ? .88 : 1, .092)
+    this.set(this.motor.gain, ENGINE * (cockpit ? .76 : view === 1 ? .88 : 1), .092)
     this.set(this.echo.gain, cockpit ? .071 : .131, .091)
     this.set(this.cabin.frequency, cockpit ? 3540 : view === 1 ? 6300 : 9130, .087)
   }
