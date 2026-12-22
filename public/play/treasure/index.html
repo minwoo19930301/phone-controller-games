@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14110d">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/common/touch.css">
+<script defer src="/common/touch-guard.js"></script>
+<script src="/common/i18n-wait.js"></script>
+<title>AR 보물찾기 컨트롤러</title>
+<link rel="stylesheet" href="/vendor/pretendard/variable/pretendardvariable-dynamic-subset.css">
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three-addons/" } }</script>
+<script type="module">import '/common/i18n-common.js'; import '/treasure/i18n.js';</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--c:#e8b64c;--ink:#f6efe2;--dim:#b9ad97;--bg:#14110d;--gold:#e8b64c}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:"Pretendard Variable",system-ui,sans-serif;-webkit-user-select:none;user-select:none;word-break:keep-all}
+.hidden{display:none!important}
+#cam{position:fixed;inset:0;display:none}
+#cam video,#cam>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#touch{position:absolute;inset:0;touch-action:none}
+body.ar #cam{display:block}
+.view{position:fixed;inset:0;display:none;flex-direction:column;padding:calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 16px)}
+.view.on{display:flex}
+.center{align-items:center;justify-content:center;text-align:center;gap:14px;overflow:auto}
+h1{font-size:27px;font-weight:850;letter-spacing:-.02em}
+h2{font-size:21px;font-weight:800}
+p{color:var(--dim);font-size:15px;line-height:1.55}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.btn{background:linear-gradient(#f3c962,#d99a2b);color:#241703;font-weight:800;font-size:18px;border-radius:18px;padding:16px 26px;box-shadow:0 8px 24px #0006,inset 0 1px #fff7;min-width:220px}
+.btn:disabled{opacity:.45}
+.ghost{background:#ffffff14;border:1px solid #ffffff2b;border-radius:14px;padding:11px 16px;font-size:14px;font-weight:700}
+.me{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:14px}
+.me i{width:11px;height:11px;border-radius:50%;background:var(--c)}
+/* 고르기 */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;overflow:auto;margin:14px -4px 0;padding:4px;flex:1;align-content:start}
+.item{background:radial-gradient(circle at 50% 35%,#4a4033,#27211a);border:1px solid #ffffff1f;border-radius:18px;padding:4px 4px 8px;font-size:13px;font-weight:700;text-align:center}
+.item img{width:100%;aspect-ratio:4/3;object-fit:contain;display:block}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.chip{background:#ffffff12;border:1px solid #ffffff28;border-radius:99px;padding:10px 14px;font-size:14px;font-weight:700}
+.chip.on{background:var(--gold);color:#241703;border-color:transparent}
+input{font:inherit;background:#ffffff10;border:1px solid #ffffff30;border-radius:14px;color:var(--ink);padding:13px 14px;width:100%;max-width:320px;text-align:center;-webkit-user-select:text;user-select:text}
+/* AR 위에 얹는 화면 */
+.arv{pointer-events:none;justify-content:flex-start;gap:10px;padding-left:14px;padding-right:14px}
+.arv .bar{margin-top:auto}
+.arv button,.arv .bar{pointer-events:auto}
+.pill{background:#15110bd9;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #ffffff22;border-radius:99px;padding:8px 14px;font-size:14px;font-weight:750}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.top .time{font-size:22px;font-variant-numeric:tabular-nums}
+.guide{align-self:center;text-align:center;max-width:100%;border-radius:18px;line-height:1.45}
+.bar{background:#15110be6;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff20;border-radius:22px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:8px;justify-content:center;align-items:center}
+.row>*{flex:1}
+.row .fix{flex:0 0 auto}
+.bar .btn{min-width:0;width:100%;padding:14px}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);max-width:none}
+.dots{display:flex;gap:6px;justify-content:center}
+.dots i{width:22px;height:7px;border-radius:4px;background:#ffffff25}
+.dots i.on{background:var(--gold)}
+.quality{font-size:13px;font-weight:750;text-align:center}
+.quality.good{color:#8fe3a0}.quality.fair{color:#f0d27a}.quality.plain{color:#ff9b85}
+#reticle{position:fixed;left:50%;top:50%;width:min(52vw,240px);aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none;display:none}
+#reticle svg{width:100%;height:100%;overflow:visible}
+#reticle .frame{fill:none;stroke:#fff;stroke-width:2.5;stroke-linecap:round;opacity:.8;filter:drop-shadow(0 1px 3px #000a)}
+#reticle .ring{fill:none;stroke:var(--gold);stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%;stroke-dasharray:289;stroke-dashoffset:289}
+body.seek #reticle{display:block}
+.meter{height:12px;border-radius:8px;background:#ffffff1c;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#57a6ff,#ffd257,#ff5a36);background-size:var(--full,300px) 100%;transition:width .25s}
+.hbtn{background:#ffffff14;border:1px solid #ffffff2b;border-radius:14px;padding:10px 4px;font-size:13px;font-weight:750;line-height:1.3}
+.hbtn small{display:block;color:var(--gold);font-weight:700}
+.hbtn:disabled{opacity:.4}
+.burst{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;background:radial-gradient(circle,#6b5119,#15120ef2 70%);z-index:8;text-shadow:0 3px 14px #000c}
+.burst b{font-size:44px;font-weight:900;color:#ffe39a}
+.burst span{font-size:20px;font-weight:800}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 68px);transform:translateX(-50%);white-space:nowrap;z-index:9}
+#banner{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);text-align:center;border-radius:14px;z-index:9}
+.scoreline{font-size:44px;font-weight:900;color:var(--gold);font-variant-numeric:tabular-nums}
+.eyes{width:120px;height:120px}
+.langbox{position:absolute;right:14px;top:calc(env(safe-area-inset-top) + 10px)}
+</style>
+</head>
+<body>
+<div id="cam"><video id="video" playsinline muted></video><canvas id="fake" class="hidden"></canvas><canvas id="gl"></canvas><div id="touch"></div></div>
+<div id="reticle"><svg viewBox="0 0 100 100"><path class="frame" d="M2 18V8Q2 2 8 2H18M82 2H92Q98 2 98 8V18M98 82V92Q98 98 92 98H82M18 98H8Q2 98 2 92V82"/><circle class="ring" id="ring" cx="50" cy="50" r="46"/></svg></div>
+
+<section class="view center on" id="vStart">
+  <div class="langbox" id="langBox"></div>
+  <img src="/treasure/thumbs/teddy.webp" alt="" style="width:190px">
+  <h1>AR 보물찾기</h1>
+  <p id="roomT"></p>
+  <p>숨긴 물건은 폰 카메라로만 보여요.<br>사진은 폰 밖으로 나가지 않고, 자리의 특징점만 전해요.</p>
+  <button class="btn" id="btnStart">카메라 켜고 참가하기</button>
+  <p id="httpNote" class="hidden">http 주소에서는 카메라가 켜지지 않아요. https로 열어 주세요.</p>
+</section>
+
+<section class="view center" id="vMsg"><h2 id="msgT"></h2><p id="msgB"></p><button class="btn hidden" id="btnMsg"></button></section>
+
+<section class="view center" id="vWait">
+  <span class="me"><i></i><span class="meName"></span></span>
+  <h1 id="waitT">대기실</h1>
+  <div class="scoreline hidden" id="waitScore"></div>
+  <p id="waitB"></p>
+  <div id="setBox" style="width:100%;max-width:340px"></div>
+  <button class="btn" id="btnGo">준비</button>
+  <p id="readyRow" class="hidden"></p>
+</section>
+
+<section class="view center" id="vEyes">
+  <svg class="eyes" viewBox="0 0 120 120" fill="none" stroke="#e8b64c" stroke-width="6" stroke-linecap="round"><path d="M14 56q18 20 46 20t46-20M30 72l-8 13M60 78v15M90 72l8 13"/></svg>
+  <h1 id="eyesT">눈을 감아요</h1>
+  <p id="eyesB"></p>
+  <div class="scoreline" id="eyesTime"></div>
+</section>
+
+<section class="view" id="vPick">
+  <span class="me"><i></i><span class="meName"></span></span>
+  <h2 id="pickT">숨길 물건을 골라요</h2>
+  <p>숨긴 뒤에는 다른 사람만 이 물건을 찾아요.</p>
+  <div class="grid" id="grid"></div>
+</section>
+
+<section class="view arv" id="vPlace">
+  <div class="top"><span class="pill time" id="placeTime"></span><button class="pill" id="btnRepick">다른 물건</button></div>
+  <div class="pill guide" id="placeGuide">끌어서 옮기고, 두 손가락으로 크기를 바꿔요</div>
+  <div class="bar" id="placeBar">
+    <div class="row"><button class="chip on" data-mode="flat">바닥·책상 위</button><button class="chip" data-mode="wall">벽·선반 앞</button></div>
+    <div class="row"><span class="fix">크기</span><input type="range" id="scale" min="55" max="240" value="100"></div>
+    <div class="row"><span class="fix">방향</span><input type="range" id="yaw" min="-180" max="180" value="0"></div>
+    <button class="btn" id="btnPlace">여기에 숨기기</button>
+  </div>
+  <div class="bar hidden" id="sweepBar">
+    <div class="quality" id="quality"></div>
+    <div class="dots" id="dots"></div>
+    <div class="row"><button class="ghost" id="btnRedo">다시 놓기</button><button class="btn" id="btnSweepDone" disabled>완료</button></div>
+  </div>
+</section>
+
+<section class="view center" id="vHint">
+  <h2>힌트를 하나 남겨요</h2>
+  <p>찾는 사람이 점수를 내고 볼 수 있어요. 큰 화면에도 시간이 절반 남으면 떠요.</p>
+  <div class="chips" id="areas"></div>
+  <input id="words" maxlength="20" placeholder="한마디 힌트 (안 써도 돼요)">
+  <button class="btn" id="btnSubmit">숨기기 완료</button>
+</section>
+
+<section class="view arv" id="vSeek">
+  <div class="top"><span class="pill time" id="seekTime"></span><span class="pill" id="seekCount"></span></div>
+  <div class="pill guide" id="seekGuide">방을 천천히 비춰 보세요</div>
+  <div class="bar">
+    <div class="hidden" id="radar"><div class="row"><b id="radarWord"></b></div><div class="meter"><i id="meter"></i></div></div>
+    <div class="row">
+      <button class="hbtn" id="hRadar">탐지기<small></small></button>
+      <button class="hbtn" id="hArea">위치 힌트<small></small></button>
+      <button class="hbtn" id="hSide">각도 힌트<small></small></button>
+    </div>
+  </div>
+</section>
+
+<div class="burst hidden" id="burst"><b id="burstT"></b><span id="burstB"></span></div>
+<div class="pill hidden" id="toast"></div>
+<div class="pill hidden" id="banner"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common/ready.js"></script>
+<script type="module" src="controller.js"></script>
+</body>
+</html>

@@ -169,7 +169,11 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
       <strong>Hue Clash</strong> (<code>/lasertag/</code>) • 2–20P, same place<br>
       AR laser tag. Register the clothes you are wearing, then aim the phone camera at real people: the game works out who you hit from their outfit, and no photo leaves the phone.
     </td>
-    <td width="50%" valign="top"></td>
+    <td width="50%" valign="top">
+      <img src="public/previews/treasure.gif" alt="Treasure Hunt" width="100%"><br>
+      <strong>Treasure Hunt</strong> (<code>/treasure/</code>) • 2–20P, same place<br>
+      AR hide and seek. One player hides a lifelike object somewhere in the real room through the phone camera; everyone else walks around with theirs until it appears.
+    </td>
   </tr>
 </table>
 
