@@ -10,13 +10,15 @@
 </head><body data-phase="lobby">
 <canvas id="stage"></canvas>
 <div id="labels"></div>
+<div id="pops"></div>
 <main>
  <a href="/">‹ 게임 목록</a>
  <section id="intro">
   <small>PLUSH RUSH</small>
   <h1>인형 뽑기</h1>
-  <p>각자 집게를 움직여 인형을 모으세요.<br>왕관 곰은 300점!</p>
+  <p>폰을 기울여 집게를 옮기고 내려요.<br>낮은 벽 너머로 떨어뜨려야 내 것이에요.<br>왕 판다 200점, 왕관 곰 300점!</p>
   <div id="time"><button data-sec="60">60초</button><button data-sec="90" class="on">90초</button><button data-sec="120">120초</button></div>
+  <div id="level"><button data-level="easy">쉬움</button><button data-level="normal" class="on">보통</button><button data-level="hard">어려움</button></div>
   <button id="solo" hidden>혼자 연습하기</button>
   <div id="help" hidden>방향키로 이동 · 스페이스로 뽑기</div>
  </section>
@@ -33,6 +35,7 @@
 <div id="hud" hidden>
  <div class="clock"><small>PLUSH RUSH</small><strong id="clock"></strong></div>
  <div id="scores"></div>
+ <div id="last" hidden>마지막 집게까지 기다려요</div>
  <button id="exit" hidden>연습 종료</button>
 </div>
 <div id="late" hidden><img id="lateQr" alt="QR"><b id="lateRoom"></b></div>

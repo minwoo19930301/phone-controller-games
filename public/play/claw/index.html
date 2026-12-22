@@ -7,12 +7,17 @@
 <link rel="stylesheet" href="style.css"><link rel="icon" href="data:,">
 <title>인형 뽑기</title>
 </head><body>
-<header><strong id="seat">…</strong><b id="timer">PLUSH RUSH</b><span id="score"></span></header>
-<main>
- <section id="screen"><canvas id="board" width="990" height="495"></canvas><strong id="message"></strong></section>
- <div id="pad" hidden><span>이동</span><div id="knob"></div></div>
- <button id="drop" hidden>뽑기</button>
+<header><strong id="seat">…</strong><b id="timer">1:30</b><span id="score">0</span></header>
+<main id="main" data-playing="0">
+ <section id="screen"><canvas id="map" width="720" height="471"></canvas><strong id="message"></strong></section>
+ <div id="pad" data-mode="tilt"><div id="knob"></div><span id="hint">폰을 기울여요</span></div>
+ <button id="drop" hidden>내리기</button>
  <button id="ready" hidden>준비</button>
+ <nav>
+  <button id="enable" hidden>기울기 켜기</button>
+  <button id="recal" hidden>중앙 맞추기</button>
+  <button id="mode">패드로 바꾸기</button>
+ </nav>
 </main>
 <aside id="status" role="status">서버 연결 중…</aside>
 <script src="/socket.io/socket.io.js"></script><script src="/common/ready.js"></script>

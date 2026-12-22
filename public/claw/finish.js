@@ -1,4 +1,4 @@
-// 뽑기 기계 재질: 봉제(sheen), 유광 플라스틱(clearcoat), 크롬, 펠트 바닥, 유리.
+// 뽑기 기계 재질: 봉제(sheen), 유광 플라스틱(clearcoat), 크롬, 펠트 바닥, 맑은 아크릴.
 import * as T from 'three'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 
@@ -34,28 +34,22 @@ function fuzz(size=256){
  return t
 }
 export function finish(){
- const plush=new T.MeshPhysicalMaterial({roughness:.96,sheen:1,sheenRoughness:.32,sheenColor:0xffffff,
-  normalMap:fuzz(),normalScale:new T.Vector2(1.4,1.4)})
+ const plush=new T.MeshPhysicalMaterial({vertexColors:true,roughness:.95,sheen:.75,sheenRoughness:.38,sheenColor:0xffffff,
+  normalMap:fuzz(),normalScale:new T.Vector2(1.25,1.25)})
  plush.normalMap.repeat.set(2,1)
  // 보풀 빛은 인형 색을 따라가야 색이 바래지 않습니다.
  plush.onBeforeCompile=s=>{
   s.fragmentShader=s.fragmentShader.replace('#include <lights_physical_fragment>',
-   '#include <lights_physical_fragment>\nmaterial.sheenColor*=diffuseColor.rgb*.9+.22;')
+   '#include <lights_physical_fragment>\nmaterial.sheenColor*=diffuseColor.rgb*.85+.05;')
  }
+ const gloss=new T.MeshPhysicalMaterial({vertexColors:true,roughness:.3,clearcoat:1,clearcoatRoughness:.07})
  const plastic=new T.MeshPhysicalMaterial({roughness:.42,clearcoat:1,clearcoatRoughness:.07})
- const chrome=new T.MeshStandardMaterial({metalness:1,roughness:.13})
- const felt=new T.MeshPhysicalMaterial({roughness:1,sheen:.5,sheenRoughness:.6,sheenColor:0xb9a0ff,normalMap:fuzz()})
+ const chrome=new T.MeshStandardMaterial({metalness:1,roughness:.2})
+ const felt=new T.MeshPhysicalMaterial({roughness:1,sheen:.3,sheenRoughness:.6,sheenColor:0x8f7ad8,normalMap:fuzz()})
  felt.normalMap.repeat.set(14,7)
- const streaks=canvas(256,256,(c,w,h)=>{
-  c.fillStyle='#000';c.fillRect(0,0,w,h)
-  for(const [x,width,alpha] of [[20,44,.55],[80,9,.4],[170,26,.28]]){
-   c.fillStyle=`rgba(210,240,255,${alpha})`
-   c.beginPath();c.moveTo(x+70,0);c.lineTo(x+70+width,0);c.lineTo(x+width,h);c.lineTo(x,h);c.fill()
-  }
- })
- streaks.colorSpace=T.SRGBColorSpace
- // transmission 대신 가산 합성: 유리 뒤는 그대로 두고 반사광만 얹습니다.
- const glass=new T.MeshStandardMaterial({color:0x000000,roughness:.04,transparent:true,depthWrite:false,
-  blending:T.AdditiveBlending,emissive:0x9fd8ff,emissiveMap:streaks,emissiveIntensity:.55})
- return {plush,plastic,chrome,felt,glass}
+ // 유리는 빛을 더하지 않고 아주 옅게만 색을 입혀 인형 색이 바래지 않게 합니다.
+ const glass=new T.MeshStandardMaterial({color:0xbfe8ff,metalness:0,roughness:.05,transparent:true,opacity:.09,depthWrite:false})
+ // 앞벽은 거의 투명하게 두고 금색 난간과 기둥으로 벽을 알립니다.
+ const acrylic=new T.MeshStandardMaterial({color:0xffd6e8,roughness:.2,transparent:true,opacity:.09,depthWrite:false})
+ return {plush,gloss,plastic,chrome,felt,glass,acrylic}
 }

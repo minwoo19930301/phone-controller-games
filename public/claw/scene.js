@@ -1,229 +1,256 @@
+// 큰 화면 3D. 물리 세계(world.mjs)를 읽기만 합니다.
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
+import {t as tr} from '/common/i18n.js'
 import {finish,environment} from './finish.js'
-import { toys, motion, holeX, holeZ, clamp, nearest } from './machine.mjs'
+import {build} from './models.js'
+import {BOX,toys} from './rules.mjs'
+import {PIVOT,KNEE,TIP,ARM} from './world.mjs'
 
-const ball=new T.SphereGeometry(1,18,12), tube=new T.CylinderGeometry(1,1,1,20), cube=new T.BoxGeometry()
-const loop=new T.TorusGeometry(1,.055,8,48), point=new T.ConeGeometry(1,1,8)
-const {plush:fur,plastic,chrome,felt,glass}=finish()
-const lit=new T.MeshBasicMaterial({toneMapped:false})
-// 상자는 크기마다 모서리를 둥글린 도형을 만들어 두고 다시 씁니다(모서리에 하이라이트가 맺힙니다).
-const boxes=new Map()
-function rounded(w,h,d){
- const key=w+','+h+','+d
- let g=boxes.get(key)
- if(!g)boxes.set(key,g=new RoundedBoxGeometry(w,h,d,2,Math.min(.05,Math.min(w,h,d)*.35)))
- return g
+const HALF=BOX.w/2,BACK=-BOX.d/2,EDGE=BOX.d/2,END=BOX.d/2+BOX.trough
+const ball=new T.SphereGeometry(1,16,10),tube=new T.CylinderGeometry(1,1,1,18),cube=new T.BoxGeometry()
+const temp=new T.Object3D(),matrix=new T.Matrix4(),local=new T.Matrix4(),position=new T.Vector3(),quat=new T.Quaternion()
+const one=new T.Vector3(1,1,1),color=new T.Color(),proj=new T.Vector3()
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n))
+
+function pool(scene,geometry,material,capacity,shadow=true){
+ const mesh=new T.InstancedMesh(geometry,material,capacity)
+ mesh.frustumCulled=false;mesh.count=0;mesh.castShadow=shadow;mesh.receiveShadow=shadow
+ scene.add(mesh)
+ return mesh
 }
-const color=new T.Color(), temp=new T.Object3D(), proj=new T.Vector3()
-const ease=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
-const mix=(a,b,r)=>a+(b-a)*r
-function shadowTexture(){
- const canvas=document.createElement('canvas')
- canvas.width=canvas.height=128
- const c=canvas.getContext('2d'),g=c.createRadialGradient(64,64,2,64,64,63)
- g.addColorStop(0,'#291238ef');g.addColorStop(.52,'#2c163db0');g.addColorStop(1,'#25153500')
- c.fillStyle=g;c.fillRect(0,0,128,128)
- return new T.CanvasTexture(canvas)
+function put(mesh,c,x,y,z,sx,sy=sx,sz=sx,rx=0,ry=0,rz=0){
+ temp.position.set(x,y,z);temp.rotation.set(rx,ry,rz,'YXZ');temp.scale.set(sx,sy,sz);temp.updateMatrix()
+ mesh.setMatrixAt(mesh.count,temp.matrix)
+ if(c!==null)mesh.setColorAt(mesh.count,color.set(c))
+ mesh.count++
 }
-const shade=new T.MeshBasicMaterial({map:shadowTexture(),transparent:true,depthWrite:false,opacity:.8,toneMapped:false})
-// Submit one instanced draw per geometry/material. Only moving parts change on each frame.
-function batch(scene){
- const pools=new Map(),parent=new T.Object3D()
- function root(x=0,y=0,z=0,rx=0,ry=0,rz=0,scale=1){
-  parent.position.set(x,y,z);parent.rotation.set(rx,ry,rz,'YXZ');parent.scale.setScalar(scale);parent.updateMatrix()
+const flush=mesh=>{mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true}
+
+function textTexture(text,fill,stroke){
+ const c=document.createElement('canvas');c.width=1024;c.height=128
+ const g=c.getContext('2d')
+ g.font='900 84px "Pretendard Variable", sans-serif';g.textAlign='center';g.textBaseline='middle'
+ g.lineWidth=14;g.strokeStyle=stroke;g.lineJoin='round';g.strokeText(text,512,68);g.fillStyle=fill;g.fillText(text,512,68)
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
+ return t
+}
+
+function cabinet(scene,m){
+ const rose='#f5578c',mint='#28cfc4',wall='#7d5cc0',navy='#2e2068',cream='#fff0c8'
+ const boxes=new Map()
+ function box(c,x,y,z,w,h,d,material=m.plastic,shadow=true){
+  const radius=Math.min(.07,Math.min(w,h,d)*.3)
+  const mesh=new T.Mesh(boxes.get(w+','+h+','+d)||new RoundedBoxGeometry(w,h,d,2,radius),material===m.plastic||material===m.felt?material.clone():material)
+  boxes.set(w+','+h+','+d,mesh.geometry)
+  if(c)mesh.material.color.set(c)
+  mesh.position.set(x,y,z);mesh.receiveShadow=shadow;mesh.castShadow=false;scene.add(mesh)
+  return mesh
  }
- root()
- function put(geom,m,c,x,y,z,w,h=w,d=w,rx=0,ry=0,rz=0){
-  const key=geom.id+'/'+m.id
-  let mesh=pools.get(key)
-  if(!mesh){
-   mesh=new T.InstancedMesh(geom,m,geom===ball?2000:450)
-   mesh.frustumCulled=false;mesh.count=0;scene.add(mesh);pools.set(key,mesh)
+ const lit=new T.MeshBasicMaterial({toneMapped:false})
+ const bulbs=pool(scene,ball,lit,200,false),rods=pool(scene,tube,m.chrome,60,false),orbs=pool(scene,ball,m.plastic,60,false)
+ // 인형 바닥
+ box('#5b45a0',0,-.2,0,BOX.w,.4,BOX.d,m.felt)
+ // 뒷벽
+ box('#4c3596',0,1.5,BACK-.3,BOX.w+.9,3.2,.3)
+ for(let i=-10;i<=10;i++){
+  box(i%2?wall:'#9a7be0',i*.572,1.35,BACK-.12,.56,2.7,.06)
+  put(orbs,i%2?cream:'#ff9cc4',i*.572,2.72,BACK-.08,.29,.29,.14)
+  put(bulbs,'#fff6b0',i*.572,2.72,BACK+.08,.07)
+ }
+ box(rose,0,3.13,BACK-.22,BOX.w+1.1,.2,.55)
+ for(const s of [-1,1]){
+  box(mint,s*(HALF+.24),.2,.72,.44,.62,BOX.d+1.6)
+  box(cream,s*(HALF+.24),.53,.72,.3,.05,BOX.d+1.5)
+  box(rose,s*(HALF+.3),1.55,BACK-.2,.6,3.3,.66)
+  put(orbs,'#ffc24d',s*(HALF+.3),3.36,BACK-.2,.3)
+  const glass=box(null,s*(HALF+.24),1.35,.55,.05,1.6,BOX.d+.6,m.glass,false)
+  glass.renderOrder=5
+  put(rods,'#dfe8ff',s*(HALF+.24),2.17,.72,.055,BOX.d+1.6,.055,Math.PI/2)
+  for(const z of [EDGE,END+.1])put(rods,'#dfe8ff',s*(HALF+.24),1.35,z,.065,1.75,.065)
+  for(let i=0;i<15;i++)put(bulbs,i%2?'#fff3a0':'#ffffff',s*(HALF+.24),.6,BACK+.25+i*.53,.072)
+  // 투출구 옆벽
+  box(navy,s*(HALF+.12),-1,EDGE+BOX.trough/2,.24,1.9,BOX.trough)
+ }
+ // 투출구: 낮은 아크릴 벽을 넘기면 아래로 떨어집니다.
+ const acrylic=box(null,0,BOX.wall/2,EDGE-.09,BOX.w,BOX.wall,.18,m.acrylic,false)
+ acrylic.renderOrder=6
+ put(rods,'#ffd36b',0,BOX.wall+.01,EDGE-.09,.075,BOX.w,.075,0,0,Math.PI/2)
+ for(let i=-5;i<=5;i++)put(rods,'#ffd36b',i*1.19,BOX.wall/2,EDGE-.09,.022,BOX.wall,.022)
+ box(navy,0,-1.05,EDGE+.04,BOX.w,1.8,.08)
+ box('#160b35',0,-2.05,EDGE+BOX.trough/2,BOX.w+.5,.2,BOX.trough+.2)
+ for(let i=-11;i<=11;i++){
+  put(bulbs,i%2?'#ff5ea2':'#6dfff0',i*.52,-.22,EDGE+.1,.06)
+  put(bulbs,i%2?'#6dfff0':'#ff5ea2',i*.52,-.04,END-.05,.06)
+ }
+ box(rose,0,-.95,END+.22,BOX.w+.95,2.1,.4)
+ box(cream,0,.13,END+.22,BOX.w+1,.1,.46)
+ const sign=new T.Mesh(new T.PlaneGeometry(8,1),new T.MeshBasicMaterial({map:textTexture(tr('▼  여기로 떨어뜨리면 내 것  ▼'),'#fff6c4','#8d1e52'),transparent:true,toneMapped:false}))
+ sign.position.set(0,-.72,END+.431);scene.add(sign)
+ box('#24164f',0,-2.4,.6,BOX.w+1.2,.6,BOX.d+BOX.trough+1.6,m.plastic,false)
+ for(const mesh of [bulbs,rods,orbs])flush(mesh)
+}
+
+export function createScene(canvas){
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(30,1,.5,90)
+ const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'})
+ renderer.setPixelRatio(Math.min(1.5,devicePixelRatio))
+ renderer.toneMapping=T.NeutralToneMapping
+ renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
+ scene.environment=environment(renderer)
+ scene.environmentIntensity=.34
+ const m=finish()
+ m.chrome.envMap=scene.environment
+ m.chrome.envMapIntensity=1.1
+ renderer.info.autoReset=false
+ scene.add(new T.HemisphereLight(0xfff7fd,0x6a3f9e,.9))
+ const key=new T.DirectionalLight(0xfff4e0,2.1),rim=new T.DirectionalLight(0xb4ecff,1.1)
+ key.position.set(-3.5,11,5);rim.position.set(4,4,-6);scene.add(key,rim)
+ key.castShadow=true
+ key.shadow.mapSize.set(2048,2048)
+ Object.assign(key.shadow.camera,{left:-8,right:8,top:7,bottom:-7,near:2,far:24})
+ key.shadow.bias=-.0006;key.shadow.normalBias=.035;key.shadow.radius=3
+ cabinet(scene,m)
+
+ // 인형: 종류마다 인스턴스 두 벌
+ const plush=toys.map((_,kind)=>{
+  const g=build(kind)
+  return {soft:pool(scene,g.soft,m.plush,130),shine:g.shine&&pool(scene,g.shine,m.gloss,130,false)}
+ })
+ // 집게: 갈퀴는 물리 갈퀴의 자세를 그대로 씁니다.
+ const arm=(a,b)=>new T.CapsuleGeometry(ARM*1.08,Math.hypot(b[0]-a[0],b[1]-a[1]),4,10)
+ const upper=pool(scene,arm([0,0],KNEE),m.chrome,48),lower=pool(scene,arm(KNEE,TIP),m.chrome,48)
+ const joints=pool(scene,ball,m.chrome,120),tips=pool(scene,ball,m.plastic,48)
+ const hubs=pool(scene,tube,m.plastic,48),metals=pool(scene,tube,m.chrome,80,false)
+ const lit=new T.MeshBasicMaterial({toneMapped:false})
+ const lamps=pool(scene,new T.TorusGeometry(1,.14,8,28),lit,16,false)
+ // 조준 안내: 더미 위의 고리와 내려가는 점선. 인형에 가려지지 않게 그립니다.
+ const guide=new T.MeshBasicMaterial({toneMapped:false,transparent:true,opacity:.95,depthTest:false,depthWrite:false})
+ const rings=pool(scene,new T.TorusGeometry(1,.075,6,44),guide,48,false),dots=pool(scene,ball,guide,420,false)
+ const shadowMat=new T.MeshBasicMaterial({color:0x140826,transparent:true,opacity:.3,depthTest:false,depthWrite:false})
+ const blobs=pool(scene,new T.CircleGeometry(1,28),shadowMat,16,false)
+ rings.renderOrder=9;dots.renderOrder=9;blobs.renderOrder=8
+ const confetti=pool(scene,cube,lit,400,false),bits=[]
+
+ // 갈퀴 안의 캡슐 위치(갈퀴 몸체 기준). 세 갈래의 방향마다 한 번씩 계산합니다.
+ const shapes=new Map()
+ function shapeOf(prong){
+  let s=shapes.get(prong.dx)
+  if(s)return s
+  const {dx,dz}=prong
+  const seg=([r1,y1],[r2,y2])=>{
+   const dir=new T.Vector3(dx*(r2-r1),y2-y1,dz*(r2-r1)).normalize()
+   return new T.Matrix4().compose(new T.Vector3(dx*(r1+r2)/2,(y1+y2)/2,dz*(r1+r2)/2),
+    new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),dir),one)
   }
-  temp.position.set(x,y,z);temp.rotation.set(rx,ry,rz,'YXZ');temp.scale.set(w,h,d)
-  temp.updateMatrix()
-  mesh.setMatrixAt(mesh.count,temp.matrix.premultiply(parent.matrix))
+  const at=([r,y],k)=>new T.Matrix4().compose(new T.Vector3(dx*r,y,dz*r),new T.Quaternion(),new T.Vector3(k,k,k))
+  shapes.set(prong.dx,s={upper:seg([0,0],KNEE),lower:seg(KNEE,TIP),knee:at(KNEE,ARM*1.35),root:at([0,0],ARM*1.3),tip:at(TIP,ARM*1.35)})
+  return s
+ }
+ function attach(mesh,c,part){
+  mesh.setMatrixAt(mesh.count,local.multiplyMatrices(matrix,part))
   mesh.setColorAt(mesh.count++,color.set(c))
  }
- return {put,root,begin(){root();for(const mesh of pools.values())mesh.count=0},
-  end(){for(const mesh of pools.values()){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}}}
-}
-function plush(b,t,x,y,z,tilt=0,size=1){
- const {body:f,detail:a,id}=toys[t.kind],panda=id==='panda',frog=id==='frog',duck=id==='duck'
- const ink='#261835',white='#fffdf3'
- b.root(x,y+.49*size,z,-.72+tilt,t.rotation,tilt*.38,size)
- const oval=(c,...args)=>b.put(ball,fur,c,...args)
- const bead=(c,...args)=>b.put(ball,plastic,c,...args)
- oval(f,0,-.18,0,.329,.282,.292)
- oval(panda?white:a,0,-.213,.163,.237,.186,.149)
- oval(f,0,.09,0,.427,.361,.372)
- for(const s of [-1,1]){
-  const trim=panda?a:f
-  oval(duck?a:trim,s*.188,-.324,.157,.129,.107,.156)
-  oval(trim,s*.31,-.136,.061,.119,.167,.139,0,0,s*.47)
-  if(id==='bun'){
-   oval(f,s*.174,.498,0,.111,.25,.102,0,0,-s*.21)
-   oval('#ffe6df',s*.18,.528,.042,.068,.169,.072,0,0,-s*.21)
-  }else if(id==='kitty'){
-   b.put(point,fur,f,s*.263,.369,0,.181,.318,.193,0,0,-s*.32)
-   b.put(point,fur,'#ffbccc',s*.265,.374,.08,.093,.208,.103,0,0,-s*.32)
-  }else if(!duck){
-   oval(trim,s*.269,.326,0,.146,.147,.126)
-   if(!frog&&!panda)oval(a,s*.269,.332,.054,.101,.095,.091)
+ function pose(body){
+  const v=body.translation(),q=body.rotation()
+  return matrix.compose(position.set(v.x,v.y,v.z),quat.set(q.x,q.y,q.z,q.w),one)
+ }
+
+ let width=0,height=0,wasLobby=null,distance=20
+ const home=new T.Vector3(),look=new T.Vector3(0,.55,.55),dir=new T.Vector3(0,Math.sin(.77),Math.cos(.77))
+ const focus={at:new T.Vector3(),start:-99,next:0}
+ // 화면에 기계 전체가 들어오는 거리를 찾습니다.
+ function fit(lobby){
+  const ratio=width/height
+  camera.aspect=ratio;camera.clearViewOffset();camera.updateProjectionMatrix()
+  const points=[]
+  for(const x of [-HALF-.6,HALF+.6])points.push([x,-1.75,END+.45],[x,3.4,BACK-.3],[x,4.55,0])
+  const narrow=lobby&&ratio>1.1
+  const limX=narrow?.63:.98,top=narrow?.94:.84,bottom=narrow?-.96:-.8
+  let lo=9,hi=70
+  for(let i=0;i<26;i++){
+   const d=(lo+hi)/2
+   camera.position.copy(look).addScaledVector(dir,d);camera.lookAt(look);camera.updateMatrixWorld()
+   const ok=points.every(p=>{proj.set(...p).project(camera);return Math.abs(proj.x)<limX&&proj.y<top&&proj.y>bottom})
+   if(ok)hi=d;else lo=d
   }
-  const ex=s*(frog?.25:.168),ey=frog?.36:.112,ez=frog?.17:.342
-  if(panda)oval(a,ex,ey,.301,.108,.114,.071,0,0,-s*.32)
-  if(frog)oval(white,ex,ey,.126,.088,.082,.067)
-  bead(ink,ex,ey,panda?.357:ez,.044,.056,.044)
-  b.put(ball,lit,white,ex-.015,ey+.022,(panda?.357:ez)+.037,.014)
-  oval('#ff8699',s*.255,.031,.283,.063,.035,.028,0,s*.63)
+  distance=hi
+  if(narrow)camera.setViewOffset(width,height,-width*.17,0,width,height)
+  camera.updateProjectionMatrix()
  }
- if(duck){
-  oval(a,0,.024,.37,.122,.06,.084);oval('#ffeb75',-.016,.446,0,.062,.093,.077,0,0,.42)
- }else{
-  if(!frog){
-   oval(panda?white:a,0,.002,.354,.126,.089,.053)
-   bead(ink,0,.036,.406,.043,.028,.022)
+ // 아까운 순간에는 잠깐 다가갑니다. 6초에 한 번만 합니다.
+ function push(x,y,z){
+  const now=performance.now()/1000
+  if(now<focus.next)return false
+  focus.at.set(clamp(x,-HALF+1.5,HALF-1.5),y,z);focus.start=now;focus.next=now+6
+  return true
+ }
+ function burst(x){
+  for(let i=0;i<60&&bits.length<400;i++){
+   bits.push({x,y:.6,z:EDGE+BOX.trough*.5,vx:(Math.random()-.5)*4,vy:4+Math.random()*5,vz:(Math.random()-.6)*3,
+    spin:Math.random()*9,life:1.5+Math.random()*.6,c:['#ffdf4d','#ff5e9a','#55f0dc','#ffffff','#9f8bff'][i%5]})
   }
-  for(const s of [-1,1])oval(ink,s*.03,frog?.062:-.013,frog?.369:.406,.039,.01,.01,0,0,s*.3)
  }
- if(id==='star'){
-  b.put(tube,chrome,'#ffb21e',0,.47,.005,.172,.12,.172)
-  for(const s of [-1,0,1]){
-   b.put(point,chrome,'#ffd23a',s*.109,.567,0,.088,s?.184:.266,.114,0,0,-s*.2)
-   oval('#fff7a9',s*.134,s?.655:.71,0,.034)
+ let last=performance.now()
+ function draw(world,{lobby,palette,label}){
+  const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now
+  if(width!==innerWidth||height!==innerHeight||wasLobby!==lobby){
+   width=innerWidth;height=innerHeight;wasLobby=lobby;renderer.setSize(width,height,false);fit(lobby)
   }
-  bead('#ec286d',0,.493,.172,.053,.057,.03)
- }
-}
-function cabinet(b){
- const rose='#f56395',mint='#32d2cb',wall='#9c77d6',navy='#403174',cream='#fff1ce'
- const box=(c,x,y,z,w,h,d,m=plastic)=>b.put(rounded(w,h,d),m,c,x,y,z,1,1,1)
- box(navy,0,-.62,.43,12.34,1.09,7.69)
- box(mint,0,-.21,.43,12.43,.18,7.72)
- box(wall,0,-.074,0,11.62,.14,5.8,felt)
- box('#7460bb',0,.85,-3.12,12.3,2.25,.35)
- for(let i=-11;i<=11;i++){
-  box(i%2?'#9d86e0':'#baa6fb',i*.52,.98,-2.91,.518,1.96,.044)
-  b.put(ball,plastic,i%2?cream:'#ffc5de',i*.52,1.84,-2.83,.32,.32,.15)
-  b.put(ball,lit,'#fff9bf',i*.52,1.84,-2.66,.078)
- }
- box(rose,0,2.11,-2.94,12.56,.17,.6)
- box(cream,0,1.42,-2.822,11.98,.052,.1)
- box(rose,0,0,3.6,12.35,.14,1.48)
- box(cream,0,.088,2.867,12.32,.159,.15)
- for(const s of [-1,1]){
-  box(mint,s*5.96,.18,.4,.43,.66,7.32)
-  box(cream,s*5.96,.525,.4,.32,.038,7.01)
-  box(rose,s*5.96,1.11,-2.88,.54,2.22,.62)
-  b.put(ball,chrome,'#ffc24d',s*5.96,2.24,-2.88,.27)
-  for(let i=0;i<13;i++){
-   b.put(tube,chrome,'#ffd36b',s*5.96,.55,i*.48-2.28,.135,.04,.135)
-   b.put(ball,lit,i%2?'#fffbce':'#fff7fb',s*5.96,.575,i*.48-2.28,.096)
+  const since=now/1000-focus.start
+  const k=since>=0&&since<2.2?Math.min(1,since/.55,(2.2-since)/.6):0,ease=k*k*(3-2*k)
+  home.copy(look).lerp(focus.at,ease*.8)
+  camera.position.copy(home).addScaledVector(dir,distance*(1-ease*.26));camera.lookAt(home);camera.updateMatrixWorld()
+
+  for(const p of plush){p.soft.count=0;if(p.shine)p.shine.count=0}
+  for(const prize of world.prizes){
+   const p=plush[prize.kind]
+   pose(prize.body)
+   p.soft.setMatrixAt(p.soft.count++,matrix)
+   if(p.shine)p.shine.setMatrixAt(p.shine.count++,matrix)
   }
-  // 옆 유리판과 크롬 난간
-  b.put(cube,glass,'#ffffff',s*6.14,.98,.42,.035,1.02,6.3)
-  b.put(tube,chrome,'#ffffff',s*6.14,1.5,.42,.038,6.34,.038,Math.PI/2)
-  for(const z of [-2.73,3.57])b.put(tube,chrome,'#ffffff',s*6.14,.93,z,.048,1.18,.048)
-  b.put(tube,chrome,'#f4f7ff',s*4.35,.11,holeZ,.702,.123,.702)
-  b.put(tube,chrome,'#ffc648',s*4.35,.18,holeZ,.636,.082,.636)
-  b.put(tube,plastic,navy,s*4.35,.229,holeZ,.544,.031,.544)
-  b.put(loop,lit,'#fffecb',s*4.35,.245,holeZ,.562,.562,.5,Math.PI/2)
- }
- for(let j=-5;j<=5;j++)b.put(ball,lit,cream,j*.554,.073,3.58,.139,.049,.139)
- box('#b05493',0,.042,4.333,12.39,.186,.17)
- // 앞 유리: 인형을 가리지 않게 투출구 앞 낮은 판으로 둡니다.
- b.put(cube,glass,'#ffffff',0,.33,4.3,12.3,.42,.03)
- b.put(tube,chrome,'#ffffff',0,.555,4.3,.034,12.34,.034,0,0,Math.PI/2)
- b.end()
-}
-function crane(b,x,y,z,c,grip,small=false){
- const steel='#aebfda',ink='#38274d'
- b.root(x,y,z,0,0,0,small?.8:1)
- b.put(tube,chrome,"#877699",0,3.05,0,.012,6.1,.012)
- b.put(tube,chrome,steel,0,.175,0,.128,.185,.128)
- b.put(tube,chrome,ink,0,.116,0,.22,.074,.22)
- b.put(tube,plastic,c,0,0,0,.248,.169,.248)
- b.put(tube,lit,'#fff5cd',0,-.023,0,.25,.026,.25)
- for(let i=0;i<3;i++){
-  const theta=i*Math.PI*2/3+.5,dx=Math.sin(theta),dz=Math.cos(theta)
-  const mid=.548-.23*grip,tip=mid+.114-.263*grip
-  function arm(x1,y1,x2,y2){
-   const r=(x1+x2)/2
-   b.put(cube,chrome,steel,r*dx,(y1+y2)/2,r*dz,.089,Math.hypot(x2-x1,y2-y1),.071,Math.atan2(x1-x2,y1-y2),theta)
-  }
-  arm(.149,-.047,mid,-.36);arm(mid,-.36,tip,-.757)
-  b.put(ball,chrome,ink,dx*mid,-.36,dz*mid,.078)
-  b.put(ball,plastic,c,dx*tip,-.757,dz*tip,.062,.094,.062)
- }
-}
-export function createScene(canvas){
- const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,60)
- const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
- renderer.setPixelRatio(Math.min(1.65,devicePixelRatio))
- renderer.toneMapping=T.NeutralToneMapping
- scene.environment=environment(renderer)
- scene.environmentIntensity=.5
- // scene.environment 를 쓰면 재질별 envMapIntensity 가 무시되어, 반사가 필요한 재질은 envMap 을 직접 겁니다.
- chrome.envMap=glass.envMap=scene.environment
- chrome.envMapIntensity=1.25;glass.envMapIntensity=1.4
- renderer.info.autoReset=false
- scene.add(new T.HemisphereLight(0xfffaff,0xffb7eb,1.05))
- const key=new T.DirectionalLight(0xfff6e5,1.75),rim=new T.DirectionalLight(0xbaf7ff,1.9)
- key.position.set(-4,9,6);rim.position.set(2,5,-6);scene.add(key,rim)
- cabinet(batch(scene))
- const still=batch(scene),active=batch(scene)
- let width,height,version=-1,last=null
- function draw(game,phase,palette,label){
-  if(width!==innerWidth||height!==innerHeight){width=innerWidth;height=innerHeight;renderer.setSize(width,height,false)}
-  const lobby=phase==='lobby',time=performance.now()/1000,ratio=width/height
-  const half=lobby?Math.min(4.6,6/ratio):Math.max(4.86,6.56/ratio)
-  camera.left=-half*ratio;camera.right=half*ratio;camera.top=half;camera.bottom=-half
-  camera.position.set(lobby?5:0,lobby?10:17,lobby?14:11)
-  camera.lookAt(lobby?-1.15:0,lobby?.91:.64,lobby?0:.1)
-  camera.updateProjectionMatrix();camera.updateMatrixWorld()
-  if(last!==game||version!==game.version){
-   version=game.version;last=game;still.begin()
-   for(const t of game.prizes){
-    if(t.held||t.hidden)continue
-    still.root()
-    still.put(cube,shade,'#ffffff',t.x,.01,t.z,1.33,.002,1.37)
-    plush(still,t,t.x,0,t.z)
+  for(const p of plush){flush(p.soft);if(p.shine)flush(p.shine)}
+
+  const claws=[upper,lower,joints,tips,hubs,metals,lamps,rings,dots,blobs]
+  for(const mesh of claws)mesh.count=0
+  for(const p of world.players.values()){
+   const c=palette(p.slot),h=p.head.translation()
+   put(hubs,c,h.x,h.y+.02,h.z,.27,.24,.27)
+   put(metals,'#e9eeff',h.x,h.y+.19,h.z,.15,.13,.15)
+   put(metals,'#ffd36b',h.x,h.y-.13,h.z,.2,.05,.2)
+   put(metals,'#b9b3d6',h.x,h.y+3.2,h.z,.016,6,.016)
+   put(lamps,p.phase==='aim'?'#ffffff':c,h.x,h.y+.15,h.z,.27,.27,.27,Math.PI/2)
+   for(const prong of p.prongs){
+    const s=shapeOf(prong)
+    pose(prong.body)
+    attach(upper,'#e3e9ff',s.upper);attach(lower,c,s.lower);attach(joints,'#ffd36b',s.knee);attach(joints,'#e3e9ff',s.root);attach(tips,c,s.tip)
    }
-   still.end()
-  }
-  active.begin()
-  if(lobby){
-   const x=1.32+.64*Math.sin(time*.77),y=3.27+.12*Math.sin(2*time)
-   crane(active,x,y,1.7,'#ff467f',1)
-   plush(active,{kind:0,rotation:.32},x,y-1.18,1.7,.17+.12*Math.sin(time*2),1.09)
-  }else{
-   for(const p of game.players.values()){
-    const g=p.grab,t=g?game.time-g.at:-1,prize=g?.prize,c=palette(p.slot),many=game.players.size>6
-    const {grip,lift,carry,fall,win,release,end}=motion
-    const closed=ease((t-grip+.09)/.28)-ease((t-fall+.04)/.18)
-    const travel=prize?ease((t-carry)/(fall-carry))-ease((t-release)/(end-release)):0
-    const down=ease(t/grip)-ease((t-lift)/(carry-lift))
-    const x=mix(p.x,holeX(p.x),travel),z=mix(p.z,holeZ,travel)
-    const y=mix(many?1.62:1.94,many?.888:1.02,down)+(prize?.72:0)*(1-down)*ease((end-t)/.6)
-    active.root()
-    if(!g||!g.claimed){
-     active.put(loop,lit,c,x,.34,z,.56,.56,.59,Math.PI/2)
-     if(nearest(game.prizes,p))active.put(loop,lit,'#fffed8',x,.33,z,.62,.62,.39,Math.PI/2)
-    }
-    crane(active,x,y,z,c,closed,many)
-    if(prize&&t<win){
-     const centering=ease((t-grip)/.17),drop=clamp((t-fall)/(win-fall),0,1)
-     plush(active,prize,mix(prize.x,x,centering),Math.max(0,y-(many?.888:1.02))*(1-drop*drop),
-       mix(prize.z,z,centering),.17*Math.sin(travel*Math.PI*2),1-drop**4)
-    }
-    proj.set(x,y+.36,z).project(camera)
-    label(p.slot,(proj.x+1)*width/2,(1-proj.y)*height/2)
+   if(p.phase==='aim'||p.phase==='down'){
+    const y=world.surface(h.x,h.z)+.05,pulse=1+.05*Math.sin(now/170)
+    put(blobs,null,h.x,y,h.z,.5,.5,.5,-Math.PI/2)
+    put(rings,'#1b0b33',h.x,y+.005,h.z,.55*pulse,.55*pulse,.55,Math.PI/2)
+    put(rings,c,h.x,y+.02,h.z,.55*pulse,.55*pulse,1.2,Math.PI/2)
+    put(dots,'#ffffff',h.x,y+.03,h.z,.085)
+    for(let dy=h.y-1.3;dy>y+.12;dy-=.3)put(dots,c,h.x,dy,h.z,.047)
    }
+   proj.set(h.x,h.y+.5,h.z).project(camera)
+   label(p.slot,(proj.x+1)*width/2,(1-proj.y)*height/2)
   }
-  active.end();renderer.info.reset();renderer.render(scene,camera)
+  for(const mesh of claws)flush(mesh)
+
+  confetti.count=0
+  for(let i=bits.length-1;i>=0;i--){
+   const b=bits[i]
+   b.life-=dt;b.vy-=11*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt
+   if(b.life<=0){bits.splice(i,1);continue}
+   put(confetti,b.c,b.x,b.y,b.z,.11,.025,.17,b.spin*b.life,b.spin*b.life*1.7,0)
+  }
+  flush(confetti)
+  renderer.info.reset();renderer.render(scene,camera)
  }
- window.__claw={stats:()=>({calls:renderer.info.render.calls,tris:renderer.info.render.triangles})}
- return draw
+ function screen(x,y,z){
+  proj.set(x,y,z).project(camera)
+  return [(proj.x+1)*width/2,(1-proj.y)*height/2]
+ }
+ return {draw,push,burst,screen,stats:()=>({calls:renderer.info.render.calls,tris:renderer.info.render.triangles})}
 }

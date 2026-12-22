@@ -1,152 +1,216 @@
+// 인형 뽑기 폰. 기울여서 집게를 옮기고 큰 버튼으로 내립니다. 센서가 없으면 패드로 바뀝니다.
 import '/claw/i18n.js'
-import {WIDTH,DEPTH,toys,nearest} from '/claw/machine.mjs'
+import {BOX,toys} from '/claw/rules.mjs'
+import {stick,upVector} from '/claw/tilt.mjs'
 import {play} from '/claw/audio.js'
+import {requestMotionPermission} from '/common/motion.js'
+import {t} from '/common/i18n.js'
 const $=id=>document.getElementById(id)
 const socket=io({transports:['websocket','polling'],tryAllTransports:true})
 const room=new URLSearchParams(location.search).get('room')
 const token=sessionStorage.clawToken ||= crypto.randomUUID?.()||Date.now()+'-'+Math.random()
-const ctx=$('board').getContext('2d')
-const floor=document.createElement('canvas')
-floor.width=990;floor.height=495
-let slot=0,color,phase='lobby',ready=false,playing=false,board=[],pointer=null,dir=[0,0],last=0
-let cueUntil=0,duration=90,haveDisplay=false,assigned=false
-function status(msg=''){
- $('status').textContent=msg;$('status').hidden=!msg
-}
+const ctx=$('map').getContext('2d')
+const SENSOR_WAIT=2500
+let slot=0,color='#ff9ab7',phase='lobby',ready=false,assigned=false,haveDisplay=false,solo=false
+let board=[],claws=[],duration=90,left=90,code=0,playing=false
+let cueText='',cueUntil=0,cueTone=''
+// 센서
+const mustAsk=typeof window.DeviceOrientationEvent?.requestPermission==='function'
+let want='tilt',granted=!mustAsk,denied=false,up=null,neutral=null,heard=0,waitFrom=performance.now()
+let tilt=[0,0],drag=[0,0],pointer=null,sending=false,lastSend=0
+const angle=()=>screen.orientation?.angle??window.orientation??0
+const live=()=>up&&performance.now()-heard<SENSOR_WAIT
+const tilting=()=>want==='tilt'&&!!live()
+
 function transmit(event,data={}){
  if(socket.connected&&assigned&&haveDisplay)socket.emit('c2d',{event,data})
 }
+function status(msg=''){
+ $('status').textContent=msg?t(msg):'';$('status').hidden=!msg
+}
+function onOrientation(e){
+ if(e.beta==null||e.gamma==null)return
+ up=upVector(e.beta,e.gamma);heard=performance.now()
+ neutral||=up
+ tilt=stick(up,neutral,angle())
+}
+addEventListener('deviceorientation',onOrientation)
+function recalibrate(quiet){
+ if(!up){if(!quiet)cue('센서 값이 아직 없어요','bad');return}
+ neutral=up;tilt=[0,0]
+ if(!quiet){cue('지금 자세를 중앙으로 맞췄어요','good');play('tick')}
+}
+// iOS 는 탭(click) 안에서 물어야 합니다.
+let asking=false
+async function ask(){
+ if(granted||asking)return
+ asking=true
+ const answer=await requestMotionPermission()
+ asking=false
+ granted=answer==='granted';denied=!granted
+ waitFrom=performance.now();paint()
+}
+if(mustAsk)addEventListener('click',ask,{capture:true,once:true})
+$('enable').onclick=ask
+screen.orientation?.addEventListener?.('change',()=>{neutral=null})
+addEventListener('orientationchange',()=>{neutral=null})
+
 socket.on('connect',()=>socket.emit('join',{role:'controller',room,token}))
 socket.on('assigned',p=>{
  slot=p.slot;color=p.color;assigned=true
  $('seat').textContent=p.name
  document.documentElement.style.setProperty('--p',color)
+ status();paint()
 })
 socket.on('display_status',p=>{
  haveDisplay=p.connected;status(p.connected?'':'큰 화면 연결 중…')
- if(!p.connected)stop()
+ if(!p.connected)release()
 })
-socket.on('disconnect',()=>{assigned=false;stop();status('서버 연결 중…')})
+socket.on('disconnect',()=>{assigned=false;release();status('서버 연결 중…')})
 socket.on('no_room',()=>status('새 QR 코드를 찍어주세요'))
 socket.on('room_full',()=>status('방이 가득 찼어요'))
-socket.on('ready_state',s=>{
- ready=s.ready.includes(slot);renderReady()
-})
-function renderReady(){
- $('ready').hidden=phase==='playing'||!assigned
- $('ready').textContent=ready?'준비 취소':'준비'
- $('ready').classList.toggle('on',ready)
- if(phase!=='playing')$('message').textContent=ready?'큰 화면에서 시작해요':'인형을 조준하고 뽑기를 누르세요'
+socket.on('ready_state',s=>{ready=s.ready.includes(slot);paint()})
+$('ready').onclick=()=>{play('tick');ask();transmit(ready?'unready':'start_game')}
+
+function cue(text,tone='',ms=1700){
+ cueText=text;cueTone=tone;cueUntil=performance.now()+ms;paint()
 }
-$('ready').onclick=()=>{play('tick');transmit(ready?'unready':'start_game')}
-function ellipse(c,col,x,y,w,h=w){
- c.beginPath();c.ellipse(x,y,w,h,0,0,Math.PI*2);c.fillStyle=col;c.fill()
-}
-function drawFloor(){
- const c=floor.getContext('2d')
- c.fillStyle='#65529d';c.fillRect(0,0,floor.width,floor.height)
- for(let i=0;i<50;i++){
-  c.fillStyle=i%2===Math.floor(i/10)%2?'#9078c3':'#8671bc'
-  c.fillRect(i%10*99,Math.floor(i/10)*99,98,98)
- }
- for(const p of board){
-  if(p.hidden)continue
-  const {id,body,detail}=toys[p.kind],panda=id==='panda'
-  c.save();c.translate((p.x+WIDTH/2)*90,(p.z+DEPTH/2)*90)
-  ellipse(c,'#27153370',0,7,41,32)
-  for(const s of [-1,1]){
-   if(id!=='duck')ellipse(c,panda?detail:body,s*22,-23,12,id==='bun'?23:12)
-   if(!panda)ellipse(c,detail,s*22,-23,6,id==='bun'?15:6)
-  }
-  ellipse(c,body,0,0,39,32)
-  for(const s of [-1,1]){
-   if(panda)ellipse(c,detail,s*15,-3,10,12)
-   ellipse(c,'#281435',s*15,-3,4.7,5.9)
-   ellipse(c,'#fffff8',s*15-1,-5,1.9)
-   ellipse(c,'#ff848e',s*24,7,5,3)
-  }
-  ellipse(c,id==='duck'?detail:'#401939',0,5,id==='duck'?13:5,id==='duck'?6:3)
-  if(id==='star'){
-   c.fillStyle='#fff3a7';c.strokeStyle='#9b5208';c.lineWidth=3;c.beginPath()
-   for(const [x,y] of [[-18,-22],[-22,-40],[-10,-34],[0,-48],[10,-34],[22,-40],[18,-22]])c.lineTo(x,y)
-   c.closePath();c.fill();c.stroke()
-  }
-  c.restore()
- }
-}
-function draw(p){
- ctx.drawImage(floor,0,0)
- if(!p)return
- const x=(p[1]+WIDTH/2)*90,y=(p[2]+DEPTH/2)*90
- const locked=nearest(board,{x:p[1],z:p[2]})
- ctx.save();ctx.translate(x,y)
- ctx.beginPath();ctx.arc(0,0,46,0,Math.PI*2)
- ctx.lineWidth=13;ctx.strokeStyle='#23133c';ctx.stroke()
- ctx.lineWidth=7;ctx.strokeStyle=locked?'#fff3a5':color;ctx.stroke()
- for(let i=0;i<4;i++){
-  ctx.rotate(Math.PI/2);ctx.fillStyle='#1a0b35';ctx.fillRect(-7,-67,14,33)
-  ctx.fillStyle='white';ctx.fillRect(-4,-65,8,29)
- }
- ctx.restore()
-}
-socket.on('game_state',s=>{
- if(!s.board)return
- if(phase!==s.phase){
-  cueUntil=0;stop()
-  if(s.phase==='playing')play('start')
-  if(s.phase==='over')play('over')
- }
- phase=s.phase;duration=s.duration
- board=s.board.map(([id,x,z,kind,hidden])=>({id,x,z,kind,hidden}))
- drawFloor();renderReady();frame(s)
-})
-socket.on('prizes',frame)
-function frame(s){
- const mine=s.solo?null:s.p.find(p=>p[0]===slot)
- playing=phase==='playing'&&!!mine&&s.left>0
- const left=phase==='lobby'?duration:Math.ceil(s.left)
- $('timer').textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
- $('score').textContent=mine?.[3]??0
- $('drop').hidden=$('pad').hidden=!playing
- $('drop').disabled=!playing||mine[5]>=0
- if(phase==='playing'&&performance.now()>cueUntil){
-  const str=!mine?'다음 판에 참가해요':mine[5]>=0?'집게 이동 중':'인형을 조준하고 뽑기를 누르세요'
-  if($('message').textContent!==str)$('message').textContent=str
- }
- draw(mine)
+const cues={
+ grip:['잡았어요!','good'],slip:['미끄러졌어요','bad'],close:['거의 다 왔어요','warm'],near:['거의 다 왔어요','warm'],miss:['헛잡았어요','bad']
 }
 socket.on('cue',e=>{
- play(e.type)
- if(e.type==='win'||e.type==='miss'){
-  cueUntil=performance.now()+1050
-  $('message').textContent=e.type==='win'?'+'+e.value:'다시 도전!'
+ if(e.type==='win'){
+  play('win');cue(t('+{n}점 뽑았어요!',{n:e.value}),'win',2600)
+  return
  }
+ if(!cues[e.type])return
+ const [text,tone]=cues[e.type]
+ play(e.type==='close'||e.type==='near'?'aah':e.type)
+ // 방금 뽑은 축하는 다른 알림이 덮지 않습니다.
+ if(cueTone==='win'&&performance.now()<cueUntil)return
+ cue(e.type==='grip'&&e.strong?'꽉 잡았어요!':text,tone,tone==='warm'?2200:1700)
 })
+
+function frame(s){
+ if(s.p)claws=s.p
+ if(s.b)board=s.b
+ left=s.left
+ const mine=solo?null:claws.find(p=>p[0]===slot)
+ playing=phase==='playing'&&!!mine
+ code=mine?.[5]??0
+ $('score').textContent=mine?.[3]??0
+ const sec=Math.ceil(phase==='lobby'?duration:left)
+ $('timer').textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
+ paint();draw()
+}
+socket.on('game_state',s=>{
+ if(!s.b)return
+ solo=s.solo;duration=s.duration
+ if(phase!==s.phase){
+  cueUntil=0;release()
+  if(s.phase==='playing'){play('start');neutral=up;tilt=[0,0];waitFrom=performance.now()}
+  if(s.phase==='over')play('over')
+ }
+ phase=s.phase
+ if(phase!=='playing'){claws=[];board=s.b}
+ frame(s)
+})
+socket.on('prizes',frame)
+
+function paint(){
+ const now=performance.now(),useTilt=tilting()
+ const waiting=want==='tilt'&&granted&&!up&&now-waitFrom<SENSOR_WAIT
+ $('main').dataset.playing=playing?'1':'0'
+ $('ready').hidden=phase==='playing'||!assigned
+ $('ready').textContent=t(ready?'준비 취소':'준비')
+ $('ready').classList.toggle('on',ready)
+ $('pad').classList.toggle('touch',!useTilt)
+ $('pad').setAttribute('data-mode',useTilt?'tilt':'pad')
+ $('drop').hidden=!playing
+ $('drop').disabled=!playing||code>0||left<=0
+ $('mode').textContent=t(useTilt?'패드로 바꾸기':'기울이기로 바꾸기')
+ $('recal').hidden=!useTilt
+ $('enable').hidden=granted||want!=='tilt'||denied
+ $('hint').textContent=t(useTilt?'폰을 기울여요':waiting?'센서를 기다려요':'여기를 끌어요')
+ let text,tone=''
+ if(now<cueUntil){text=t(cueText);tone=cueTone}
+ else if(phase==='over'){text=t('끝났어요! 큰 화면에서 순위를 봐요')}
+ else if(phase!=='playing')text=t(ready?'큰 화면에서 시작해요':'벽 너머로 떨어뜨리면 내 것이에요')
+ else if(!playing)text=t('다음 판에 참가해요')
+ else if(left<=0)text=t('시간이 다 됐어요')
+ else if(code===2)text=t('들어 올렸어요…')
+ else if(code===1)text=t('집게가 움직여요')
+ else if(want==='tilt'&&denied)text=t('센서를 쓸 수 없어 패드로 해요')
+ else if(want==='tilt'&&!useTilt&&!waiting&&granted)text=t('센서가 안 와서 패드로 해요')
+ else text=t(useTilt?'폰을 기울여 조준하고 내려요':'패드로 조준하고 내려요')
+ if($('message').textContent!==text)$('message').textContent=text
+ $('message').className=tone
+}
+function draw(){
+ const c=ctx,W=$('map').width,H=$('map').height,x0=-BOX.w/2,z0=-BOX.d/2,depth=BOX.d+BOX.trough,k=W/BOX.w
+ const X=x=>(x-x0)*k,Z=z=>(z-z0)*(H/depth)
+ c.fillStyle='#5b45a0';c.fillRect(0,0,W,H)
+ c.fillStyle='#160b35';c.fillRect(0,Z(BOX.d/2),W,H-Z(BOX.d/2))
+ c.fillStyle='#ffd36b';c.fillRect(0,Z(BOX.d/2)-7,W,8)
+ c.fillStyle='#fff6c4';c.font='900 26px sans-serif';c.textAlign='center';c.textBaseline='middle'
+ c.fillText('▼ ▼ ▼',W/2,(Z(BOX.d/2)+H)/2)
+ for(const [x,z,kind] of board){
+  c.beginPath();c.arc(X(x),Z(z),kind===5?.46*k:.37*k,0,7)
+  c.fillStyle=toys[kind].body;c.fill()
+  if(kind===6){c.fillStyle='#fff';c.font=`900 ${.42*k}px sans-serif`;c.fillText('★',X(x),Z(z))}
+ }
+ const mine=claws.find(p=>p[0]===slot)
+ if(!mine||phase!=='playing')return
+ const x=X(mine[1]),z=Z(mine[2])
+ for(const [width,style,r] of [[14,'#180b33',.56],[7,color,.56],[4,'#fff',.2]]){
+  c.beginPath();c.arc(x,z,r*k,0,7);c.lineWidth=width;c.strokeStyle=style;c.stroke()
+ }
+ c.lineWidth=5;c.strokeStyle='#fff';c.setLineDash([9,9]);c.beginPath();c.moveTo(x,z+.62*k);c.lineTo(x,Z(BOX.d/2));c.stroke();c.setLineDash([])
+}
 $('drop').onpointerdown=e=>{
  if(!playing||$('drop').disabled)return
- e.preventDefault();$('drop').disabled=true;transmit('drop')
+ e.preventDefault();$('drop').disabled=true;code=1
+ release();transmit('drop');play('down');cue('내려가요','')
 }
-function move(e){
+function padMove(e){
  if(e.pointerId!==pointer)return
- const r=$('pad').getBoundingClientRect(),x=e.clientX-r.left-r.width*.5,z=e.clientY-r.top-r.height*.5
- const d=Math.hypot(x,z),radius=r.width*.28,m=Math.max(d,radius)
- dir=d<radius*.09?[0,0]:[x/m,z/m]
- $('knob').style.transform='translate('+dir[0]*radius+'px,'+dir[1]*radius+'px)'
- if(performance.now()-last>30)update()
+ const r=$('pad').getBoundingClientRect(),x=e.clientX-r.left-r.width/2,z=e.clientY-r.top-r.height/2
+ const d=Math.hypot(x,z),radius=r.width*.3,m=Math.max(d,radius)
+ drag=d<radius*.12?[0,0]:[x/m,z/m]
 }
-function update(){
- if(pointer===null||!playing)return
- last=performance.now();transmit('move',{x:dir[0],z:dir[1]})
-}
-function stop(e){
- if(pointer===null||e?.pointerId!=null&&pointer!==e.pointerId)return
- pointer=null;dir=[0,0];$('knob').style.transform='';transmit('stop')
+function release(){
+ pointer=null;drag=[0,0]
+ if(sending){sending=false;transmit('stop')}
 }
 $('pad').onpointerdown=e=>{
- if(pointer!==null||!playing)return
- e.preventDefault();pointer=e.pointerId;$('pad').setPointerCapture(pointer);move(e);update()
+ if(pointer!==null||tilting())return
+ e.preventDefault();pointer=e.pointerId
+ try{$('pad').setPointerCapture(pointer)}catch{}
+ padMove(e)
 }
-$('pad').onpointermove=move
-for(const event of ['pointercancel','lostpointercapture','pointerup'])$('pad').addEventListener(event,stop)
-addEventListener('blur',stop);document.addEventListener('visibilitychange',stop)
-setInterval(()=>{if(performance.now()-last>68)update()},50)
+$('pad').onpointermove=padMove
+for(const event of ['pointercancel','lostpointercapture','pointerup'])$('pad').addEventListener(event,e=>{if(e.pointerId===pointer)release()})
+$('mode').onclick=()=>{
+ const toPad=tilting()
+ release();want=toPad?'pad':'tilt'
+ if(!toPad){
+  neutral=up;tilt=[0,0];waitFrom=performance.now();ask()
+  if(denied)cue('센서를 쓸 수 없어 패드로 해요','bad')
+ }
+ play('tick');paint()
+}
+$('recal').onclick=()=>recalibrate(false)
+addEventListener('blur',release);document.addEventListener('visibilitychange',release)
+setInterval(()=>{
+ const vector=tilting()?tilt:drag
+ const knob=$('pad').clientWidth*.3
+ $('knob').style.transform=`translate(${vector[0]*knob}px,${vector[1]*knob}px)`
+ $('pad').classList.toggle('active',!!(vector[0]||vector[1]))
+ if(!playing||code>0||left<=0||document.hidden){release();return}
+ if(vector[0]||vector[1]){
+  sending=true;transmit('move',{x:Math.round(vector[0]*100)/100,z:Math.round(vector[1]*100)/100})
+ }else if(sending){sending=false;transmit('stop')}
+},50)
+setInterval(paint,200)
+paint();draw()
+window.__clawPhone={onOrientation,recalibrate,get mode(){return tilting()?'tilt':'pad'},get tilt(){return tilt},get playing(){return playing}}
