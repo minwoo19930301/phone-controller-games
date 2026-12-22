@@ -198,6 +198,33 @@ const GAMES = {
     fromController: ['aim', 'mark', 'name', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'fb', 'result'],
     volatile: ['aim']
+  },
+  // AR 레이저 태그: 폰 뒤 카메라로 실제 상대를 겨눠 쏩니다. 사진은 폰 밖으로 나가지 않고 옷 색 특징값만 오갑니다.
+  lasertag: {
+    title: 'AR 레이저 태그',
+    play: '/play/lasertag/',
+    max: 20,
+    fromController: ['profile', 'fire', 'reload', 'status', 'team', 'calibrate', 'start_game', 'unready'],
+    fromDisplay: ['game_state', 'roster', 'hit', 'fb', 'cue', 'result'],
+    volatile: ['status']
+  },
+  // AR 보물찾기: 한 사람이 현장에 물건을 숨기고 나머지가 폰 카메라로 찾습니다.
+  treasure: {
+    title: 'AR 보물찾기',
+    play: '/play/treasure/',
+    max: 20,
+    fromController: ['place', 'found', 'hint', 'status', 'pick', 'calibrate', 'start_game', 'unready'],
+    fromDisplay: ['game_state', 'anchor', 'fb', 'cue', 'result'],
+    volatile: ['status']
+  },
+  // 가상 흡연실: 낚시처럼 들어오면 바로 열려 있습니다. 폰에 담배를 올리고, 불을 붙이고, 마이크에 후 불면 연기가 납니다.
+  smoke: {
+    title: '가상 흡연실',
+    play: '/play/smoke/',
+    max: 20,
+    fromController: ['pose', 'take', 'lighter', 'light', 'inhale', 'exhale', 'ash', 'stub', 'calibrate'],
+    fromDisplay: ['game_state', 'cue', 'fb'],
+    volatile: ['pose']
   }
 };
 
@@ -345,11 +372,29 @@ function clientKey(req) {
   const xff = (req.get('x-forwarded-for') || '').split(',')[0].trim();
   return String(cf || xff || req.socket.remoteAddress || '?').slice(0, 64);
 }
+// DB 정보가 없는 운영 서버(대표·2번)는 DB 를 가진 옆 서버에 물어봅니다. 옆 서버가 자고 있으면 이 서버의 기록으로 답하고, 올린 기록은 뒤에서 다시 보냅니다.
+const LB_PEERS = !leaderboard.shared && process.env.RENDER
+  ? ['https://phone-controller-games-replica.onrender.com', 'https://phone-controller-games-7.onrender.com'] : [];
+async function askPeer(game, body, ms) {
+  for (const base of LB_PEERS) {
+    try {
+      const r = await fetch(`${base}/api/leaderboard/${game}`, {
+        signal: AbortSignal.timeout(ms), headers: { 'content-type': 'application/json' },
+        ...(body ? { method: 'POST', body: JSON.stringify(body) } : {})
+      });
+      const d = r.ok ? await r.json() : null;
+      if (d && Array.isArray(d.entries)) return d;
+    } catch (e) {}
+  }
+  return null;
+}
 app.get('/api/leaderboard/:game', async (req, res) => {
   const game = String(req.params.game);
   if (!leaderboard.has(game)) return res.status(404).json({ error: 'unknown game' });
-  const entries = await leaderboard.listFresh(game);
   res.set('Cache-Control', 'no-store');
+  const peer = LB_PEERS.length ? await askPeer(game, null, 3000) : null;
+  if (peer) return res.json({ game, entries: peer.entries, shared: true });
+  const entries = await leaderboard.listFresh(game);
   res.json({ game, entries, shared: leaderboard.shared });
 });
 app.post('/api/leaderboard/:game', express.json({ limit: '2kb' }), async (req, res) => {
@@ -359,6 +404,11 @@ app.post('/api/leaderboard/:game', express.json({ limit: '2kb' }), async (req, r
   const out = await leaderboard.submitFresh(game, req.body);
   if (!out.ok) return res.status(400).json({ error: out.error });
   res.set('Cache-Control', 'no-store');
+  if (LB_PEERS.length) {
+    const peer = await askPeer(game, req.body, 3000);
+    if (peer) return res.json({ game, rank: peer.rank, entries: peer.entries });
+    askPeer(game, req.body, 90000); // 자던 서버가 깨는 데 1분쯤 걸립니다. 같은 id 는 한 줄이라 두 번 가도 괜찮습니다.
+  }
   res.json({ game, rank: out.rank, entries: out.entries });
 });
 
@@ -479,6 +529,8 @@ function blocksReadyVotes(room) {
   return phase === 'playing' || phase === 'open' || (room.game === 'photobooth' && ['shoot', 'decorate'].includes(phase));
 }
 
+// 준비·시작 없이 들어오면 바로 열려 있는 종목.
+const OPEN_ON_JOIN = new Set(['fishing', 'smoke']);
 // Phones can only vote. The current display is the only client allowed to
 // advance a waiting stage. Joining, disconnecting and time cannot trigger it.
 function readyState(room) {
@@ -491,7 +543,7 @@ function readyState(room) {
   const players = voters.map((e) => e.slot);
   const away = held.filter((e) => !e.connected).map((e) => e.slot);
   const ready = players.filter((s) => room.ready.has(s));
-  return { ready, players, away, need: players.length, startIn: 0, startTotal: 0, hostStart: room.game !== 'fishing' };
+  return { ready, players, away, need: players.length, startIn: 0, startTotal: 0, hostStart: !OPEN_ON_JOIN.has(room.game) };
 }
 function emitReady(room) {
   const st = readyState(room);
@@ -836,7 +888,7 @@ io.on('connection', (socket) => {
     const { role, room: code } = socket.data || {};
     const room = rooms.get(code);
     if (role !== 'display' || !room || room.displayId !== socket.id) return;
-    if (room.game === 'seoul') return;
+    if (room.game === 'seoul' || OPEN_ON_JOIN.has(room.game)) return;
     fireStart(room, true);
   }));
 

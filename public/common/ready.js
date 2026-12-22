@@ -14,7 +14,7 @@
   let bar, start, caption, toggle, last, sock, tucked = false;
   let phase = 'lobby', waitingFlag = false, expired = false;
   const gameId = location.pathname.split('/').filter(Boolean).filter(p => p !== 'play')[0] || 'baseball';
-  const openOnJoin = gameId === 'fishing';
+  const openOnJoin = gameId === 'fishing' || gameId === 'smoke';
   const messages = {
     start: ['게임 시작','Start game','ゲーム開始','开始游戏'],
     over: ['다시 시작','Play again','もう一度','再来一局'],
