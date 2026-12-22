@@ -251,6 +251,8 @@ function onInstrument(d) {
       onsets:[], segs:[], cur:null, pitches:[], voice:null, keys:new Map(), ictus:[]
     };
     liveInst(P);
+    // 이제 이 파트는 사람이 연주하므로 반주에서 뺍니다(같은 선율이 두 번 들리지 않게).
+    if (tr && INSTRUMENTS[p.inst].part) tr.setMute(INSTRUMENTS[p.inst].part, true);
     for (const n of part.notes) if (n.b < joinBeat) P.judged[n.i] = 4;
     game.perf.players.set(p.slot, P);
     if (p.inst === 'conductor' && game.perf.leader == null) game.perf.leader = p.slot;
@@ -610,6 +612,7 @@ function finishPerformance() {
   const ens = { acc: ensAcc, grade: gradeOf(ensAcc), partial: !full.length && Boolean(res.length) };
   game.results = { list: res, ens, song: game.song };
   for (const r of res) if (!r.bot) send('result', { acc: Math.round(r.acc * 1000) / 1000, grade: r.grade, late:r.late, perfect: r.perfect, good: r.good, miss: r.miss, maxCombo: r.maxCombo, ens }, r.slot);
+  silenceAll(); // 인사하는 동안 낸 소리가 결과 화면에 계속 남지 않게
   if (tr) { tr.unload(); tr = null; }
   game.stage = null;
   setPhase('over');
