@@ -340,7 +340,8 @@
     sub.style.cssText = 'opacity:.75;font-size:14px';
     const input = document.createElement('input');
     input.maxLength = 10; input.placeholder = T('이름 (10자까지)'); input.value = savedName(); input.autocomplete = 'nickname';
-    input.style.cssText = 'font:700 19px Pretendard,system-ui,sans-serif;padding:13px 14px;border-radius:12px;border:2px solid #7cf3ff;background:#0b111c;color:#fff;outline:none';
+    input.style.cssText = 'font:700 19px Pretendard,system-ui,sans-serif;padding:13px 14px;border-radius:12px;border:2px solid #7cf3ff;background:#0b111c;color:#fff;outline:none;' +
+      '-webkit-user-select:text;user-select:text;touch-action:manipulation;width:100%;box-sizing:border-box'; // 게임 CSS 의 user-select:none 이 걸리면 아이폰에서 글자가 안 써집니다
     const row = document.createElement('div');
     row.style.cssText = 'display:grid;grid-template-columns:1fr 1.4fr;gap:10px';
     const skip = document.createElement('button'), ok = document.createElement('button');
