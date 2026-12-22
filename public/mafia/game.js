@@ -4,14 +4,15 @@ import { speaker, soundEnabled } from '/common/sound-output.js';
 // 화면 → 폰: game_state(공개 상태) you(그 사람만 아는 정보) chat(채팅 줄) check(경찰 조사 결과) result(최종 결과) cue(짧은 안내)
 // 시험: ?bots=N&autostart=1 (봇이 알아서 행동) &fast=4(진행 빠르게), window.__mafia
 import { createScene } from './scene.js';
-import { MIN_PLAYERS, MAX_PLAYERS, ROLE_KO, assignRoles, resolveNight, tallyVotes, tallyVerdict, checkWin, botNightPick, botVotePick } from './logic.mjs';
-import { createSettings, fields, PLAYER_COLORS } from '/common/settings.js';
+import { MIN_PLAYERS, MAX_PLAYERS, ROLES, ROLE_KO, roleCounts, peaceFirstNight, nightKills, stageSeconds, lastCall, discussSeconds, koOrdinal, slotColor, assignRoles, resolveNight, tallyVotes, tallyVerdict, checkWin, finalWinner, botNightPick, botVotePick } from './logic.mjs';
+import { createSettings, fields } from '/common/settings.js';
 import { sendHaptic } from '/common/haptics.js';
-import { t, lang, mountSwitcher } from '/common/i18n.js';
+import { t as tr, lang, mountSwitcher } from '/common/i18n.js';
 import { mountChatFeed } from '/common/chat.js';
 import { cleanChat, chatRateCheck } from '/common/chat-core.mjs';
 
 const $ = (id) => document.getElementById(id);
+const t = (key, vars) => (lang() === 'ko' ? koOrdinal(tr(key, vars)) : tr(key, vars));
 const params = new URLSearchParams(location.search);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -19,18 +20,11 @@ const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_PLAYERS);
 const AUTOSTART = params.has('autostart');
 const FAST = clamp(Number(params.get('fast')) || 1, 1, 12);
 
-// ---------- 시간표(초) ----------
-const T_ROLES = 16; // 역할 확인
-const T_ROLES_MIN = 5; // 모두 확인했어도 이만큼은 기다림
-const T_NIGHT = 30; // 밤
-const T_NIGHT_MIN = 12; // 모두 골랐어도 이만큼은 밤(누가 능력자인지 새어 나가지 않게)
-const T_DAWN = 7; // 아침 발표
-const T_VOTE = 30; // 투표
-const T_VOTE_MIN = 5;
-const T_TALLY = 7; // 투표 결과
-const T_DEFENSE = 15; // 최후 변론
-const T_VERDICT = 12; // 찬반
-const T_EXEC = 7; // 처형·방면 발표
+// ---------- 시간표(초)는 logic.mjs 의 stageSeconds. 모두 끝냈으면 아래 최소 시간만 기다립니다. ----------
+const T_ROLES_MIN = 5;
+const T_NIGHT_MIN = 8; // 모두 골랐어도 이만큼은 밤
+const T_DAY_MIN = 10;
+const T_VOTE_MIN = 4;
 
 await Promise.race([Promise.all([document.fonts.load('400 64px Anton'), document.fonts.load('800 64px "Pretendard Variable"')]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
 const view = createScene($('cv'), { low: params.has('low') });
@@ -49,7 +43,8 @@ const settings = createSettings({
   game: 'mafia',
   keys: false,
   fields: [
-    fields.choice('discuss', '토론 시간', [{ value: '60', label: '1분' }, { value: '90', label: '1분 30초' }, { value: '150', label: '2분 30초' }, { value: '240', label: '4분' }], { default: '90' }),
+    fields.choice('discuss', '토론 시간', [{ value: 'auto', label: '자동' }, { value: '30', label: '30초' }, { value: '45', label: '45초' }, { value: '60', label: '1분' }, { value: '90', label: '1분 30초' }], { default: 'auto', hint: '자동은 사람이 적을수록 길어요. 13명부터는 45초까지예요' }),
+    fields.toggle('extras', '특수 직업', { on: '켜기', off: '끄기', default: true, hint: '7명부터 군인, 13명부터 기자가 나와요' }),
     fields.toggle('reveal', '죽으면 역할 공개', { on: '공개', off: '비공개', default: true, hint: '쫓겨나거나 희생된 사람의 역할을 알려 줘요' }),
     fields.toggle('defense', '최후 변론', { on: '켜기', off: '끄기', default: false, hint: '가장 많은 표를 받은 사람이 말한 뒤 찬반을 물어요' }),
     fields.toggle('voice', '나레이션 목소리', { on: '켜기', off: '끄기', default: false, hint: '큰 화면이 진행 멘트를 읽어 줘요' }),
@@ -139,11 +134,13 @@ function toast(text, ms = 3200) {
 const game = {
   phase: 'lobby', stage: '', t: 0, dur: 0, day: 0,
   players: {}, order: [], roles: {}, reveal: true, defense: false, discuss: 90,
-  night: { mafia: {}, doctor: null, police: null }, votes: {}, verdicts: {}, candidate: null, tally: null,
-  narr: { tpl: '', vars: null, sub: null }, timeline: [], winner: null, seen: new Set(), checks: {}, botKnown: {}, botQ: [], lastSaved: null,
-  nightRes: null, lastChat: {}, hadKill: false
+  night: null, votes: {}, verdicts: {}, candidate: null, tally: null,
+  narr: { tpl: '', vars: null, sub: null }, timeline: [], winner: null, seen: new Set(), checks: {}, botKnown: {}, botQ: [], lastSaved: {},
+  nightRes: null, lastChat: {}, acted: new Set(), skip: new Set(), clock: 0, final: false, armorUsed: false, reporterUsed: false, exposed: new Set(), comp: null, peace: false
 };
+const newNight = () => ({ mafia: {}, doctor: {}, police: {}, reporter: null, picks: {} });
 let serverPlayers = [];
+const awaySince = new Map(); // 자리별로 폰이 끊긴 시각
 let roomCode = '';
 let hadRoom = false;
 let readyNow = new Set();
@@ -192,6 +189,10 @@ socket.on('room', async (r) => {
 let knownSlots = new Set();
 socket.on('players', (p) => {
   serverPlayers = p.players || [];
+  for (const sp of serverPlayers) {
+    if (sp.connected !== false) awaySince.delete(sp.slot);
+    else if (!awaySince.has(sp.slot)) awaySince.set(sp.slot, performance.now());
+  }
   for (const sp of serverPlayers) if (!knownSlots.has(sp.slot)) sfx.join();
   knownSlots = new Set(serverPlayers.map((x) => x.slot));
   syncRoster();
@@ -211,32 +212,44 @@ function syncRoster() {
 }
 
 // ---------- 대기실 ----------
+const nBotsFor = (humans) => {
+  let n = Math.min(BOTS, MAX_PLAYERS - humans);
+  if (humans + n < MIN_PLAYERS && settings.get('fill')) n = MIN_PLAYERS - humans;
+  return Math.max(0, n);
+};
+// 이 인원이면 어떤 역할이 몇 명인지(모두에게 공개해도 되는 정보)
+function compText(c) {
+  return ROLES.filter((r) => c[r]).map((r) => `${t(ROLE_KO[r])} ${c[r]}`).join(' · ');
+}
 function renderLobby() {
   const el = $('slots');
   const by = new Map(serverPlayers.map((p) => [p.slot, p]));
   let html = '';
   for (let s = 1; s <= MAX_PLAYERS; s++) {
     const p = by.get(s);
-    const col = PLAYER_COLORS[s];
+    const col = slotColor(s);
     if (p) {
       const rdy = readyNow.has(s);
-      html += `<div class="slot on${rdy ? ' rdy' : ''}" style="--pc:${col}"><span class="sn">${esc(p.name || `${s}P`)}</span><span>${t(rdy ? '준비 완료' : p.connected === false ? '자리 비움' : '연결됨')}</span></div>`;
-    } else html += `<div class="slot" style="--pc:${col}"><span class="sn">${s}P</span><span>${t('비어 있음')}</span></div>`;
+      html += `<div class="slot on${rdy ? ' rdy' : ''}${p.connected === false ? ' away' : ''}" style="--pc:${col}"><span class="sn" translate="no">${esc(p.name || `${s}P`)}</span></div>`;
+    } else html += `<div class="slot" style="--pc:${col}"><span class="sn" translate="no">${s}P</span></div>`;
   }
   el.innerHTML = html;
-  const n = serverPlayers.length;
-  $('hintGo').innerHTML = `${t('큰 화면에서 시작을 누르면 바로 시작해요')} · ${t('{n}명', { n })}${n < MIN_PLAYERS ? ` (${t('4명부터, 모자라면 봇이 채워요')})` : ''}`;
-  $('hintAgain').innerHTML = `${t('큰 화면에서 시작을 누르면 바로 시작해요')}`;
+  const n = serverPlayers.filter((p) => p.connected !== false).length;
+  const total = Math.max(MIN_PLAYERS, n + nBotsFor(n));
+  $('comp').textContent = `${t('{n}명', { n: total })} · ${compText(roleCounts(total, Boolean(settings.get('extras'))))}`;
+  $('hintGo').textContent = `${t('큰 화면에서 시작을 누르면 바로 시작해요')}${n < MIN_PLAYERS ? ` · ${t('4명부터, 모자라면 봇이 채워요')}` : ''}`;
+  $('hintAgain').textContent = t('큰 화면에서 시작을 누르면 바로 시작해요');
 }
 
 // ---------- 시작 ----------
 function startGame() {
   if (game.phase === 'playing') return;
   audio();
-  const humans = serverPlayers.filter((p) => p.slot >= 1 && p.slot <= MAX_PLAYERS);
-  const used = new Set(humans.map((p) => p.slot));
-  let nBots = Math.min(BOTS, MAX_PLAYERS - humans.length);
-  if (humans.length + nBots < MIN_PLAYERS && settings.get('fill')) nBots = MIN_PLAYERS - humans.length;
+  // 나간 사람에게는 역할을 주지 않습니다. 방금(4초 안) 끊긴 폰은 다시 붙을 수 있어 함께 시작합니다.
+  const inRoom = serverPlayers.filter((p) => p.slot >= 1 && p.slot <= MAX_PLAYERS);
+  const humans = inRoom.filter((p) => p.connected !== false || performance.now() - (awaySince.get(p.slot) ?? 0) < 4000);
+  const used = new Set(inRoom.map((p) => p.slot));
+  const nBots = nBotsFor(humans.length);
   if (humans.length + nBots < MIN_PLAYERS) {
     toast(t('4명부터 시작할 수 있어요. 봇 채우기를 켜 보세요.'));
     return;
@@ -244,28 +257,40 @@ function startGame() {
   const botSlots = [];
   for (let s = MAX_PLAYERS; s >= 1 && botSlots.length < nBots; s--) if (!used.has(s)) botSlots.push(s);
   game.players = {};
-  for (const p of humans) game.players[p.slot] = { slot: p.slot, name: p.name || `${p.slot}P`, color: p.color || PLAYER_COLORS[p.slot], bot: false, connected: p.connected !== false, alive: true };
-  for (const s of botSlots) game.players[s] = { slot: s, name: `${s}P`, color: PLAYER_COLORS[s], bot: true, connected: true, alive: true };
+  for (const p of humans) game.players[p.slot] = { slot: p.slot, name: p.name || `${p.slot}P`, color: slotColor(p.slot), bot: false, connected: p.connected !== false, alive: true };
+  botSlots.sort((a, b) => a - b).forEach((s, i) => { game.players[s] = { slot: s, name: t('봇 {n}', { n: i + 1 }), color: slotColor(s), bot: true, connected: true, alive: true }; });
   game.order = Object.keys(game.players).map(Number).sort((a, b) => a - b);
   spectators.clear();
-  game.roles = assignRoles(game.order, Math.random);
+  const extras = Boolean(settings.get('extras'));
+  game.roles = assignRoles(game.order, Math.random, extras);
+  game.comp = roleCounts(game.order.length, extras);
   game.reveal = Boolean(settings.get('reveal'));
   game.defense = Boolean(settings.get('defense'));
-  game.discuss = Number(settings.get('discuss')) || 90;
+  game.discuss = discussSeconds(settings.get('discuss'), game.order.length);
+  game.accused = new Set();
+  game.hadHumans = humans.length > 0;
   game.day = 0;
   game.timeline = [];
   game.winner = null;
   game.seen = new Set();
   game.checks = {};
   game.botKnown = {};
-  game.lastSaved = null;
+  game.lastSaved = {};
   game.candidate = null;
   game.tally = null;
   game.votes = {};
   game.verdicts = {};
-  game.night = { mafia: {}, doctor: null, police: null };
+  game.night = newNight();
   game.nightRes = null;
   game.lastChat = {};
+  game.clock = 0;
+  game.final = false;
+  game.armorUsed = false;
+  game.reporterUsed = false;
+  game.exposed = new Set();
+  game.acted = new Set();
+  game.skip = new Set();
+  game.peace = false;
   settings.lock(true);
   feed.clear();
   game.phase = 'playing';
@@ -275,9 +300,11 @@ function startGame() {
   $('join').classList.remove('hidden');
   view.setPlayers(game.order.map((s) => ({ slot: s, name: game.players[s].name, color: game.players[s].color })));
   view.setFiguresOut(true);
+  view.setLabelsVisible(true);
   for (const s of game.order) view.setLabel(s, {});
+  document.body.classList.toggle('many', game.order.length > 10);
   renderPlist();
-  setStage('roles', T_ROLES);
+  setStage('roles');
   for (const s of humanSlots()) { sendYou(s); sendHaptic(socket, s, 'tick', 1); }
 }
 
@@ -285,6 +312,7 @@ function backToLobby(why) {
   game.phase = 'lobby';
   game.stage = '';
   settings.lock(false);
+  $('board').classList.add('hidden');
   $('hud').classList.add('hidden');
   $('over').classList.add('hidden');
   $('join').classList.add('hidden');
@@ -304,21 +332,19 @@ function backToLobby(why) {
 function setStage(name, dur) {
   game.stage = name;
   game.t = 0;
-  game.dur = dur;
+  const al = aliveList();
+  game.dur = dur || stageSeconds(name, { alive: al.length, discuss: game.discuss, final: game.final });
   lastSecond = -1;
   $('stageBar').style.setProperty('--remaining', 1);
   game.botQ = [];
-  const al = aliveList();
-  const night = name === 'night' || name === 'roles';
-  const live = (name === 'night') ? 'night' : name === 'roles' ? 'night' : 'day';
+  const live = name === 'night' || name === 'roles' ? 'night' : 'day';
   view.setPhase(live);
   if (name === 'roles') view.setFiguresOut(true);
   feed.setVisible(name !== 'night');
   view.poseAll('idle');
-  $('stageBar').dataset.n = live === 'night' ? 'night' : 'day';
+  $('stageBar').dataset.n = live;
   $('sIcoNight').classList.toggle('hidden', live !== 'night');
   $('sIcoDay').classList.toggle('hidden', live === 'night');
-  void night;
   switch (name) {
     case 'roles':
       cap(t('마피아 게임'));
@@ -328,45 +354,62 @@ function setStage(name, dur) {
       break;
     case 'night':
       game.day += 1;
-      game.night = { mafia: {}, doctor: null, police: null };
+      game.night = newNight();
       game.nightRes = null;
+      game.acted = new Set();
+      game.peace = game.day === 1 && peaceFirstNight(game.order.length);
       cap(t('{n}번째 밤', { n: game.day }));
       sfx.night();
-      narrate('{n}번째 밤이 되었습니다. 마을이 잠듭니다.', { n: game.day }, '마피아는 희생자를, 의사는 지킬 사람을, 경찰은 조사할 사람을 고르세요.');
+      if (game.peace) narrate('{n}번째 밤이 되었습니다. 마을이 잠듭니다.', { n: game.day }, '첫날 밤은 습격이 없습니다. 모두 폰에서 한 명을 고르세요.');
+      else if (nightKills(al.length) > 1) narrate('{n}번째 밤이 되었습니다. 마을이 잠듭니다.', { n: game.day }, '마을이 커서 오늘 밤은 두 명이 위험합니다. 모두 폰에서 한 명을 고르세요.');
+      else narrate('{n}번째 밤이 되었습니다. 마을이 잠듭니다.', { n: game.day }, '모두 폰에서 한 명을 고르세요.');
       view.focus(null);
-      for (const s of al) if (game.players[s].bot && ['mafia', 'doctor', 'police'].includes(roleOf(s))) {
-        game.botQ.push({ at: rnd(2, 10), fn: () => {
-          const pick = botNightPick(roleOf(s), s, { alive: aliveList(), roles: game.roles, mates: matesOf(s), lastSaved: game.lastSaved }, Math.random);
-          if (pick) doAct(s, pick);
+      for (const s of al) if (game.players[s].bot) {
+        game.botQ.push({ at: rnd(2, 9), fn: () => {
+          const role = roleOf(s);
+          const pick = botNightPick(role, s, { alive: aliveList(), roles: game.roles, mates: matesOf(s), lastSaved: game.lastSaved[s], day: game.day, reporterUsed: game.reporterUsed }, Math.random);
+          doAct(s, pick || 0);
         } });
       }
-      for (const s of al) if (game.players[s].bot && isMafia(s) && Math.random() < 0.7) game.botQ.push({ at: rnd(3, 8), fn: () => handleChat(s, t(pickLine(BOT_NIGHT)), 'text') });
+      for (const s of al) if (game.players[s].bot && isMafia(s) && Math.random() < 0.5) game.botQ.push({ at: rnd(3, 8), fn: () => handleChat(s, t(pickLine(BOT_NIGHT)), 'text') });
       for (const s of humanSlots()) sendYou(s);
       break;
     case 'dawn': {
       const r = game.nightRes;
-      if (r && r.killed) {
-        const p = game.players[r.killed];
+      const report = r && r.report ? { name: nameOf(r.report.target), role: t(ROLE_KO[r.report.role]) } : null;
+      const names = r ? r.killed.map(nameOf).join(', ') : '';
+      let tpl = '날이 밝았습니다. 평온한 밤이었습니다.', vars = null, sub = null, subVars = null;
+      if (r && r.killed.length) {
         sfx.kill();
-        view.focus(r.killed, '#ff5a5f');
-        if (game.reveal) narrate('날이 밝았습니다. 간밤에 {name} 님이 마피아의 습격을 받았습니다.', { name: p.name }, '정체는 {role}입니다.', { role: t(ROLE_KO[roleOf(r.killed)]) });
-        else narrate('날이 밝았습니다. 간밤에 {name} 님이 마피아의 습격을 받았습니다.', { name: p.name });
-      } else if (r && r.saved) {
-        sfx.day();
-        narrate('날이 밝았습니다. 의사가 습격당한 사람을 살려 냈습니다.', null, '아무도 죽지 않았습니다.');
+        view.focus(r.killed[0], '#ff5a5f');
+        tpl = '날이 밝았습니다. 간밤에 {name} 님이 마피아의 습격을 받았습니다.';
+        vars = { name: names };
+        if (game.reveal) {
+          if (r.killed.length > 1) { sub = '정체: {role}'; subVars = { role: r.killed.map((s) => `${nameOf(s)} ${t(ROLE_KO[roleOf(s)])}`).join(', ') }; } else { sub = '정체는 {role}입니다.'; subVars = { role: t(ROLE_KO[roleOf(r.killed[0])]) }; }
+        }
       } else {
         sfx.day();
-        narrate('날이 밝았습니다. 평온한 밤이었습니다.');
+        if (r && (r.saved.length || r.armored.length)) { tpl = '날이 밝았습니다. 누군가 습격에서 살아남았습니다.'; sub = '아무도 죽지 않았습니다.'; }
       }
-      cap(t('{n}번째 낮', { n: game.day }));
+      if (report) { sub = '특종! {name} 님의 정체는 {role}입니다.'; subVars = report; }
+      narrate(tpl, vars, sub, subVars);
+      cap(report ? t('기자의 특종') : t('{n}번째 낮', { n: game.day }));
       break;
     }
     case 'day':
-      narrate('토론을 시작합니다.', null, '말로 하거나 채팅으로 이야기하세요.');
+      game.skip = new Set(game.order.filter((s) => game.players[s].bot && game.players[s].alive));
+      if (game.final) {
+        cap(t('마지막 재판'));
+        narrate('해가 지기 전 마지막 재판입니다.', null, '이번에 마피아를 쫓아내면 시민팀, 아니면 마피아팀이 이깁니다.');
+      } else narrate('토론을 시작합니다.', null, '말로 하거나 채팅으로 이야기하세요.');
       view.focus(null);
-      for (const s of al) if (game.players[s].bot) {
-        const n = 1 + Math.floor(Math.random() * 3);
-        for (let i = 0; i < n; i++) game.botQ.push({ at: rnd(4, Math.max(6, dur - 6)), fn: () => handleChat(s, t(pickLine(BOT_DAY)), 'text') });
+      for (const s of al) if (game.players[s].bot && Math.random() < 9 / al.length) {
+        game.botQ.push({ at: rnd(3, Math.max(5, game.dur - 5)), fn: () => handleChat(s, t(pickLine(BOT_DAY)), 'text') });
+      }
+      // 마피아를 찾은 경찰 봇은 모두에게 알립니다.
+      for (const s of al) if (game.players[s].bot && roleOf(s) === 'police') {
+        const found = al.find((x) => (game.botKnown[s] || {})[x] === 'mafia');
+        if (found) game.botQ.push({ at: rnd(4, 8), fn: () => { game.accused.add(found); game.lastChat[s] = undefined; handleChat(s, t('저 경찰이에요. {name} 님이 마피아예요!', { name: nameOf(found) }), 'text'); } });
       }
       break;
     case 'vote':
@@ -374,8 +417,8 @@ function setStage(name, dur) {
       narrate('투표 시간입니다.', null, '폰에서 가장 수상한 사람을 고르세요.');
       sfx.vote();
       for (const s of al) if (game.players[s].bot) {
-        game.botQ.push({ at: rnd(3, 16), fn: () => {
-          const pick = botVotePick(roleOf(s), s, { alive: aliveList(), roles: game.roles, mates: matesOf(s), known: game.botKnown[s] || {} }, Math.random);
+        game.botQ.push({ at: rnd(3, 13), fn: () => {
+          const pick = botVotePick(roleOf(s), s, { alive: aliveList(), roles: game.roles, mates: matesOf(s), known: game.botKnown[s] || {}, votes: game.votes, accused: [...game.accused] }, Math.random);
           doVote(s, pick || 0);
         } });
       }
@@ -388,10 +431,9 @@ function setStage(name, dur) {
         view.focus(tv.candidate, '#ffd23a');
         for (const s of al) if (game.votes[s] === tv.candidate) view.pose(s, 'point');
         narrate('{name} 님이 가장 많은 표를 받았습니다.', { name: nameOf(tv.candidate) }, '{n}표', { n: tv.max });
-      } else if (tv.tie) {
-        narrate('표가 갈렸습니다.', null, '오늘은 아무도 쫓겨나지 않습니다.');
       } else {
-        narrate('아무도 지목되지 않았습니다.', null, '오늘은 아무도 쫓겨나지 않습니다.');
+        const tail = game.final ? '마피아팀이 마을을 차지합니다.' : '오늘은 아무도 쫓겨나지 않습니다.';
+        narrate(tv.tie ? '표가 갈렸습니다.' : '아무도 지목되지 않았습니다.', null, tail);
       }
       break;
     }
@@ -403,7 +445,7 @@ function setStage(name, dur) {
     case 'verdict':
       game.verdicts = {};
       narrate('{name} 님을 쫓아낼까요?', { name: nameOf(game.candidate) }, '폰에서 찬성이나 반대를 눌러 주세요.');
-      for (const s of al) if (game.players[s].bot && s !== game.candidate) game.botQ.push({ at: rnd(1, 7), fn: () => doVerdict(s, Math.random() < (isMafia(game.candidate) ? 0.5 : 0.6)) });
+      for (const s of al) if (game.players[s].bot && s !== game.candidate) game.botQ.push({ at: rnd(1, 6), fn: () => doVerdict(s, Math.random() < (isMafia(game.candidate) ? 0.5 : 0.6)) });
       break;
     case 'exec': {
       const v = game.executed;
@@ -423,6 +465,7 @@ function setStage(name, dur) {
   }
   game.executed = name === 'exec' ? game.executed : null;
   renderStage();
+  renderBoard();
   updateLabels();
   renderPlist();
   pushState(true);
@@ -437,51 +480,79 @@ function cap(text) {
   el.style.animation = '';
 }
 
+// 단계 줄 아래 글: 살아 있는 수와, 지금 얼마나 했는지. 죽은 사람 역할을 숨기는 판에서는 남은 마피아 수도 숨깁니다.
+function subText() {
+  const al = aliveList();
+  const parts = [t('생존 {a}명', { a: al.length })];
+  if (game.reveal) parts.push(t('마피아 {m}명', { m: al.filter(isMafia).length }));
+  if (game.stage === 'night') parts.push(t('고른 사람 {a}/{b}', { a: al.filter((s) => game.acted.has(s)).length, b: al.length }));
+  if (game.stage === 'vote') parts.push(t('투표 {a}/{b}', { a: Object.keys(game.votes).length, b: al.length }));
+  if (game.stage === 'day') { const n = al.filter((s) => !game.players[s].bot && game.skip.has(s)).length; if (n) parts.push(t('토론 끝내기 {a}/{b}', { a: n, b: al.filter((s) => !game.players[s].bot).length })); }
+  if (game.stage === 'verdict') parts.push(t('찬반 {a}/{b}', { a: Object.keys(game.verdicts).length, b: al.length - 1 }));
+  return parts.join(' · ');
+}
 function renderStage() {
   const st = game.stage;
   const names = { roles: '역할 확인', night: '{n}번째 밤', dawn: '{n}번째 아침', day: '{n}번째 낮 · 토론', vote: '{n}번째 낮 · 투표', tally: '{n}번째 낮 · 개표', defense: '{n}번째 낮 · 최후 변론', verdict: '{n}번째 낮 · 찬반', exec: '{n}번째 낮 · 결과' };
-  $('stageName').textContent = t(names[st] || st, { n: game.day });
-  $('stageSub').textContent = t(`생존 {a}명 · 마피아 {m}명`, { a: aliveList().length, m: game.order.filter((s) => isMafia(s) && game.players[s].alive).length });
+  const fin = { day: '마지막 재판 · 토론', vote: '마지막 재판 · 투표', tally: '마지막 재판 · 개표', exec: '마지막 재판 · 결과' };
+  $('stageName').textContent = t((game.final && fin[st]) || names[st] || st, { n: game.day });
+  $('stageSub').textContent = subText();
+}
+// 개표판: 표를 받은 사람을 많은 순서로. 20명이어도 5줄까지만 보입니다.
+function renderBoard() {
+  const el = $('board');
+  const tv = game.tally;
+  if (game.stage !== 'tally' || !tv) { el.classList.add('hidden'); return; }
+  const rows = Object.entries(tv.counts).map(([s, n]) => [Number(s), n]).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+  const shown = rows.slice(0, 5);
+  const rest = rows.slice(5).reduce((a, [, n]) => a + n, 0);
+  el.innerHTML = `<h3>${t('개표')}</h3>${shown.map(([s, n]) => `<div class="brow${s === tv.candidate ? ' top' : ''}" style="--pc:${game.players[s].color};--w:${(n / tv.max) * 100}%"><span class="pn" translate="no">${esc(game.players[s].name)}</span><i></i><b>${t('{n}표', { n })}</b></div>`).join('')}${rest || tv.skips ? `<div class="bmore">${[rest && t('그 밖의 표 {n}', { n: rest }), tv.skips && t('기권 {n}', { n: tv.skips })].filter(Boolean).join(' · ')}</div>` : ''}${rows.length ? '' : `<div class="bmore">${t('아무도 지목되지 않음')}</div>`}`;
+  el.classList.remove('hidden');
 }
 
 function advance() {
   const st = game.stage;
   switch (st) {
-    case 'roles': setStage('night', T_NIGHT); break;
+    case 'roles': setStage('night'); break;
     case 'night': {
       const al = aliveList();
-      const res = resolveNight({ alive: al, roles: game.roles, mafiaVotes: game.night.mafia, doctorSave: game.night.doctor, policeCheck: game.night.police, rand: Math.random });
+      const n = game.night;
+      const res = resolveNight({ alive: al, roles: game.roles, mafiaVotes: n.mafia, doctorSaves: n.doctor, policeChecks: n.police, reporterPick: n.reporter, reporterUsed: game.reporterUsed, armorUsed: game.armorUsed, day: game.day, peace: game.peace, rand: Math.random });
       game.nightRes = res;
-      if (game.night.doctor != null) game.lastSaved = game.night.doctor;
-      if (res.check) {
-        const c = res.check;
-        game.checks[c.target] = c.isMafia ? 'mafia' : 'clear';
+      game.lastSaved = { ...n.doctor };
+      if (res.armored.length) game.armorUsed = true;
+      if (res.report) { game.reporterUsed = true; game.exposed.add(res.report.target); if (isMafia(res.report.target)) game.accused.add(res.report.target); }
+      for (const c of res.checks) {
+        (game.checks[c.by] = game.checks[c.by] || {})[c.target] = c.isMafia ? 'mafia' : 'clear';
         const pp = game.players[c.by];
-        if (pp && pp.bot) { (game.botKnown[c.by] = game.botKnown[c.by] || {})[c.target] = game.checks[c.target]; }
-        else if (seated(c.by)) send('check', { target: c.target, isMafia: c.isMafia, day: game.day }, c.by);
+        if (pp && pp.bot) (game.botKnown[c.by] = game.botKnown[c.by] || {})[c.target] = game.checks[c.by][c.target];
       }
-      game.timeline.push({ day: game.day, kind: 'night', killed: res.killed, saved: res.saved ? res.target : null, role: res.killed ? roleOf(res.killed) : null });
-      if (res.killed) kill(res.killed);
-      setStage('dawn', T_DAWN);
+      // 결과는 'you' 안에 담아 보냅니다. 폰은 카드를 누른 동안에만 보여 줍니다.
+      game.timeline.push({ day: game.day, kind: 'night', killed: res.killed.map((s) => [s, roleOf(s)]), saved: [...res.saved, ...res.armored], report: res.report });
+      for (const s of res.killed) kill(s);
+      for (const s of humanSlots()) sendYou(s);
+      setStage('dawn');
       break;
     }
     case 'dawn': {
       const w = checkWin(aliveList(), game.roles);
-      if (w) finish(w); else setStage('day', game.discuss);
+      if (w) finish(w); else setStage('day');
       break;
     }
-    case 'day': setStage('vote', T_VOTE); break;
-    case 'vote': setStage('tally', T_TALLY); break;
+    case 'day': setStage('vote'); break;
+    case 'vote': setStage('tally'); break;
     case 'tally':
-      if (game.candidate == null) { game.timeline.push({ day: game.day, kind: 'vote', none: true, tie: game.tally ? game.tally.tie : false }); afterDay(); }
-      else if (game.defense) setStage('defense', T_DEFENSE);
-      else { game.executed = game.candidate; execute(game.candidate); setStage('exec', T_EXEC); }
+      if (game.candidate == null) {
+        game.timeline.push({ day: game.day, kind: 'vote', none: true, tie: game.tally ? game.tally.tie : false });
+        afterDay();
+      } else if (game.defense && !game.final) setStage('defense');
+      else { game.executed = game.candidate; execute(game.candidate); setStage('exec'); }
       break;
-    case 'defense': setStage('verdict', T_VERDICT); break;
+    case 'defense': setStage('verdict'); break;
     case 'verdict': {
       const v = tallyVerdict(game.verdicts, aliveList(), game.candidate);
       if (v.execute) { game.executed = game.candidate; execute(game.candidate); } else { game.executed = null; game.timeline.push({ day: game.day, kind: 'vote', spared: game.candidate }); }
-      setStage('exec', T_EXEC);
+      setStage('exec');
       break;
     }
     case 'exec': afterDay(); break;
@@ -489,8 +560,14 @@ function advance() {
   }
 }
 function afterDay() {
+  if (game.final) {
+    const last = game.timeline[game.timeline.length - 1];
+    finish(finalWinner(last && last.executed ? last.executed : null, game.roles));
+    return;
+  }
   const w = checkWin(aliveList(), game.roles);
-  if (w) finish(w); else setStage('night', T_NIGHT);
+  if (w) { finish(w); return; }
+  if (game.clock >= lastCall({ discuss: game.discuss, defense: game.defense })) { game.final = true; setStage('day'); } else setStage('night');
 }
 function execute(slot) {
   game.timeline.push({ day: game.day, kind: 'vote', executed: slot, role: roleOf(slot) });
@@ -508,18 +585,34 @@ function kill(slot) {
 }
 
 // ---------- 폰에서 오는 행동 ----------
+// 밤에는 모든 사람이 한 명을 고르거나 넘깁니다(0). 역할이 없는 행동은 받기만 하고 아무 일도 하지 않습니다.
 function doAct(slot, target) {
   const p = game.players[slot];
   if (game.stage !== 'night' || !p || !p.alive) return false;
+  if (target && (!game.players[target] || !game.players[target].alive)) return false;
   const role = roleOf(slot);
-  const tg = game.players[target];
-  if (!tg || !tg.alive) return false;
+  game.night.picks[slot] = target;
+  game.acted.add(slot);
   if (role === 'mafia') {
-    if (isMafia(target)) return false;
-    game.night.mafia[slot] = target;
+    if (target && !isMafia(target)) game.night.mafia[slot] = target; else delete game.night.mafia[slot];
     for (const s of game.order) if (!game.players[s].bot && (isMafia(s) || !game.players[s].alive)) sendYou(s);
-  } else if (role === 'doctor') game.night.doctor = target;
-  else if (role === 'police') { if (target === slot) return false; game.night.police = target; } else return false;
+  } else {
+    if (role === 'doctor') game.night.doctor[slot] = target;
+    else if (role === 'police') game.night.police[slot] = target === slot ? 0 : target;
+    else if (role === 'reporter') game.night.reporter = target === slot ? 0 : target;
+    if (!p.bot) sendYou(slot);
+  }
+  $('stageSub').textContent = subText();
+  pushState();
+  return true;
+}
+// 낮: 토론을 그만하고 투표하자는 뜻. 살아 있는 사람이 모두 누르면 넘어갑니다.
+function doSkip(slot) {
+  const p = game.players[slot];
+  if (game.stage !== 'day' || !p || !p.alive) return false;
+  game.skip.add(slot);
+  $('stageSub').textContent = subText();
+  pushState();
   return true;
 }
 function doVote(slot, target) {
@@ -527,6 +620,7 @@ function doVote(slot, target) {
   if (game.stage !== 'vote' || !p || !p.alive) return false;
   if (target && (!game.players[target] || !game.players[target].alive || target === slot)) return false;
   game.votes[slot] = target || 0;
+  $('stageSub').textContent = subText();
   pushState();
   return true;
 }
@@ -534,11 +628,16 @@ function doVerdict(slot, yes) {
   const p = game.players[slot];
   if (game.stage !== 'verdict' || !p || !p.alive || slot === game.candidate) return false;
   game.verdicts[slot] = Boolean(yes);
+  $('stageSub').textContent = subText();
   pushState();
   return true;
 }
 // 폰에서 온 행동은 이번 판에 역할을 가진 사람 것만 받습니다(관전·새 폰은 무시)
-socket.on('act', (d) => { if (d && seated(d.slot) && Number.isInteger(d.target) && !doAct(d.slot, d.target)) send('cue', { text: '지금은 고를 수 없어요' }, d.slot); });
+socket.on('act', (d) => {
+  if (!d || !seated(d.slot)) return;
+  if (d.skip) { doSkip(d.slot); return; }
+  if (Number.isInteger(d.target)) doAct(d.slot, d.target);
+});
 socket.on('vote', (d) => { if (d && seated(d.slot)) doVote(d.slot, Number.isInteger(d.target) ? d.target : 0); });
 socket.on('verdict', (d) => { if (d && seated(d.slot)) doVerdict(d.slot, d.yes); });
 socket.on('seen', (d) => { if (d && seated(d.slot)) game.seen.add(d.slot); });
@@ -562,7 +661,14 @@ function joinToast(text) {
   clearTimeout(joinToastTimer);
   joinToastTimer = setTimeout(() => el.classList.remove('on'), 3200);
 }
-socket.on('chat', (d) => { if (d) handleChat(d.slot, d.text, d.via === 'voice' ? 'voice' : 'text', true); });
+socket.on('chat', (d) => {
+  if (!d) return;
+  if (d.stage === 'night' && game.stage !== 'night' && seated(d.slot) && game.players[d.slot].alive) { // 밤에 쓴 쪽지가 아침에 도착하면 공개하지 않고 버립니다
+    send('cue', { text: '밤이 끝나서 쪽지는 보내지 않았어요' }, d.slot);
+    return;
+  }
+  handleChat(d.slot, d.text, d.via === 'voice' ? 'voice' : 'text', true);
+});
 
 // ---------- 채팅 ----------
 const BOT_DAY = ['저는 시민이에요.', '누가 제일 수상한가요?', '어젯밤 조용했는데요.', '말이 없는 사람이 수상해요.', '저 아니에요!', '경찰 있으면 말해 줘요.', '일단 지켜봐요.', '표가 갈리면 안 돼요.', '저는 아직 모르겠어요.'];
@@ -576,7 +682,7 @@ function handleChat(slot, raw, via, fromPhone) {
   // 폰에서 온 말인데 역할이 없는 자리(봇 번호를 받은 새 폰 포함)는 관전자로만 말합니다
   const spec = Boolean(fromPhone) && !seated(slot);
   if (spec && !spectators.has(slot)) return;
-  const p = spec ? { name: `${seatName(slot)} (${t('관전')})`, color: PLAYER_COLORS[slot], alive: true } : game.players[slot];
+  const p = spec ? { name: `${seatName(slot)} (${t('관전')})`, color: slotColor(slot), alive: true } : game.players[slot];
   const text = cleanChat(raw);
   if (!p || !text) return;
   const rc = chatRateCheck(game.lastChat[slot], Date.now());
@@ -589,7 +695,8 @@ function handleChat(slot, raw, via, fromPhone) {
   }
   if (game.stage === 'night') {
     if (spec) { send('cue', { text: '밤에는 말할 수 없어요' }, slot); return; }
-    if (!isMafia(slot)) { if (!p.bot) send('cue', { text: '밤에는 말할 수 없어요' }, slot); return; }
+    // 누가 마피아인지 티가 나지 않게 모든 폰에 입력칸이 있습니다. 마피아가 아니면 자기에게만 보입니다.
+    if (!isMafia(slot)) { if (!p.bot) send('chat', { ...msg, scope: 'memo' }, slot); return; }
     sendAllHumans('chat', { ...msg, scope: 'mafia' }, (s) => isMafia(s) || !game.players[s].alive);
     return;
   }
@@ -599,7 +706,7 @@ function handleChat(slot, raw, via, fromPhone) {
 }
 
 // ---------- 공개 상태 · 개인 정보 ----------
-const revealed = (p) => game.phase === 'over' || (!p.alive && game.reveal);
+const revealed = (p) => game.phase === 'over' || (!p.alive && game.reveal) || game.exposed.has(p.slot);
 function buildState() {
   const players = game.order.map((s) => {
     const p = game.players[s];
@@ -609,7 +716,9 @@ function buildState() {
   const st = {
     phase: game.phase, stage: game.stage, day: game.day, dur: game.dur * 1, left: Math.max(0, game.dur - game.t), players,
     narr: game.narr, candidate: game.candidate, code: roomCode, settings: settings.forState({ lite: true }),
-    voted: Object.keys(game.votes).length, voters: al.length, verdicted: Object.keys(game.verdicts).length
+    voted: Object.keys(game.votes).length, voters: al.length, verdicted: Object.keys(game.verdicts).length,
+    acted: al.filter((s) => game.acted.has(s)).length, skipped: al.filter((s) => !game.players[s].bot && game.skip.has(s)).length,
+    skippers: al.filter((s) => !game.players[s].bot).length, final: game.final, comp: game.comp
   };
   if (game.stage === 'tally' && game.tally) { st.counts = game.tally.counts; st.skips = game.tally.skips; }
   if (game.phase === 'over') st.result = { winner: game.winner, roles: game.roles };
@@ -632,7 +741,15 @@ function sendYou(slot) {
   const p = game.players[slot];
   if (game.phase === 'lobby') return;
   if (!seated(slot)) { send('you', { spectator: true }, slot); return; }
-  const you = { spectator: false, role: roleOf(slot), alive: p.alive, mates: isMafia(slot) ? matesOf(slot) : [], picks: isMafia(slot) ? game.night.mafia : null, checks: roleOf(slot) === 'police' ? game.checks : null };
+  const role = roleOf(slot);
+  const you = {
+    spectator: false, role, alive: p.alive, day: game.day, mates: isMafia(slot) ? matesOf(slot) : [],
+    picks: isMafia(slot) && game.night ? game.night.mafia : null, checks: role === 'police' ? game.checks[slot] || {} : null,
+    pick: game.night && game.stage === 'night' ? game.night.picks[slot] ?? null : null,
+    peace: game.peace, kills: nightKills(aliveList().length),
+    vote: game.stage === 'vote' ? game.votes[slot] ?? null : null,
+    used: (role === 'reporter' && game.reporterUsed) || (role === 'soldier' && game.armorUsed)
+  };
   if (!p.alive || game.phase === 'over') you.roles = game.roles;
   send('you', you, slot);
 }
@@ -642,9 +759,10 @@ function updateLabels() {
   for (const s of game.order) {
     const p = game.players[s];
     let sub = '';
-    if (game.phase === 'over') sub = t(ROLE_KO[roleOf(s)]);
-    else if (!p.alive && game.reveal) sub = t(ROLE_KO[roleOf(s)]);
-    else if (game.stage === 'tally' && game.tally && game.tally.counts[s]) sub = t('{n}표', { n: game.tally.counts[s] });
+    // 큰 판에서는 이름표가 쌓이지 않게, 죽은 사람 역할은 막 밝혀진 때만 붙입니다(명단에는 계속 보임).
+    const fresh = (game.stage === 'exec' && game.executed === s) || (game.stage === 'dawn' && game.nightRes && game.nightRes.killed.includes(s));
+    if (revealed(p) && (p.alive || fresh || game.order.length <= 10)) sub = t(ROLE_KO[roleOf(s)]);
+    else if (game.stage === 'tally' && game.order.length <= 10 && game.tally && game.tally.counts[s]) sub = t('{n}표', { n: game.tally.counts[s] });
     view.setLabel(s, { sub, dead: !p.alive });
   }
 }
@@ -654,10 +772,10 @@ function renderPlist() {
   const cnt = game.stage === 'tally' && game.tally ? game.tally.counts : {};
   el.innerHTML = game.order.map((s) => {
     const p = game.players[s];
-    const role = revealed(p) ? `<span class="pr">${t(ROLE_KO[roleOf(s)])}</span>` : p.bot ? '<span class="pr bot">BOT</span>' : `<span class="pr">${t(p.connected ? '연결됨' : '자리 비움')}</span>`;
+    const tag = revealed(p) ? `<span class="pr">${t(ROLE_KO[roleOf(s)])}</span>` : !p.connected && !cnt[s] ? `<span class="pr off">${t('자리 비움')}</span>` : '';
     const v = cnt[s] ? `<span class="pv">${cnt[s]}</span>` : '';
-    return `<div class="prow${p.alive ? '' : ' dead'}${game.candidate === s && ['tally', 'defense', 'verdict'].includes(game.stage) ? ' cand' : ''}" style="--pc:${p.color}"><span class="pn">${esc(p.name)}</span>${role}${v}</div>`;
-  }).join('') + watching().map((s) => `<div class="prow watch" style="--pc:${PLAYER_COLORS[s]}"><span class="pn">${esc(seatName(s))}</span><span class="pr">${t('관전')}</span></div>`).join('');
+    return `<div class="prow${p.alive ? '' : ' dead'}${game.candidate === s && ['tally', 'defense', 'verdict'].includes(game.stage) ? ' cand' : ''}" style="--pc:${p.color}"><span class="pn" translate="no">${esc(p.name)}</span>${tag}${v}</div>`;
+  }).join('') + watching().slice(0, 3).map((s) => `<div class="prow watch" style="--pc:${slotColor(s)}"><span class="pn" translate="no">${esc(seatName(s))}</span><span class="pr">${t('관전')}</span></div>`).join('');
 }
 
 function finish(winner) {
@@ -669,6 +787,8 @@ function finish(winner) {
   view.setFiguresOut(true);
   view.focus(null);
   view.poseAll('idle');
+  $('board').classList.add('hidden');
+  view.setLabelsVisible(false); // 결과 화면 글자 뒤로 이름표가 비치지 않게
   const winRoles = (r) => (winner === 'mafia' ? r === 'mafia' : r !== 'mafia');
   for (const s of game.order) if (winRoles(roleOf(s)) && game.players[s].alive) view.pose(s, 'cheer');
   for (const s of game.order) view.setAlive(s, game.players[s].alive);
@@ -682,20 +802,22 @@ function finish(winner) {
   $('ovRoles').innerHTML = game.order.map((s) => {
     const p = game.players[s];
     const won = winRoles(roleOf(s));
-    return `<div class="orow${p.alive ? '' : ' dead'}" style="--pc:${p.color}"><span class="pn">${esc(p.name)}</span>${p.bot ? '<span>BOT</span>' : ''}<span class="rl" data-r="${roleOf(s)}">${t(ROLE_KO[roleOf(s)])}</span><span class="win">${won ? '★' : ''}</span></div>`;
+    return `<div class="orow${p.alive ? '' : ' dead'}${won ? ' won' : ''}" style="--pc:${p.color}"><span class="pn" translate="no">${esc(p.name)}</span><span class="rl" data-r="${roleOf(s)}">${t(ROLE_KO[roleOf(s)])}</span><span class="win">${won ? '★' : ''}</span></div>`;
   }).join('');
-  const rows = game.timeline.map((e) => {
+  const rows = game.timeline.flatMap((e) => {
     const when = e.kind === 'night' ? t('밤 {n}', { n: e.day }) : t('낮 {n}', { n: e.day });
-    let text;
+    const texts = [];
     if (e.kind === 'night') {
-      if (e.killed) text = t('{name} 님 희생 ({role})', { name: nameOf(e.killed), role: t(ROLE_KO[e.role]) });
-      else if (e.saved) text = t('의사가 {name} 님을 살렸어요', { name: nameOf(e.saved) });
-      else text = t('평온한 밤');
-    } else if (e.executed) text = t('{name} 님 추방 ({role})', { name: nameOf(e.executed), role: t(ROLE_KO[e.role]) });
-    else if (e.spared) text = t('{name} 님은 남기로 했어요', { name: nameOf(e.spared) });
-    else text = t(e.tie ? '표가 갈려 아무도 추방 안 됨' : '아무도 지목되지 않음');
-    return `<div><i>${when}</i><span>${text.replace(/[<>&]/g, '')}</span></div>`;
+      for (const [s, r] of e.killed) texts.push(t('{name} 님 희생 ({role})', { name: nameOf(s), role: t(ROLE_KO[r]) }));
+      for (const s of e.saved) texts.push(t('{name} 님이 살아남았어요', { name: nameOf(s) }));
+      if (e.report) texts.push(t('기자 특종: {name} 님은 {role}', { name: nameOf(e.report.target), role: t(ROLE_KO[e.report.role]) }));
+      if (!texts.length) texts.push(t('평온한 밤'));
+    } else if (e.executed) texts.push(t('{name} 님 추방 ({role})', { name: nameOf(e.executed), role: t(ROLE_KO[e.role]) }));
+    else if (e.spared) texts.push(t('{name} 님은 남기로 했어요', { name: nameOf(e.spared) }));
+    else texts.push(t(e.tie ? '표가 갈려 아무도 추방 안 됨' : '아무도 지목되지 않음'));
+    return texts.map((text) => `<div><i>${when}</i><span>${text.replace(/[<>&]/g, '')}</span></div>`);
   });
+  $('over').classList.toggle('big', game.order.length > 10);
   $('ovTime').innerHTML = `<h3>${t('이야기')}</h3>${rows.join('')}`;
   $('ovTime').classList.toggle('hidden', !rows.length);
   $('hud').classList.add('hidden');
@@ -716,26 +838,29 @@ function finish(winner) {
 let lastTs = performance.now();
 let lastSecond = -1;
 function frame(ts) {
-  const real = Math.min(0.05, (ts - lastTs) / 1000);
+  view.setInset(game.phase === 'playing' ? Math.round($('plist').offsetWidth * 0.95) : 0);
+  const gap = (ts - lastTs) / 1000;
+  const real = Math.min(0.05, gap);
   lastTs = ts;
-  if (game.phase === 'playing') step(real * FAST);
+  // 느린 TV에서도 게임 시계는 실제 시간대로 갑니다(화면이 잠깐 멈춘 건 1초까지만 따라잡음).
+  if (game.phase === 'playing') step(Math.min(1, gap) * FAST);
   view.tick(real);
   requestAnimationFrame(frame);
 }
 function earlyDone() {
   const al = aliveList();
+  const here = al.filter(present);
   if (game.stage === 'roles') return game.t >= T_ROLES_MIN && humanSlots().every((s) => game.seen.has(s) || !present(s));
-  if (game.stage === 'night') {
-    if (game.t < T_NIGHT_MIN) return false;
-    const actors = al.filter((s) => present(s) && ['mafia', 'doctor', 'police'].includes(roleOf(s)));
-    return actors.every((s) => (isMafia(s) ? game.night.mafia[s] : roleOf(s) === 'doctor' ? game.night.doctor : game.night.police) != null);
-  }
-  if (game.stage === 'vote') return game.t >= T_VOTE_MIN && al.filter(present).every((s) => s in game.votes);
-  if (game.stage === 'verdict') return game.t >= 3 && al.filter((s) => present(s) && s !== game.candidate).every((s) => s in game.verdicts);
+  if (game.stage === 'night') return game.t >= T_NIGHT_MIN && here.every((s) => game.acted.has(s));
+  // 사람이 모두 떨어지고 봇만 남으면 토론을 길게 끌지 않습니다.
+  if (game.stage === 'day') return game.t >= T_DAY_MIN && (game.hadHumans || here.some((s) => !game.players[s].bot)) && here.every((s) => game.skip.has(s));
+  if (game.stage === 'vote') return game.t >= T_VOTE_MIN && here.every((s) => s in game.votes);
+  if (game.stage === 'verdict') return game.t >= 3 && here.filter((s) => s !== game.candidate).every((s) => s in game.verdicts);
   return false;
 }
 function step(dt) {
   game.t += dt;
+  game.clock += dt;
   for (let i = game.botQ.length - 1; i >= 0; i--) {
     if (game.t >= game.botQ[i].at) { const q = game.botQ.splice(i, 1)[0]; try { q.fn(); } catch (e) { console.error(e); } }
   }
@@ -757,10 +882,11 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------- 시작 ----------
+$('hud').parentElement.querySelector('.join-k').textContent = t('참가');
 syncRoster();
 renderLobby();
 view.setPlayers([]);
 view.setPhase('night', { instant: true });
 requestAnimationFrame(frame);
 if (AUTOSTART && BOTS > 0) setTimeout(() => { if (!serverPlayers.length) startGame(); }, 1500);
-window.__mafia = { game, view, settings, socket, startGame, backToLobby, advance, doAct, doVote, doVerdict, handleChat, buildState, FAST, get readyNow() { return readyNow; } };
+window.__mafia = { game, view, settings, socket, startGame, backToLobby, advance, finish, doAct, doSkip, doVote, doVerdict, handleChat, buildState, FAST, get readyNow() { return readyNow; } };

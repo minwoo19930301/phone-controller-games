@@ -135,7 +135,7 @@ Sound is on by default, subject to browser autoplay rules. The speaker button af
     </td>
     <td width="50%" valign="top">
       <img src="public/previews/mafia.gif" alt="Mafia Game" width="100%"><br>
-      <strong>Mafia Game</strong> (<code>/mafia/</code>) • 4–10P<br>
+      <strong>Mafia Game</strong> (<code>/mafia/</code>) • 4–20P<br>
       Mafia-style social deduction: secret roles on phones, night actions, then talk out loud or type or speak into the chat and vote.
     </td>
   </tr>

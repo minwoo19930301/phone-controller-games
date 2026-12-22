@@ -161,12 +161,12 @@ const GAMES = {
     fromDisplay: ['game_state', 'cue', 'result'],
     volatile: ['move']
   },
-  // 마피아 게임(마피아): 4~10명이 폰으로 역할을 몰래 받고, 밤엔 몰래 행동하고 낮엔 말하거나 채팅해서 마피아를 찾습니다.
+  // 마피아 게임: 4~20명이 폰으로 역할을 몰래 받고, 밤엔 몰래 행동하고 낮엔 말하거나 채팅해서 마피아를 찾습니다.
   // 사람별 비밀(역할·조사 결과·마피아 채팅)은 화면이 d2c 에 slot 을 붙여 그 폰에만 보냅니다.
   mafia: {
     title: '마피아 게임',
     play: '/play/mafia/',
-    max: 10,
+    max: 20,
     fromController: ['act', 'vote', 'verdict', 'chat', 'seen', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'you', 'chat', 'check', 'result', 'cue'],
     volatile: []

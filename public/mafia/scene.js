@@ -132,7 +132,10 @@ export function createScene(canvas, { low = false } = {}) {
     st.castShadow = true;
     fire.add(st);
   }
-  const lanterns = courtyard(scene, plaster, oak);
+  // 광장 바닥은 인원이 많으면 함께 넓어집니다.
+  const court = new THREE.Group();
+  scene.add(court);
+  const lanterns = courtyard(court, plaster, oak);
   const flame = campfire();
   fire.add(flame);
   const fireGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,160,60,0.9)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -189,18 +192,26 @@ export function createScene(canvas, { low = false } = {}) {
   const nTrees = low ? 85 : 180;
   const forest = new THREE.InstancedMesh(new THREE.PlaneGeometry(.42,1),leafMat,nTrees*2);
   const tree = new THREE.Object3D();
-  for(let i=0;i<nTrees;i++){
+  const treeSeeds = Array.from({length:nTrees}, (_, i) => {
     const a = i*2.4, r = 14.8 + R1()*14, h = 4 + R1()*5 + (r-15)*.21;
-    tree.position.set(Math.cos(a)*r, h*.41, Math.sin(a)*r);
-    tree.scale.set(h*(1+R1()*.48),h,1);
-    const tone = new THREE.Color().setRGB(1+R1()*.5,1.3+R1()*.6,1.2+R1()*.8);
-    for (let j=0;j<2;j++) {
-      tree.rotation.y = a + Math.PI*.5*j;
-      tree.updateMatrix();
-      forest.setMatrixAt(i*2+j,tree.matrix);
-      forest.setColorAt(i*2+j,tone);
-    }
+    return {a, r, h, w: 1+R1()*.48, tone: new THREE.Color().setRGB(1+R1()*.5,1.3+R1()*.6,1.2+R1()*.8)};
+  });
+  // 마을이 커지면 숲을 바깥으로 밀어냅니다(나무 크기는 그대로).
+  function placeForest(k) {
+    treeSeeds.forEach(({a, r, h, w, tone}, i) => {
+      tree.position.set(Math.cos(a)*r*k, h*.41, Math.sin(a)*r*k);
+      tree.scale.set(h*w,h,1);
+      for (let j=0;j<2;j++) {
+        tree.rotation.y = a + Math.PI*.5*j;
+        tree.updateMatrix();
+        forest.setMatrixAt(i*2+j,tree.matrix);
+        forest.setColorAt(i*2+j,tone);
+      }
+    });
+    forest.instanceMatrix.needsUpdate = true;
+    forest.computeBoundingSphere();
   }
+  placeForest(1);
   forest.castShadow = !low;
   scene.add(forest);
   // Irregular, feathered borders for the trail and the clearing.
@@ -251,47 +262,88 @@ export function createScene(canvas, { low = false } = {}) {
   scene.add(houseGroup);
   const houses = new Map(); // slot -> { root, fig, winMats, label, grave, alive, pos }
 
+  let spread = 1; // 인원에 따른 마을 크기 배수
+  let inset = 0; // 큰 화면 오른쪽을 가리는 명단 너비(px). 그만큼 마을을 왼쪽으로 옮겨 보여 줍니다.
+  function setSpread(n) {
+    spread = Math.max(1, (n * 0.62) / RING_R);
+    court.scale.set(spread, 1, spread);
+    ground.scale.set(spread, spread, 1); outer.scale.set(spread, spread, 1);
+    plaza.scale.set(spread, spread, 1); path.scale.set(spread, spread, 1); // 눕힌 원판이라 y 가 앞뒤
+    placeForest(spread);
+    sc.left = sc.bottom = -17 * spread; sc.right = sc.top = 17 * spread; sc.far = 70 * spread;
+    sc.updateProjectionMatrix();
+  }
+
+  let labelsOn = true;
+  // 죽은 사람 묘비 위에 떠 있는 작은 유령(모두 같은 모양을 나눠 씁니다)
+  const ghostGeo = (() => {
+    const pts = [[0, 1.5], [.2, 1.46], [.36, 1.34], [.46, 1.12], [.49, .82], [.52, .45], [.6, .1], [.63, 0]].map(([x, y]) => new THREE.Vector2(x, y));
+    const g = new THREE.LatheGeometry(pts, 28);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { // 치맛자락 물결
+      const y = p.getY(i);
+      if (y < .5) { const k = 1 - y / .5, a = Math.atan2(p.getZ(i), p.getX(i)); p.setY(i, y + Math.sin(a * 6) * .1 * k); p.setX(i, p.getX(i) * (1 + Math.sin(a * 6) * .1 * k)); p.setZ(i, p.getZ(i) * (1 + Math.sin(a * 6) * .1 * k)); }
+    }
+    g.computeVertexNormals();
+    return g;
+  })();
+  const ghostMat = new THREE.MeshStandardMaterial({ color: 0xeaf4ff, emissive: 0x8fb8e8, emissiveIntensity: .45, roughness: .6, transparent: true, opacity: .86, side: THREE.DoubleSide });
+  const ghostEye = new THREE.MeshBasicMaterial({ color: 0x14202c });
+  const ghostEyeGeo = new THREE.SphereGeometry(.075, 12, 10);
+  function makeGhost() {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(ghostGeo, ghostMat));
+    for (const x of [-.16, .16]) { const e = new THREE.Mesh(ghostEyeGeo, ghostEye); e.position.set(x, 1.12, .43); e.scale.set(1, 1.5, .6); g.add(e); }
+    const m = new THREE.Mesh(ghostEyeGeo, ghostEye); m.position.set(0, .88, .47); m.scale.set(.8, 1, .5); g.add(m);
+    return g;
+  }
+
+  let manyHouses = false;
   function labelTexture(name, color, sub, dead) {
     const c = document.createElement('canvas');
-    c.width = 384;
-    c.height = 160;
+    c.width = 448;
+    c.height = 176;
     const g = c.getContext('2d');
     const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
-    g.globalAlpha = dead ? 0.55 : 1;
-    rr(70, 8, 244, 76, 38);
-    g.fillStyle = color;
+    g.font = '800 62px "Pretendard Variable", Pretendard, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    let shown = name; // 긴 이름은 말줄임
+    const MAX_TEXT = manyHouses ? 280 : 396; // 큰 판에서는 이름표를 짧게
+    if (g.measureText(shown).width > MAX_TEXT) { while (shown && g.measureText(`${shown}…`).width > MAX_TEXT) shown = shown.slice(0, -1); shown += '…'; }
+    const pw = Math.max(170, g.measureText(shown).width + 40);
+    g.globalAlpha = dead ? 0.85 : 1;
+    rr(224 - pw / 2, 6, pw, 84, 42);
+    g.fillStyle = dead ? '#8b90a6' : color;
     g.fill();
     g.lineWidth = 6;
     g.strokeStyle = 'rgba(8,10,24,.85)';
     g.stroke();
     g.fillStyle = '#0b0f17';
-    g.font = '800 56px "Pretendard Variable", Pretendard, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    let shown = name; // 긴 이름은 말줄임
-    if (g.measureText(shown).width > 250) { while (shown && g.measureText(`${shown}…`).width > 250) shown = shown.slice(0, -1); shown += '…'; }
-    g.fillText(shown, 192, 48, 250);
+    g.fillText(shown, 224, 51);
+    let sw = 0;
     if (sub) {
       g.globalAlpha = 1;
-      g.font = '800 44px "Pretendard Variable", Pretendard, sans-serif';
-      const w = Math.min(360, g.measureText(sub).width + 44);
-      rr(192 - w / 2, 96, w, 56, 28);
-      g.fillStyle = 'rgba(8,10,24,.88)';
+      g.font = '800 52px "Pretendard Variable", Pretendard, sans-serif';
+      const w = sw = Math.min(420, g.measureText(sub).width + 48);
+      rr(224 - w / 2, 102, w, 68, 34);
+      g.fillStyle = 'rgba(8,10,24,.9)';
       g.fill();
       g.fillStyle = '#fff';
-      g.fillText(sub, 192, 126, 336);
+      g.fillText(sub, 224, 138, 396);
     }
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
+    t.userData.w = Math.max(pw + 6, sub ? Math.min(420, sw) : 0);
     return t;
   }
 
   function buildHouse(p, i, n) {
     const a = (i / n) * TAU - Math.PI / 2 + Math.PI / n;
     const root = new THREE.Group();
-    const x = Math.cos(a) * RING_R;
-    const z = Math.sin(a) * RING_R;
+    const x = Math.cos(a) * RING_R * spread;
+    const z = Math.sin(a) * RING_R * spread;
     root.position.set(x, 0, z);
     root.rotation.y = Math.atan2(-x, -z); // 문이 가운데(+Z 쪽)를 봄
     const { roofMat, winMats } = cottage(root,p.color);
@@ -309,27 +361,30 @@ export function createScene(canvas, { low = false } = {}) {
     grave.rotation.y = 0.2;
     grave.visible = false;
     root.add(grave);
-    const labelMat = new THREE.SpriteMaterial({ map: labelTexture(p.name, p.color, '', false), transparent: true, depthWrite: false, fog: false });
+    const ghost = makeGhost();
+    ghost.visible = false;
+    scene.add(ghost);
+    const labelMat = new THREE.SpriteMaterial({ map: labelTexture(p.name, p.color, '', false), transparent: true, depthWrite: false, depthTest: false, fog: false, sizeAttenuation: false, toneMapped: false });
     const label = new THREE.Sprite(labelMat);
-    label.scale.set(3.72, 1.55, 1);
+    label.renderOrder = 5;
     label.position.set(0, 4.35, 0);
     root.add(label);
     houseGroup.add(root);
     // 사람
     const rand = seeded(p.slot * 97 + 13);
     const fig = makeHuman({
-      tier: low ? 'far' : 'mid', seed: p.slot * 31 + 5,
+      tier: low || n > 12 ? 'far' : 'mid', seed: p.slot * 31 + 5,
       outfit: { top: { type: OUTFITS[p.slot % OUTFITS.length], color: p.color }, bottom: { type: 'trousers', color: '#2b2f45' }, shoes: 'sneakers', accent: p.color },
       pose: 'idle'
     });
     const fa = a;
-    fig.root.position.set(Math.cos(fa) * FIG_R, 0, Math.sin(fa) * FIG_R);
+    fig.root.position.set(Math.cos(fa) * FIG_R * spread, 0, Math.sin(fa) * FIG_R * spread);
     fig.root.rotation.y = Math.atan2(-Math.cos(fa), -Math.sin(fa));
     fig.root.scale.setScalar(1.24);
     fig.root.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) { o.castShadow = !low; o.frustumCulled = false; } });
     scene.add(fig.root);
     const phase = rand() * 5;
-    const rec = { slot: p.slot, root, fig, winMats, label, labelMat, grave, roofMat, alive: true, pos: new THREE.Vector3(x, 0, z), figBase: fig.root.position.clone(), a, phase, want: 'idle', name: p.name, color: p.color, sub: '', figShown: true, lastKey: '' };
+    const rec = { slot: p.slot, i, labelW: labelMat.map.userData.w, lift: 0, ghost, ghostAt: 0, root, fig, winMats, label, labelMat, grave, roofMat, alive: true, pos: new THREE.Vector3(x, 0, z), figBase: fig.root.position.clone(), a, phase, want: 'idle', name: p.name, color: p.color, sub: '', figShown: true, lastKey: '' };
     return rec;
   }
 
@@ -338,7 +393,7 @@ export function createScene(canvas, { low = false } = {}) {
       houseGroup.remove(h.root);
       h.root.traverse((mesh) => { if (mesh.isInstancedMesh) mesh.dispose(); });
       h.fig.dispose();
-      scene.remove(h.fig.root);
+      scene.remove(h.fig.root, h.ghost);
       h.labelMat.map.dispose();
       h.labelMat.dispose();
       h.roofMat.dispose();
@@ -351,6 +406,10 @@ export function createScene(canvas, { low = false } = {}) {
   function setPlayers(players) {
     lobbyVillage.visible = players.length === 0;
     clearHouses();
+    manyHouses = players.length > 13;
+    applyInset();
+    camera.updateProjectionMatrix();
+    setSpread(players.length);
     players.forEach((p, i) => houses.set(p.slot, buildHouse(p, i, players.length)));
     applyFigVisibility();
   }
@@ -364,14 +423,17 @@ export function createScene(canvas, { low = false } = {}) {
     h.sub = sub;
     h.labelMat.map.dispose();
     h.labelMat.map = labelTexture(h.name, h.color, sub, dead);
+    h.labelW = h.labelMat.map.userData.w;
     h.labelMat.needsUpdate = true;
   }
 
   function setAlive(slot, alive) {
     const h = houses.get(slot);
     if (!h) return;
+    if (h.alive && !alive) h.ghostAt = t; // 서 있던 자리에서 떠오릅니다
     h.alive = alive;
     h.grave.visible = !alive;
+    h.ghost.visible = !alive;
     applyFigVisibility();
   }
 
@@ -425,16 +487,56 @@ export function createScene(canvas, { low = false } = {}) {
   let t = 0;
   const lookAt = new THREE.Vector3(0, 1.8, 0);
 
+  function applyInset() {
+    const w = window.innerWidth, h = window.innerHeight;
+    // 큰 판은 뒤쪽 이름표가 위 단계 줄에 닿지 않게 마을을 살짝 내려 보여 줍니다.
+    if (inset) camera.setViewOffset(w, h, inset / 2, h * (manyHouses ? -0.014 : 0.012), w, h); else camera.clearViewOffset();
+  }
+  function setInset(px) { if (px === inset) return; inset = px; applyInset(); camera.updateProjectionMatrix(); }
   function resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.fov = w / h < 1.5 ? 54 : 42;
+    applyInset();
     camera.updateProjectionMatrix();
   }
   window.addEventListener('resize', resize);
   resize();
+
+  // 이름표가 화면에서 서로 겹치면 뒤쪽 것을 위로 밀어 올립니다(앞쪽·지목된 사람이 먼저 자리를 잡음).
+  const tmpV = new THREE.Vector3();
+  function spreadLabels(dt) {
+    const H = window.innerHeight, W = window.innerWidth;
+    camera.updateMatrixWorld();
+    const list = [];
+    for (const h of houses.values()) {
+      h.label.visible = labelsOn;
+      h.root.updateWorldMatrix(true, false);
+      tmpV.copy(h.label.position).applyMatrix4(h.root.matrixWorld).project(camera);
+      const unit = h.label.scale.y * camera.projectionMatrix.elements[5] * H / 2; // 이름표 그림(176칸)의 화면 높이
+      const k = unit / 176;
+      const x = tmpV.x * W / 2, y = -tmpV.y * H / 2;
+      list.push({ h, unit, x, y, hw: h.labelW * k / 2 + 3, top: -88 * k, bot: (h.sub ? 84 : 4) * k });
+    }
+    list.sort((a, b) => (b.h.slot === focusSlot) - (a.h.slot === focusSlot) || b.y - a.y);
+    const placed = [];
+    for (const a of list) {
+      let up = 0;
+      for (let pass = 0; pass < 12; pass++) {
+        const hit = placed.find((b) => Math.abs(a.x - b.x) < a.hw + b.hw && a.y - up + a.top < b.y - b.up + b.bot && a.y - up + a.bot > b.y - b.up + b.top);
+        if (!hit) break;
+        up = a.y + a.bot - (hit.y - hit.up + hit.top) + 2;
+      }
+      a.up = up;
+      placed.push(a);
+      const want = up / a.unit;
+      a.h.lift += (want - a.h.lift) * Math.min(1, dt * 7);
+      a.h.label.center.set(.5, .5 - a.h.lift);
+    }
+  }
+  function setLabelsVisible(v) { labelsOn = v; }
 
   const tmpC = new THREE.Color();
   function mixColor(out, a, b, k) { out.copy(a).lerp(b, k); return out; }
@@ -447,8 +549,8 @@ export function createScene(canvas, { low = false } = {}) {
     // 조명
     mixColor(scene.background, NIGHT.sky, DAY.sky, k);
     mixColor(scene.fog.color, NIGHT.fog, DAY.fog, k);
-    scene.fog.near = lobbyVillage.visible ? 14 : lerp(27, 41, k);
-    scene.fog.far = lobbyVillage.visible ? 47 : lerp(70, 108, k);
+    scene.fog.near = lobbyVillage.visible ? 14 : lerp(27, 41, k) * spread;
+    scene.fog.far = lobbyVillage.visible ? 47 : lerp(70, 108, k) * spread;
     hemi.color.copy(mixColor(tmpC, NIGHT.hemiSky, DAY.hemiSky, k));
     hemi.groundColor.copy(mixColor(tmpC, NIGHT.hemiGround, DAY.hemiGround, k));
     hemi.intensity = lerp(NIGHT.hemiI, DAY.hemiI, k);
@@ -504,6 +606,14 @@ export function createScene(canvas, { low = false } = {}) {
       if (h.fig.motion !== h.want) h.fig.pose(h.want, h.phase);
       h.fig.update(dt);
     }
+    // 유령: 서 있던 자리에서 솟아 그 자리에 둥실 떠 있습니다
+    for (const h of houses.values()) {
+      if (!h.ghost.visible) continue;
+      const u = Math.min(1, (t - h.ghostAt) / 1.6), e = 1 - (1 - u) ** 3;
+      h.ghost.position.set(h.figBase.x, .35 + e * .55 + Math.sin(t * 1.5 + h.phase) * .16, h.figBase.z);
+      h.ghost.scale.setScalar(.3 + e * .8);
+      h.ghost.rotation.y = Math.atan2(camera.position.x - h.figBase.x, camera.position.z - h.figBase.z) + Math.sin(t * .8 + h.phase) * .35;
+    }
     // 빛기둥
     const bm = beam.material;
     bm.opacity += (beamTo - bm.opacity) * Math.min(1, dt * 5);
@@ -519,22 +629,29 @@ export function createScene(canvas, { low = false } = {}) {
       camera.position.set(.85+1.85*Math.sin(t*.08), 3.35+.22*Math.sin(t*.2), 11.6);
       lookAt.set(-2.75,1.94,0);
     } else {
-      const R = camera.aspect < 1.5 ? 23 : 22.5;
-      camera.position.set(Math.cos(camAngle)*R, 21+.42*Math.sin(t*.21), Math.sin(camAngle)*R);
+      const zoom = spread > 1 ? spread * (houses.size > 13 ? 0.94 : 0.91) : 1;
+      const R = (camera.aspect < 1.5 ? 23 : 22.5) * zoom;
+      camera.position.set(Math.cos(camAngle)*R, (21+12*(spread-1))*zoom+.42*Math.sin(t*.21), Math.sin(camAngle)*R);
       lookAt.set(0, .76, 0);
     }
     // Pull near-side nameplates down the roof, clear of people in the square.
     for (const h of houses.values()) {
       const near = THREE.MathUtils.smoothstep(Math.cos(h.a - camAngle), .42, 1);
       h.label.position.set(0, 4.35-.73*near, -.63*near);
+      // 이름표는 거리와 상관없이 화면에서 같은 크기
+      const big = houses.size > 14 ? 0.076 : houses.size > 10 ? 0.082 : 0.092;
+      const sy = (big * 2) / camera.projectionMatrix.elements[5];
+      h.label.scale.set(sy * (448 / 176), sy, 1);
+      h.label.renderOrder = h.slot === focusSlot ? 9 : 5; // 지목된 사람 이름표는 맨 위에
     }
     camera.lookAt(lookAt);
+    spreadLabels(dt);
     flame.quaternion.copy(camera.quaternion);
     renderer.render(scene, camera);
   }
 
   return {
-    renderer, scene, camera, houses, setPlayers, setLabel, setAlive, setPhase, setFiguresOut, pose, poseAll, focus, tick, resize,
+    renderer, scene, camera, houses, setInset, setPlayers, setLabel, setLabelsVisible, setAlive, setPhase, setFiguresOut, pose, poseAll, focus, tick, resize,
     get blend() { return blend; },
     get phase() { return phase; },
     stats() { return { houses: houses.size, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }
