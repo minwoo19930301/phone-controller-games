@@ -1,0 +1,48 @@
+// 카메라 원본 하나: 진짜 카메라(getUserMedia)와 시험용 가짜 카메라(예시 사진을 천천히 흔들어 그림)가 같은 모양입니다.
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+export function createCamera(video) {
+  let stream = null;
+  const stop = () => { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; };
+  return {
+    fake: false, el: video, facing: 'environment',
+    async open(facing = 'environment') {
+      stop(); // iOS 는 앞·뒤를 바꿀 때 먼저 놓아야 합니다
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('no camera api'), { name: 'NotSupportedError' });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      this.facing = facing;
+      video.muted = true; video.playsInline = true;
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+    },
+    get mirrored() { return this.facing === 'user'; },
+    size() { return { w: video.videoWidth, h: video.videoHeight }; },
+    draw() {},
+    stop
+  };
+}
+
+// scene: 1 공원 3명 · 2 체육관 2명 · 3 같은 옷 2명. look: 화면 가운데에 둘 사진 위치(0~1). zoom: 확대.
+export function createFakeCamera(canvas, { scene = 1, look = [0.5, 0.4], zoom = 1.3 } = {}) {
+  let img = null;
+  return {
+    fake: true, el: canvas, facing: 'environment', mirrored: false, look,
+    async open(facing = 'environment') {
+      this.facing = facing;
+      if (img) return;
+      img = new Image();
+      img.src = new URL(`./demo/scene${clamp(Number(scene) || 1, 1, 3)}.jpg`, import.meta.url).href;
+      await img.decode();
+      canvas.width = 720; canvas.height = 1280;
+    },
+    size() { return { w: canvas.width, h: canvas.height }; },
+    draw(now) {
+      if (!img) return;
+      const g = canvas.getContext('2d');
+      const z = Math.max(1.012, zoom) + Math.sin(now / 2300) * 0.006;
+      const x = this.look[0] + Math.sin(now / 1700) * 0.008, y = this.look[1] + Math.sin(now / 2100) * 0.005;
+      g.drawImage(img, clamp(360 - x * 720 * z, 720 - 720 * z, 0), clamp(640 - y * 1280 * z, 1280 - 1280 * z, 0), 720 * z, 1280 * z);
+    },
+    stop() {}
+  };
+}
