@@ -120,7 +120,7 @@ export const SFX = {
   'ui/success': { file: 'ui/success.mp3', gain: 0.8 }, // Short happy two-note chime played on a Yamaha keyboard and recorded with a phone (bell-like, bright). Quite sh
   'ui/whoosh-ui': { file: 'ui/whoosh-ui.mp3', gain: 0.6 }, // A quick real air whoosh, 0.3 s, sharp start with a fast smooth decay (leading silence trimmed so it can be tri
   'water/fish-flop': { file: 'water/fish-flop.mp3', gain: 0.8 }, // Fish jumping and thrashing at the surface: a dense wash of small splashes (1.4 s), cut from a longer fish-jump
-  'water/lake-loop': { file: 'water/lake-loop.mp3', gain: 0.5, loop: true }, // Lakeside ambience at Dieksee (Germany): soft lapping waves with a few distant birds calling now and then, fore
+  'water/lake-loop': { file: 'water/lake-loop.mp3', gain: 0.5, loop: true }, // Lakeside ambience at Dieksee (Germany): soft lapping waves only; the bird calls were filtered out because the same long call came back every 17 s and sounded like a person, fore
   'water/plop': { files: ['water/plop-1.mp3', 'water/plop-2.mp3'], gain: 0.9 }, // Two different small objects dropping into water. plop-1: pebble thrown into a river, plop with a few ripples (
   'water/splash-big': { file: 'water/splash-big.mp3', gain: 0.9 }, // Large heavy splash: a rock dropped into water, loud broadband wash that decays over about 1.5 s, cut to 1.7 s 
   'water/splash-small': { file: 'water/splash-small.mp3', gain: 0.9 }, // Stone thrown into water: one clear splash with a short wet tail.

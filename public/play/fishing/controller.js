@@ -1234,7 +1234,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     }
     if (r.fish) {
       const big = (r.weight || 0) >= 2.5;
-      fanfare(big);
+      splashSnd(); // 조용한 게임이라 팡파르 대신 물소리만 냅니다
       setStatus(T('잡았다! {w}kg {fish}', { w: formatKg(r.weight), fish: T(r.fish) }), r.record ? '오늘의 최대어예요!' : '', 'good');
       showCard('good', r.record ? '오늘의 최대어!' : r.best && r.count > 1 ? '개인 최고!' : '잡았다!', T(r.fish),
         `${formatKg(r.weight)}<small>kg</small>`, `${r.length ? `${Math.round(r.length * 100)}cm · ` : ''}${T('지금까지 {n}마리, 총 {kg}kg', { n: r.count || 1, kg: formatKg(r.total) })}`, 3400, r.species);
