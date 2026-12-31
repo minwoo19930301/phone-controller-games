@@ -326,6 +326,11 @@
   const askOwnName = gameId !== 'spot' && gameId !== 'seoul'; // 틀린 그림 찾기는 자기 이름 화면이 있습니다
   function savedName() { try { return localStorage.getItem(NAME_KEY) || ''; } catch (e) { return ''; } }
   function sendName(s, name) { try { s.emit('set_name', { name: String(name || '').slice(0, 10) }); } catch (e) {} }
+  let wantName = false, phonePhase = 'lobby';
+  function maybeAsk(s) {
+    let asked = false; try { asked = sessionStorage.getItem(ASKED_KEY) === '1'; } catch (e) {}
+    if (wantName && !asked && !savedName() && phonePhase !== 'playing') askName(s);
+  }
   function askName(s) {
     if (document.getElementById('pcgName')) return;
     const box = document.createElement('div');
@@ -370,7 +375,19 @@
           const name = savedName();
           if (name) sendName(s, name);
           let asked = false; try { asked = sessionStorage.getItem(ASKED_KEY) === '1'; } catch (e) {}
-          if (askOwnName && !name && !asked) setTimeout(() => askName(s), 300);
+          wantName = askOwnName && !name && !asked;
+          setTimeout(() => maybeAsk(s), 300);
+        });
+        // 경기 중에 들어온 폰은 화면을 막지 않습니다(이름 창에 가려 쏘지도 못하고 맞던 문제). 다음 대기실이나 결과 화면에서 묻습니다.
+        s.on('game_state', (g) => {
+          if (!g || typeof g.phase !== 'string') return;
+          phonePhase = g.phase;
+          if (phonePhase === 'playing') {
+            const box = document.getElementById('pcgName');
+            if (box?.querySelector('input')?.value.trim()) box.querySelector('button:last-child')?.click(); // 적던 이름은 살립니다
+            else box?.remove();
+          }
+          else maybeAsk(s);
         });
         // 틀린 그림 찾기처럼 게임이 이름을 따로 받으면 그 이름도 서버에 알립니다.
         const emitP = s.emit.bind(s);
