@@ -288,7 +288,7 @@ socket.on('place', (d) => {
   if (game.phase !== 'playing' || game.sub !== 'hide' || !game.hiders.includes(s) || game.done.has(s)) return;
   const m = d.meta, keys = d.keys;
   if (!m || !ITEMS.some((i) => i.id === m.item) || !Array.isArray(keys) || !keys.length || keys.length > 8 || !Number.isFinite(m.size) || JSON.stringify(keys).length > 300000) { send('fb', { k: 'bad', text: '전송에 실패했어요. 다시 놓아 주세요.' }, s); return; }
-  const meta = { item: m.item, mode: m.mode === 'wall' ? 'wall' : 'flat', size: m.size, yaw: Number(m.yaw) || 0, pitch: Number.isFinite(m.pitch) ? m.pitch : null, area: L.AREAS.includes(m.area) ? m.area : '', words: String(m.words || '').replace(/[<>]/g, '').slice(0, 20), level: m.level };
+  const meta = { item: m.item, mode: m.mode === 'wall' ? 'wall' : 'flat', size: m.size, yaw: Number(m.yaw) || 0, pitch: Number.isFinite(m.pitch) ? m.pitch : null, g: m.g !== false, area: L.AREAS.includes(m.area) ? m.area : '', words: String(m.words || '').replace(/[<>]/g, '').slice(0, 20), level: m.level };
   game.objects.push({ id: game.nextId++, owner: s, item: meta.item, meta, keys, found: [] });
   if (game.objects.filter((o) => o.owner === s).length >= game.count) game.done.add(s);
   sfx.hide();

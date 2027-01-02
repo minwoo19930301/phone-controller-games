@@ -3,6 +3,21 @@ import { camToWorld, intrinsics, makePlane, upForPitch, Kmat } from '/treasure/p
 import { mul3, inv3 } from '/treasure/vision.mjs';
 
 export const PROC = 560; // 처리할 영상의 긴 변
+/** 새 영상 프레임이 왔는지. requestVideoFrameCallback 이 없으면 재생 시각으로 알아봅니다 */
+function freshness(video) {
+  let n = 0, seen = -1, lastT = -1;
+  const rv = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+  let at = 0;
+  const on = () => { n++; at = performance.now(); video.requestVideoFrameCallback(on); };
+  const out = () => {
+  if (rv) video.requestVideoFrameCallback(on);
+    if (rv && performance.now() - at < 600) { if (n === seen) return false; seen = n; return true; }
+    if (video.currentTime === lastT) return false; // 프레임 알림이 멈춘 기기
+    lastT = video.currentTime; at = performance.now(); return true;
+  };
+  out.time = () => at; // 이 화면이 도착한 때(센서 값과 맞추는 데 씀)
+  return out;
+}
 
 export async function realCamera(video) {
   let track = null, wakeAt = 0;
@@ -21,16 +36,23 @@ export async function realCamera(video) {
   }
   await open();
   let C = null;
+  const turns = []; // 센서 값 묶음. 화면마다 워커로 보내 카메라와 센서의 시간 차이를 맞춥니다
   const angle = () => (screen.orientation && screen.orientation.angle) || window.orientation || 0;
   window.addEventListener('deviceorientation', (e) => {
     if (e.beta == null && e.alpha == null) return;
     C = camToWorld(e.alpha || 0, e.beta || 0, e.gamma || 0, angle());
+    const t = performance.now(); if (!turns.length || t - turns.at(-1).t > 6) turns.push({ t, C });
+    if (turns.length > 60) turns.splice(0, 30);
   });
   const cv = document.createElement('canvas');
   const g = cv.getContext('2d', { willReadFrequently: true });
+  const fresh = freshness(video);
   return {
     el: video,
+    size: () => [video.videoWidth, video.videoHeight],
+    fresh() { wake(); return video.readyState >= 2 && fresh(); },
     get orientation() { return C; },
+    turns: () => turns.splice(0),
     frame() {
       wake();
       const vw = video.videoWidth, vh = video.videoHeight;
@@ -38,7 +60,7 @@ export async function realCamera(video) {
       const k = PROC / Math.max(vw, vh), w = Math.round(vw * k), h = Math.round(vh * k);
       if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
       g.drawImage(video, 0, 0, w, h);
-      return { w, h, rgba: g.getImageData(0, 0, w, h).data, C };
+      return { w, h, rgba: g.getImageData(0, 0, w, h).data, C, t: fresh.time() };
     }
   };
 }
@@ -114,7 +136,10 @@ export async function fakeCamera(canvas, scene = 'desk') {
   return {
     el: canvas,
     fake: true,
+    size: () => [W, H],
+    fresh() { const n = performance.now(); if (n - (this.at || 0) < 30) return false; this.at = n; return true; },
     get orientation() { return C; },
+    turns: () => [],
     set(p) { manual = p; },
     async scene(name) { await load(name); },
     frame() { draw(); g.drawImage(canvas, 0, 0); return { w: W, h: H, rgba: g.getImageData(0, 0, W, H).data, C }; }

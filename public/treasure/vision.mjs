@@ -1,4 +1,4 @@
-// 보물찾기 시각 앵커: 특징점(FAST + 방향 BRIEF 256비트), 해밍 매칭, RANSAC 호모그래피, 직렬화.
+// 보물찾기 특징점: FAST + 방향 BRIEF 256비트, 해밍 매칭, 놓을 자리 점수, 지도 직렬화. 자세를 푸는 일은 track.mjs.
 // DOM 없음. 폰 워커와 node 시험이 같이 씁니다. 사진은 폰 밖으로 나가지 않고 특징점만 나갑니다.
 
 export const DESC_WORDS = 8; // 256비트
@@ -39,11 +39,14 @@ const CIRCLE = [[0, -3], [1, -3], [2, -2], [3, -1], [3, 0], [3, 1], [2, 2], [1, 
 function fast(img, th) {
   const { data: s, w, h } = img, off = CIRCLE.map(([x, y]) => y * w + x);
   const score = new Int32Array(w * h), found = [];
+  const [o0, , , , o4, , , , o8, , , , o12] = off;
   for (let y = HALF + 1; y < h - HALF - 1; y++) {
-    for (let x = HALF + 1; x < w - HALF - 1; x++) {
-      const i = y * w + x, p = s[i], hi = p + th, lo = p - th;
-      const a = s[i + off[0]], b = s[i + off[8]], c = s[i + off[4]], d = s[i + off[12]];
-      let nb = (a > hi) + (b > hi) + (c > hi) + (d > hi), nd = (a < lo) + (b < lo) + (c < lo) + (d < lo);
+    for (let x = HALF + 1, i = y * w + x; x < w - HALF - 1; x++, i++) {
+      const p = s[i], hi = p + th, lo = p - th, a = s[i + o0], b = s[i + o8];
+      if (a <= hi && a >= lo && b <= hi && b >= lo) continue; // 이어진 9점은 마주 보는 두 점 중 하나를 꼭 지남
+      const c = s[i + o4], d = s[i + o12];
+      if (c <= hi && c >= lo && d <= hi && d >= lo) continue;
+      const nb = (a > hi) + (b > hi) + (c > hi) + (d > hi), nd = (a < lo) + (b < lo) + (c < lo) + (d < lo);
       if (nb < 2 && nd < 2) continue;
       let runB = 0, runD = 0, ok = false;
       for (let k = 0; k < 25; k++) {
@@ -133,31 +136,39 @@ function brief(img, x, y, a, out, o) {
   }
 }
 
-/** 특징점 뽑기. 좌표는 원본 해상도. { n, pts: Float32Array(2n), desc: Uint32Array(8n), w, h } */
-export function extract(img, max = 500, threshold = 14) {
-  const levels = [];
+/** 어두운 곳의 카메라 입자가 얼마나 거친지(밋밋한 칸의 이웃 차이) */
+export function graininess(img) {
+  const { data: s, w, h } = img, cells = [];
+  for (let y = 8; y < h - 40; y += 40) for (let x = 8; x < w - 40; x += 40) { let a = 0, n = 0; for (let j = 0; j < 32; j += 3) for (let i = 0; i < 32; i += 3) { const q = (y + j) * w + x + i; a += Math.abs(4 * s[q] - s[q - 1] - s[q + 1] - s[q - w] - s[q + w]); n++; } cells.push(a / n); }
+  cells.sort((a, b) => a - b); return cells[cells.length >> 2] / 3.6;
+}
+/** 특징점 뽑기. 좌표는 원본 해상도. { n, pts: Float32Array(2n), desc: Uint32Array(8n), w, h }
+ *  turn(x, y): 무늬를 읽는 기준 방향. 중력이 화면에서 향하는 쪽을 주면 다른 각도에서도 훨씬 잘 맞습니다(없으면 밝기 중심) */
+export function extract(img, max = 500, threshold = 14, turn = null, from = 0) {
+  const levels = [], soft = graininess(img) > 3.2; // 입자가 거칠면 다듬은 그림에서 모서리를 찾음(입자를 무늬로 보지 않게)
   let total = 0;
-  for (let l = 0; l < LEVELS; l++) {
+  for (let l = from; l < LEVELS; l++) {
     const s = STEP ** l, w = Math.round(img.w / s), h = Math.round(img.h / s);
     if (w < 80 || h < 80) break;
     const L = l ? resize(img, w, h) : img;
     levels.push({ img: L, sx: img.w / w, sy: img.h / h, area: w * h });
     total += w * h;
   }
-  const pts = [], desc = new Uint32Array(max * 8);
-  let n = 0;
+  const pts = [], spots = [];
   for (const L of levels) {
     const want = Math.round((max * L.area) / total);
-    let c = fast(L.img, threshold);
-    if (c.length < want) c = fast(L.img, Math.max(6, threshold >> 1)); // 밋밋한 곳은 문턱을 낮춤
-    const b = blur(L.img);
-    for (const p of spread(c, L.img.w, L.img.h, Math.min(want, max - n))) {
-      brief(b, p.x, p.y, angle(L.img, p.x, p.y), desc, n * 8);
-      pts.push((p.x + 0.5) * L.sx - 0.5, (p.y + 0.5) * L.sy - 0.5);
-      n++;
+    const b = blur(L.img), g = soft ? b : L.img;
+    let c = fast(g, soft ? threshold >> 1 : threshold);
+    if (c.length < want) c = fast(g, soft ? 4 : Math.max(6, threshold >> 1)); // 밋밋한 곳은 문턱을 낮춤
+    for (const p of spread(c, L.img.w, L.img.h, Math.min(want, max - spots.length))) {
+      const x = (p.x + 0.5) * L.sx - 0.5, y = (p.y + 0.5) * L.sy - 0.5;
+      spots.push([b, L.img, p.x, p.y]); pts.push(x, y);
     }
   }
-  return { n, pts: Float32Array.from(pts), desc: desc.slice(0, n * 8), w: img.w, h: img.h };
+  const n = spots.length, P = Float32Array.from(pts);
+  const read = (turn) => { const desc = new Uint32Array(n * 8); spots.forEach(([b, g, x, y], i) => brief(b, x, y, turn ? turn(P[2 * i], P[2 * i + 1]) : angle(g, x, y), desc, i * 8)); return desc; };
+  // again(turn): 같은 점의 무늬를 다른 기준 방향으로 다시 읽음(바닥 무늬를 반대편에서 볼 때)
+  return { n, pts: P, desc: read(turn), w: img.w, h: img.h, again: (t) => ({ n, pts: P, desc: read(t), w: img.w, h: img.h }) };
 }
 
 function pop(v) {
@@ -172,16 +183,18 @@ export function hamming(a, i, b, j) {
 }
 /** ref 의 점마다 live 에서 가장 가까운 점(비율 검사, 일대일). 거리순 [refIndex, liveIndex, dist] */
 export function match(ref, live, maxDist = 68, ratio = 0.85) {
-  const taken = new Map();
+  const taken = new Map(), R = ref.desc, L = live.desc, pts = live.pts, n = live.n;
   for (let i = 0; i < ref.n; i++) {
+    const o = i * 8, r0 = R[o], r1 = R[o + 1], r2 = R[o + 2], r3 = R[o + 3], r4 = R[o + 4], r5 = R[o + 5], r6 = R[o + 6], r7 = R[o + 7];
     let best = 999, second = 999, bj = -1;
-    for (let j = 0; j < live.n; j++) {
-      const d = hamming(ref.desc, i, live.desc, j);
-      if (d < best) {
-        // 여러 크기 단계에서 같은 자리가 뽑히면 두 번째 후보로 치지 않습니다
-        if (bj < 0 || Math.abs(live.pts[2 * j] - live.pts[2 * bj]) + Math.abs(live.pts[2 * j + 1] - live.pts[2 * bj + 1]) > 6) second = best;
-        best = d; bj = j;
-      } else if (d < second && Math.abs(live.pts[2 * j] - live.pts[2 * bj]) + Math.abs(live.pts[2 * j + 1] - live.pts[2 * bj + 1]) > 6) second = d;
+    for (let j = 0, q = 0; j < n; j++, q += 8) {
+      let d = pop(r0 ^ L[q]) + pop(r1 ^ L[q + 1]) + pop(r2 ^ L[q + 2]);
+      if (d >= second) continue; // 이미 두 번째보다 멀면 더 볼 것 없음
+      d += pop(r3 ^ L[q + 3]) + pop(r4 ^ L[q + 4]) + pop(r5 ^ L[q + 5]) + pop(r6 ^ L[q + 6]) + pop(r7 ^ L[q + 7]);
+      if (d >= second) continue;
+      // 여러 크기 단계에서 같은 자리가 뽑히면 두 번째 후보로 치지 않습니다
+      const same = bj >= 0 && Math.abs(pts[2 * j] - pts[2 * bj]) + Math.abs(pts[2 * j + 1] - pts[2 * bj + 1]) <= 6;
+      if (d < best) { if (!same) second = best; best = d; bj = j; } else if (!same) second = d;
     }
     if (bj < 0 || best > maxDist || best > ratio * second) continue;
     const prev = taken.get(bj);
@@ -190,28 +203,7 @@ export function match(ref, live, maxDist = 68, ratio = 0.85) {
   return [...taken.values()].sort((a, b) => a[2] - b[2]);
 }
 
-// ---------- 호모그래피 ----------
-export function solve(A, b, n) { // 가우스 소거. 실패하면 null
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-    if (Math.abs(A[p][c]) < 1e-10) return null;
-    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
-    for (let r = c + 1; r < n; r++) {
-      const f = A[r][c] / A[c][c];
-      if (!f) continue;
-      for (let k = c; k < n; k++) A[r][k] -= f * A[c][k];
-      b[r] -= f * b[c];
-    }
-  }
-  const x = new Array(n);
-  for (let r = n - 1; r >= 0; r--) {
-    let v = b[r];
-    for (let k = r + 1; k < n; k++) v -= A[r][k] * x[k];
-    x[r] = v / A[r][r];
-  }
-  return x;
-}
+// ---------- 3x3 행렬 ----------
 export const mul3 = (a, b) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]));
 export function inv3(m) {
   const [a, b, c, d, e, f, g, h, i] = m;
@@ -222,142 +214,6 @@ export function inv3(m) {
 export function apply(H, x, y) {
   const w = H[6] * x + H[7] * y + H[8];
   return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w];
-}
-/** 대응점 [x,y,u,v] 배열에 맞는 H (ref→live). 정규화 최소제곱. */
-export function fitH(pairs) {
-  const norm = (ix, iy) => {
-    let mx = 0, my = 0, d = 0;
-    for (const p of pairs) { mx += p[ix]; my += p[iy]; }
-    mx /= pairs.length; my /= pairs.length;
-    for (const p of pairs) d += Math.hypot(p[ix] - mx, p[iy] - my);
-    const s = Math.SQRT2 / (d / pairs.length || 1);
-    return { s, mx, my, T: [s, 0, -s * mx, 0, s, -s * my, 0, 0, 1] };
-  };
-  const a = norm(0, 1), b = norm(2, 3);
-  const M = Array.from({ length: 8 }, () => new Array(8).fill(0)), r = new Array(8).fill(0);
-  const add = (row, t) => { for (let i = 0; i < 8; i++) { if (!row[i]) continue; r[i] += row[i] * t; for (let j = 0; j < 8; j++) M[i][j] += row[i] * row[j]; } };
-  for (const p of pairs) {
-    const x = (p[0] - a.mx) * a.s, y = (p[1] - a.my) * a.s, u = (p[2] - b.mx) * b.s, v = (p[3] - b.my) * b.s;
-    add([x, y, 1, 0, 0, 0, -u * x, -u * y], u);
-    add([0, 0, 0, x, y, 1, -v * x, -v * y], v);
-  }
-  const h = solve(M, r, 8);
-  if (!h) return null;
-  const H = mul3(mul3(inv3(b.T), [...h, 1]), a.T);
-  return H.map((v) => v / H[8]);
-}
-const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-/** 말이 되는 변환인지(뒤집힘·찌그러짐·너무 큰 크기 변화 거르기) */
-export function sane(H, w, h) {
-  if (!H || H.some((v) => !Number.isFinite(v))) return false;
-  const q = [[0.2 * w, 0.2 * h], [0.8 * w, 0.2 * h], [0.8 * w, 0.8 * h], [0.2 * w, 0.8 * h]];
-  if (q.some(([x, y]) => H[6] * x + H[7] * y + H[8] <= 0.2)) return false;
-  const p = q.map(([x, y]) => apply(H, x, y));
-  for (let i = 0; i < 4; i++) if (cross(p[i], p[(i + 1) % 4], p[(i + 2) % 4]) <= 0) return false;
-  const area = 0.5 * Math.abs(cross(p[0], p[1], p[2]) + cross(p[0], p[2], p[3]));
-  const ratio = area / (0.36 * w * h);
-  if (ratio < 0.12 || ratio > 9) return false;
-  const len = (i, j) => Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]) / Math.hypot(q[i][0] - q[j][0], q[i][1] - q[j][1]);
-  const s = [len(0, 1), len(1, 2), len(2, 3), len(3, 0)];
-  return Math.max(...s) / Math.min(...s) < 3.5;
-}
-function inliersOf(H, pairs, thr) {
-  const out = [], t2 = thr * thr;
-  for (const p of pairs) {
-    const w = H[6] * p[0] + H[7] * p[1] + H[8];
-    if (w <= 0) continue;
-    const du = (H[0] * p[0] + H[1] * p[1] + H[2]) / w - p[2], dv = (H[3] * p[0] + H[4] * p[1] + H[5]) / w - p[3];
-    if (du * du + dv * dv < t2) out.push(p);
-  }
-  return out;
-}
-export function ransac(pairs, w, h, { thr = 3.5, iters = 500, seed = 7 } = {}) {
-  if (pairs.length < 8) return null;
-  let s = seed >>> 0;
-  const rnd = (n) => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296) * n | 0;
-  let best = null, bestIn = [];
-  let limit = iters;
-  for (let it = 0; it < limit; it++) {
-    // 거리순으로 정렬돼 있으므로 처음에는 좋은 대응에서 먼저 뽑습니다
-    const pool = Math.min(pairs.length, 12 + it);
-    const idx = new Set();
-    while (idx.size < 4) idx.add(rnd(pool));
-    const four = [...idx].map((i) => pairs[i]);
-    const A = [], b = [];
-    for (const [x, y, u, v] of four) {
-      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
-      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
-    }
-    const sol = solve(A, b, 8);
-    if (!sol) continue;
-    const H = [...sol, 1];
-    if (!sane(H, w, h)) continue;
-    const inl = inliersOf(H, pairs, thr);
-    if (inl.length > bestIn.length) {
-      best = H; bestIn = inl;
-      const e = inl.length / pairs.length;
-      limit = Math.min(iters, Math.max(60, Math.ceil(Math.log(0.01) / Math.log(1 - e ** 4 + 1e-12))));
-    }
-  }
-  if (!best || bestIn.length < 8) return null;
-  for (let k = 0; k < 3; k++) {
-    const H = fitH(bestIn);
-    if (!H || !sane(H, w, h)) break;
-    const inl = inliersOf(H, pairs, thr);
-    if (inl.length < bestIn.length) break;
-    best = H; bestIn = inl;
-  }
-  return { H: best, inliers: bestIn };
-}
-function guided(ref, live, H, radius = 9, maxDist = 80) { // 찾은 H 근처에서 한 번 더 짝짓기
-  const cell = radius, grid = new Map();
-  for (let j = 0; j < live.n; j++) {
-    const k = ((live.pts[2 * j + 1] / cell) | 0) * 4096 + ((live.pts[2 * j] / cell) | 0);
-    let l = grid.get(k);
-    if (!l) grid.set(k, (l = []));
-    l.push(j);
-  }
-  const taken = new Map();
-  for (let i = 0; i < ref.n; i++) {
-    const [u, v] = apply(H, ref.pts[2 * i], ref.pts[2 * i + 1]);
-    if (!(u >= 0 && v >= 0 && u < live.w && v < live.h)) continue;
-    let best = maxDist + 1, bj = -1;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const l = grid.get((((v / cell) | 0) + dy) * 4096 + ((u / cell) | 0) + dx);
-      if (!l) continue;
-      for (const j of l) {
-        if (Math.hypot(live.pts[2 * j] - u, live.pts[2 * j + 1] - v) > radius) continue;
-        const d = hamming(ref.desc, i, live.desc, j);
-        if (d < best) { best = d; bj = j; }
-      }
-    }
-    if (bj < 0) continue;
-    const prev = taken.get(bj);
-    if (!prev || best < prev[2]) taken.set(bj, [i, bj, best]);
-  }
-  return [...taken.values()];
-}
-const toPairs = (ref, live, m) => m.map(([i, j]) => [ref.pts[2 * i], ref.pts[2 * i + 1], live.pts[2 * j], live.pts[2 * j + 1]]);
-
-export const MIN_INLIERS = 16; // 이보다 적으면 못 찾은 것
-/** ref 특징이 live 화면 어디에 있는지. { ok, H(ref→live), inliers, raw, m(비율 검사를 통과한 짝 수) } */
-export function locate(ref, live, minInliers = MIN_INLIERS) {
-  const m = match(ref, live);
-  const first = ransac(toPairs(ref, live, m), ref.w, ref.h);
-  const raw = first ? first.inliers.length : 0;
-  if (!first || raw < 9) return { ok: false, H: null, inliers: raw, raw, m: m.length };
-  let H = first.H, inl = first.inliers;
-  for (let k = 0; k < 2; k++) {
-    const g = toPairs(ref, live, guided(ref, live, H));
-    const r = ransac(g, ref.w, ref.h, { thr: 3, iters: 200, seed: 11 + k });
-    if (!r || r.inliers.length <= inl.length) break;
-    H = r.H; inl = r.inliers;
-  }
-  // 맞는 점이 한 줄·한 구석에 몰리면 믿지 않습니다
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  for (const p of inl) { x0 = Math.min(x0, p[2]); y0 = Math.min(y0, p[3]); x1 = Math.max(x1, p[2]); y1 = Math.max(y1, p[3]); }
-  const wide = (x1 - x0) * (y1 - y0) > 0.03 * live.w * live.h && Math.min(x1 - x0, y1 - y0) > 0.1 * Math.min(live.w, live.h);
-  return { ok: inl.length >= minInliers && wide && sane(H, ref.w, ref.h), H, inliers: inl.length, raw, m: m.length };
 }
 
 // ---------- 놓을 자리 점수 ----------
@@ -388,17 +244,17 @@ function toB64(u8) {
   return btoa(s);
 }
 const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-/** z: 물건 면과 넓은 평면의 높이 차이(pose.mjs 의 anchorG) */
-export function packKey(f, G, z = 0) {
-  const xy = new Uint16Array(f.n * 2);
-  for (let i = 0; i < f.n * 2; i++) xy[i] = Math.max(0, Math.min(65535, Math.round(f.pts[i] * 16)));
-  return { w: f.w, h: f.h, n: f.n, G: G.map((v) => Number(v.toPrecision(7))), z: Number(z.toFixed(2)), p: toB64(new Uint8Array(xy.buffer)), d: toB64(new Uint8Array(f.desc.buffer, 0, f.n * 32)) };
+/** 화면 한 장의 지도(특징점 무늬 + 지도 좌표의 3D 자리 + 그때 자세). 사진은 들어 있지 않습니다 */
+export function packKey({ f, X, P }) {
+  let m = 0.001;
+  for (let i = 0; i < f.n * 3; i++) m = Math.max(m, Math.abs(X[i]));
+  const s = m / 32000, q = Int16Array.from(X.subarray(0, f.n * 3), (v) => Math.round(v / s));
+  return { n: f.n, s: Number(s.toPrecision(7)), P: [...P.R, ...P.t].map((v) => Number(v.toFixed(5))), x: toB64(new Uint8Array(q.buffer)), d: toB64(new Uint8Array(f.desc.buffer, f.desc.byteOffset, f.n * 32)) };
 }
 export function unpackKey(k) {
   const n = k && k.n | 0;
-  if (!k || n < 1 || n > 600 || !Array.isArray(k.G) || k.G.length !== 9 || !k.G.every(Number.isFinite)) return null;
-  const pb = fromB64(k.p), db = fromB64(k.d);
-  if (pb.length !== n * 4 || db.length !== n * 32) return null;
-  const xy = new Uint16Array(pb.buffer);
-  return { w: k.w, h: k.h, n, G: k.G, z: Number.isFinite(k.z) && Math.abs(k.z) < 2 ? k.z : 0, pts: Float32Array.from(xy, (v) => v / 16), desc: new Uint32Array(db.buffer) };
+  if (!k || n < 1 || n > 600 || !(k.s > 0) || !Array.isArray(k.P) || k.P.length !== 12 || !k.P.every(Number.isFinite)) return null;
+  const xb = fromB64(k.x), db = fromB64(k.d);
+  if (xb.length !== n * 6 || db.length !== n * 32) return null;
+  return { f: { n, desc: new Uint32Array(db.buffer) }, X: Float32Array.from(new Int16Array(xb.buffer), (v) => v * k.s), P: { R: k.P.slice(0, 9), t: k.P.slice(9) } };
 }

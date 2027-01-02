@@ -1,8 +1,9 @@
 // 카메라 모형, 평면 자세, 센서 방향, '찾았다' 판정. DOM 없음.
 // 카메라 좌표: x 오른쪽, y 아래, z 앞. 평면 좌표: 원점 = 물건 바닥, e3 = 평면 법선(카메라 쪽), G = K [e1 e2 t].
-import { mul3, inv3, apply, hamming } from './vision.mjs';
+import { mul3 } from './vision.mjs';
 
-export const LONG_FOV = 65; // 폰 후면 카메라의 긴 변 화각(도). 가정값이라 실폰에서 확인이 필요합니다.
+// 폰 후면 카메라의 긴 변 화각(도). 폰마다 60~72도쯤이고, ±8% 틀려도 자리 맞춤은 거의 그대로입니다(시험함). ?fov= 는 시험용
+export const LONG_FOV = Number(typeof location === 'undefined' ? 0 : /[?&]fov=([\d.]+)/.exec(location.href)?.[1]) || 65;
 export function intrinsics(w, h, fov = LONG_FOV) {
   const f = Math.max(w, h) / 2 / Math.tan((fov * Math.PI) / 360);
   return { f, cx: w / 2, cy: h / 2, w, h };
@@ -31,11 +32,6 @@ export const upInCamera = (C) => mv(FLIP, mv(tr3(C), [0, 1, 0]));
 export const pitchDown = (C) => Math.asin(Math.max(-1, Math.min(1, C[5]))) / RD;
 /** 방향 센서가 없을 때: 45도 내려다본다고 칩니다 */
 export const upForPitch = (deg) => [0, -Math.cos(deg * RD), -Math.sin(deg * RD)];
-/** 마지막 매칭 뒤 폰이 돌아간 만큼 자세를 돌려 줍니다 */
-export function rotatePose(pose, Cthen, Cnow) {
-  const D = mul3(mul3(FLIP, mul3(tr3(Cnow), Cthen)), FLIP);
-  return { R: mul3(D, pose.R), t: mv(D, pose.t) };
-}
 
 // ---------- 놓기 ----------
 /** 화면의 (u,v) 에 물건 바닥을 두는 평면. mode: 'flat'(바닥·책상) | 'wall'(벽·선반 앞) */
@@ -58,86 +54,6 @@ export function makePlane(K, u, v, up, mode = 'flat') {
   const t = [d[0] * s, d[1] * s, d[2] * s];
   const R = cols(e1, e2, n);
   return { R, t, dist: Math.hypot(...t), G: mul3(Kmat(K), cols(e1, e2, t)) };
-}
-/** G = K [r1 r2 t] 를 회전·이동으로 풉니다 */
-export function decompose(G, K) {
-  const M = mul3(inv3(Kmat(K)), G);
-  let a = [M[0], M[3], M[6]], b = [M[1], M[4], M[7]], t = [M[2], M[5], M[8]];
-  let k = 2 / (Math.hypot(...a) + Math.hypot(...b));
-  if (t[2] * k < 0) k = -k;
-  a = a.map((x) => x * k); b = b.map((x) => x * k); t = t.map((x) => x * k);
-  // 두 축을 똑같이 벌려 직교로
-  const c = unit([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
-  a = unit(a); b = unit(b);
-  const n = unit(cross(a, b));
-  const p = unit(cross(c, n)); // c 에 수직, 평면 안
-  const r1 = unit([c[0] + p[0], c[1] + p[1], c[2] + p[2]]);
-  const r2 = unit([c[0] - p[0], c[1] - p[1], c[2] - p[2]]);
-  return { R: cols(r1, r2, cross(r1, r2)), t };
-}
-// ---------- 높이가 다른 면(상자·책상 모서리) ----------
-// H(ref→live)는 화면에서 가장 넓은 평면의 것입니다. 물건은 상자 위에 있는데 바닥이 더 넓게 보이면, 옆에서 볼 때 물건이 상자에서 미끄러집니다.
-// 넓은 평면이 물건 면과 나란하게 h 만큼 떨어져 있다고 보고, 물건 바로 둘레의 무늬가 맞는 h 를 고릅니다(단위: 놓을 때 폰과 물건 면 사이의 높이).
-const HMIN = -0.8, HSTEP = 0.02, HN = 121; // -0.8 ~ 1.6
-/** ref 물건 둘레의 특징이 live 에서 맞는 정도를 h 의 함수로 돌려줍니다. G: ref 의 물건 평면 행렬 */
-function nearFit(ref, live, H, G) {
-  const Kr = intrinsics(ref.w, ref.h), Kl = intrinsics(live.w, live.h);
-  const o = apply(G, 0, 0), sigma = Math.min(ref.w, ref.h) * 0.08, near = [];
-  for (let i = 0; i < ref.n; i++) {
-    const d = Math.hypot(ref.pts[2 * i] - o[0], ref.pts[2 * i + 1] - o[1]);
-    if (d < sigma * 2.6) near.push([i, Math.exp(-((d / sigma) ** 2) / 2)]);
-  }
-  const cell = 12, grid = new Map();
-  for (let j = 0; j < live.n; j++) {
-    const k = ((live.pts[2 * j + 1] / cell) | 0) * 4096 + ((live.pts[2 * j] / cell) | 0);
-    (grid.get(k) || grid.set(k, []).get(k)).push(j);
-  }
-  const Gi = inv3(G), P = decompose(G, Kr), R = P.R, Kri = Kmat(Kr), HG = mul3(H, G);
-  const planeAt = (h) => { // 넓은 평면이 z = -h 일 때 live 의 물건 평면
-    if (!h) return HG;
-    const g = mul3(Kri, [R[0], R[1], P.t[0] - h * R[2], R[3], R[4], P.t[1] - h * R[5], R[6], R[7], P.t[2] - h * R[8]]);
-    const q = decompose(mul3(H, g), Kl), Q = q.R;
-    return mul3(Kmat(Kl), [Q[0], Q[1], q.t[0] + h * Q[2], Q[3], Q[4], q.t[1] + h * Q[5], Q[6], Q[7], q.t[2] + h * Q[8]]);
-  };
-  const score = (h, r = 5) => {
-    const M = mul3(planeAt(h), Gi);
-    let sum = 0;
-    for (const [i, w] of near) {
-      const [u, v] = apply(M, ref.pts[2 * i], ref.pts[2 * i + 1]);
-      if (!(u >= 0 && v >= 0 && u < live.w && v < live.h)) continue;
-      let best = r;
-      const cx = (u / cell) | 0, cy = (v / cell) | 0;
-      for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) for (const j of grid.get(y * 4096 + x) || []) {
-        const d = Math.hypot(live.pts[2 * j] - u, live.pts[2 * j + 1] - v);
-        if (d < best && hamming(ref.desc, i, live.desc, j) < 72) best = d;
-      }
-      if (best < r) sum += w * (1 - (best / r) ** 2);
-    }
-    return sum;
-  };
-  return { score, planeAt };
-}
-/** 숨기는 동안 화면마다 표를 모읍니다. votes: { add: Float32Array(HN), base } */
-export const heightVotes = () => ({ add: new Float32Array(HN), base: 0 });
-export function voteHeight(votes, ref, live, H, G) {
-  const { score } = nearFit(ref, live, H, G), zero = score(0);
-  votes.base += zero;
-  for (let i = 0; i < HN; i++) votes.add[i] += Math.max(0, score(HMIN + i * HSTEP) - zero * 1.1);
-}
-/** 모은 표에서 넓은 평면의 높이를 고릅니다. 평평한 자리면 0 */
-export function votedHeight(votes) {
-  let b = 0;
-  const at = (i) => (votes.add[i - 1] || 0) + 2 * votes.add[i] + (votes.add[i + 1] || 0);
-  for (let i = 1; i < HN; i++) if (at(i) > at(b)) b = i;
-  return at(b) / 4 > 0.03 * votes.base + 0.5 ? HMIN + b * HSTEP : 0;
-}
-/** live 의 물건 평면 행렬. h: 숨길 때 알아낸 높이 차이(0 이면 평평한 자리) */
-export function anchorG(ref, live, H, G, h = 0) {
-  if (!h) return mul3(H, G);
-  const { score, planeAt } = nearFit(ref, live, H, G);
-  let best = score(0) * 0.7, at = 0; // 이번에는 물건이 놓인 면이 더 넓게 보였을 수도 있음(그럴 때만 0)
-  for (let d = -0.06; d <= 0.061; d += 0.01) { const s = score(h + d); if (s > best) { best = s; at = h + d; } }
-  return planeAt(best > 0 ? at : h);
 }
 export const project = (pose, K, X) => {
   const c = mv(pose.R, X);
@@ -166,4 +82,3 @@ export function holdStep(held, dt, aim, matchAge) {
   const next = good ? held + Math.min(dt, 120) : Math.max(0, held - dt * 2);
   return { held: next, progress: Math.min(1, next / HOLD_MS), found: next >= HOLD_MS };
 }
-export { apply, mul3, inv3 };
