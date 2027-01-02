@@ -3,6 +3,7 @@ const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
+const joinUrl = require('./join-url').createJoinUrl();
 
 const PORT = process.env.PORT || process.argv[2] || 3000;
 const MAX_PLAYERS = 4; // 기본 인원. 종목에 max 가 있으면 그 값(총게임은 10명)
@@ -491,12 +492,7 @@ app.get('/api/qr', async (req, res) => {
   const code = cleanCode(req.query.room);
   const room = rooms.get(code);
   if (!room) return res.status(404).json({ error: 'room not found' });
-  const proto = req.headers['x-pcg-proto'] || req.headers['x-forwarded-proto'] || (req.secure ? 'https' : 'http');
-  const host = req.headers['x-pcg-host'] || req.headers['x-forwarded-host'] || req.headers.host;
-  const srv = typeof req.headers['x-pcg-srv'] === 'string' && /^\d+$/.test(req.headers['x-pcg-srv'])
-    ? `&srv=${req.headers['x-pcg-srv']}`
-    : '';
-  const url = `${proto}://${host}${GAMES[room.game].play}?room=${code}${srv}`;
+  const { url, proto } = await joinUrl({ headers: req.headers, secure: req.secure, play: GAMES[room.game].play, code });
   const qr = await QRCode.toDataURL(url, { margin: 1, width: 360 });
   res.json({ url, qr, secure: proto === 'https' });
 });
