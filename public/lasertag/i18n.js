@@ -33,6 +33,8 @@ const ROWS = [
   ['사람이 안 보여요. 두세 걸음 떨어져요', 'No one visible. Step back a few paces', '人が映りません。数歩下がってね', '看不到人，后退几步'],
   ['옷 등록을 마쳤어요', 'Outfit saved', '服の登録が終わりました', '衣服登记完成'],
   ['등록하지 못했어요. 밝은 곳에서 다시 해 주세요', 'Could not register. Try again somewhere brighter', '登録できませんでした。明るい場所でもう一度', '登记失败，请到明亮处重试'],
+  ['조명이 어두워요. 밝은 곳으로 이동해 주세요', 'Too dark. Move to a brighter spot', '暗すぎます。明るい場所へ移動してください', '光线太暗，请移到明亮处'],
+  ['화면 가운데에 상대를 맞춰요', 'Centre a player in your sights', '相手を画面中央に合わせてください', '请将对手对准屏幕中央'],
   ['카메라를 바꾸지 못했어요', 'Could not switch camera', 'カメラを切り替えられません', '无法切换摄像头'],
   ['카메라를 열 수 없어요', 'Cannot open the camera', 'カメラを開けません', '无法打开摄像头'],
   ['https 주소로 열어야 카메라를 쓸 수 있어요.', 'Open the https address to use the camera.', 'カメラはhttpsのアドレスで使えます。', '需用 https 地址才能使用摄像头。'],

@@ -2,7 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createDwell, createSpare, aimKind, nightCue, NIGHT_TEXT, cameraTrouble, gestureMayVote, GESTURE_WAIT_MS, HOLD_MS, GRACE_MS } from '../public/mafia/ar-logic.mjs';
+import * as logic from '../public/mafia/ar-logic.mjs';
+import { createDwell, createLock, tapCounts, suspects, trialBeat, aimKind, nightCue, NIGHT_TEXT, cameraTrouble, HOLD_MS, GRACE_MS, LOCK_MS, KEEP_MS, FRESH_MS } from '../public/mafia/ar-logic.mjs';
+
+const phone = (f) => fs.readFileSync(new URL(`../public/play/mafia/${f}`, import.meta.url), 'utf8');
 import { ROLES, stageSeconds } from '../public/mafia/logic.mjs';
 
 const run = (d, seq, step = 50) => {
@@ -73,43 +76,10 @@ test('큰 화면: 카메라 밤은 일찍 끝나지 않고 고른 수를 숨김'
   assert.match(g, /game\.stage === 'night' && !game\.ar/);
   assert.match(g, /acted: game\.ar && game\.stage === 'night' \? 0/);
 });
-test('숙여서 살리기: 세워 들었다가 숙여 버텨야 함', () => {
-  const s = createSpare();
-  const feed = (beta, from, ms) => { let fire = 0; for (let t = from; t <= from + ms; t += 100) fire += s.step(beta, t).fire ? 1 : 0; return fire; };
-  assert.equal(feed(5, 0, 4000), 0); // 책상에 둔 폰
-  assert.equal(feed(80, 5000, 500), 0);
-  assert.equal(feed(10, 6000, 900), 0);
-  assert.equal(feed(80, 7000, 200), 0);
-  assert.equal(feed(10, 8000, 3000), 1);
-  assert.equal(createSpare().step(null, 0).fire, false);
-});
-test('겨눠서 처형한 뒤 폰을 내려놓아도 살리기로 뒤집히지 않음', () => {
-  let verdict;
-  const d = createDwell(), s = createSpare();
-  let t = 0;
-  for (; t <= 2000; t += 50) { s.step(80, t); if (d.step(3, t).fire && gestureMayVote(verdict)) verdict = true; }
-  assert.equal(verdict, true);
-  let tilted = false;
-  for (; t <= 6000; t += 50) if (s.step(10, t).fire) { tilted = true; if (gestureMayVote(verdict)) verdict = false; }
-  assert.ok(tilted);
-  assert.equal(verdict, true);
-});
 test('카메라가 안 되는 까닭(그 폰만 목록으로)', () => {
   assert.equal(cameraTrouble({ camera: 'ready', stalled: false }), '');
   for (const c of ['off', 'loading', 'denied', 'failed']) assert.ok(cameraTrouble({ camera: c }));
   assert.match(cameraTrouble({ camera: 'ready', stalled: true }), /멈췄/);
-});
-test('투표도 버티기는 첫 표만 정함: 기권 뒤 그대로 들고 있거나 폰을 내려도 표가 안 바뀜', () => {
-  assert.equal(gestureMayVote(undefined, GESTURE_WAIT_MS - 1), false); // 토론 때부터 들고 있던 폰
-  assert.equal(gestureMayVote(undefined, GESTURE_WAIT_MS), true);
-  for (const v of [0, 3, true, false]) assert.equal(gestureMayVote(v, 9999), false);
-  let vote, t = 0;
-  const d = createDwell();
-  const hold = (slot, ms) => { for (const end = t + ms; t < end; t += 50) { const r = d.step(gestureMayVote(vote, t) ? slot : null, t); if (r.fire) vote = r.slot; } };
-  hold(3, GESTURE_WAIT_MS + 1000); assert.equal(vote, undefined);
-  hold(3, 1000); assert.equal(vote, 3);
-  hold(4, 5000); assert.equal(vote, 3);
-  vote = 0; hold(3, 5000); assert.equal(vote, 0);
 });
 test('밤에 고른 사람 이름은 꾹 누를 때(와 누른 직후)만 보임', () => {
   const src = fs.readFileSync(new URL('../public/play/mafia/ar.js', import.meta.url), 'utf8');
@@ -123,10 +93,133 @@ test('다음 판에서는 카메라 투표가 다시 열림', () => {
   assert.match(src, /if \(!playing \|\| !api\.arOn\(\)\) \{[^}]*closedKey = ''/);
 });
 
-test('in the final verdict only aiming at the accused can lock a vote', async () => {
-  const { aimKind } = await import('../public/mafia/ar-logic.mjs');
+test('심판에서는 지목된 사람만 확실로 봄', () => {
   const see = (slot) => aimKind({ slot, confidence: 1, why: 'ok' }, { selectable: [3], dead: [5] }).kind;
   assert.equal(see(3), 'sure');
-  assert.equal(see(2), 'view'); // 이름만 보이고 표는 들어가지 않습니다
+  assert.equal(see(2), 'view');
   assert.equal(see(5), 'dead');
+});
+
+// ---------- 지목 단추 ----------
+const sure = (slot, id = slot * 10) => ({ kind: 'sure', slot, id });
+const feed = (l, k, from, ms, held) => { let r = null; for (let t = from; t <= from + ms; t += 33) r = l.step(k, t, held); return r; };
+test('겨누고 있으면 이름이 굳고, 표는 스스로 들어가지 않음', () => {
+  const l = createLock();
+  assert.equal(feed(l, sure(3), 0, LOCK_MS - 100).lock, null);
+  assert.equal(feed(l, sure(3), LOCK_MS - 100, 200).lock.slot, 3);
+  assert.ok(!('fire' in feed(l, sure(3), LOCK_MS + 200, 9000)));
+  const src = phone('ar.js');
+  // pick(표)은 누름 처리 안에서만 부릅니다. 그리기 안에는 없습니다.
+  const draw = src.slice(src.indexOf('function draw(now)'), src.indexOf('function update()'));
+  assert.ok(draw.length > 1000 && !/\b(pick|point|judge|pickAimed)\(/.test(draw));
+  assert.ok(!('createSpare' in logic) && !('gestureMayVote' in logic));
+  assert.ok(!/deviceorientation/.test(src), '기울이기로 표가 들어가지 않음');
+});
+test('폰을 내려도 이름은 남고, 다른 사람을 겨누면 앞 이름 단추는 바로 사라짐', () => {
+  const l = createLock();
+  feed(l, sure(3), 0, 1000);
+  assert.equal(feed(l, null, 1000, KEEP_MS - 500).lock.slot, 3);
+  assert.equal(feed(l, null, 1000 + KEEP_MS - 500, 1000).lock, null);
+  feed(l, sure(3), 20000, 1000);
+  assert.equal(feed(l, sure(4), 21000, 160).lock, null);
+  assert.equal(feed(l, sure(4), 21200, LOCK_MS).lock.slot, 4);
+  // 같은 몸인데 이름만 잠깐 흐려진 것은 그대로
+  assert.equal(feed(l, { kind: 'unsure', slot: null, id: 40 }, 22000, 1500).lock.slot, 4);
+});
+test('손가락이 단추 위에 있는 동안과 이름이 막 바뀐 순간에는 다른 사람에게 표가 가지 않음', () => {
+  const l = createLock();
+  feed(l, sure(3), 0, 1000);
+  assert.equal(feed(l, sure(4), 1000, 1500, true).lock.slot, 3);
+  assert.equal(tapCounts(1000, 1000 + FRESH_MS - 1), false);
+  assert.equal(tapCounts(1000, 1000 + FRESH_MS), true);
+});
+test('헷갈리면 닮은 순서로 이름을 보여 주고, 모르는 옷이면 등록 안 한 사람이 먼저', () => {
+  const roster = [{ slot: 2, d: 0.7 }, { slot: 3, d: 0.9 }, { slot: 4, d: 0.8 }], rank = (d, p) => p;
+  assert.deepEqual(suspects(1, roster, [2, 3, 4, 5], 'maybe', rank), [3, 4]);
+  assert.deepEqual(suspects(1, roster, [2, 3, 4, 5], 'unsure', rank), [3, 4, 2]);
+  assert.deepEqual(suspects(1, roster, [2, 3, 4, 5], 'stranger', rank), [5, 3, 4]);
+  assert.deepEqual(suspects(null, [], [2], 'stranger', rank), [2]);
+});
+test('헷갈리던 사람의 이름을 골라 주면 그 이름으로 굳음', () => {
+  const l = createLock(), k = { kind: 'unsure', slot: null, id: 7 };
+  assert.equal(feed(l, k, 0, 1000).lock.slot, null);
+  l.name(4, 1000);
+  assert.deepEqual([l.now.slot, l.now.kind], [4, 'sure']);
+  assert.equal(feed(l, sure(4, 7), 1033, 800).lock.slot, 4);
+});
+test('심판 장면 순서', () => {
+  assert.deepEqual(['tally', 'defense', 'verdict'].map((x) => trialBeat(x, 3, true)), ['on', 'bound', 'bound']);
+  assert.equal(trialBeat('exec', 3, false), 'out');
+  assert.equal(trialBeat('exec', 3, true), 'free');
+  assert.equal(trialBeat('tally', null, true), null);
+  assert.equal(trialBeat('night', 3, true), null);
+});
+test('밤 그림은 역할도, 누가 겨눠졌는지도 받지 않음', () => {
+  for (const f of ['ar-view.js', 'ar-stage.js', 'ar-mask.js', 'ar-mask-worker.js']) assert.ok(!/\b(role|mates|checks|picks|mafia|police|doctor)\b\s*[=.(?:]/.test(phone(f).replace(/\/\/.*/g, '')), f);
+  const stage = phone('ar-stage.js');
+  assert.match(stage, /if \(night\) \{ s\.spot = s\.red = s\.ghost = s\.rise = s\.rope = s\.mark = 0;/);
+  assert.match(stage, /if \(night\) return;/);
+  assert.ok(stage.indexOf('masks.want') > stage.indexOf('if (night) {'));
+  assert.match(phone('ar.js'), /const ghosts = night \? \[\]/);
+});
+
+// ---------- 움직이는 폰: 홱 돌린 뒤 ----------
+const { createSettle, createNameClock, createSteady, looksLike } = logic;
+test('폰을 홱 돌리면 앞사람 이름을 옆 사람에게 물려주지 않고, 새로 두 번 본 뒤에 믿음', () => {
+  const s = createSettle(), old = ['a', 'b', 'c'], t = { id: 1, hist: old.slice() };
+  for (let i = 0; i < 10; i++) s.step(1000 + i * 33, 0, 0, [t]);
+  assert.equal(s.trusts(t), true, '가만히 겨눈 사람은 믿음');
+  let moved = false;
+  for (let i = 0; i < 6; i++) moved = s.step(1330 + i * 33, i * 0.12, 0, [t]) || moved;
+  assert.equal(moved, true);
+  for (let i = 0; i < 6; i++) s.step(1530 + i * 33, 0.6, 0, [t]);
+  assert.equal(s.trusts(t), false, '돌린 뒤 아직 다시 못 봄');
+  assert.deepEqual(s.again(t), []);
+  t.hist = ['b', 'c', 'x']; s.step(1760, 0.6, 0, [t]);
+  assert.deepEqual(s.again(t), ['x'], '돌린 뒤 본 옷만');
+  assert.equal(s.trusts(t), false);
+  t.hist = ['c', 'x', 'y']; s.step(1900, 0.6, 0, [t]);
+  assert.equal(s.trusts(t), true);
+  t.hist = ['x', 'y', 'z']; s.step(2000, 0.6, 0, [t]);
+  assert.equal(s.again(t), null, '옛 값이 모두 밀려나면 추적의 이름을 그대로 씀');
+});
+test('천천히 훑는 것과 손떨림은 홱 돌린 것이 아님', () => {
+  const s = createSettle(), t = { id: 1, hist: ['a', 'b'] };
+  for (let i = 0; i < 60; i++) assert.equal(s.step(1000 + i * 33, i * 0.025 + (i % 2) * 0.02, 0, [t]), false);
+  assert.equal(s.trusts(t), true);
+  s.step(3100, 1.5, 0, [{ ...t, odd: 1 }]);
+  assert.equal(s.trusts(t), false, '옷이 달라 보이면 바로 거둠');
+});
+test('단추 이름이 잠깐 끊겼다 같은 이름으로 돌아오면 누름을 버리지 않음', () => {
+  const c = createNameClock();
+  c.step('3', 1000);
+  assert.equal(tapCounts(c.at, 1000 + FRESH_MS - 1), false);
+  c.step('', 2000); c.step('3', 2300);
+  assert.equal(tapCounts(c.at, 2310), true);
+  c.step('4', 2400);
+  assert.equal(tapCounts(c.at, 2500), false, '다른 이름이면 새로 셈');
+  c.step('', 2600); c.step('4', 5000);
+  assert.equal(tapCounts(c.at, 5010), false, '오래 사라졌던 이름도 새로 셈');
+});
+test('밧줄과 유령은 한 이름으로 이어서 불린 사람에게만', () => {
+  const s = createSteady();
+  for (let t = 0; t <= 400; t += 50) s.step(t, [[1, 3]]);
+  assert.equal(s.is(1, 3, 500, 400), false);
+  s.step(450, [[1, null]]); s.step(520, [[1, 3]]);
+  assert.equal(s.is(1, 3, 500, 520), true, '잠깐 흐려진 것은 이어서');
+  s.step(560, [[1, 4]]);
+  assert.equal(s.is(1, 3, 0, 560), false);
+  assert.equal(s.is(1, 4, 500, 600), false);
+});
+test('심판 장면의 짐작은 지목된 사람과 가장 닮았을 때만', () => {
+  const r = (a, b) => 1 - Math.abs(a - b), roster = [{ slot: 1, d: 0.5 }, { slot: 2, d: 0.7 }, { slot: 3, d: null }];
+  assert.equal(looksLike(0.52, roster, 1, r), true);
+  assert.equal(looksLike(0.68, roster, 1, r), false, '다른 사람과 더 닮음');
+  assert.equal(looksLike(0.1, roster, 1, r), false, '아무도 안 닮음');
+  assert.equal(looksLike(0.5, roster, 3, r), false, '옷을 등록하지 않은 사람');
+});
+test('밤에 이름이 막 바뀐 순간의 누름은 한 번 더 물음(역할과 상관없이)', () => {
+  const src = phone('ar.js'), i = src.indexOf('function pickAimed()'), body = src.slice(i, src.indexOf('\n  }', i));
+  assert.ok(/tapCounts\(aimName\.at, now\)/.test(body));
+  assert.ok(!/\brole\b|mates|checks/.test(body));
 });

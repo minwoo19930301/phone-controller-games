@@ -17,6 +17,41 @@ export function rgbToHsv(r, g, b) {
   return [h * 60, max ? d / max : 0, max / 255];
 }
 
+// 장면마다 다른 노출과 조명 색을 덜어 내는 배율(R, G, B). rgba: 장면 전체를 성기게 뽑은 점들.
+// 밝은 점일수록 조명 색을 잘 보여 주므로 5제곱 평균을 씁니다. 절반쯤만 되돌려 단색 벽 앞에서도 옷 색이 뒤집히지 않습니다.
+export function lightGain(rgba, step = 4) {
+  const m = [0, 0, 0];
+  let l = 0, n = 0;
+  for (let i = 0; i < rgba.length; i += step, n++) {
+    l += rgba[i] * 0.3 + rgba[i + 1] * 0.59 + rgba[i + 2] * 0.11;
+    for (let k = 0; k < 3; k++) m[k] += (rgba[i + k] / 255) ** 5;
+  }
+  if (!n) return [1, 1, 1];
+  const top = m.map((v) => Math.max(0.02, (v / n) ** 0.2)), mid = (top[0] + top[1] + top[2]) / 3;
+  const gain = Math.min(3, Math.max(0.75, 105 / (l / n + 4))) ** 0.75;
+  return top.map((v) => gain * Math.min(1.35, Math.max(0.74, mid / v)) ** 0.5);
+}
+// 하얗게 날아간 점의 비율(0~1). 창문이나 조명을 등진 역광이면 커집니다.
+export function blownOut(rgba, step = 4) {
+  let c = 0, n = 0;
+  for (let i = 0; i < rgba.length; i += step, n++) if (rgba[i] > 246 && rgba[i + 1] > 246 && rgba[i + 2] > 246) c++;
+  return n ? c / n : 0;
+}
+// 역광에서는 배경에 맞춘 노출 탓에 사람만 어둡게 찍힙니다. 얼마나 어두운지는 장면만 봐서는 알 수 없어
+// 옷 밝기를 세 가지로 되돌려 보고 명단과 가장 닮은 것을 씁니다. 아무와도 안 닮으면 가운데 값입니다.
+export const BACKLIT = 0.12;
+const LIFT = [1, 1.35, 1.75];
+export function bestLift(make, known) {
+  const views = LIFT.map(make);
+  let best = views[1], top = 0.6;
+  for (const d of views) for (const k of known) { const s = similarity(d, k); if (s > top) { top = s; best = d; } }
+  return best;
+}
+export function applyGain(pixels, gain) {
+  for (let i = 0; i < pixels.length; i += 4) for (let k = 0; k < 3; k++) pixels[i + k] = pixels[i + k] * gain[k];
+  return pixels;
+}
+
 // pixels: RGBA 바이트 배열. 합이 1 인 히스토그램을 돌려줍니다. 경계에서 값이 튀지 않게 이웃 칸에 나눠 담습니다.
 export function histogram(pixels, hist = new Float64Array(BINS)) {
   for (let i = 0; i < pixels.length; i += 4) {
@@ -137,10 +172,12 @@ export function adapt(current, obs, original, rate = 0.08) {
 }
 
 // ---------- 사람 상자 ----------
-// box: { x, y, w, h } (화면 픽셀). 가까워서 아래가 잘리면 전체 키를 어깨 폭으로 어림합니다.
+// box: { x, y, w, h, tall? } (화면 픽셀). 가까워서 아래가 잘리면 전체 키를 어깨 폭으로 어림합니다.
+// tall: 추적하며 기억한 전체 키. 소파·담장에 다리가 가려 상자가 짧아져도 몸통 자리와 거리가 틀어지지 않습니다.
 export function regions(box, fw, fh) {
   const cut = box.y + box.h >= fh * 0.975;
-  const full = cut ? Math.max(box.h, box.w * 2.7) : box.h;
+  const full = Math.max(cut ? Math.max(box.h, box.w * 2.7) : box.h, box.tall || 0);
+  const end = cut ? fh : box.y + box.h * 1.02;
   const rect = (x0, x1, y0, y1) => ({ x: box.x + box.w * x0, y: box.y + full * y0, w: box.w * (x1 - x0), h: full * (y1 - y0) });
   const clip = (r) => {
     const x = Math.max(0, r.x), y = Math.max(0, r.y);
@@ -153,12 +190,12 @@ export function regions(box, fw, fh) {
     torso: rect(0.18, 0.82, 0.16, 0.52),
     upper: clip(rect(0.32, 0.68, 0.22, 0.43)),
     // 하의가 반도 안 보이면 상의만 씁니다.
-    lower: lowerA.h >= full * 0.08 ? [lowerA, lowerB] : null
+    lower: lowerA.h >= full * 0.08 && lowerA.y + full * 0.1 <= end ? [lowerA, lowerB] : null
   };
 }
 const inside = (r, x, y, p = 0) => x >= r.x - p && x <= r.x + r.w + p && y >= r.y - p && y <= r.y + r.h + p;
 
-// 조준점이 어느 사람의 어디에 있는지. 몸통(머리 포함)이 팔다리보다 먼저, 겹치면 앞에 선(큰) 사람.
+// 조준점이 어느 사람의 어디에 있는지. 몸통(머리 포함)이 팔다리보다 먼저, 그다음 몸 가운데에 가까운 쪽, 그래도 겹치면 앞에 선(큰) 사람.
 export function pickTarget(boxes, cx, cy, fw, fh, pad = 0) {
   let best = null;
   boxes.forEach((box, i) => {
@@ -166,7 +203,8 @@ export function pickTarget(boxes, cx, cy, fw, fh, pad = 0) {
     const p = box.w * pad;
     if (!inside(box, cx, cy, p)) return;
     const zone = inside(rg.torso, cx, cy, p) || inside(rg.head, cx, cy, p) ? 'torso' : 'limb';
-    const rank = (zone === 'torso' ? 1e9 : 0) + box.w * rg.full;
+    const core = Math.abs(cx - box.x - box.w / 2) < box.w * 0.34;
+    const rank = (zone === 'torso' ? 1e9 : 0) + (core ? 5e8 : 0) + box.w * rg.full;
     if (!best || rank > best.rank) best = { index: i, zone, rank, full: rg.full };
   });
   return best;

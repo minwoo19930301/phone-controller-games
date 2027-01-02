@@ -320,6 +320,7 @@ function startGame() {
   game.accused = new Set();
   game.hadHumans = humans.length > 0;
   game.ar = settings.get('aim') === 'ar';
+  if (game.ar) sendRoster(); // 새 판의 봇이 물려받은 자리의 옷 값은 빼고 다시 알립니다
   $('arShots').textContent = '';
   game.day = 0;
   game.timeline = [];
@@ -387,7 +388,7 @@ function setStage(name, dur) {
   game.t = 0;
   const al = aliveList();
   game.dur = dur || stageSeconds(name, { alive: al.length, discuss: game.discuss, final: game.final });
-  if (game.ar && name === 'verdict') game.dur += 4; // 폰을 들어 겨누거나 숙일 시간
+  if (game.ar && name === 'verdict') game.dur += 4; // 폰을 들어 지목된 사람을 비춰 볼 시간
   lastSecond = -1;
   $('stageBar').style.setProperty('--remaining', 1);
   game.botQ = [];
@@ -471,7 +472,7 @@ function setStage(name, dur) {
       break;
     case 'vote':
       game.votes = {};
-      if (game.ar) narrate('투표 시간입니다.', null, '가장 수상한 사람을 폰으로 겨누세요.');
+      if (game.ar) narrate('투표 시간입니다.', null, '가장 수상한 사람을 폰으로 겨누고 이름 단추를 누르세요.');
       else narrate('투표 시간입니다.', null, '폰에서 가장 수상한 사람을 고르세요.');
       sfx.vote();
       for (const s of al) if (game.players[s].bot) {
@@ -502,7 +503,7 @@ function setStage(name, dur) {
       break;
     case 'verdict':
       game.verdicts = {};
-      if (game.ar) narrate('{name} 님을 쫓아낼까요?', { name: nameOf(game.candidate) }, '처형은 폰으로 겨누고, 살리려면 폰을 아래로 숙이세요.');
+      if (game.ar) narrate('{name} 님을 쫓아낼까요?', { name: nameOf(game.candidate) }, '처형할지 살릴지 폰에서 눌러 주세요.');
       else narrate('{name} 님을 쫓아낼까요?', { name: nameOf(game.candidate) }, '폰에서 찬성이나 반대를 눌러 주세요.');
       for (const s of al) if (game.players[s].bot && s !== game.candidate) game.botQ.push({ at: rnd(1, 6), fn: () => doVerdict(s, Math.random() < (isMafia(game.candidate) ? 0.5 : 0.6)) });
       break;

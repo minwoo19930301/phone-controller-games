@@ -19,6 +19,7 @@
 <div id="stage">
   <video id="cam" playsinline muted autoplay></video>
   <canvas id="fake" class="hidden"></canvas>
+  <canvas id="view"></canvas>
   <canvas id="ov"></canvas>
 </div>
 <canvas id="gl"></canvas>
@@ -28,11 +29,12 @@
 <!-- 경기 화면 -->
 <div id="hud" class="hidden">
   <div class="top">
-    <div class="hpbox"><b id="hpN">100</b><div class="hpbar"><i id="hpI"></i></div></div>
+    <div class="hpbox"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 2h6v5h5v6h-5v5H7v-5H2V7h5z" fill="currentColor"/></svg><b id="hpN">100</b><div class="hpbar"><i id="hpI"></i></div></div>
     <div class="clock" id="clock">3:00</div>
-    <div class="scorebox"><b id="kills">0</b><span>태그</span></div>
+    <div class="scorebox"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 0v8M12 16v8M0 12h8M16 12h8"/></svg><b id="kills">0</b><span>태그</span></div>
   </div>
   <div class="teamline hidden" id="teamLine"></div>
+  <div id="cameraHint" role="status"></div>
   <div class="feed" id="feed"></div>
   <div class="status" id="status"></div>
   <div class="weapons" id="weapons"></div>
@@ -81,7 +83,7 @@
 </section>
 <div id="guide" class="hidden"><div class="frame"></div><b id="guideT"></b><button class="ghost" id="btnGuideCancel">취소</button></div>
 <div class="toast hidden" id="toast"></div>
-<div class="banner hidden" id="banner"></div>
+<div class="banner hidden" id="banner" role="status"><span id="bannerText"></span><button class="ghost hidden" id="btnCamera">다시 하기</button></div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common/ready.js"></script>
 <script type="module" src="controller.js"></script>

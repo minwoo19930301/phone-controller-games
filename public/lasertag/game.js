@@ -4,7 +4,7 @@
 // 누가 맞았는지는 폰이 본 특징값을 여기서 다시 비교해 정합니다(logic.mjs). 사진은 오지 않습니다.
 // 시험 주소: ?bots=N&autostart (예시 옷을 입은 봇이 서로 쏩니다) &fast=4 &mode=team &time=2  window.__lasertag
 import { createSettings, fields } from '/common/settings.js';
-import { createSamples } from '/common/samples.js';
+import { createEffects } from './audio.mjs';
 import { t, lang, mountSwitcher } from '/common/i18n.js';
 import './i18n.js';
 import * as L from './logic.mjs';
@@ -36,21 +36,13 @@ const settings = createSettings({
 game.mode = params.get('mode') || settings.get('mode');
 
 // ---------- 소리 ----------
-let actx = null, smp = null;
-function audio() {
-  if (!actx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    actx = new AC();
-    const master = actx.createDynamicsCompressor(); master.connect(actx.destination);
-    smp = createSamples(actx, master);
-    smp.preload(['scifi/laser-shot', 'gun/impact', 'ui/ding', 'ui/countdown', 'ui/fanfare', 'crowd/ooh', 'crowd/cheer-big', 'ui/pop']);
-  }
-  if (actx.state === 'suspended') actx.resume();
-}
-const play = (name, opts) => smp && actx.state === 'running' && smp.play(name, opts);
+const effects = createEffects(['scifi/laser-shot', 'gun/impact', 'ui/ding', 'ui/countdown', 'ui/fanfare', 'crowd/ooh', 'crowd/cheer-big', 'ui/pop']);
+const { audio, play } = effects;
 addEventListener('pointerdown', audio);
 addEventListener('keydown', audio);
+document.addEventListener('visibilitychange', () => effects.pause(document.hidden));
+addEventListener('pagehide', e => e.persisted ? effects.pause(true) : effects.close());
+addEventListener('pageshow', () => effects.pause(document.hidden));
 
 // ---------- 연결 ----------
 mountSwitcher($('langBox'), { reload: true, compact: true });
@@ -86,7 +78,8 @@ socket.on('players', (p) => {
   if (game.phase === 'playing') for (const x of joined) setTimeout(() => toast(t('{name} 합류', { name: nameOf(x.slot) })), 700);
   renderLobby(); pushState(); sendRoster();
 });
-socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
+socket.on('room_expired', effects.close);
+socket.on('display_replaced', () => { effects.close(); $('replaced').classList.remove('hidden'); });
 socket.on('ready_state', (st) => { readyNow = new Set(st && Array.isArray(st.ready) ? st.ready : []); renderLobby(); });
 socket.on('start_game', () => startGame());
 socket.on('profile', (m) => {
@@ -106,8 +99,9 @@ socket.on('status', (m) => { const e = m && roster.get(m.slot); if (e) e.h = typ
 // 새로 붙거나 다시 붙은 폰은 지금 체력·탄약·점수도 받아야 합니다.
 socket.on('calibrate', (m) => { sendRoster(); pushState(); if (m) fb(m.slot, { k: 'st' }); });
 socket.on('reload', (m) => {
-  if (game.phase !== 'playing' || !m || !L.reload(game.match, m.slot, Number(m.w), simNow)) return;
-  dirty = true;
+  if (game.phase !== 'playing' || !m) return;
+  if (L.reload(game.match, m.slot, Number(m.w), simNow)) dirty = true;
+  fb(m.slot, { k: 'st' });
 });
 socket.on('fire', (m) => { if (m) onFire(m.slot, m); });
 
@@ -153,8 +147,10 @@ function syncMembers() {
 
 // ---------- 대기실 ----------
 function figure(e) {
-  const u = e.cu || '#3a4157', l = e.cl || '#2b3042';
-  return `<svg class="fig" viewBox="0 0 30 46" aria-hidden="true"><circle cx="15" cy="7" r="6" fill="${e.d ? '#e8c9a8' : '#555d75'}"/><path d="M5 17q0-3 4-3h12q4 0 4 3l2 13h-5v-7l-.5 9h-13L8 23v7H3z" fill="${u}"/><path d="M8.5 32h13l-.5 14h-4.6L15 37l-1.4 9H9z" fill="${l}"/></svg>`;
+  const tile = (e.slot - 1) % 4;
+  // 헬멧 색은 플레이어 식별색. 옆의 두 칸은 등록한 상·하의 색 그대로다.
+  const swatch = e.d ? `<i style="--top:${e.cu};--bottom:${e.cl}"></i>` : '';
+  return `<div class="fig" aria-hidden="true" style="--pos:${tile % 2 * 100}% ${tile > 1 ? 100 : 0}%">${swatch}</div>`;
 }
 function renderLobby() {
   const list = [...roster.values()].sort((a, b) => a.slot - b.slot);
@@ -196,7 +192,12 @@ function fb(slot, extra) {
   const e = roster.get(slot), m = game.match;
   const p = m && m.players.get(slot);
   if (!e || e.bot || !p) return;
-  send('fb', { hp: Math.max(0, p.hp), ammo: p.ammo, kills: p.kills, down: Math.max(0, Math.round((p.downUntil - simNow) / FAST)), safe: Math.max(0, Math.round((p.safeUntil - simNow) / FAST)), ...extra }, slot);
+  const remaining = until => Math.max(0, Math.round((until - simNow) / FAST));
+  // A shot reply can arrive just after a local reload started. Only a
+  // state update (reload receipt, reconnect, completion) should end it.
+  const reload = extra.k === 'st' ? { reloadW: p.reloadW, reload: p.reloadW < 0 ? 0 : remaining(p.reloadEnd) } : {};
+  send('fb', { hp: Math.max(0, p.hp), ammo: p.ammo, kills: p.kills, down: remaining(p.downUntil),
+    safe: remaining(p.safeUntil), ...reload, ...extra }, slot);
 }
 
 // ---------- 시작·진행·끝 ----------
@@ -254,14 +255,14 @@ function onFire(slot, m) {
   if (game.phase !== 'playing' || game.sub !== 'round' || !match) return;
   const e = roster.get(slot);
   if (!e) return;
-  const res = L.fire(match, slot, { w: m.w, zone: m.z, size: m.s, d: m.d }, simNow);
+  const res = L.fire(match, slot, { w: m.w, zone: m.z, size: m.s, d: m.d, v: m.v === null || Number.isInteger(m.v) ? m.v : undefined }, simNow);
   if (res.k === 'ignore' || res.k === 'empty' || res.k === 'reloading') { fb(slot, { k: 'st' }); return; }
   e.w = Number(m.w) || 0;
   dirty = true;
   play('scifi/laser-shot', { gain: 0.25, rate: [1.3, 0.8, 0.65][e.w], jitter: 0.05 });
   const v = res.victim != null ? roster.get(res.victim) : null;
   if (res.k === 'miss') { fb(slot, { k: 'miss', why: res.why }); shots.push({ from: slot, to: null, color: e.color, at: performance.now(), w: e.w }); sendRoster(); return; }
-  fb(slot, { k: res.k, name: v.name, color: v.color, dmg: res.dmg, half: res.half });
+  fb(slot, { k: res.k, v: v.slot, name: v.name, color: v.color, dmg: res.dmg, half: res.half });
   const tag = res.k === 'tag';
   // 맞은 사람 기준 방향: 쏜 사람을 향하는 방위(쏜 방향 + 180) − 내가 보는 방위
   const dir = typeof m.h === 'number' && typeof v.h === 'number' ? Math.round((m.h + 180 - v.h + 720) % 360) : null;
@@ -302,7 +303,7 @@ function renderHud() {
   const m = game.match;
   if (!m || game.phase !== 'playing') return;
   const list = [...roster.values()].sort((a, b) => (m.mode === 'team' ? a.team.localeCompare(b.team) : 0) || a.slot - b.slot);
-  const key = list.map((e) => `${e.slot}:${e.name}:${e.cu}:${e.team}`).join('|');
+  const key = list.map((e) => `${e.slot}:${e.name}:${e.cu}:${e.cl}:${e.team}`).join('|');
   if (key !== cardsKey) {
     cardsKey = key; cardEls.clear();
     $('cards').innerHTML = list.map((e) => `<div class="card" data-s="${e.slot}" style="--c:${e.color}">${figure(e)}<div class="body"><b class="nm" translate="no">${m.mode === 'team' ? `<em class="${e.team}">${e.team}</em>` : ''}${esc(e.name)}</b><div class="hp"><i></i></div><div class="meta"></div></div><div class="kd"><b>0</b><span>${esc(t('태그'))}</span></div><div class="veil"></div></div>`).join('');
@@ -335,44 +336,24 @@ function renderHud() {
 }
 
 // ---------- 배경과 광선 ----------
-const bg = $('arena').getContext('2d'), fx = $('beams').getContext('2d');
+const fx = $('beams').getContext('2d');
 const shots = [];
 let W = 0, H = 0, dpr = 1;
 function resize() {
   W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2);
-  for (const id of ['arena', 'beams']) { $(id).width = W * dpr; $(id).height = H * dpr; }
+  fx.canvas.width = W * dpr; fx.canvas.height = H * dpr;
   cardsKey = '';
 }
 addEventListener('resize', resize); resize();
-// 관중용 무대: 원근 바닥과 천천히 도는 빛. 실제 위치 지도가 아닙니다.
-function drawArena(now) {
-  const g = bg; g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = '#070914'; g.fillRect(0, 0, W, H);
-  const hz = H * 0.46;
-  for (const [x, col, k] of [[0.12, '87,240,255', 1], [0.9, '214,139,255', -1], [0.55, '255,177,61', 0.6]]) {
-    const a = Math.sin(now / 4200 * k + x * 9) * 0.34;
-    g.save(); g.translate(W * x, -40); g.rotate(a);
-    const gr = g.createLinearGradient(0, 0, 0, H);
-    gr.addColorStop(0, `rgba(${col},.2)`); gr.addColorStop(1, `rgba(${col},0)`);
-    g.fillStyle = gr; g.beginPath(); g.moveTo(-14, 0); g.lineTo(14, 0); g.lineTo(W * 0.11, H); g.lineTo(-W * 0.11, H); g.fill(); g.restore();
-  }
-  g.lineWidth = 1;
-  for (let i = -18; i <= 18; i++) { g.strokeStyle = 'rgba(120,150,255,.14)'; g.beginPath(); g.moveTo(W / 2 + i * W * 0.018, hz); g.lineTo(W / 2 + i * W * 0.16, H); g.stroke(); }
-  for (let i = 0; i < 12; i++) {
-    const p = ((i + (now / 2600) % 1) / 12) ** 2.2, y = hz + p * (H - hz);
-    g.strokeStyle = `rgba(120,150,255,${0.05 + p * 0.22})`; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
-  }
-  const glow = g.createLinearGradient(0, hz - 60, 0, hz + 40);
-  glow.addColorStop(0, 'rgba(87,240,255,0)'); glow.addColorStop(0.6, 'rgba(130,120,255,.22)'); glow.addColorStop(1, 'rgba(87,240,255,0)');
-  g.fillStyle = glow; g.fillRect(0, hz - 60, W, 100);
-}
 function cardPoint(slot) {
   const c = cardEls.get(slot);
   if (!c) return null;
-  const r = c.el.getBoundingClientRect();
-  return { x: r.left + Math.min(r.width * 0.16, 70), y: r.top + r.height / 2, r };
+  const r = c.el.querySelector('.fig').getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 function drawBeams(now) {
+  if (game.phase !== 'playing' && !drawBeams.active) return;
+  drawBeams.active = game.phase === 'playing';
   const g = fx; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   if (game.phase !== 'playing') return;
   for (let i = shots.length - 1; i >= 0; i--) {
@@ -449,7 +430,6 @@ function loop(now) {
   simNow += dt * FAST;
   tickGame(now);
   last = now;
-  drawArena(now);
   drawBeams(now);
   requestAnimationFrame(loop);
 }

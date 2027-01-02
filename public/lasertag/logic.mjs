@@ -1,7 +1,7 @@
 // HUE CLASH 규칙: 피해·탄약·부활 판정. 사람 알아보기(옷 색 특징값·조준)는 /common/ar-person/person.mjs 입니다.
 // DOM 이 없는 순수 함수라 폰·큰 화면·node 시험이 같이 씁니다. 사진은 어디에도 저장하거나 보내지 않습니다.
 
-import { identify, adapt, validDescriptor, distanceFor, MARGIN } from '../common/ar-person/person.mjs';
+import { identify, similarity, adapt, validDescriptor, distanceFor, MARGIN, MATCH_MIN } from '../common/ar-person/person.mjs';
 export { BINS, rgbToHsv, histogram, meanColor, makeDescriptor, averageDescriptors, validDescriptor, similarity, MATCH_MIN, MARGIN, LOOKALIKE, identify, lookalikes, suggestColor, adapt, regions, pickTarget, distanceFor, identifyIn, aimAt } from '../common/ar-person/person.mjs';
 
 export const MAX_PLAYERS = 20;
@@ -62,7 +62,20 @@ export function reload(m, slot, w, now) {
   return true;
 }
 
-// shot: { w, zone: 'torso'|'limb'|null, size: 사람 키/화면 높이, d: 본 사람의 특징값 }
+const SURE = 0.82;
+// 폰은 여러 장면을 이어 보고 정한 사람(v)을 같이 보냅니다. 한 번 본 특징값보다 믿을 만하지만, 특징값과 너무 다르면 쓰지 않습니다.
+function decide(d, v, others, two) {
+  const id = identify(d, others.filter((q) => two || q.d).map((q) => ({ slot: q.slot, d: q.d })), { anyPerson: two });
+  if (two || v === undefined) return id;
+  // 폰이 아직 모르겠다고 해도(방금 화면에 들어온 사람) 옷이 뚜렷하게 같으면 인정합니다. 지나가는 사람은 이만큼 닮지 않습니다.
+  if (v === null) return id.conf === 1 && id.score >= SURE ? id : { slot: null, conf: 0, why: id.why || 'stranger' };
+  if (id.slot === v) return id;
+  const p = others.find((q) => q.slot === v && q.d), score = p && d ? similarity(d, p.d) : 0;
+  if (!p || score < 0.5 || (id.score || 0) - score > 0.15) return id;
+  return { slot: v, conf: score >= MATCH_MIN ? 1 : 0.5, why: null, score, gap: 0 };
+}
+
+// shot: { w, zone: 'torso'|'limb'|null, size: 사람 키/화면 높이, d: 본 사람의 특징값, v: 폰이 알아본 자리(없으면 특징값만) }
 export function fire(m, slot, shot, now) {
   const p = m.players.get(slot);
   const w = Number(shot && shot.w);
@@ -87,7 +100,7 @@ export function fire(m, slot, shot, now) {
   const two = m.anyPerson ?? m.players.size === 2;
   const others = [...m.players.values()].filter((q) => q.slot !== slot && !(two && q.away));
   const d = validDescriptor(shot.d) ? shot.d : null;
-  const id = identify(d, others.filter((q) => two || q.d).map((q) => ({ slot: q.slot, d: q.d })), { anyPerson: two });
+  const id = decide(d, shot.v, others, two);
   if (id.slot == null) return { k: 'miss', why: id.why };
   const v = m.players.get(id.slot);
   if (v.away) return { k: 'miss', why: 'away', victim: v.slot };

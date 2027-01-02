@@ -196,3 +196,16 @@ test('옷을 안 보고 쏴도 되는 판', () => {
   assert.equal(L.isDuel([who(0, true, true), who(0, true, true), who(1, true, false)]), false);
   assert.equal(L.isDuel([who(0, true, true), who(0, true, true), who(1, false, true)]), true);
 });
+
+test('폰이 여러 번 보고 정한 사람을 함께 봐요', () => {
+  const { m, look } = setup();
+  const shot = (v, d = look[1]) => ({ w: 0, zone: 'torso', size: 0.5, d, v });
+  assert.equal(L.fire(m, 1, shot(2), 0).victim, 2);
+  assert.equal(L.fire(m, 1, shot(null), 400).victim, 2); // 방금 들어와 폰이 아직 모르지만 옷이 뚜렷하게 같아요
+  const near = { u: look[1].u.map((x, i) => Math.round(x * 0.45 + (i === 24 ? 140 : 0))), l: look[1].l }; // 비슷하지만 다른 옷
+  const like = L.similarity(near, look[1]);
+  assert.ok(like > L.MATCH_MIN && like < 0.82, String(like));
+  assert.equal(L.fire(m, 1, shot(null, near), 800).k, 'miss'); // 폰이 모르는 사람이라고 하면 피해를 주지 않아요
+  assert.equal(L.fire(m, 1, shot(3), 1200).victim, 2); // 특징값과 전혀 다른 사람을 우기면 듣지 않아요
+  assert.equal(L.fire(m, 1, shot(undefined), 1600).victim, 2); // 예전 폰
+});
