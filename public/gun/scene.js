@@ -2,6 +2,7 @@
 // 구역마다 안개 색과 조명 분위기가 카메라 위치에 따라 부드럽게 바뀝니다.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { muzzleGain } from './feedback.mjs';
 import { makeWorld, STAGE_Z, splatTexture, makeZombie, makeMedkit, warmZombies, setZombieIdle, zombieLodStats } from './models.js';
 
 export { STAGE_Z };
@@ -302,9 +303,9 @@ export function createScene(cv) {
   flash.position.set(0.15, -0.1, 0);
   flash.target.position.set(0, 0.1, -10);
   camera.add(flash, flash.target);
-  // 총구 불빛(쏜 사람의 색으로 번쩍)
+  // 총구 광원은 하나만 유지한다. 발사한 사람의 화면 아래 자리에서 비춘다.
   const muzzle = new THREE.PointLight('#ffffff', 0, 16, 2);
-  muzzle.position.set(0, -0.2, -1.2);
+  const powder = new THREE.Color('#ffd698');
   camera.add(muzzle);
 
   const world = makeWorld();
@@ -375,11 +376,12 @@ export function createScene(cv) {
   window.addEventListener('resize', resize);
   resize();
 
-  let muzzleT = 0;
-  function muzzleFlash(color, k = 1) {
-    muzzle.color.set(color);
-    muzzle.intensity = 40 * k;
-    muzzleT = 0.07;
+  let muzzleAge = Infinity;
+  function muzzleFlash(color, origin) {
+    const h = Math.tan(camera.fov * Math.PI / 360);
+    muzzle.position.set((origin * 2 - 1) * h * camera.aspect, -h, -1);
+    muzzle.color.set(color).lerp(powder, 0.76);
+    muzzleAge = 0;
   }
 
   // 카메라 z 로 분위기를 섞습니다.
@@ -456,10 +458,9 @@ export function createScene(cv) {
       f.scale.y = 0.55 + 0.25 * Math.sin(clock * 14 + f.position.x) + Math.random() * 0.1;
       f.scale.x = f.scale.z = 0.24 + Math.random() * 0.05;
     }
-    if (muzzleT > 0) {
-      muzzleT -= dt;
-      if (muzzleT <= 0) muzzle.intensity = 0;
-      else muzzle.intensity *= 0.8;
+    if (muzzleAge !== Infinity) {
+      muzzle.intensity = 13 * muzzleGain(muzzleAge);
+      muzzleAge = muzzle.intensity > 0 ? muzzleAge + dt : Infinity;
     }
     blood.update(dt);
     sparks.update(dt);

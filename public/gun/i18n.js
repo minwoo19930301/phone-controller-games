@@ -23,7 +23,7 @@ const ROWS = [
   ['참가 QR', 'Join QR code', '参加用QR', '加入二维码'],
   ['방 코드', 'Room code', 'ルームコード', '房间码'],
   ['http 주소라 폰 센서가 꺼져요. https로 열어 주세요.', 'Phone sensors are off on http. Open it with https.', 'httpではスマホのセンサーが使えません。httpsで開いてください。', 'http 下手机传感器无法使用，请用 https 打开。'],
-  ['QR을 찍고 준비를 눌러요.', 'Scan the QR code and press Ready.', 'QRを読み取って準備OKを押そう。', '扫描二维码并点“准备”。'],
+  ['QR을 찍고 들어와 주세요.', 'Scan the QR code to join first.', 'QRを読み取って参加してください。', '请先扫描二维码加入。'],
   ['서버가 다시 시작됐어요', 'The server restarted', 'サーバーが再起動しました', '服务器已重启'],
   ['다른 화면에서 열었어요', 'Opened on another screen', '別の画面で開かれました', '已在其他屏幕打开'],
   ['마지막으로 연 화면에서 이어져요.', 'It continues on the last screen you opened.', '最後に開いた画面で続けられます。', '将在最后打开的屏幕上继续。'],
@@ -85,12 +85,12 @@ const ROWS = [
 
   // ───────── 연습(튜토리얼) ─────────
   ['좀비 쏘기', 'Shoot a zombie', 'ゾンビを撃つ', '射击僵尸'],
-  ['겨누고 발사!', 'Aim and fire!', '狙って発射！', '瞄准，开火！'],
 
   // ───────── 폰: 시작·메시지 ─────────
   ['좀비 건 컨트롤러', 'Zombie gun controller', 'ゾンビガンコントローラー', '僵尸枪战手柄'],
   ['폰이 총이 됩니다', 'Your phone is the gun', 'スマホが銃になる', '手机变成枪'],
-  ['폰을 화면에 겨누고 큰 버튼을 눌러요.', 'Point at the screen and press the big button.', '画面に向けて大きなボタンを押そう。', '对准屏幕，按大按钮。'],
+  ['화면을 겨누고 발사를 누를 때마다 한 발씩 쏴요.', 'Aim at the screen and tap Fire for each shot.', '画面に向けて、発射を押すたびに一発ずつ撃ちます。', '对准屏幕，每按一次开火就射击一发。'],
+  ['한 번에 한 발', 'One shot per tap', '押すたびに一発', '每按一次一发'],
   ['https 아니면 버튼으로 해요.', 'Without https, use the buttons.', 'httpsでないとボタン操作になります。', '没有 https 时用按钮操作。'],
   ['시작하기', 'Start', 'スタート', '开始'],
   ['방 {code}', 'Room {code}', 'ルーム {code}', '房间 {code}'],
@@ -145,7 +145,7 @@ const ROWS = [
   ['장전 중…', 'Reloading…', 'リロード中…', '装弹中…'],
   ['끌어서 조준', 'Drag to aim', 'ドラッグで照準', '拖动瞄准'],
   ['쓰러졌어요', 'You are down', 'ダウンしました', '你倒下了'],
-  ['다음 웨이브가 끝나면 부활해요', 'You revive after the next wave', '次のウェーブ後に復活します', '下一波结束后复活'],
+  ['팀이 이번 웨이브를 넘기면 부활해요', 'You revive when your team clears this wave', 'チームがこのウェーブを越えると復活します', '队友打完这一波你就复活'],
   ['준비!', 'Get ready!', '準備！', '准备！'],
   ['전멸…', 'Wiped out…', '全滅…', '全军覆没…'],
   ['{stage} · 이동 중', '{stage} · moving on', '{stage} · 移動中', '{stage} · 移动中'],
@@ -153,12 +153,29 @@ const ROWS = [
   ['콤보 x{m}', 'Combo x{m}', 'コンボ x{m}', '连击 x{m}'],
   ['{n}연속', '{n} streak', '{n}連続', '连中{n}'],
   ['조준을 다시 맞췄어요', 'Aim recentered', '照準を合わせ直しました', '已重新校准'],
-  ['더 크게!', 'Bigger!', 'もっと大きく！', '再大幅一点！'],
   ['끝났어요', 'It is over', '終わりました', '已经结束'],
   ['지금은 쏠 수 없어요', 'Cannot shoot right now', '今は撃てません', '现在不能射击'],
   ['연결이 끊겼어요', 'Disconnected', '接続が切れました', '连接已断开'],
   ['탄이 가득 차 있어요', 'Magazine is full', '弾は満タンです', '弹匣已满'],
   ['장전 중이에요', 'Already reloading', 'リロード中です', '正在装弹'],
+
+  // ───────── 장전·보스 ─────────
+  ['장전은 직접!', 'Reload yourself!', 'リロードは自分で！', '需要自己装弹！'],
+  ['장전 버튼 또는 폰을 아래로 까딱', 'Reload button, or dip your phone', 'ボタンか、スマホを下にクイッ', '按装弹键，或把手机向下一点'],
+  ['장전은 직접 해요', 'You reload yourself', 'リロードは自分でします', '装弹要自己来'],
+  ['장전 버튼을 누르거나, 폰 끝을 아래로 까딱 내렸다 올려요.', 'Press Reload, or dip the tip of your phone down and back up.', 'リロードボタンを押すか、スマホの先を下げてすぐ戻します。', '按装弹键，或把手机前端向下一压再抬起。'],
+  ['장전은 직접: 버튼 또는 아래로 까딱', 'Reload: button or dip down', 'リロード：ボタンか下にクイッ', '装弹：按键或向下一点'],
+  ['또는 아래로 까딱', 'or dip down', 'または下にクイッ', '或向下一点'],
+  ['아래로 까딱하거나 장전 버튼!', 'Dip down or press Reload!', '下にクイッかリロード！', '向下一点或按装弹！'],
+  ['장전 버튼을 눌러요', 'Press Reload', 'リロードボタンを押そう', '按装弹键'],
+  ['탄 없음', 'Empty', '弾切れ', '没子弹'],
+  ['겨누고 발사! 탄이 비면 아래로 까딱하거나 장전 버튼', 'Aim and fire! When empty, dip down or press Reload', '狙って発射！弾切れは下にクイッかリロード', '瞄准开火！没子弹就向下一点或按装弹'],
+  ['보스가 화났어요!', 'The boss is furious!', 'ボスが怒った！', 'Boss 发怒了！'],
+  ['졸개가 몰려와요', 'More zombies are coming', 'ザコが押し寄せる', '小僵尸涌来了'],
+  ['또 몰려와요!', 'Here they come again!', 'また来る！', '又来了！'],
+  ['장전만 챙기면 해볼 만해요', 'Winnable if you keep reloading', 'リロードを忘れなければ勝てる', '记得装弹就能打'],
+  ['달려오면 머리를 노려요', 'Aim for the heads of runners', '走ってきたら頭を狙おう', '瞄准奔跑僵尸的头部'],
+  ['작고 빠른 무리 · 조준 보조 없음', 'Smaller, faster hordes · No aim assist', '小さく素早い群れ・照準補助なし', '小而快的尸群 · 无瞄准辅助'],
 
   // ───────── 폰: 결과 ─────────
   ['1위!', '1st place!', '1位！', '第1名！'],

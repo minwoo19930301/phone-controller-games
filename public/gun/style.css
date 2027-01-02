@@ -23,10 +23,10 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 /* ---------- 화면 효과 ---------- */
 .vig { position: fixed; inset: 0; pointer-events: none;
   background: radial-gradient(ellipse 85% 80% at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.55) 100%); }
-.hurt { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 4;
+#hurt { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 4;
   background: radial-gradient(ellipse 70% 65% at 50% 50%, transparent 35%, rgba(190, 10, 20, 0.85) 100%); }
-.hurt.go { animation: hurt 0.55s ease-out; }
-@keyframes hurt { from { opacity: 1; } to { opacity: 0; } }
+#hurt.go { animation: hurt 0.55s ease-out; }
+@keyframes hurt { from { opacity: var(--hurt, 1); } to { opacity: 0; } }
 
 /* ---------- 위쪽 띠 ---------- */
 .topbar { position: fixed; left: 0; right: 0; top: 0; z-index: 3; display: flex; justify-content: space-between; align-items: flex-start;
@@ -44,12 +44,32 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .xhs { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
 .xh { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
 .xh svg { position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; overflow: visible; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c) 70%, transparent)); }
-.xh .ring-bg { fill: none; stroke: rgba(0, 0, 0, 0.75); stroke-width: 6; }
-.xh .ring { fill: none; stroke: var(--c); stroke-width: 3; }
+.xh .ring-bg { fill: none; stroke: rgba(0, 0, 0, 0.6); stroke-width: 3; }
+.xh .ring { fill: none; stroke: var(--c); stroke-width: 1.4; }
 .xh.dash .ring { stroke-dasharray: 9 5; }
-.xh .tick { stroke: var(--c); stroke-width: 3; stroke-linecap: round; }
-.xh .tick-bg { stroke: rgba(0, 0, 0, 0.75); stroke-width: 6; stroke-linecap: round; }
-.xh .pip { fill: var(--c); stroke: rgba(0, 0, 0, 0.75); stroke-width: 1.5; }
+.xh .tick { stroke: var(--c); stroke-width: 1.5; stroke-linecap: round; }
+.xh .tick-bg { stroke: rgba(0, 0, 0, 0.6); stroke-width: 3; stroke-linecap: round; }
+/* 광점 중심은 흰색, 주변광은 각 플레이어의 색이다. */
+.xh::before { content: ""; position: absolute; inset: -17px; border-radius: 50%; background: radial-gradient(circle, var(--c) 8%, transparent 69%); }
+.xh .pip { fill: white; stroke: var(--c); stroke-width: 2; }
+.xh .ring, .xh .ring-bg, .xh .tick, .xh .tick-bg { opacity: .52; }
+.xh.lock .ring, .xh.empty .ring, .xh.fire .tick { opacity: 1; }
+.xh.down::before, .xh.reloading::before, .xh.empty::before { opacity: .2; }
+#effects { position: fixed; inset: 0; overflow: hidden; z-index: 2; pointer-events: none; }
+.attack-mark { position: absolute; top: -46px; left: -20px; width: 40px; height: 46px; transform-origin: 50% 100%; color: #ffcb55; }
+.attack-mark.danger { color: #ff6641; }
+.attack-mark svg { display: block; fill: currentColor; filter: drop-shadow(0 2px 2px #0f0703); }
+.attack-mark circle { stroke-width: 3; stroke: #865435; fill: #171816ed; }
+.attack-mark .arc { fill: none; stroke: currentColor; stroke-linecap: round; }
+.shot-ray { position: absolute; top: 100%; height: 2px; transform-origin: left center; background: linear-gradient(90deg, #fff1bd, var(--c) 15%, white 90%, var(--c)); box-shadow: 0 0 3px 1px var(--c), 0 0 10px 1px var(--c); }
+.shot-ray::before { content: ""; position: absolute; top: -56px; left: -32px; width: 185px; height: 112px;
+  background: radial-gradient(ellipse at 28% 50%, #fff6d7 0 3%, #ffd493a6 16%, transparent 52%),
+    radial-gradient(ellipse 54% 9% at 38% 50%, #ffecbc 10%, #ff962f8a 45%, transparent),
+    radial-gradient(ellipse 23% 36% at 24% 50%, #ffb740e6, #f15b2066 65%, transparent);
+  transform-origin: 32px 50%; animation: muzzle-bloom .105s ease-out forwards; }
+@keyframes muzzle-bloom { from { transform: scale(.52); } 28% { transform: scale(1); opacity: 1; } to { transform: scale(1.18); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .shot-ray::before { display: none; } }
+.shot-ray::after { content: ""; position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: white; box-shadow: 0 0 8px 5px var(--c); }
 .xh .tag { position: absolute; transform: translate(-50%, -50%); padding: 1px 7px; border-radius: 999px; background: var(--c); color: #0b0f17;
   font: 400 15px/1.25 var(--display); letter-spacing: 0.04em; border: 2px solid rgba(0, 0, 0, 0.7); white-space: nowrap; }
 .xh .rld { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; opacity: 0; transform: rotate(-90deg); transform-origin: 36px 36px; }
@@ -80,10 +100,23 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 @keyframes fl { 0% { opacity: 0; margin-top: 8px; scale: 0.6; } 15% { opacity: 1; scale: 1.15; } 100% { opacity: 0; margin-top: -60px; scale: 1; } }
 
 /* ---------- 아래쪽 선수 카드 ---------- */
-.cards { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; justify-content: center; gap: 8px; padding: 0 16px 14px;
+.cards { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; justify-content: center; gap: 8px; padding: 0 16px 14px;
   pointer-events: none; flex-wrap: nowrap; }
 .card { position: relative; flex: 1 1 0; min-width: 0; max-width: 232px; padding: 7px 10px 8px; border-radius: 2px;
   background:var(--film); border:1px solid var(--rule); border-left:3px solid var(--c); transition: opacity .3s, filter .3s; }
+/* 빈 총: 조준점 옆과 점수 카드에 크게 '장전!' */
+.xh.empty .ammo { top: 42px; padding: 3px 8px 4px; border-radius: 6px; background: #ffd23a; color: #171203; font: 900 14px/1 var(--sans); letter-spacing: 0; white-space: nowrap;
+  text-shadow: none; box-shadow: 0 0 0 2px rgba(0,0,0,.7); animation: none; }
+.xh.empty.shout .ammo { top: 40px; padding: 7px 16px 8px; border-radius: 8px; font-size: 26px; box-shadow: 0 0 0 3px rgba(0,0,0,.7), 0 0 26px #ffd23a; animation: needr .36s infinite alternate; }
+.xh.empty .ring, .xh.empty .tick { stroke: #ffd23a; }
+.xh.dry svg { animation: drysh .3s linear; }
+@keyframes needr { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.18); } }
+@keyframes drysh { 25% { transform: translateX(-7px); } 50% { transform: translateX(7px); } 75% { transform: translateX(-4px); } }
+.card.empty { background: #4a3a04; box-shadow: 0 0 0 2px #ffd23a, 0 0 22px rgba(255,210,58,.55); }
+.card.empty .st { color: #ffd23a; font-size: 17px; line-height: 1; }
+.cards.many .card.empty .st { font-size: 13px; }
+.rtip { margin: -16px 0 20px; font-size: clamp(14px,1.05vw,18px); color: #d8d9ce; line-height: 1.4; }
+.rtip b { color: #ffd23a; margin-right: 6px; }
 .card.down { filter: grayscale(0.9); opacity: 0.55; }
 .card.hurt { animation: cardhurt 0.4s; }
 @keyframes cardhurt { 0%, 100% { transform: none; } 20% { transform: translateX(-5px); background: #5a0f16; } 50% { transform: translateX(5px); } }
@@ -132,6 +165,8 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 .banner.good b { color: #9dffb4; }
 .banner.bad b { color: #ff6a6a; }
 .banner.warn b { color: #ffb347; }
+.banner.outcome b { display: inline-block; padding: .25em .5em .3em; border-block: 2px solid currentColor;
+  background: linear-gradient(115deg,#11191bdb,#071113f7); letter-spacing: .015em; font-weight: 800; }
 
 .join { position: fixed; right: 24px; top: 104px; width: 132px; padding: 9px; border-radius: 16px; background: var(--glass); z-index: 3;
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid var(--line); flex-direction: column;
@@ -258,7 +293,7 @@ h1.title-print { font-size: min(8.5vw,14vh,160px); }
 .xh .lk-bg { stroke: rgba(0, 0, 0, 0.7); stroke-width: 6; }
 .xh .lk-fg { stroke: #fff; stroke-width: 3; }
 .xh.lock .lk { opacity: 1; transform: none; }
-.xh.lock .ring { stroke-width: 3.6; }
+.xh.lock .ring { stroke-width: 1.8; }
 .xh.down .lk { opacity: 0; }
 .hint b { color: var(--fg); }
 

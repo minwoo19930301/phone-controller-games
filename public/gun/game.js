@@ -7,12 +7,16 @@
 import * as THREE from 'three';
 import { createScene, STAGE_Z } from './scene.js';
 import { KINDS, HALF_W } from './models.js';
-import { sfx, audio } from './sfx.js';
+import { sfx, audio, stopAudio } from './sfx.js';
 import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
 import { createTutorialBoard } from '/common/tutorial-board.js';
 import { t as tr, lang, mountSwitcher } from '/common/i18n.js';
 import './i18n.js';
-import { scaleFor, pickBiteTargets, biteable, SPAWN_SAFE_S, MAX_N } from './scale.mjs';
+import { attackProgress } from './feedback.mjs';
+import {
+  scaleFor, pickBiteTargets, biteable, SPAWN_SAFE_S, MAX_N, MAX_HP, MAG, DMG_CORE, DIFF, STOPS, BOT_SKILL, AIM_HELP, SPAWN_NEAR, SPAWN_FAR,
+  makeWave, stepSpawn, queued, zombieStats, damageOf, stepAttack, stepBoss, bossAdds
+} from './scale.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 점수 표기: 지금 언어의 자릿점
@@ -26,46 +30,24 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_N);
 const AUTOSTART = params.has('autostart');
 const MOUSE = params.has('mouse'); // 센서 없는 PC 시험: 마우스가 1P(사람)를 움직임
+const FAST = clamp(parseInt(params.get('fast'), 10) || 1, 1, 8);
+let SKILL = BOT_SKILL[params.get('skill')] || BOT_SKILL.average; // ?skill=poor|average|good|expert (봇 실력)
+let lite = false; // 균형 측정용: 보이는 몸의 움직임을 건너뜁니다
+let botForm = 1; // 균형 측정용: 팀마다 다른 손 풀린 정도(맞힐 확률·연사 배율)
 
 // ---------- 규칙과 조정 값 ----------
-const MAX_HP = 100;
-const MAG = 12; // 탄창
-const FIRE_GAP_MS = 110; // 한 사람이 이보다 빨리 쏠 수는 없음
-const DMG_CORE = 55;
 const PTS = { body: 10, head: 30, core: 40, headKill: 100, crate: 50 };
 const COMBO_STEP = 6; // 이만큼 연속 명중할 때마다 배율 +1
 const COMBO_MAX = 5;
 const INTRO_S = 3.4;
 const CLEAR_S = 2.0;
 const END_S = 3.4;
+const LOST_WAIT_S = 15; // 남은 사람이 모두 끊겼을 때 다시 붙기를 기다리는 시간
 const TRAVEL_SPEED = 6.5; // 레일 이동 속도(m/s)
 const CAM_Y = 1.62;
 
 // ---------- 난이도 ----------
-// 어려움 = 예전 그대로입니다. 보통 = 예전의 쉬움, 쉬움(기본) = 훨씬 더 넉넉합니다.
-//   쉬움·보통은 좀비가 느리고 적고 약하며, 조준점이 과녁에 달라붙고(자석) 장전이 빠르고 비면 저절로 장전합니다.
-//   speed·count·hp·dmg: 좀비 속도·마릿수·체력·주는 피해 배율, bite: 무는 간격 배율(클수록 느리게 묾)
-//   interval: 새로 나오는 간격 배율, maxK: 한꺼번에 나와 있는 최대 마릿수 배율
-//   hitbox: 맞는 범위를 넓히는 비율
-//   magnet: 조준점이 과녁 쪽으로 끌리기 시작하는 거리(화면 높이 비율), pull: 끌리는 세기(0~1)
-//   snap: 빗나가도 이 거리 안에 과녁이 있으면 그 과녁을 맞힘(화면 높이 비율)
-//   reload: 장전 시간(ms), revive: 부활 체력, heal: 구급상자 회복, auto: 탄이 비면 저절로 장전(사람도)
-//   bossHp·bossDmg: 보스 체력·내려치기 피해 배율, coreNeed: 공격을 끊는 데 필요한 코어 피해 배율, charge: 보스가 힘 모으는 시간(초)
-//   coreR: 보스 코어(약점) 판정 크기 배율, adds: 보스전 졸개가 나오는 간격(초)
-const DIFF = {
-  easy: {
-    speed: 0.55, count: 0.52, hp: 0.65, dmg: 0.3, bite: 1.8, interval: 1.5, maxK: 0.6, hitbox: 0.5, magnet: 0.2, pull: 0.75, snap: 0.14,
-    reload: 500, revive: 90, heal: 55, bossHp: 0.5, bossDmg: 0.3, coreNeed: 0.4, charge: 3.5, coreR: 0.26, auto: true, adds: 14
-  },
-  normal: {
-    speed: 0.66, count: 0.62, hp: 0.75, dmg: 0.45, bite: 1.5, interval: 1.35, maxK: 0.7, hitbox: 0.34, magnet: 0.14, pull: 0.55, snap: 0.09,
-    reload: 650, revive: 80, heal: 45, bossHp: 0.6, bossDmg: 0.45, coreNeed: 0.55, charge: 3.0, coreR: 0.22, auto: true, adds: 12
-  },
-  hard: {
-    speed: 1, count: 1, hp: 1, dmg: 1, bite: 1, interval: 1, maxK: 1, hitbox: 0.12, magnet: 0, pull: 0, snap: 0,
-    reload: 1300, revive: 50, heal: 30, bossHp: 1, bossDmg: 1, coreNeed: 1, charge: 1.8, coreR: 0.16, auto: false, adds: 8
-  }
-};
+// 값(난이도 표·인원 배율·웨이브 편성·좀비와 보스 규칙)은 scale.mjs 에 모았습니다.
 let diff = 'easy';
 let D = DIFF.easy;
 const SLOT_INFO = {
@@ -74,18 +56,6 @@ const SLOT_INFO = {
   9: { name: '9P', color: '#b6f03c' }, 10: { name: '10P', color: '#f4f6fa' }
 };
 const STAGE_NAMES = ['폐허가 된 거리', '버려진 쇼핑몰', '지하 주차장'];
-// 멈춰 서는 곳(웨이브). 마릿수는 인원에 맞춰 늘고 줄어요.
-const STOPS = [
-  { z: -12, x: 0, stage: 0, wave: { walker: 6 } },
-  { z: -30, x: -1.0, stage: 0, wave: { walker: 7, runner: 2 } },
-  { z: -50, x: 1.0, stage: 0, wave: { walker: 6, runner: 3, brute: 1 }, crate: true },
-  { z: -74, x: 0, stage: 0, wave: { walker: 8, runner: 3 } },
-  { z: -102, x: 0, stage: 1, wave: { walker: 8, runner: 4 } },
-  { z: -122, x: -1.2, stage: 1, wave: { walker: 7, runner: 4, brute: 1 }, crate: true },
-  { z: -142, x: 1.2, stage: 1, wave: { walker: 10, runner: 5, brute: 2 } },
-  { z: -170, x: 0, stage: 2, wave: { walker: 10, runner: 5, brute: 2 }, crate: true },
-  { z: -196, x: 0, stage: 2, boss: true, wave: { walker: 4 } }
-];
 const START_POS = { x: 0, z: 4 };
 const progress = $('waveProgress');
 const steps = STOPS.map(() => progress.appendChild(document.createElement('i')));
@@ -162,7 +132,11 @@ socket.on('players', (p) => {
   renderLobby();
   pushState(true);
 });
-socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
+socket.on('room_expired', stopAudio);
+socket.on('display_replaced', () => {
+  stopAudio();
+  $('replaced').classList.remove('hidden');
+});
 socket.on('start_game', () => startGame());
 socket.on('aim', (d) => onAim(d, false));
 socket.on('shoot', (d) => onShoot(d, false));
@@ -173,7 +147,9 @@ socket.on('calibrate', (d) => onCalibrate(d));
 // 값의 주인은 이 화면입니다(localStorage 'pcg-settings-gun'). 폰의 알약 버튼·키보드 D 로 바꾸고, 판 중에는 잠급니다.
 const settings = createSettings({
   game: 'gun',
-  fields: [fields.difficulty()],
+  fields: [fields.difficulty({
+    hints: { easy: '장전만 챙기면 해볼 만해요', normal: '달려오면 머리를 노려요', hard: '작고 빠른 무리 · 조준 보조 없음' }
+  })],
   onChange: () => {
     applyDifficulty();
     renderLobby();
@@ -229,8 +205,7 @@ const game = {
   zombies: [],
   crates: [],
   results: [],
-  lastCount: 0,
-  nextAdd: 0
+  lastCount: 0
 };
 const cam = { x: START_POS.x, z: START_POS.z, fromX: 0, fromZ: 0, toX: 0, toZ: 0, t: 0, dur: 1, bob: 0, shake: 0, yaw: 0 };
 // 개발용: ?cam=x,y,z,lx,ly,lz[,fov] 로 카메라를 고정해 같은 자리에서 모형을 비교합니다(없으면 cam.pin 이 null 이라 아무것도 바뀌지 않습니다).
@@ -243,10 +218,10 @@ function newP(slot) {
   return {
     slot, name: info.name, color: info.color, bot: false, present: false, connected: false, play: false, local: false,
     hp: MAX_HP, score: 0, kills: 0, headshots: 0, shots: 0, hits: 0, streak: 0, bestStreak: 0, down: false, downs: 0,
-    ammo: MAG, reloading: false, reloadStart: 0, lastFire: 0, calibrated: false,
+    ammo: MAG, reloading: false, reloadStart: 0, calibrated: false,
     aim: { x: 0.5, y: 0.5 }, shown: { x: 0.5, y: 0.5 }, hist: [], aimAt: 0,
     el: null, ui: null, card: null,
-    botTarget: null, botNext: 0, botNextShot: 0, botSkill: rnd(0.55, 0.95), botWander: rnd(0, 6),
+    botTarget: null, botNext: 0, botNextShot: 0, botEmptyAt: 0, botWander: rnd(0, 6), dryAt: -9,
     lastSent: '', lockKey: null
   };
 }
@@ -265,9 +240,11 @@ function syncRoster() {
   const joined = [];
   for (const sp of serverPlayers) {
     const P = ensureP(sp.slot);
-    const newcomer = !P.present || P.bot;
+    const newcomer = !P.present || P.bot || P.local;
     P.present = true;
     P.bot = false;
+    P.local = false;
+    if (P.connected !== Boolean(sp.connected)) P.hist.length = 0;
     P.connected = Boolean(sp.connected);
     if (sp.name && sp.name !== P.name) {
       P.name = sp.name;
@@ -357,23 +334,27 @@ function aimAt(P, t) {
 function onShoot(d, local) {
   if (!d) return;
   const P = roster.get(Number(d.slot));
-  if (!P || !P.present || (P.bot && !local)) return;
+  if (!P || !P.present || !P.connected || (P.bot && !local)) return;
   const now = performance.now();
   // 방아쇠를 누른 순간 = 도착 시각 − 센서 측정 시간 − 폰 왕복/2 − 화면 왕복/2. 그때 화면에 보이던 조준점을 씁니다.
   const lag = local ? 0 : clamp(num(d.ago, 0), 0, 400) + clamp(num(d.rtt, 80), 0, 800) / 2 + displayRtt() / 2;
-  let pos = local ? null : aimAt(P, now - lag);
+  // 터치 패드에는 센서 지연이 없다. 마지막 aim 패킷 이후 옮긴 위치도 이번 발에 반영한다.
+  const pad = d.pad === true;
+  let pos = local || pad ? null : aimAt(P, now - lag);
   if (!pos || now - P.aimAt > 1500) pos = { x: clamp(num(d.x, P.aim.x), 0, 1), y: clamp(num(d.y, P.aim.y), 0, 1) };
-  fire(P, pos.x, pos.y, now);
+  if (pad) setAim(P, pos.x, pos.y);
+  fire(P, pos.x, pos.y);
 }
 function onReload(d) {
   const P = roster.get(Number(d && d.slot));
-  if (!P || !P.present) return;
+  if (!P || !P.present || !P.connected || P.bot || !canShoot()) return;
   startReload(P);
 }
 function onCalibrate(d) {
   const P = roster.get(Number(d && d.slot));
   if (!P) return;
   P.calibrated = true;
+  P.hist.length = 0;
   P.aim.x = P.shown.x = 0.5;
   P.aim.y = P.shown.y = 0.5;
   setAim(P, 0.5, 0.5);
@@ -407,7 +388,7 @@ function buildXh(P) {
   e.innerHTML =
     `<svg viewBox="0 0 72 72"><g class="lk"><path class="lk-bg" d="${lock}"/><path class="lk-fg" d="${lock}"/></g>` +
     `<circle class="ring-bg" cx="36" cy="36" r="22"/><circle class="ring" cx="36" cy="36" r="22"/>` +
-    `<circle class="rld" cx="36" cy="36" r="22" pathLength="100" stroke-dasharray="0 100"/>${ticks}<circle class="pip" cx="36" cy="36" r="2.6"/></svg>` +
+    `<circle class="rld" cx="36" cy="36" r="22" pathLength="100" stroke-dasharray="0 100"/>${ticks}<circle class="pip" cx="36" cy="36" r="3.2"/></svg>` +
     `<svg class="hm" viewBox="0 0 40 40"><path d="M6 6L15 15M34 6L25 15M6 34L15 25M34 34L25 25" fill="none"/></svg>` +
     `<div class="tag" style="left:${tx.toFixed(1)}px;top:${ty.toFixed(1)}px">${P.name}</div><div class="ammo"></div>`;
   $('xhs').appendChild(e);
@@ -425,7 +406,7 @@ function pulse(P, cls, ms = 130) {
   u.timers[cls] = setTimeout(() => u.el.classList.remove(cls), ms);
 }
 function syncXh() {
-  const want = game.phase === 'lobby' || game.phase === 'playing';
+  const want = game.phase === 'lobby' || (game.phase === 'playing' && game.stage !== 'end');
   for (const P of roster.values()) {
     const show = want && P.present && (game.phase === 'lobby' || P.play);
     if (show && !P.ui) P.ui = buildXh(P);
@@ -451,9 +432,11 @@ function updateXh(P, dt, now) {
   }
   const reloading = P.reloading;
   u.el.classList.toggle('reloading', reloading);
-  u.el.classList.toggle('empty', P.ammo <= 0 && !reloading);
+  u.el.classList.toggle('empty', P.ammo <= 0 && !reloading && !P.down);
+  // 큰 '장전!' 은 빈 총을 당긴 직후 1초만(여럿이면 과녁을 가리므로), 그 뒤에는 작은 표시.
+  u.el.classList.toggle('shout', game.gt - P.dryAt < 1);
   u.el.classList.toggle('down', P.down);
-  if (reloading) u.rld.setAttribute('stroke-dasharray', `${clamp(((now - P.reloadStart) / D.reload) * 100, 0, 100).toFixed(1)} 100`);
+  if (reloading) u.rld.setAttribute('stroke-dasharray', `${clamp(((game.gt * 1000 - P.reloadStart) / D.reload) * 100, 0, 100).toFixed(1)} 100`);
   const txt = P.down ? tr('쓰러짐') : reloading ? tr('장전') : P.ammo <= 0 ? tr('장전!') : P.ammo <= 3 ? `${P.ammo}` : '';
   if (u.ammo.textContent !== txt) u.ammo.textContent = txt;
 }
@@ -501,8 +484,11 @@ function updateCards() {
     }
     const down = P.down;
     if (L.down !== down) { c.el.classList.toggle('down', down); L.down = down; }
-    const st = down ? tr('쓰러짐 · 다음 웨이브에 부활') : P.reloading ? tr('장전 중') : P.ammo <= 0 ? tr('장전!') : '';
+    const ended = game.stage === 'end';
+    const st = ended ? (down ? tr('쓰러짐') : '') : down ? tr('쓰러짐 · 다음 웨이브에 부활') : P.reloading ? tr('장전 중') : P.ammo <= 0 ? tr('장전!') : '';
     if (L.st !== st) { c.st.textContent = st; L.st = st; }
+    const empty = !ended && !down && !P.reloading && P.ammo <= 0;
+    if (L.empty !== empty) { c.el.classList.toggle('empty', empty); L.empty = empty; }
     const cb = mult(P) > 1 ? tr('x{m} 콤보', { m: mult(P) }) : P.streak >= 3 ? tr('{n} 연속', { n: P.streak }) : '';
     if (L.cb !== cb) { c.cb.textContent = cb; L.cb = cb; }
   }
@@ -549,8 +535,13 @@ function showCount(text, go) {
   c.classList.add('on', 'pop');
   if (go) setTimeout(() => c.classList.remove('on'), 700);
 }
+let hurtAt = -9;
 function hurtFlash() {
+  // 여럿이 계속 물려도 화면이 내내 붉지 않게: 1초에 한 번, 인원이 많으면 옅게.
+  if (game.gt - hurtAt < 1) return;
+  hurtAt = game.gt;
   const h = $('hurt');
+  h.style.setProperty('--hurt', String(Math.max(0.45, 1 - 0.07 * (players().length - 1))));
   h.classList.remove('go');
   void h.offsetWidth;
   h.classList.add('go');
@@ -650,10 +641,10 @@ function castRay(x, y) {
   for (const zb of game.zombies) {
     if (zb.state === 'dying' || zb.state === 'dead') continue;
     for (const sp of zb.spheres) {
-      const t = raySphere(o, d, sp.p, sp.r * (1 + hitbox) + 0.03);
+      const t = raySphere(o, d, sp.p, sp.r * (1 + hitbox) + 0.03 * zb.size);
       if (t < 0) continue;
       // 머리·코어는 몸통과 겹칠 때 우선합니다.
-      const eff = sp.part === 'body' ? t : t - 0.45;
+      const eff = sp.part === 'body' ? t : t - 0.45 * zb.size;
       if (!best || eff < best.eff) best = { eff, t, zb, part: sp.part, crate: null };
     }
   }
@@ -712,7 +703,7 @@ function assistAim(x, y, P) {
 function startReload(P) {
   if (P.reloading || P.down || P.ammo >= MAG) return;
   P.reloading = true;
-  P.reloadStart = performance.now();
+  P.reloadStart = game.gt * 1000; // 게임 시간(화면이 느려져도 규칙은 같게)
   if (!P.bot) sfx.reload();
   if (!P.bot) send('hit', { kind: 'reload' }, P.slot);
   pushState();
@@ -722,33 +713,54 @@ function canShoot() {
   if (game.phase === 'lobby') return true;
   return game.phase === 'playing' && (game.stage === 'move' || game.stage === 'fight' || game.stage === 'clear');
 }
-function fire(P, x, y, now) {
+// 화면 아래 플레이어 위치에서 광점을 향해 한 번만 번쩍인다.
+// 조준 보정 뒤의 실제 판정 좌표를 써서 명중 지점과 빛이 일치한다.
+function shotRay(P, x, y) {
+  if (lite || !P.ui) return;
+  const active = game.phase === 'lobby' ? lobbyList() : players();
+  const origin = (active.indexOf(P) + 1) / (active.length + 1);
+  view.muzzleFlash(P.color, origin);
+  const dx = (x - origin) * innerWidth, dy = (y - 1) * innerHeight;
+  const ray = el('i', 'shot-ray');
+  ray.style.setProperty('--c', P.color);
+  ray.style.left = `${origin * 100}%`;
+  ray.style.width = `${Math.hypot(dx, dy)}px`;
+  ray.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  $('effects').prepend(ray);
+  ray.animate([{ opacity: 1 }, { opacity: 0.85, offset: 0.2 }, { opacity: 0 }], { duration: 140, fill: 'forwards' })
+    .onfinish = () => ray.remove();
+}
+
+function fire(P, x, y) {
   if (!canShoot() || P.down) return;
   if (game.phase === 'playing' && !P.play) return;
-  if (now - P.lastFire < FIRE_GAP_MS) return;
+  // 폰이 보낸 개별 탭은 같은 프레임에 도착해도 각각 한 발로 처리한다.
   if (P.reloading) return;
   if (P.ammo <= 0) {
-    // 빈 총: 찰칵 소리를 내고 자동으로 장전을 시작합니다.
-    P.lastFire = now;
+    // 빈 총: 찰칵 소리와 '장전!' 표시만 냅니다. 폰 동작이나 장전 버튼으로 직접 장전해야 합니다.
+    P.dryAt = game.gt;
     sfx.empty();
+    pulse(P, 'dry', 420);
     if (!P.bot) send('hit', { kind: 'empty' }, P.slot);
-    startReload(P);
     return;
   }
-  P.lastFire = now;
   P.ammo -= 1;
   P.shots += 1;
   sfx.shot(P.slot);
-  view.muzzleFlash(P.color, 0.8);
   pulse(P, 'fire');
   // 조준 자석으로 끌린 곳을 쏘고, 그래도 빗나갔는데 아주 가까이에 과녁이 있으면(쉬움·보통) 그 과녁을 맞힙니다.
-  const a = assistAim(x, y, P);
+  // 봇은 맞힐 확률 안에 조준 도움이 이미 들어 있어 자석·스냅을 쓰지 않습니다(시뮬레이션과 같게).
+  const a = P.bot ? { x, y } : assistAim(x, y, P);
   let hit = castRay(a.x, a.y);
-  const snap = D.snap * scaleNow().aim;
+  const snap = P.bot ? 0 : D.snap * scaleNow().aim;
   if (!hit && snap > 0) {
     const t = nearestTarget(a.x, a.y, snap);
     if (t) hit = castRay(t.sx, t.sy);
   }
+  if (hit) {
+    _sp.copy(hit.point).project(camera);
+    shotRay(P, (_sp.x + 1) / 2, (1 - _sp.y) / 2);
+  } else shotRay(P, a.x, a.y);
   const playing = game.phase === 'playing';
   if (!hit) {
     // 빗나감: 연속 명중이 끊기고, 먼 곳에 작은 불꽃
@@ -760,7 +772,6 @@ function fire(P, x, y, now) {
   } else {
     hitZombie(P, hit.zb, hit.part, hit.point);
   }
-  if (P.ammo <= 0 && (P.bot || D.auto)) startReload(P);
   pushState();
 }
 
@@ -779,9 +790,9 @@ function hitCrate(P, hit) {
   if (!P.bot) send('hit', { kind: 'medkit' }, P.slot);
 }
 
-function bloodAt(point, P, n, power = 1) {
-  view.blood.emit(point, n, { color: '#7a0c14', color2: P.color, speed: 3.2 * power, life: 0.8, size: 0.075, gravity: 8 });
-  view.sparks.emit(point, Math.ceil(n * 0.4), { color: '#ffffff', color2: P.color, speed: 2.6, life: 0.22, size: 0.06, hot: 2.6, gravity: 1 });
+function bloodAt(point, P, n, power, size) {
+  view.blood.emit(point, n, { color: '#7a0c14', color2: P.color, speed: 3.2 * power * size, life: 0.8, size: 0.075 * size, gravity: 8 * size });
+  view.sparks.emit(point, Math.ceil(n * 0.4), { color: '#ffffff', color2: P.color, speed: 2.6 * size, life: 0.22, size: 0.06 * size, hot: 2.6, gravity: size });
 }
 
 function hitZombie(P, zb, part, point) {
@@ -796,8 +807,8 @@ function hitZombie(P, zb, part, point) {
   zb.dmgBy[P.slot] = (zb.dmgBy[P.slot] || 0) + dmg;
   if (zb.kind === 'boss' && part === 'core') zb.coreDmg += dmg;
   if (zb.state === 'walk' && zb.kind !== 'boss') zb.stagger = Math.max(zb.stagger, part === 'head' ? 0.45 : 0.22);
-  bloodAt(point, P, part === 'head' ? 18 : 10, part === 'head' ? 1.3 : 1);
-  view.splat(point, P.color, rnd(0.5, 0.9) * (zb.kind === 'boss' ? 1.8 : 1), false);
+  bloodAt(point, P, part === 'head' ? 18 : 10, part === 'head' ? 1.3 : 1, zb.size);
+  view.splat(point, P.color, rnd(0.5, 0.9) * (zb.kind === 'boss' ? 1.8 : 1) * zb.size, false);
   if (part === 'head') sfx.head();
   else sfx.hit();
   pulse(P, part === 'head' || part === 'core' ? 'head' : 'hit', 420);
@@ -829,26 +840,44 @@ function hitZombie(P, zb, part, point) {
 // ================================================================
 const _w = new THREE.Vector3();
 let zid = 0;
+let biting = 0;
+let biteCap = 3;
+// 같은 시선 위에 줄지어 나오지 않도록 새 좀비가 설 거리에서 앞사람과의 가로 간격을 비교합니다.
+function openSpawnX(half, distance) {
+  const [left, right] = viewSpan(distance);
+  let bestX = cam.x, widest = -1;
+  for (let i = 0; i < 5; i++) {
+    const x = rnd(Math.max(-half, left), Math.min(half, right));
+    let gap = Infinity;
+    for (const other of game.zombies) {
+      if (!hostile(other)) continue;
+      const p = other.model.root.position;
+      const aligned = cam.x + (p.x - cam.x) * distance / (cam.z - p.z);
+      gap = Math.min(gap, Math.abs(x - aligned));
+    }
+    if (gap >= 0.9) return x;
+    if (gap > widest) { widest = gap; bestX = x; }
+  }
+  return bestX;
+}
 function spawnZombie(kind, o = {}) {
-  const model = view.makeZombie(kind);
   const cfg = KINDS[kind];
   const stageI = stageIndexAt(cam.z);
   const half = HALF_W[stageI];
   const S = scaleNow();
-  const x = o.x ?? clamp(cam.x + rnd(-half, half), -half, half);
-  const z = o.z ?? cam.z - rnd(16, 26);
-  // 일반 좀비 체력은 인원에 따라 늘립니다(10명이면 약 2.1배). 대기실 연습 좀비는 그대로.
-  const hpScale = Math.round(kind === 'boss' ? S.bossHp * D.bossHp : cfg.hp * D.hp * (o.practice ? 1 : S.hp));
-  const waveBoost = (1 + 0.03 * Math.max(0, game.stopIdx)) * D.speed;
+  const z = o.z ?? cam.z - rnd(SPAWN_NEAR, SPAWN_FAR);
+  const x = o.x ?? openSpawnX(half, cam.z - z);
+  const st = zombieStats(kind, S.n, diff, game.stopIdx, Boolean(o.practice));
+  const size = st.size ?? 1;
+  const model = view.makeZombie(kind, size);
   const zb = {
-    id: ++zid, kind, cfg, model, state: 'walk', hp: hpScale, maxHp: hpScale,
-    speed: rnd(cfg.speed[0], cfg.speed[1]) * (kind === 'boss' ? D.speed : waveBoost), stop: 0, offX: o.offX ?? rnd(-2.2, 2.2),
-    atkT: 0, biteDone: false, stagger: 0, flinch: 0, flashT: 0, flashColor: '#fff', dyingT: 0, deadT: 0,
+    id: ++zid, kind, cfg, model, size, state: 'walk', hp: st.hp, maxHp: st.hp,
+    speed: st.speed, stop: st.stop, biteEvery: st.biteEvery, offX: o.offX ?? rnd(-2.6, 2.6),
+    atkT: 0, biteDone: false, swing: false, stagger: 0, flinch: 0, flashT: 0, flashColor: '#fff', dyingT: 0, deadT: 0,
     wob: rnd(0, 6), lastHitBy: 0, dmgBy: {}, spheres: [], practice: Boolean(o.practice),
     // 보스: 약점 공격 준비
-    charge: 0, chargeT: 0, cool: 3, coreDmg: 0, stunned: 0, nextGroan: rnd(1, 6)
+    charge: 0, chargeT: 0, cool: 3, coreDmg: 0, stunned: 0, phase: 0, nextGroan: rnd(1, 6)
   };
-  zb.stop = kind === 'boss' ? 11 : kind === 'brute' ? 2.6 + rnd(0, 1) : 1.7 + rnd(0, 1.5);
   if (zb.practice) {
     zb.stop = o.stop ?? 9 + rnd(0, 6);
     zb.speed = o.speed ?? rnd(0.45, 0.8);
@@ -859,7 +888,7 @@ function spawnZombie(kind, o = {}) {
   zb.spheres.push(sp('head', model.anchors.head, r.head), sp('body', model.anchors.chest, r.chest), sp('body', model.anchors.hip, r.hip));
   if (model.anchors.core) zb.spheres.push(sp('core', model.anchors.core, D.coreR * model.scale));
   model.root.updateMatrixWorld(true);
-  for (const s of zb.spheres) s.anchor.getWorldPosition(s.p);
+  syncSpheres(zb);
   view.add(model.root);
   game.zombies.push(zb);
   if (!zb.practice) sfx.groan(kind === 'boss' ? 0.55 : kind === 'brute' ? 0.7 : rnd(0.85, 1.25), kind === 'boss' ? 0.2 : 0.05);
@@ -879,11 +908,11 @@ function killZombie(zb, P, part, point) {
   sfx.die(big, zb.kind === 'boss');
   if (part === 'head' && zb.kind !== 'boss') {
     zb.model.hideHead();
-    bloodAt(zb.spheres[0].p, P, 30, 1.6);
+    bloodAt(zb.spheres[0].p, P, 30, 1.6, zb.size);
   }
-  bloodAt(point, P, big ? 40 : 14, big ? 1.6 : 1);
+  bloodAt(point, P, big ? 40 : 14, big ? 1.6 : 1, zb.size);
   _w.set(zb.model.root.position.x, 0, zb.model.root.position.z);
-  view.splat(_w, P.color, big ? 3.2 : 1.6, true, 9);
+  view.splat(_w, P.color, (big ? 3.2 : 1.6) * zb.size, true, 9);
   if (zb.kind === 'boss') bossDown(zb, P);
 }
 
@@ -895,7 +924,7 @@ function bite(zb) {
   const count = zb.kind === 'brute' ? scaleNow().bruteHits : 1;
   const open = biteable(targets, game.gt);
   if (!open.length) return;
-  const dmg = Math.max(1, Math.round(zb.cfg.dmg * D.dmg));
+  const dmg = damageOf(zb.kind, scaleNow().n, diff, game.stopIdx);
   for (const P of pickBiteTargets(open, count)) damagePlayer(P, dmg);
   sfx.bite();
 }
@@ -911,7 +940,7 @@ function damagePlayer(P, dmg) {
   cardHurt(P);
   if (!P.bot) send('hit', { kind: 'hurt' }, P.slot);
   const _p = _w.set(P.shown.x * 2 - 1, -(P.shown.y * 2 - 1), 0.9).unproject(camera);
-  floater(`${P.name} -${dmg}`, 'kill', P, _p);
+  floater(`${P.name} -${Math.ceil(dmg)}`, 'kill', P, _p);
   if (P.hp <= 0) {
     P.down = true;
     P.downs += 1;
@@ -927,12 +956,19 @@ function stageIndexAt(z) {
   return 2;
 }
 
+// 카메라 앞 d(m) 에서 화면에 온전히 보이는 x 범위
+const FRONT_MIN = { walker: 1.6, runner: 1.6, brute: 2.4 };
+function viewSpan(d) {
+  const half = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect * d * 0.84;
+  const mid = cam.x - cam.x * 0.7 * Math.min(1, d / 12); // 카메라가 길 가운데를 살짝 봅니다
+  return [mid - half, mid + half];
+}
 function updateZombie(zb, dt, gdt) {
   const m = zb.model;
   const root = m.root;
   const pos = root.position;
   zb.flashT = Math.max(0, zb.flashT - dt);
-  m.flash(zb.flashColor, zb.flashT > 0 ? 1.4 * (zb.flashT / 0.12) : 0);
+  m.flash(zb.flashColor, 0.64 * (zb.flashT / 0.12) ** 1.5);
   zb.flinch = Math.max(0, zb.flinch - dt * 4);
   if (zb.state === 'dying' || zb.state === 'dead') {
     zb.dyingT += dt;
@@ -940,12 +976,12 @@ function updateZombie(zb, dt, gdt) {
     const e = 1 - (1 - u) * (1 - u);
     m.body.rotation.x = -e * (Math.PI / 2) * 0.96;
     m.body.position.y = -e * 0.12 * m.scale;
-    pos.z -= dt * (1 - u) * 0.6; // 맞은 방향으로 밀려남
-    m.animate(dt, { speed: 0, atk: -1, flinch: 0, dead: zb.dyingT });
+    pos.z -= dt * (1 - u) * 0.6 * zb.size; // 맞은 방향으로 밀려남
+    m.animate(dt, { speed: 0, atk: -1, flinch: 0, dead: zb.dyingT, lite });
     if (zb.dyingT > 0.7) zb.state = 'dead';
     if (zb.state === 'dead') {
       zb.deadT += dt;
-      if (zb.deadT > 1.6) pos.y -= dt * 0.55;
+      if (zb.deadT > 1.6) pos.y -= dt * 0.55 * zb.size;
       if (zb.deadT > 3.2) {
         removeZombie(zb);
         return;
@@ -954,12 +990,13 @@ function updateZombie(zb, dt, gdt) {
     syncSpheres(zb);
     return;
   }
-  const tx = cam.x + zb.offX;
+  const tx = zb.practice || zb.kind === 'boss' ? cam.x + zb.offX : clamp(cam.x + zb.offX, ...viewSpan(zb.stop));
   const tz = cam.z - zb.stop;
   let dx = tx - pos.x;
   let dz = tz - pos.z;
   const dist = Math.hypot(dx, dz);
   let moving = false;
+  zb.swing = false;
   zb.stagger = Math.max(0, zb.stagger - dt);
   zb.stunned = Math.max(0, zb.stunned - dt);
   if (zb.state === 'walk') {
@@ -968,7 +1005,7 @@ function updateZombie(zb, dt, gdt) {
       zb.atkT = zb.kind === 'boss' ? 0 : rnd(0, 0.4);
       zb.biteDone = false;
     } else if (zb.stagger <= 0 && zb.stunned <= 0) {
-      const sp = zb.speed * (zb.kind === 'boss' ? 1 : 1);
+      const sp = zb.speed;
       dx /= dist;
       dz /= dist;
       pos.x += dx * sp * dt + Math.sin(game.gt * 0.9 + zb.wob) * 0.25 * dt;
@@ -979,16 +1016,10 @@ function updateZombie(zb, dt, gdt) {
     // 카메라가 멀어졌으면 다시 따라 걷습니다.
     if (pos.z < tz - 1.2) zb.state = 'walk';
     else if (zb.kind === 'boss') bossAttack(zb, dt);
-    else if (zb.stagger <= 0) {
-      zb.atkT += dt / (zb.cfg.bite * D.bite);
-      if (zb.atkT >= 0.55 && !zb.biteDone) {
-        zb.biteDone = true;
-        bite(zb);
-      }
-      if (zb.atkT >= 1) {
-        zb.atkT = 0;
-        zb.biteDone = false;
-      }
+    // 한꺼번에 팔을 휘두르는 수에는 한도가 있고, 나머지는 뒤에서 차례를 기다립니다(연습 좀비는 물지 않음).
+    else if (zb.stagger <= 0 && biting++ < biteCap) {
+      zb.swing = true;
+      if (stepAttack(zb, dt, zb.biteEvery)) bite(zb);
     }
   }
   // 겹침 풀기(서로 밀어냄)
@@ -996,7 +1027,7 @@ function updateZombie(zb, dt, gdt) {
     if (o === zb || o.state === 'dying' || o.state === 'dead') continue;
     const ox = pos.x - o.model.root.position.x;
     const oz = pos.z - o.model.root.position.z;
-    const rr = (zb.cfg.radius + o.cfg.radius) * 0.36;
+    const rr = (zb.cfg.radius * zb.size + o.cfg.radius * o.size) * 0.36;
     const d2 = ox * ox + oz * oz;
     if (d2 < rr * rr && d2 > 1e-5) {
       const d = Math.sqrt(d2);
@@ -1007,11 +1038,17 @@ function updateZombie(zb, dt, gdt) {
   }
   const half = HALF_W[stageIndexAt(pos.z)];
   pos.x = clamp(pos.x, -half - 0.6, half + 0.6);
+  // 서로 밀치다 카메라 뒤나 화면 옆 바깥으로 나가면 보이지 않는 채로 물기만 해서, 가까운 좀비는 늘 화면 안에 세웁니다.
+  if (!zb.practice && zb.kind !== 'boss') {
+    pos.z = Math.min(pos.z, cam.z - FRONT_MIN[zb.kind]);
+    const d = cam.z - pos.z;
+    if (d < 6) pos.x = clamp(pos.x, ...viewSpan(d));
+  }
   root.rotation.y = Math.atan2(cam.x - pos.x, Math.max(0.5, cam.z - pos.z)) * 0.8;
   const spd = moving ? clamp(zb.speed / 3.6, 0.1, 1) : 0.05;
   m.animate(dt, {
-    speed: spd, atk: zb.state === 'attack' && zb.kind !== 'boss' && zb.stagger <= 0 ? zb.atkT : -1, flinch: zb.flinch, dead: 0,
-    charge: zb.charge
+    speed: spd, atk: zb.swing ? zb.atkT : -1, flinch: zb.flinch, dead: 0,
+    charge: zb.charge, lite
   });
   zb.nextGroan -= dt;
   if (zb.nextGroan <= 0) {
@@ -1020,50 +1057,80 @@ function updateZombie(zb, dt, gdt) {
   }
   syncSpheres(zb);
 }
+// getWorldPosition 이 필요한 윗뼈만 새로 고칩니다(몸 전체 행렬은 그릴 때 한 번만 계산).
 function syncSpheres(zb) {
-  zb.model.root.updateMatrixWorld(true);
+  // 빠른 러너는 숙이고 달릴 때 간이 뼈대와 실제 머리가 어긋납니다.
+  // 거리에 따라 모델이 교체되므로 매번 현재 보이는 몸을 기준으로 판정합니다.
+  if (zb.kind === 'runner' || zb.kind === 'walker') {
+    const h = lite ? null : zb.model.human;
+    const fallback = zb.model.anchors;
+    zb.spheres[0].anchor = h ? h.socket('head') : fallback.head;
+    zb.spheres[1].anchor = h ? h.bones.chest : fallback.chest;
+    zb.spheres[2].anchor = h ? h.bones.hips : fallback.hip;
+  }
   for (const s of zb.spheres) s.anchor.getWorldPosition(s.p);
+}
+
+// 공격이 임박했을 때만 머리 위에 작은 경고가 차오른다. 동시 공격 수만큼만 만들어 재사용한다.
+const attackMarks = [];
+function updateAttackMarks() {
+  let used = 0;
+  if (!lite && game.phase === 'playing' && game.stage === 'fight') {
+    for (const zb of game.zombies) {
+      const p = attackProgress(zb);
+      if (p === null) continue;
+      const head = zb.spheres[0];
+      _sp.copy(head.p);
+      _sp.y += head.r * 1.18;
+      _sp.project(camera);
+      if (_sp.z > 1 || Math.abs(_sp.x) > 1.05) continue;
+      let mark = attackMarks[used++];
+      if (!mark) {
+        const node = el('div', 'attack-mark',
+          '<svg viewBox="0 0 40 46"><circle cx="20" cy="20" r="17"/>' +
+          '<circle class="arc" cx="20" cy="20" r="17" pathLength="100" transform="rotate(-90 20 20)"/>' +
+          '<path d="M17 10h6l-1 13h-4zM18 26h4v4h-4zM14 39h12l-6 6z"/></svg>');
+        $('effects').appendChild(node);
+        mark = { node, arc: node.querySelector('.arc') };
+        attackMarks.push(mark);
+      }
+      const x = clamp((1 + _sp.x) * innerWidth / 2, 22, innerWidth - 22);
+      const y = Math.max(53, (1 - _sp.y) * innerHeight / 2);
+      if (mark.node.hidden) mark.node.hidden = false;
+      mark.node.classList.toggle('danger', p >= 0.63);
+      mark.node.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${(0.82 + p * 0.24).toFixed(2)})`;
+      mark.arc.setAttribute('stroke-dasharray', `${Math.round(p * 100)} 100`);
+    }
+  }
+  for (; used < attackMarks.length; used++) {
+    const mark = attackMarks[used];
+    if (!mark.node.hidden) mark.node.hidden = true;
+  }
 }
 
 // ---------- 보스 ----------
 function bossAttack(zb, dt) {
-  if (zb.stunned > 0) {
-    zb.charge = 0;
-    return;
-  }
-  if (zb.chargeT <= 0) {
-    zb.cool -= dt;
-    zb.charge = Math.max(0, zb.charge - dt * 2);
-    if (zb.cool <= 0) {
-      zb.chargeT = D.charge;
-      zb.coreDmg = 0;
-      sfx.alarm(true);
-      banner(tr('코어를 쏴요!'), '', 'warn', 1600);
-      send('cue', { text: '코어를 쏴요!' });
-    }
-    return;
-  }
-  zb.chargeT -= dt;
-  zb.charge = clamp(1 - zb.chargeT / D.charge, 0, 1);
-  const need = Math.round(scaleNow().coreNeed * D.coreNeed);
-  if (zb.coreDmg >= need) {
-    zb.chargeT = 0;
-    zb.charge = 0;
-    zb.cool = 2.5;
-    zb.stunned = 2.4;
+  const n = scaleNow().n;
+  const ev = stepBoss(zb, dt, n, diff);
+  if (ev === 'phase') {
+    banner(tr('보스가 화났어요!'), tr('졸개가 몰려와요'), 'bad', 1700);
+    sfx.alarm(true);
+    cam.shake = 0.8;
+    for (const k of bossAdds(n, true, game.zombies.filter(hostile).length)) spawnZombie(k);
+  } else if (ev === 'charge') {
+    sfx.alarm(true);
+    banner(tr('코어를 쏴요!'), '', 'warn', 1600);
+    send('cue', { text: '코어를 쏴요!' });
+  } else if (ev === 'blocked') {
     zb.flinch = 1;
     banner(tr('저지!'), '', 'good', 1100);
     sfx.boom();
-    return;
-  }
-  if (zb.chargeT <= 0) {
+  } else if (ev === 'slam') {
     // 내려치기: 살아 있는 모두가 맞음
-    zb.chargeT = 0;
-    zb.charge = 0;
-    zb.cool = 4.2;
     sfx.boom();
     cam.shake = 1;
-    for (const P of aliveTargets()) damagePlayer(P, Math.max(1, Math.round(zb.cfg.dmg * D.bossDmg)));
+    const dmg = damageOf('boss', n, diff);
+    for (const P of aliveTargets()) damagePlayer(P, dmg);
   }
 }
 function bossDown(zb, P) {
@@ -1079,7 +1146,7 @@ function bossDown(zb, P) {
       o.hp = 0;
       o.state = 'dying';
       o.dyingT = 0;
-      bloodAt(o.spheres[1].p, P, 12);
+      bloodAt(o.spheres[1].p, P, 12, 1, o.size);
     }
   }
   game.wave.queue.length = 0;
@@ -1092,20 +1159,9 @@ function bossDown(zb, P) {
 // 인원에 따른 마릿수·체력 같은 값은 scale.mjs 의 scaleFor 에 모았습니다.
 function startWave(i) {
   const st = STOPS[i];
-  const { k, max, interval } = scaleNow();
-  const queue = [];
-  for (const [kind, c] of Object.entries(st.wave)) {
-    const cnt = st.boss ? c : Math.max(1, Math.round(c * k * D.count));
-    for (let j = 0; j < cnt; j++) queue.push(kind);
-  }
-  // 섞되 덩치는 중간 이후에 나오게
-  queue.sort(() => Math.random() - 0.5);
-  queue.sort((a, b) => (a === 'brute') - (b === 'brute'));
-  if (st.boss) queue.unshift('boss');
-  game.wave = { queue, nextSpawn: game.gt + 0.4, max: Math.max(4, Math.round(max * D.maxK)), interval: interval * D.interval, total: queue.length };
+  game.wave = makeWave(i, scaleNow().n, diff, game.gt);
   game.stage = 'fight';
   game.stageT = 0;
-  game.nextAdd = game.gt + 9;
   if (st.crate) {
     const m = view.makeMedkit();
     const pos = new THREE.Vector3(cam.x + rnd(-1.6, 1.6), 1.35, cam.z - rnd(8, 11));
@@ -1148,7 +1204,7 @@ function waveClear() {
       P.hp = Math.round(D.revive * scaleNow().revive);
       revived.push(P.name);
     } else if (P.connected) {
-      P.hp = Math.min(MAX_HP, P.hp + 10);
+      P.hp = Math.min(MAX_HP, P.hp + D.rest);
       P.score += 200;
     }
   }
@@ -1166,8 +1222,10 @@ function victory() {
   game.victory = true;
   game.stage = 'end';
   game.stageT = 0;
+  $('floaters').replaceChildren();
+  syncXh();
   for (const P of players()) if (!P.down) P.score += Math.round(P.hp * 5);
-  banner(tr('작전 성공!'), '', 'good', 3000);
+  banner(tr('작전 성공!'), '', 'outcome good', 3000);
   sfx.win();
   pushState(true);
 }
@@ -1175,32 +1233,49 @@ function defeat() {
   game.victory = false;
   game.stage = 'end';
   game.stageT = 0;
+  $('floaters').replaceChildren();
+  syncXh();
   for (const zb of game.zombies) if (hostile(zb)) zb.stunned = 99;
-  banner(tr('전멸...'), '', 'bad', 3000);
+  banner(tr('전멸...'), '', 'outcome bad', 3000);
   sfx.lose();
   pushState(true);
 }
 
-function updateWave(dt) {
+function updateWave() {
   const w = game.wave;
   if (!w) return;
   const alive = game.zombies.filter(hostile);
   const st = STOPS[game.stopIdx];
-  if (w.queue.length && game.gt >= w.nextSpawn && alive.length < w.max) {
-    const kind = w.queue.shift();
-    spawnZombie(kind, kind === 'boss' ? { x: cam.x * 0.5, z: cam.z - 30 } : {});
-    w.nextSpawn = game.gt + w.interval * rnd(0.6, 1.3);
+  const gap = w.queue[0] === '|';
+  const kind = stepSpawn(w, game.gt, alive.length);
+  if (kind) spawnZombie(kind, kind === 'boss' ? { x: cam.x * 0.5, z: cam.z - 30, offX: 0 } : {});
+  // 숨 돌리기가 시작되면 다음 무리를 알립니다.
+  if (gap && w.queue[0] !== '|') {
+    banner(tr('또 몰려와요!'), '', 'warn', 1500);
+    sfx.alarm();
   }
   // 보스전: 졸개가 계속 나옴
-  if (st.boss && game.gt >= game.nextAdd && alive.some((z) => z.kind === 'boss')) {
+  if (st.boss && game.gt >= w.nextAdd && alive.some((z) => z.kind === 'boss')) {
     const S = scaleNow();
-    if (alive.length < S.addsCap) {
-      game.nextAdd = game.gt + D.adds * S.addsEvery;
-      for (let i = 0; i < S.addsPer; i++) spawnZombie(i % 2 ? 'runner' : 'walker');
+    const adds = bossAdds(S.n, false, alive.length + (kind ? 1 : 0));
+    if (adds.length) {
+      w.nextAdd = game.gt + D.adds * S.addsEvery;
+      for (const k of adds) spawnZombie(k);
     }
   }
-  if (!w.queue.length && !alive.length && game.stageT > 1) waveClear();
-  if (!aliveTargets().length && players().length && game.stage === 'fight') defeat();
+  // 이번 틱에 마지막 좀비가 막 나왔을 수 있어 다시 셉니다(안 그러면 산 채로 남아 다음 웨이브에 카메라 뒤에서 물었습니다).
+  if (!queued(w) && !game.zombies.some(hostile) && game.stageT > 1) waveClear();
+  if (game.stage !== 'fight') return;
+  if (aliveTargets().length) game.lostAt = null;
+  else if (players().length && players().every((p) => p.down)) defeat();
+  else {
+    // 서 있는 사람이 모두 끊겼거나(화면 잠금 등) 나갔으면 잠깐 기다려 줍니다.
+    if (game.lostAt == null) game.lostAt = game.gt;
+    if (game.gt - game.lostAt > LOST_WAIT_S) {
+      if (players().length) defeat();
+      else backToLobby();
+    }
+  }
 }
 
 // ================================================================
@@ -1208,34 +1283,61 @@ function updateWave(dt) {
 // ================================================================
 function botThink(P, dt, now) {
   if (P.down) return;
-  const list = game.zombies.filter((z) => z.state === 'walk' || z.state === 'attack');
-  if (now > P.botNext || (P.botTarget && !list.includes(P.botTarget))) {
-    P.botNext = now + rnd(350, 900);
-    const sorted = list.map((z) => ({ z, d: Math.abs(z.model.root.position.z - cam.z) + Math.random() * 6 })).sort((a, b) => a.d - b.d);
-    P.botTarget = sorted.length ? sorted[Math.floor(Math.random() * Math.min(3, sorted.length))].z : null;
-    P.botPart = P.botTarget && P.botTarget.kind === 'boss' && Math.random() < 0.7 ? 3 : Math.random() < 0.55 ? 0 : 1;
+  const t = game.gt;
+  // 빈 총: 사람처럼 알아채고 장전 동작을 하는 시간이 걸립니다.
+  if (P.ammo <= 0 && !P.reloading) {
+    if (!P.botEmptyAt) P.botEmptyAt = t + SKILL.notice;
+    else if (t >= P.botEmptyAt) {
+      P.botEmptyAt = 0;
+      startReload(P);
+    }
   }
+  const list = game.zombies.filter((z) => z.state === 'walk' || z.state === 'attack');
+  const lost = P.botTarget && !list.includes(P.botTarget);
+  if (!P.botTarget || lost) {
+    const sorted = list.map((z) => ({ z, d: Math.abs(z.model.root.position.z - cam.z) })).sort((a, b) => a.d - b.d);
+    // 사람이 많으면 과녁을 넓게 나눠 잡습니다.
+    P.botTarget = sorted.length ? sorted[Math.floor(Math.random() * Math.min(2 + scaleNow().n, sorted.length))].z : null;
+    // 다음 과녁으로 옮기는 시간은 쏘는 간격 뒤에 더해집니다(시뮬레이션과 같게).
+    if (P.botTarget) P.botNext = Math.max(P.botNext, t) + SKILL.swap * rnd(0.6, 1.4);
+  }
+  // 조준점이 어디로 가야 하는지
   let tx = 0.5 + Math.sin(now * 0.0009 + P.botWander) * 0.3;
   let ty = 0.5 + Math.cos(now * 0.0012 + P.botWander * 2) * 0.12;
+  const crate = game.crates.length && list.length < 4 ? game.crates[0] : null;
   const T = P.botTarget;
-  if (T) {
-    const sp = T.spheres[Math.min(P.botPart, T.spheres.length - 1)] || T.spheres[0];
+  let part = 1;
+  if (crate) {
+    _v.copy(crate.pos).project(camera);
+    tx = (_v.x + 1) / 2;
+    ty = (1 - _v.y) / 2;
+  } else if (T) {
+    if (P.botPartFor !== T) {
+      P.botPartFor = T;
+      P.botHead = Math.random() < SKILL.head;
+    }
+    const core = T.kind === 'boss' && T.chargeT > 0;
+    // 몸은 골반 쪽(가슴을 겨누면 머리 판정이 겹침). 보스는 졸개에 덜 가리는 가슴.
+    part = core && Math.random() < 0.9 ? 3 : P.botHead ? 0 : T.kind === 'boss' ? 1 : 2;
+    const sp = T.spheres[Math.min(part, T.spheres.length - 1)] || T.spheres[0];
     _v.copy(sp.p).project(camera);
     if (_v.z < 1) {
       tx = (_v.x + 1) / 2;
       ty = (1 - _v.y) / 2;
     }
   }
-  const k = 1 - Math.exp(-dt * (4 + P.botSkill * 5));
-  const nx = P.aim.x + (tx - P.aim.x) * k + (Math.random() - 0.5) * 0.004;
-  const ny = P.aim.y + (ty - P.aim.y) * k + (Math.random() - 0.5) * 0.004;
-  setAim(P, nx, ny);
-  const err = Math.hypot((tx - P.aim.x) * (innerWidth / innerHeight), ty - P.aim.y);
-  if (T && !P.reloading && err < 0.05 && now > P.botNextShot) {
-    P.botNextShot = now + rnd(260, 620) / (0.5 + P.botSkill);
-    fire(P, P.aim.x + (Math.random() - 0.5) * (1 - P.botSkill) * 0.05, P.aim.y + (Math.random() - 0.5) * (1 - P.botSkill) * 0.05, now);
+  const k = 1 - Math.exp(-dt * 11);
+  setAim(P, P.aim.x + (tx - P.aim.x) * k, P.aim.y + (ty - P.aim.y) * k);
+  if ((T || crate) && !P.reloading && t >= P.botNext) {
+    P.botNext = t + (SKILL.cadence * rnd(0.7, 1.3)) / botForm;
+    // 맞힐 확률만큼 과녁을 정확히, 아니면 옆으로 빗나가게 쏩니다.
+    const far = crate || T.kind === 'boss' ? 0 : Math.max(0, cam.z - T.model.root.position.z - 9) * 0.012;
+    const hit = Math.random() < Math.min(0.97, Math.min(0.95, SKILL.hit * botForm) + AIM_HELP[diff] * scaleNow().aim) - far;
+    const miss = hit ? 0 : (Math.random() < 0.5 ? -1 : 1) * rnd(0.1, 0.18);
+    fire(P, hit ? tx : clamp(tx + miss, 0, 1), hit ? ty : clamp(ty - 0.14, 0, 1));
+    if (game.phase === 'playing' && part !== 3) P.botHead = Math.random() < SKILL.head;
   }
-  if (!T && P.ammo < MAG - 2 && !P.reloading) startReload(P);
+  if (!T && !crate && P.ammo < MAG - 4 && !P.reloading) startReload(P);
 }
 
 // ================================================================
@@ -1252,7 +1354,7 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mousedown', (e) => {
   audio();
   const P = localP();
-  if (P && e.button === 0) fire(P, P.aim.x, P.aim.y, performance.now());
+  if (P && e.button === 0) fire(P, P.aim.x, P.aim.y);
 });
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
@@ -1260,10 +1362,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   const P = localP();
-  if (e.code === 'KeyR' && P) startReload(P);
+  if (e.code === 'KeyR' && !e.repeat && P) startReload(P);
   if (e.code === 'Space' && P) {
     e.preventDefault();
-    if (!e.repeat) fire(P, P.aim.x, P.aim.y, performance.now());
+    if (!e.repeat) fire(P, P.aim.x, P.aim.y);
   }
 });
 
@@ -1323,7 +1425,7 @@ function startGame() {
   if (game.phase === 'playing') return;
   const list = lobbyList().filter((p) => p.connected);
   if (!list.length) {
-    lobbyMessage(tr('QR을 찍고 준비를 눌러요.'));
+    lobbyMessage(tr('QR을 찍고 들어와 주세요.'));
     return;
   }
   audio();
@@ -1360,6 +1462,7 @@ function startGame() {
   game.gt = 0;
   game.lastCount = 0;
   game.victory = false;
+  game.lostAt = null;
   game.results = [];
   $('lobby').classList.add('hidden');
   $('over').classList.add('hidden');
@@ -1445,7 +1548,7 @@ function statePlayers() {
   for (const P of list) {
     out[P.slot] = {
       hp: Math.ceil(P.hp), score: P.score, ammo: P.ammo, mag: MAG, reloading: P.reloading, down: P.down, streak: P.streak, mult: mult(P),
-      kills: P.kills, calibrated: P.calibrated
+      kills: P.kills, shots: P.shots, calibrated: P.calibrated
     };
   }
   return out;
@@ -1458,7 +1561,7 @@ function buildState() {
     stageName: STAGE_NAMES[st ? st.stage : 0],
     wave: Math.max(0, game.stopIdx) + 1,
     waves: STOPS.length,
-    foes: game.zombies.filter(hostile).length + (game.wave ? game.wave.queue.length : 0),
+    foes: game.zombies.filter(hostile).length + queued(game.wave),
     victory: game.victory,
     difficulty: diff,
     reloadMs: D.reload, // 폰의 탄창 차오르는 모습에 씀
@@ -1490,6 +1593,13 @@ function tick() {
   const now = performance.now();
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  // 시험용 ?fast=N: 봇 판을 N배 빨리 돌려 균형을 확인합니다(그리기는 한 번).
+  for (let i = 0; i < FAST; i++) step(dt, now);
+  updateAttackMarks();
+  view.render();
+  hud(dt);
+}
+function step(dt, now) {
   game.gt += dt;
   game.stageT += dt;
 
@@ -1516,7 +1626,7 @@ function tick() {
       cam.z = cam.fromZ + (cam.toZ - cam.fromZ) * e;
       if (u >= 1) startWave(game.stopIdx);
     } else if (game.stage === 'fight') {
-      updateWave(dt);
+      updateWave();
     } else if (game.stage === 'clear') {
       if (game.stageT >= CLEAR_S) beginMove(game.stopIdx + 1);
     } else if (game.stage === 'end') {
@@ -1553,6 +1663,8 @@ function tick() {
   camera.updateMatrixWorld();
 
   // ----- 좀비 -----
+  biting = 0;
+  biteCap = scaleNow().biters;
   for (const zb of [...game.zombies]) updateZombie(zb, dt, dt);
   if (game.phase === 'lobby' || game.phase === 'over') {
     // 연습 좀비는 맞으면 새로 나오게 두고, 오래 서 있게 둡니다.
@@ -1568,7 +1680,7 @@ function tick() {
   // ----- 선수(재장전·봇·조준점) -----
   for (const P of roster.values()) {
     if (!P.present) continue;
-    if (P.reloading && now - P.reloadStart >= D.reload) {
+    if (P.reloading && game.gt * 1000 - P.reloadStart >= D.reload) {
       P.reloading = false;
       P.ammo = MAG;
       pushState();
@@ -1579,7 +1691,8 @@ function tick() {
 
   // ----- 화면 -----
   view.update(dt, cam.z);
-  view.render();
+}
+function hud(dt) {
   hudT += dt;
   if (hudT > 0.1) {
     hudT = 0;
@@ -1588,7 +1701,7 @@ function tick() {
       const st = STOPS[Math.max(0, game.stopIdx)];
       $('stageName').textContent = `${st.stage + 1} · ${tr(STAGE_NAMES[st.stage])}`;
       waveProgress(Math.max(0, game.stopIdx));
-      const left = game.zombies.filter(hostile).length + (game.wave ? game.wave.queue.length : 0);
+      const left = game.zombies.filter(hostile).length + queued(game.wave);
       $('foeLeft').textContent = String(left);
     }
   }
@@ -1628,5 +1741,7 @@ window.__gun = {
   victory, defeat, DIFF,
   get D() { return D; },
   get diff() { return diff; },
+  step, // 균형 측정: 그리지 않고 규칙만 돌립니다
+  setBots(skill, form = 1, light = false) { lite = light; SKILL = BOT_SKILL[skill] || SKILL; botForm = form; },
   constants: { MAG, DMG_CORE, STOPS, KINDS, DIFF }
 };

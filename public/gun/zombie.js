@@ -1,18 +1,20 @@
 // 좀비 모형: 공통 사람 키트(/common/human.js)로 만든 한 덩어리 피부 몸 + 찢어진 옷·때·좀비 얼굴, 비틀거리는 걸음(lurch).
-// 맞히기 판정은 예전과 똑같이 둡니다. 예전 마디 뼈대(엉덩이·척추·머리·팔·다리 피벗)를 메시 없이 그대로 두고
-// 예전 animate 가 그 뼈대를 움직여 판정 구(anchors) 자리를 정합니다. 보이는 몸은 키트가 그 자리에 맞춰 그립니다.
+// 일반 좀비 판정은 game.js에서 현재 보이는 몸의 관절을 따라갑니다.
+// 덩치·보스와 몸 애니메이션을 생략한 균형 측정은 별도의 간이 뼈대(anchors)를 사용합니다.
 import * as THREE from 'three';
 import { makeHuman } from '/common/human.js';
 import { taperTube, shellGeo, ellipsoid, merge, paint, prep, mat4, canvasTex, vnoise, seeded } from './geo.js';
+import { STATS } from './scale.mjs';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
+// 체력·속도·피해·무는 간격은 scale.mjs 의 STATS(시뮬레이션과 같이 씀), 여기는 모양과 점수.
 export const KINDS = {
-  walker: { scale: 1, hp: 60, speed: [0.9, 1.5], dmg: 10, bite: 1.35, pts: 100, body: 20, head: 60, radius: 1 },
-  runner: { scale: 0.96, hp: 40, speed: [2.8, 3.8], dmg: 8, bite: 1.0, pts: 150, body: 20, head: 60, radius: 1 },
-  brute: { scale: 1.32, hp: 300, speed: [0.7, 0.95], dmg: 22, bite: 1.9, pts: 400, body: 12, head: 40, radius: 1.3 },
-  boss: { scale: 3.1, hp: 1600, speed: [1.3, 1.3], dmg: 18, bite: 6, pts: 3000, body: 9, head: 34, radius: 3.1 }
+  walker: { ...STATS.walker, scale: 1, pts: 100, radius: 1 },
+  runner: { ...STATS.runner, scale: 0.96, pts: 150, radius: 1 },
+  brute: { ...STATS.brute, scale: 1.32, pts: 400, radius: 1.3 },
+  boss: { ...STATS.boss, scale: 3.1, pts: 3000, radius: 3.1 }
 };
 
 // 잿빛 초록 피부, 바랜 옷
@@ -24,15 +26,68 @@ const LOW_Q = typeof location !== 'undefined' && new URLSearchParams(location.se
 // 키트 키(m). 예전 좀비 머리 판정 가운데(약 1.75·s)에 보이는 머리가 오도록 조금 큰 사람으로 만듭니다.
 const BASE_H = 1.93;
 
+// 같은 오염 지도를 공유하되 몸마다 시작 좌표를 다르게 잡는다.
+// 이음새·주름의 기존 법선 지도는 보존하고 천에 밴 빗물·기름 자국에만 쓴다.
+function weathering() {
+  const rr = seeded(61293);
+  const map = canvasTex(384, 384, (g, w, h) => {
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 105; i++) {
+      const x = rr() * w, y = rr() * h, r = 4 + rr() * 27;
+      const stain = g.createRadialGradient(x, y, 0, x, y, r);
+      stain.addColorStop(0, 'rgba(59,39,19,.28)');
+      stain.addColorStop(.68, 'rgba(81,58,44,.12)');
+      stain.addColorStop(1, 'rgba(71,41,15,0)');
+      g.fillStyle = stain;
+      g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    for (let i = 0; i < 64; i++) {
+      const x = rr() * w, y = rr() * h;
+      g.fillStyle = i % 3 === 0 ? 'rgba(81,24,14,.64)' : 'rgba(43,38,22,.41)';
+      for (let j = 0; j < 28; j++) {
+        const r = Math.max(.5, (1 - j / 28) * rr() * 3.1);
+        g.beginPath();
+        g.ellipse(x + (rr() - .5) * j * 1.6, y + rr() * j * 1.8, r, r * (1 + rr()), 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    g.fillStyle = 'rgba(34,29,23,.24)';
+    for (let i = 0; i < 9000; i++) g.fillRect(rr() * w, rr() * h, rr() * 2.5, 1);
+  });
+  map.channel = 1;
+  map.anisotropy = 2;
+  return map;
+}
+
 // ---------- 좀비끼리 나눠 쓰는 재질·기하 ----------
 let SH = null;
 function shared() {
   if (SH) return SH;
-  SH = {};
+  SH = { weathering: LOW_Q ? null : weathering() };
   // 녹·긁힘이 있는 강판(덩치 가면·가슴판·어깨)
   const metalTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#7d8187';
+    g.fillStyle = '#a7abb1';
     g.fillRect(0, 0, w, h);
+    // 벗겨진 공업용 경고 띠. 이후의 흠집과 녹이 도장까지 가로지른다.
+    g.save();
+    g.beginPath();
+    g.rect(0, 163, w, 41);
+    g.clip();
+    g.fillStyle = '#272420';
+    g.fillRect(0, 163, w, 41);
+    g.transform(1, 0, -.63, 1, 110, 0);
+    g.fillStyle = '#eab046';
+    for (let x = -46; x < w + 46; x += 46) g.fillRect(x, 166, 23, 35);
+    g.restore();
+    // 철판의 통풍구는 아랫변에만 빛이 걸린다.
+    for (let i = -3; i <= 3; i++) {
+      const x = w / 2 + i * 16;
+      g.fillStyle = '#d7dbda';
+      g.fillRect(x - 4, 101, 8, 28);
+      g.fillStyle = '#181a1b';
+      g.fillRect(x - 4, 99, 8, 28);
+    }
     for (let i = 0; i < 2600; i++) {
       const v = 100 + Math.random() * 60;
       g.fillStyle = `rgba(${v},${v},${v + 4},0.25)`;
@@ -48,23 +103,22 @@ function shared() {
       g.lineTo(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 20);
       g.stroke();
     }
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 23; i++) {
       const x = Math.random() * w;
       const y = Math.random() * h * 0.7;
       const gr = g.createLinearGradient(x, y, x, y + 90);
-      gr.addColorStop(0, 'rgba(120,52,20,0.7)');
+      gr.addColorStop(0, 'rgba(120,52,20,0.49)');
       gr.addColorStop(1, 'rgba(120,52,20,0)');
       g.fillStyle = gr;
-      g.fillRect(x - 4, y, 8 + Math.random() * 10, 90);
-    }
-    for (let i = 0; i < 10; i++) {
-      g.fillStyle = 'rgba(90,40,18,0.55)';
-      g.beginPath();
-      g.arc(Math.random() * w, Math.random() * h, 3 + Math.random() * 12, 0, 7);
-      g.fill();
+      for (let j = 0; j < 18; j++) {
+        g.beginPath();
+        g.ellipse(x + (Math.random() - .5) * 11, y + Math.random() * 11, 1 + Math.random() * 2, 1 + Math.random() * 4, 0, 0, 7);
+        g.fill();
+      }
+      g.fillRect(x - 1, y + 4, 1 + Math.random() * 3, 76);
     }
   });
-  SH.metal = new THREE.MeshStandardMaterial({ map: metalTex, roughness: 0.55, metalness: 0.75, vertexColors: true });
+  SH.metal = new THREE.MeshStandardMaterial({ map: metalTex, roughness: 0.51, metalness: 0.48, vertexColors: true });
   SH.leather = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7, metalness: 0, vertexColors: true });
   SH.bone = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0, vertexColors: true });
   SH.gore = new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.05, vertexColors: true });
@@ -109,6 +163,18 @@ function bruteGearGeo(k) {
   };
   const K = (x) => x * k;
   const out = {};
+  // shellGeo 로 만든 판은 uv 가 없다. 각 부품의 실제 치수에 맞춰 펼쳐 놓아야
+  // 가면·갑옷에 브러시 결이 보이고 리벳까지 같은 위치에 흠집이 이어진다.
+  const steel = (pieces, width, height, yCenter, vMin, vSize) => {
+    const g = paint(merge(pieces), rust);
+    const { position, uv } = g.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const u = .5 + position.getX(i) / K(width);
+      const v = .5 + (position.getY(i) - K(yCenter)) / K(height);
+      uv.setXY(i, u, vMin + v * vSize);
+    }
+    return g;
+  };
   // 가면(머리 가운데 기준): 위판·아래판 사이가 눈 틈. 가운데 용접 줄, 가장자리 리벳, 뒤로 두른 가죽끈.
   const mf = ellipsoid(K(0.094), K(0.12), K(0.12), 0, K(0.018), K(-0.007));
   const upper = shellGeo(mf, -1.2, 1.2, 0.07, 0.66, 22, 7, K(0.008));
@@ -132,7 +198,7 @@ function bruteGearGeo(k) {
       bits.push(g);
     }
   }
-  out.mask = paint(merge(bits), rust);
+  out.mask = steel(bits, .19, .205, .006, .425, .56);
   const strapPts = [];
   for (let i = 0; i <= 10; i++) strapPts.push(pt(1.15 + (i / 10) * (Math.PI * 2 - 2.3), 0.3, K(-0.004)));
   out.maskStrap = paint(taperTube(strapPts, K(0.008), K(0.008), 20, 6), '#2a2119');
@@ -156,7 +222,7 @@ function bruteGearGeo(k) {
   }
   // 가운데 덧댄 철판(용접 자국 줄 두 개)
   cb.push(shellGeo(ellipsoid(K(0.226), K(0.2), K(0.175), 0, K(0.13), K(0.0)), -0.35, 0.3, -0.2, 0.34, 8, 6, K(0.008)));
-  out.chest = paint(merge(cb), rust);
+  out.chest = steel(cb, .41, .22, .13, 0, 1);
   const straps = [];
   for (const sx of [-1, 1]) {
     straps.push(taperTube([cpt(sx * 0.8, 0.5, K(0.004)), [sx * K(0.13), K(0.262), K(0.07)], [sx * K(0.14), K(0.272), K(-0.03)], [sx * K(0.12), K(0.2), K(-0.122)], [sx * K(0.08), K(0.08), K(-0.13)]], K(0.011), K(0.011), 16, 5));
@@ -174,7 +240,7 @@ function bruteGearGeo(k) {
     g.translate(q.x * 1.07, q.y + K(0.003), q.z * 1.07);
     pad.push(g);
   }
-  out.pad = paint(merge(pad), rust);
+  out.pad = steel(pad, .21, .125, .019, 0, 1);
   GEAR[key] = out;
   return out;
 }
@@ -286,7 +352,7 @@ function bossGear(h, coreMat) {
 
 // 피·때 칠하기: 키트가 만든 이 사람 몸의 꼭짓점 색을 고칩니다(몸마다 기하가 따로라 다른 사람에게 번지지 않음).
 // 입가에서 턱·가슴으로 흘러내린 피, 손·팔뚝의 핏자국, 옷에 튄 얼룩, 아래로 갈수록 흙때.
-function bloodify(h, amount, rr) {
+function bloodify(h, amount, rr, runner) {
   const g = h.skin.geometry;
   const col = g.attributes.color;
   const pos = g.attributes.position;
@@ -300,10 +366,13 @@ function bloodify(h, amount, rr) {
     return t * t * (3 - 2 * t);
   };
   const side = rr() < 0.5 ? -1 : 1;
+  const uv = LOW_Q ? null : new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+  if (uv) g.setAttribute('uv1', uv);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
+    if (uv) uv.setXY(i, (x + .4 * z) / k + ox % 1, (y - .3 * z) / k + (ox * .61) % 1);
     let m = 0;
     // 입가·턱 아래로 흐른 줄기
     const dy = (hc.y - y) / k;
@@ -325,6 +394,14 @@ function bloodify(h, amount, rr) {
     let r = col.getX(i) * (1 - dirt);
     let gg = col.getY(i) * (1 - dirt);
     let b = col.getZ(i) * (1 - dirt * 1.1);
+    // 빠른 적은 낡은 주황색 조끼와 역 V자 반사띠로 멀리서도 구별할 수 있다.
+    if (runner && Math.abs(x) < .185 * k && dy > .22 && dy < .67) {
+      const stripe = Math.abs(dy - .37 - .68 * Math.abs(x / k));
+      const line = sm(.06, .015, stripe);
+      r += (.85 - r) * line;
+      gg += (.82 - gg) * line;
+      b += (.58 - b) * line;
+    }
     r += (blood[0] - r) * m;
     gg += (blood[1] - gg) * m;
     b += (blood[2] - b) * m;
@@ -340,6 +417,10 @@ function cloneKitMats(h) {
     // 같은 셰이더를 쓰도록 키트 재질의 패치·캐시 키를 그대로 둡니다.
     c.onBeforeCompile = m.onBeforeCompile;
     c.customProgramCacheKey = m.customProgramCacheKey;
+    if (!LOW_Q && /:(knit|twill|body|skin)$/.test(m.name)) {
+      c.map = shared().weathering;
+      if (c.isMeshPhysicalMaterial) c.roughnessMap = c.map;
+    }
     if (!c.emissive) c.emissive = new THREE.Color(0);
     return c;
   });
@@ -354,13 +435,12 @@ const _lk = new THREE.Vector3();
 const _qs = new THREE.Quaternion();
 const qx = (a) => _q.clone().setFromEuler(_e.set(a, 0, 0));
 
-function buildZombie(kind) {
+function buildZombie(kind, size = 1) {
   const cfg = KINDS[kind];
   const root = new THREE.Group();
   const body = new THREE.Group();
-  const s = cfg.scale * rnd(0.95, 1.05);
+  const baseScale = cfg.scale * rnd(0.95, 1.05);
   const wide = kind === 'brute' ? 1.28 : kind === 'boss' ? 1.15 : kind === 'runner' ? 0.9 : 1;
-  body.scale.set(s * wide, s, s * wide);
   root.add(body);
 
   // ---------- 판정용 뼈대(예전과 같은 피벗, 메시 없음, 보이지 않음) ----------
@@ -426,7 +506,7 @@ function buildZombie(kind) {
     hair: kind === 'brute' || kind === 'boss' ? 'bald' : pick(['short', 'short', 'long', 'curly', 'bald', 'ponytail']),
     hairCol: pick(HAIR),
     body: kind === 'brute' || kind === 'boss' ? 'heavy' : kind === 'runner' ? 'slim' : pick(['average', 'average', 'slim', 'heavy']),
-    topCol: kind === 'boss' ? '#3a2a38' : pick(SHIRT),
+    topCol: kind === 'boss' ? '#3a2a38' : kind === 'runner' ? pick(['#c25e26', '#b44b1b', '#dc722b']) : pick(SHIRT),
     botCol: kind === 'boss' ? '#2a2530' : pick(PANTS),
     shoes: kind === 'brute' || kind === 'boss' ? 'boots' : pick(['sneakers', 'dress', 'boots', 'sneakers']),
     dirt: kind === 'boss' ? 0.9 : rnd(0.55, 0.85),
@@ -465,7 +545,7 @@ function buildZombie(kind) {
     // 비틀걸음은 머리를 한쪽으로 기울입니다. 보이는 머리·가슴이 판정 구 가운데에 오도록 몸을 조금 옮깁니다(판정 구는 그대로).
     hh.root.position.set(0.06, 0, kind === 'runner' ? 0.07 : kind === 'brute' ? -0.03 : 0);
     const v = { h: hh, tier, mats: cloneKitMats(hh), core: null };
-    bloodify(hh, look.blood, seeded(look.bloodSeed));
+    bloodify(hh, look.blood, seeded(look.bloodSeed), kind === 'runner');
     const kk = hh.spec.S.k;
     // 눈빛(노란 점). 키트 눈 자리(머리 소켓에서 좌우 3.1cm, 위 3.1cm, 앞 7.5cm, 머리 크기 배율)에 작게.
     // 덩치·보스는 가면·장비에서 따로 붙입니다.
@@ -528,20 +608,31 @@ function buildZombie(kind) {
 
   // 발밑 그림자(쓰러질 때 몸과 같이 돌지 않게 root 에)
   const blob = new THREE.Mesh(S.blobGeo, S.blob);
-  blob.scale.set(0.95 * s * wide, 1, 0.8 * s);
   blob.position.y = 0.02;
   blob.renderOrder = -1;
   root.add(blob);
 
   const z = {
-    kind, root, body, parts, anchors, coreMat, cfg, scale: s, core: base.core,
-    radii: { head: 0.17 * s * (kind === 'brute' ? 0.9 : kind === 'boss' ? 0.9 : 1), chest: 0.3 * s * wide, hip: 0.27 * s * wide },
-    height: 1.78 * s, phase: Math.random() * 10, blob,
+    kind, root, body, parts, anchors, coreMat, cfg, core: base.core,
+    radii: {}, phase: Math.random() * 10, blob,
     limp: Math.random() < 0.3 ? rnd(0.15, 0.35) : 0,
     armPose: kind === 'runner' ? rnd(-0.3, 0.2) : rnd(-1.55, -1.1),
     sway: rnd(0.8, 1.3),
     headGone: false
   };
+  // 재사용할 때 이전 판의 배율이 누적되지 않게 원래 체격에서 계산합니다.
+  // 발을 원점에 둔 body 아래에 보이는 몸과 판정 뼈대가 함께 있습니다.
+  function resize(factor) {
+    const s = baseScale * factor;
+    body.scale.set(s * wide, s, s * wide);
+    blob.scale.set(0.95 * s * wide, 1, 0.8 * s);
+    z.scale = s;
+    z.height = 1.78 * s;
+    z.radii.head = 0.17 * s * (kind === 'brute' || kind === 'boss' ? 0.9 : 1);
+    z.radii.chest = 0.3 * s * wide;
+    z.radii.hip = 0.27 * s * wide;
+  }
+  resize(size);
   Object.defineProperty(z, 'human', { get: () => h });
   Object.defineProperty(z, 'mats', { get: () => (hero ? base.mats.concat(hero.mats) : base.mats) });
   Object.defineProperty(z, 'tier', { get: () => cur.tier });
@@ -585,10 +676,14 @@ function buildZombie(kind) {
 
   // 맞았을 때 쏜 사람 색으로 번쩍(이 좀비 재질만)
   z.flash = (color, kk) => {
+    // 멀리 있거나 맞지 않은 몸의 모든 재질을 매 프레임 다시 쓰지 않는다.
+    if (!kk && !cur.lit) return;
     for (const m of cur.mats) {
-      m.emissive.set(color);
+      if (color !== cur.litColor) m.emissive.set(color);
       m.emissiveIntensity = kk;
     }
+    cur.lit = kk > 0;
+    cur.litColor = color;
   };
   z.hideHead = () => {
     head.scale.setScalar(0.001);
@@ -621,7 +716,8 @@ function buildZombie(kind) {
     else if (!q.includes(z)) q.push(z);
   };
   z.dispose = z.recycle;
-  z.reset = () => {
+  z.reset = (size = 1) => {
+    resize(size);
     use(base);
     root.position.set(0, 0, 0);
     root.rotation.set(0, 0, 0);
@@ -682,6 +778,7 @@ function buildZombie(kind) {
       p.foreL.rotation.x += (-0.3 - p.foreL.rotation.x) * 0.2;
       p.foreR.rotation.x += (-0.3 - p.foreR.rotation.x) * 0.2;
       p.jaw.rotation.x = 0.5;
+      if (st.lite) return;
       // 보이는 몸: 힘이 빠져 늘어짐(쓰러지는 회전은 게임이 body 에 줍니다)
       if (!wasDead) {
         wasDead = true;
@@ -733,9 +830,10 @@ function buildZombie(kind) {
     p.foreR.rotation.x = -0.3 - Math.sin(z.phase * 0.6) * 0.15;
     if (coreMat) coreMat.emissiveIntensity = 1.2 + (st.charge || 0) * 4 + Math.sin(z.phase * 3) * 0.3;
 
+    if (st.lite) return; // 균형 측정(그리지 않음): 판정 뼈대까지만
     // --- 보이는 몸 ---
     // 게임 속도(0~1)는 초속/3.6. 사람 키트는 몸 크기(s) 기준 초속을 받습니다.
-    const mps = (sp * 3.6) / s;
+    const mps = (sp * 3.6) / z.scale;
     if (kind === 'runner' && sp > 0.3) setMode('run', { speed: Math.max(2.2, mps), upper: 'lurch' }, dt);
     else setMode('lurch', { speed: Math.max(0.15, Math.min(1.6, mps)) }, dt);
     // 물기: 몸을 앞으로 숙이며 두 손을 얼굴 높이로 뻗어 할퀴기
@@ -800,8 +898,8 @@ export function zombieLodStats() {
 }
 
 const POOL = { walker: [], runner: [], brute: [], boss: [] };
-const POOL_MAX = 28;
-export function makeZombie(kind = 'walker') {
+const POOL_MAX = 40; // 10명이면 한꺼번에 40마리
+export function makeZombie(kind = 'walker', size = 1) {
   if (!KINDS[kind]) kind = 'walker';
   const q = POOL[kind];
   // 대역이 있는 좀비부터 꺼냅니다(가까이 올 가능성이 있는 먼저 나온 좀비가 hero 로 그려지게)
@@ -814,10 +912,10 @@ export function makeZombie(kind = 'walker') {
   }
   const z = i >= 0 ? q.splice(i, 1)[0] : null;
   if (z) {
-    z.reset();
+    z.reset(size);
     return z;
   }
-  return buildZombie(kind);
+  return buildZombie(kind, size);
 }
 
 // 처음 나올 때 멈칫하지 않게: 첫 웨이브에 필요한 만큼 미리 만들어 셰이더를 컴파일하고 대기열에 넣어 둡니다.
@@ -864,7 +962,7 @@ function upload(obj, show) {
   if (show) show.visible = was;
 }
 // 대기실에서 하나씩 더 만들 것: 8명 판에는 덩치가 4마리까지 나옵니다(hero 하나에 70~100ms).
-const MORE = ['brute', 'walker', 'brute', 'walker', 'runner', 'walker', 'runner'];
+const MORE = ['brute', 'walker', 'brute', 'walker', 'runner', 'walker', 'runner', ...Array.from({ length: 22 }, (_, i) => (i % 3 ? 'walker' : 'runner')), 'brute', 'brute'];
 function step() {
   stepTimer = 0;
   if (!IDLE) return;

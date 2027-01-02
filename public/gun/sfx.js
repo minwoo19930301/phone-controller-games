@@ -10,36 +10,57 @@ window.__gunSfx = { played: {}, synth: {}, has: (n) => !!(samples && samples.has
 let actx = null;
 let master = null;
 let ambient = null;
+let closed = false, away = false, paused = false;
 export function audio() {
+  if (closed || away || document.hidden) return null;
   if (!actx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC) {
-      actx = new AC();
+      try { actx = new AC(); } catch { return null; }
       master = actx.createDynamicsCompressor();
       master.threshold.value = -16;
       master.ratio.value = 5;
       master.connect(speaker(actx));
       samples = createSamples(actx, master);
       samples.preload(PRELOAD);
-      actx.addEventListener('statechange', () => { if (actx.state === 'running' && !ambient) startAmbient(); syncChip(); });
+      actx.addEventListener('statechange', () => { if (ready() && !ambient) startAmbient(); syncChip(); });
     }
   }
-  if (actx && actx.state === 'suspended' && !document.hidden) actx.resume();
+  if (actx && (actx.state === 'suspended' || actx.state === 'interrupted')) actx.resume().catch(() => {});
   if (actx && actx.state === 'running' && !ambient) startAmbient();
   return actx;
 }
 // 큰 화면은 클릭을 못 받는 일이 많아서(폰에서 시작) 어떤 키·포인터 입력이든 소리를 깨웁니다.
-for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'click', 'touchstart', 'keydown', 'keyup', 'wheel']) window.addEventListener(ev, audio, { passive: true });
+const unlock = ['pointerdown', 'pointerup', 'mousedown', 'click', 'touchstart', 'keydown', 'keyup', 'wheel'];
+for (const ev of unlock) window.addEventListener(ev, audio, { passive: true });
 // 탭이 가려지면 소리를 멈추고 돌아오면 다시 켭니다.
-document.addEventListener('visibilitychange', () => {
-  if (!actx) return;
-  if (document.hidden) actx.suspend(); else actx.resume();
+function visibility() {
+  if (closed || !actx) return;
+  const next = Boolean(document.hidden || away);
+  if (paused === next) return;
+  paused = next;
+  (paused ? actx.suspend() : actx.resume()).catch(() => {});
+}
+document.addEventListener('visibilitychange', visibility);
+window.addEventListener('pageshow', () => { away = false; visibility(); });
+window.addEventListener('pagehide', e => {
+  away = true;
+  if (e.persisted) visibility(); else stopAudio();
 });
-window.addEventListener('pagehide', () => { if (actx) actx.suspend(); });
+export function stopAudio() {
+  if (closed) return;
+  closed = true;
+  for (const ev of unlock) window.removeEventListener(ev, audio);
+  clearInterval(chipTimer);
+  if (chip) chip.remove();
+  if (actx && actx.state !== 'closed') actx.close().catch(() => {});
+  actx = master = samples = ambient = nbuf = null;
+}
 
 // 소리가 아직 막혀 있으면 대기실에 작은 안내 칩을 보여 줍니다.
 let chip = null;
 function syncChip() {
+  if (closed) return;
   if (!chip) {
     chip = document.createElement('div');
     chip.id = 'soundChip';
@@ -52,10 +73,10 @@ function syncChip() {
   const show = !actx || actx.state !== 'running';
   chip.style.display = show && lobby && !lobby.classList.contains('hidden') ? 'block' : 'none';
 }
-setInterval(syncChip, 500);
+const chipTimer = setInterval(syncChip, 500);
 window.addEventListener('DOMContentLoaded', () => { audio(); syncChip(); });
 
-const ready = () => actx && actx.state === 'running';
+const ready = () => !closed && !away && !document.hidden && actx && actx.state === 'running';
 let nbuf = null;
 function noiseBuf() {
   if (!nbuf) {

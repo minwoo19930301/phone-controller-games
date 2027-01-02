@@ -40,54 +40,96 @@ function injectCss() {
 
 // ---------- 손전등 ----------
 const TORCH_KEY = 'pcg-torch'; // on | off | no(이 폰은 안 됨)
-const torchState = { enabled: false, stream: null, track: null, busy: false, lit: false, pref: null, wantRestore: false };
+const torchState = { enabled: false, stream: null, track: null, busy: null, lit: false, pref: null };
+let cameraTurn = 0, pulseTurn = 0, pulseTimer, away = false;
+const background = () => away || (W && document.hidden);
 try { torchState.pref = W ? localStorage.getItem(TORCH_KEY) : null; } catch (e) {}
 function savePref(v) {
   torchState.pref = v;
   try { localStorage.setItem(TORCH_KEY, v); } catch (e) {}
 }
-function releaseCamera() {
+function stopTracks(stream) {
+  for (const t of stream.getTracks()) { try { t.stop(); } catch (e) {} }
+}
+function turnOff() {
   const st = torchState;
+  pulseTurn++;
+  clearTimeout(pulseTimer);
   if (st.track) {
     try { st.track.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}); } catch (e) {}
   }
-  if (st.stream) for (const t of st.stream.getTracks()) { try { t.stop(); } catch (e) {} }
-  st.stream = null;
-  st.track = null;
   st.lit = false;
 }
-async function openTorchTrack() {
+function stopCamera() {
+  const st = torchState;
+  turnOff();
+  if (st.stream) stopTracks(st.stream);
+  st.stream = null;
+  st.track = null;
+}
+function releaseCamera() {
+  // Android may finish a permission prompt after pagehide or after a new
+  // room has already obtained a different camera track.
+  cameraTurn++;
+  torchState.busy = null;
+  stopCamera();
+}
+const denied = e => e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
+async function openTorchTrack(turn) {
   const md = NAV.mediaDevices;
   if (!md || !md.getUserMedia) throw new Error('no-media');
   let stream;
   try {
     stream = await md.getUserMedia({ audio: false, video: { facingMode: { exact: 'environment' }, width: { ideal: 640 }, frameRate: { ideal: 15 } } });
   } catch (e) {
-    if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+    if (turn !== cameraTurn || denied(e)) throw e;
     stream = await md.getUserMedia({ audio: false, video: { facingMode: 'environment' } });
   }
-  const track = stream.getVideoTracks()[0];
-  if (!track) { for (const t of stream.getTracks()) t.stop(); throw new Error('no-track'); }
+  if (turn !== cameraTurn) { stopTracks(stream); return false; }
+  // Register immediately so release() also stops a capability probe.
+  torchState.stream = stream;
+  const track = torchState.track = stream.getVideoTracks()[0];
+  if (!track) throw new Error('no-track');
   // 어떤 폰은 카메라가 켜지고 조금 뒤에야 torch 능력이 보입니다.
   let ok = false;
   for (let i = 0; i < 4 && !ok; i++) {
     const caps = typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
     if (caps && caps.torch) ok = true;
     else await new Promise((r) => setTimeout(r, 200));
+    if (turn !== cameraTurn) return false;
   }
   if (!ok) {
     // 능력 표시가 없어도 실제로 켜지는 폰이 있어 한 번 켜 봅니다.
     try {
       await track.applyConstraints({ advanced: [{ torch: true }] });
+      if (turn !== cameraTurn) return false;
       ok = Boolean(track.getSettings && track.getSettings().torch);
       await track.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
     } catch (e) { ok = false; }
   }
-  if (!ok) {
-    for (const t of stream.getTracks()) t.stop();
-    throw new Error('no-torch');
-  }
-  return { stream, track };
+  if (!ok) throw new Error('no-torch');
+  return true;
+}
+function acquire() {
+  const st = torchState;
+  if (st.busy) return st.busy;
+  releaseCamera();
+  const turn = cameraTurn;
+  st.busy = openTorchTrack(turn).then(ok => {
+    if (!ok || turn !== cameraTurn) return false;
+    st.enabled = true;
+    if (st.pref !== 'on') savePref('on');
+    return true;
+  }).catch(e => {
+    if (turn !== cameraTurn) return false;
+    stopCamera();
+    if (!st.enabled || denied(e) || e?.message === 'no-torch') {
+      st.enabled = false;
+      savePref(e?.message === 'no-torch' ? 'no' : 'off');
+    }
+    return false;
+  }).finally(() => { if (turn === cameraTurn) st.busy = null; });
+  return st.busy;
 }
 let torchBadge = null;
 function simPulse(ms) {
@@ -114,26 +156,13 @@ export const torch = {
   /** 화면 탭 안에서 부릅니다. 카메라 권한을 받고 torch 가 되는지 확인합니다. 되면 true. */
   async enable() {
     if (torchState.enabled) return true;
+    if (background()) return false;
     if (TORCH_SIM) { torchState.enabled = true; savePref('on'); return true; }
     if (!torch.supported()) return false;
-    torchState.busy = true;
-    try {
-      const { stream, track } = await openTorchTrack();
-      torchState.stream = stream;
-      torchState.track = track;
-      torchState.enabled = true;
-      savePref('on');
-      return true;
-    } catch (e) {
-      releaseCamera();
-      torchState.enabled = false;
-      if (e && e.message === 'no-torch') savePref('no');
-      else savePref('off');
-      return false;
-    } finally {
-      torchState.busy = false;
-    }
+    return acquire();
   },
+  /** 잠금·연결 해제 때 카메라만 놓고 사용자가 고른 설정은 유지합니다. */
+  release: releaseCamera,
   /** 끄고 카메라를 놓습니다. */
   disable() {
     torchState.enabled = false;
@@ -143,32 +172,27 @@ export const torch = {
   /** 손전등을 ms 동안 켰다 끕니다(총구 불꽃). 켜지 않았으면 아무것도 안 합니다. */
   pulse(ms = 70) {
     const st = torchState;
-    if (!st.enabled) return;
+    if (!st.enabled || background() || st.busy) return;
     if (TORCH_SIM) { simPulse(ms); return; }
     if (!st.track || st.track.readyState !== 'live') {
       // 화면을 껐다 켜서 카메라를 놓았으면 다시 잡습니다(권한은 이미 있음). 이번 발은 건너뜁니다.
-      if (!st.busy) {
-        st.busy = true;
-        openTorchTrack().then(({ stream, track }) => { st.stream = stream; st.track = track; })
-          .catch(() => {}).finally(() => { st.busy = false; });
-      }
+      acquire();
       return;
     }
     if (st.lit) return;
     st.lit = true;
-    const tr = st.track;
+    const tr = st.track, turn = ++pulseTurn;
     tr.applyConstraints({ advanced: [{ torch: true }] }).catch(() => {}).finally(() => {
-      setTimeout(() => {
-        tr.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}).finally(() => { st.lit = false; });
+      if (turn !== pulseTurn) return;
+      pulseTimer = setTimeout(() => {
+        tr.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}).finally(() => {
+          if (turn === pulseTurn) st.lit = false;
+        });
       }, Math.max(30, Math.min(300, ms)));
     });
   },
   /** 지금 켜져 있으면 끕니다(카메라는 유지). */
-  off() {
-    const st = torchState;
-    if (st.track) { try { st.track.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}); } catch (e) {} }
-    st.lit = false;
-  },
+  off: turnOff,
   /**
    * 시작 화면용 켜기 스위치. 안 되는 폰(iOS, 손전등 없음)에서는 숨깁니다.
    * 반환: 스위치 요소. opts.label / opts.sub 로 글을 바꿀 수 있습니다.
@@ -203,7 +227,13 @@ export const torch = {
       }
       el.classList.add('busy');
       subEl.textContent = '카메라 권한을 확인하는 중…';
-      const ok = await torch.enable();
+      const request = torch.enable(), turn = cameraTurn;
+      const ok = await request;
+      if (turn !== cameraTurn) {
+        if (!torchState.busy) el.classList.remove('busy');
+        if (!torchState.busy && !torchState.enabled) subEl.textContent = sub;
+        return;
+      }
       el.classList.remove('busy');
       if (ok) {
         subEl.textContent = '켜짐 · 쏠 때마다 번쩍여요';
@@ -226,7 +256,10 @@ export const torch = {
       const tryRestore = () => torch.enable().then((ok) => { paint(); if (ok) subEl.textContent = '켜짐 · 쏠 때마다 번쩍여요'; });
       if (TORCH_SIM) tryRestore();
       else if (NAV.permissions && NAV.permissions.query) {
-        NAV.permissions.query({ name: 'camera' }).then((p) => { if (p.state === 'granted') tryRestore(); }).catch(() => {});
+        const turn = cameraTurn;
+        NAV.permissions.query({ name: 'camera' }).then((p) => {
+          if (turn === cameraTurn && p.state === 'granted' && !background()) tryRestore();
+        }).catch(() => {});
       }
     }
     if (container) container.appendChild(el);
@@ -236,5 +269,6 @@ export const torch = {
 
 if (W) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseCamera(); });
-  W.addEventListener('pagehide', releaseCamera);
+  W.addEventListener('pagehide', () => { away = true; releaseCamera(); });
+  W.addEventListener('pageshow', () => { away = false; });
 }

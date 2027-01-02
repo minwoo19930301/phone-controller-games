@@ -18,6 +18,8 @@
     font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
     overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; }
   body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 14px);
+    padding-left: max(16px, calc(env(safe-area-inset-left) + 8px));
+    padding-right: max(16px, calc(env(safe-area-inset-right) + 8px));
     background: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--c) 20%, transparent), transparent 70%), var(--bg); }
   header { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; height: 44px; }
   .me { font-family: Anton, Impact, sans-serif; font-size: 26px; padding: 2px 14px; border-radius: 999px; background: var(--c); color: #0b0f17; }
@@ -65,29 +67,91 @@
   .hpbar.low i { background: #ff4a5a; box-shadow: 0 0 12px #ff4a5a; animation: blink .4s infinite alternate; }
   @keyframes blink { to { opacity: .4; } }
   .ammo { display: flex; gap: 3px; height: 14px; margin: 2px 0 4px; }
-  .ammo i { flex: 1; border-radius: 3px; background: rgba(255,255,255,.14); }
-  .ammo i.on { background: var(--c); box-shadow: 0 0 6px var(--c); }
+  .ammo i { flex: 1; border-radius: 2px; background: rgba(255,255,255,.12); box-shadow: inset 0 1px 2px #0009; }
+  .ammo i.on { background: linear-gradient(180deg, #fff6, transparent 35%, #00101244 90%), var(--c); }
   .ammo.rl i { animation: rlfill calc(var(--rl, 1000ms) / 12) linear both; animation-delay: calc(var(--rl, 1000ms) * var(--i, 0) / 12); }
   @keyframes rlfill { from { background: rgba(255,255,255,.14); } to { background: color-mix(in srgb, var(--c) 55%, transparent); } }
   .status { min-height: 22px; text-align: center; font-size: 15px; font-weight: 700; color: var(--fg); }
   .status.warn { color: #ffd0a0; }
   .combo { color: #ffd23a; font-weight: 800; }
-  .pads { position: relative; flex: 1; display: grid; grid-template-columns: 1fr 2.3fr; gap: 10px; min-height: 0; margin-top: 8px; }
-  .trigger { position: relative; border-radius: 26px; background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--c) 85%, #fff 10%), color-mix(in srgb, var(--c) 70%, #000));
-    color: #0b0f17; font-size: 34px; font-weight: 900; letter-spacing: .04em; box-shadow: 0 0 40px color-mix(in srgb, var(--c) 40%, transparent), inset 0 -10px 0 rgba(0,0,0,.2);
-    touch-action: none; }
-  .trigger:active, .trigger.on { transform: scale(.975); filter: brightness(1.25); }
-  .reload { border-radius: 26px; background: rgba(255,255,255,.08); border: 1.5px solid var(--line); font-size: 20px; font-weight: 800; touch-action: none; }
+  .pads { position: relative; flex: 1; display: grid; grid-template-columns: 1.15fr 1.75fr; gap: 10px; min-height: 0; margin-top: 8px; }
+  .trigger, .reload {
+    --bolt: radial-gradient(circle, #141818 0 19%, #637274 23%, #202729 40%, #070e12c9 48%, #fff5 57%, transparent 65%);
+    position: relative; overflow: hidden; border-radius: 6px; touch-action: none; container-type: size;
+  }
+  .trigger::before, .reload::before { content: ""; position: absolute; inset: 7px 7px 12px; background:
+    var(--bolt) top left, var(--bolt) top right, var(--bolt) bottom left, var(--bolt) bottom right;
+    background-size: 12px 12px; background-repeat: no-repeat; pointer-events: none; }
+  .trigger { border: 1px solid color-mix(in srgb, var(--c) 66%, white);
+    background: linear-gradient(108deg, #fffff645, transparent 32%, #05121722 83%, #05121740),
+      repeating-linear-gradient(135deg, transparent 0 3px, #070e1310 3px 4px), var(--c);
+    color: #0b0f17; font-size: 34px; font-weight: 900; letter-spacing: .04em;
+    box-shadow: inset 0 2px 1px #fff6, inset 0 -9px 0 #08101340, inset 0 -11px 2px #fff3, 0 5px 12px #000b; }
+  .rounds { display: flex; position: absolute; top: 9%; left: 50%; transform: translateX(-50%); color: #98a9a4;
+    align-items: baseline; gap: 5px; background: #101617; border-radius: 3px; padding: 4px 12px 5px;
+    font: 400 15px/1 Anton, Impact, sans-serif; letter-spacing: .04em;
+    box-shadow: inset 0 2px 5px #000, 0 1px 1px #fff9, 0 -1px 2px #17252188; }
+  .rounds strong { color: var(--c); font: inherit; font-size: 25px; text-shadow: 0 0 10px currentColor; }
+  .rounds.low strong { color: #ffcb55; }
+  .hammer { display: block; pointer-events: none; }
+  .chamber-flash { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at 50% 0, #fffde0dc, transparent 64%); pointer-events: none; }
+  .trigger svg { display: block; margin: 0 auto 12px; width: 54px; height: 54px; fill: none; stroke: currentColor; stroke-width: 2; }
+  .trigger svg circle:last-child { fill: currentColor; }
+  .trigger::after { content: ""; display: block; position: absolute; left: 25%; width: 50%; bottom: 9%; height: 22px; border-radius: 3px;
+    background: repeating-linear-gradient(0deg, #0005 0 2px, #0002 2px 3px, #fff5 3px 4px, transparent 4px 6px); }
+  .trigger small { display: block; margin-top: 6px; font-size: 14px; font-weight: 800; letter-spacing: 0; }
+  .trigger:active, .trigger.on, .reload.on { transform: translateY(3px); box-shadow: inset 0 3px 12px #0005, inset 0 -4px #1114; }
+  .reload { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px;
+    background: repeating-linear-gradient(135deg, #0001 0 2px, transparent 2px 5px), linear-gradient(120deg, #3b4749, #202829 42%, #172023);
+    border: 1px solid #667173; box-shadow: inset 0 2px #fff3, inset 0 -8px #0004, 0 5px 12px #0009; font-size: 30px; font-weight: 900; }
+  .reload b { max-width: 100%; font-size: min(100%, 20cqw); overflow-wrap: anywhere; }
+  .reload svg { width: 54px; height: 54px; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .reload small { font-size: 12.5px; font-weight: 700; color: var(--dim); line-height: 1.3; }
   .reload:active { background: rgba(255,255,255,.2); }
-  /* 쉬움·보통: 장전은 저절로라 장전 칸을 작게(그래도 눌러서 장전할 수 있음) */
-  .pads.auto { grid-template-columns: .55fr 3fr; }
-  .pads.auto .reload { font-size: 15px; border-radius: 20px; }
+  .reload.busy { color: #ffda8c; }
+  .reload.busy small { visibility: hidden; }
+  .reload.busy svg { animation: spin .6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 34%); transform: translateX(-50%); z-index: 7; max-width: 86vw; padding: 10px 18px;
     border-radius: 999px; background: rgba(10,12,22,.92); border: 1.5px solid var(--c); color: var(--fg); font-size: 16px; font-weight: 800; pointer-events: none; text-align: center; }
   .reload.need { border-color: var(--c); color: var(--c); animation: blink .5s infinite alternate; }
+  .pads.empty .trigger small { visibility: hidden; }
+  .pads:is(.empty,.busy) .trigger { border-color: var(--line); background: #262e30; color: #91a09c; box-shadow: inset 0 2px 12px #0005; }
+  .pads.busy .hammer, #btnPractice.busy { opacity: .35; }
+  .pads.empty .reload { background: #ffd23a; border-color: #fff3bd; color: #161204; animation: need .42s infinite alternate; }
+  .pads.empty .reload small { color: #3b3108; }
+  @keyframes need { from { box-shadow: 0 0 0 0 rgba(255,210,58,.5); transform: none; } to { box-shadow: 0 0 34px 6px rgba(255,210,58,.75);  } }
+  @container (max-height: 285px) {
+    .rounds { top: 8px; padding: 3px 9px; }
+    .rounds strong { font-size: 18px; }
+    .trigger svg, .reload svg { width: 36px; height: 36px; }
+  }
+  @container (max-height: 211px) {
+    .rounds { display: none; }
+    .trigger svg { margin-bottom: 4px; }
+    .reload b { font-size: min(100%, 17cqw); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reload.need, .pads.empty .reload, .reload.busy svg { animation: none; }
+    .trigger.on, .trigger:active, .reload.on { transform: none; }
+  }
+  .status.empty { color: #ffd23a; font-size: 17px; font-weight: 900; }
+  .shout { position: fixed; left: 0; right: 0; top: 34%; z-index: 6; text-align: center; font-size: 76px; font-weight: 900; color: #ffd23a; opacity: 0; pointer-events: none;
+    text-shadow: 0 4px 0 #3b2c00, 0 0 30px rgba(0,0,0,.8); }
+  .shout.go { animation: shout .8s ease-out; }
+  @keyframes shout { 0% { opacity: 0; transform: scale(1.7); } 12% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; } }
+  .rtip { display: flex; flex-direction: column; gap: 2px; align-self: stretch; text-align: left; padding: 9px 12px; border-left: 3px solid #ffd23a; background: rgba(0,0,0,.45); }
+  .rtip b { color: #ffd23a; font-size: 14px; }
+  .rtip span { font-size: 13.5px; color: #e2e8e2; line-height: 1.45; }
+  #vStart .rtip { margin-top: -2px; }
+  #vStart p.rtip { margin-top: -2px; }
   .down-ov { position: absolute; inset: 0; border-radius: 26px; background: rgba(5,6,12,.82); display: none; align-items: center; justify-content: center;
     text-align: center; padding: 20px; font-size: 18px; font-weight: 800; line-height: 1.5; z-index: 3; }
   .down-ov.on { display: flex; }
+  #outcome { background: repeating-linear-gradient(135deg,#0001 0 2px,transparent 2px 5px), linear-gradient(120deg,#1c272a,#0a1215);
+    color: #ff9176; border-block: 2px solid currentColor;
+    font: 850 clamp(28px,8vw,44px)/1.05 "Pretendard Variable",sans-serif; }
+  #outcome.good { color: #a5ecbe; }
 
   /* 센서 없는 PC 시험용 */
   .pad { position: relative; height: 22vh; min-height: 110px; border-radius: 18px; border: 1.5px dashed rgba(255,255,255,.25); margin-top: 8px;
@@ -96,7 +160,11 @@
   .pad span { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 12px; color: var(--dim); }
   .pads-hint { margin-top: 6px; font-size: 12px; text-align: center; }
   /* 대기실 연습 사격: 준비보다 눈에 덜 띄게(테두리만 내 색) */
-  .practice-pad { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; height: 14vh; min-height: 92px; max-height: 140px; border-radius: 20px;
+  #practicePads { display: grid; grid-template-columns: 1.9fr 1fr; gap: 10px; width: 100%; }
+  #btnPracticeReload.need { background: #ffd23a; color: #161204; }
+  .gt-buttons { display: grid; grid-template-rows: 1fr auto; gap: 6px; }
+  .gt-buttons .ghost { padding: 11px 5px; }
+  .practice-pad { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; height: 14vh; min-height: 92px; max-height: 140px; border-radius: 4px;
     background: radial-gradient(circle at 28% 50%, color-mix(in srgb, var(--c) 26%, transparent), transparent 62%), rgba(255,255,255,.04);
     border: 2px solid color-mix(in srgb, var(--c) 65%, transparent); color: var(--fg); touch-action: none; transition: transform .08s, background .12s; }
   .practice-pad svg { flex: none; width: 46px; height: 46px; fill: none; stroke: var(--c); stroke-width: 2.4; stroke-linecap: round; }
@@ -194,12 +262,14 @@
     content:""; position:fixed; inset:0; background:linear-gradient(#061012a6,#081011f0 47%,#070c0df5); pointer-events:none;
   }
   header { border-bottom:1px solid var(--rule); padding-bottom:7px; height:50px; }
-  .room { color:var(--ash); font-weight:700; font-variant-numeric:tabular-nums; }
-  .me { height:34px; min-width:45px; display:grid; place-items:center; padding:0 9px; font-size:21px; color:var(--c);
+  .room { color:var(--ash); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .me { height:34px; min-width:45px; max-width:min(35vw,220px); padding:0 9px; font-size:21px; color:var(--c);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:34px; text-align:center;
     border-left:3px solid var(--c); background:var(--film); border-radius:1px; }
   body:has(#vStart.on) .me { display:none; }
+  body:has(#vStart.on) .room { flex:0 0 auto; }
   #vStart { justify-content:flex-end; padding:0 0 clamp(16px,4.6vh,51px); gap:12px; }
-  #vStart .langbox { position:fixed; top:calc(env(safe-area-inset-top) + 16px); right:16px; }
+  #vStart .langbox { position:fixed; top:calc(env(safe-area-inset-top) + 16px); right:max(16px, calc(env(safe-area-inset-right) + 8px)); }
   .phone-logo { font-size:clamp(41px,11.6vw,63px); margin:0 auto 0 0; text-align:left; }
   #vStart h1 { font-size:21px; letter-spacing:-.025em; margin:0 auto 0 0; }
   #vStart p { color:#ced7d0; align-self:stretch; text-align:left; margin-top:-8px; font-size:15px; }
@@ -248,14 +318,50 @@
   @media (orientation:landscape) and (max-height:560px) {
     body { padding-block:calc(env(safe-area-inset-top) + 3px) calc(env(safe-area-inset-bottom) + 5px); }
     header { height:38px; padding-bottom:3px; }
+    .recal { padding-block:7px; }
     #vStart { padding:10px 0 6px; align-items:flex-start; }
     #vStart .langbox { top:calc(env(safe-area-inset-top) + 5px); }
     #vStart .phone-logo { font-size:34px; }
     #vStart .primary,#vStart .torchbox { max-width:460px; }
     #vStart .primary { padding:11px; }
     .wait { justify-content:flex-start; }
+    .trigger, .reload { font-size: 21px; }
+    .trigger svg, .trigger::after, .reload svg { display: none; }
+    /* 왼손 조준, 오른손 장전·발사. 센서가 켜지면 빈 첫 열이 접힙니다. */
+    #vPlay.on { display:grid; grid-template-columns:auto minmax(0,1fr); grid-template-rows:auto auto auto minmax(90px,1fr);
+      overflow-y:auto; touch-action:pan-y; }
+    .hudrow, .ammo, .status { grid-column:1 / -1; }
+    .hudrow { padding-block:5px; margin-block:3px; }
+    .sc b { font-size:30px; }
+    .pads { grid-area:4 / 2; }
+    #vPlay .fallback { grid-area:4 / 1; display:flex; flex-direction:column; width:min(34vw,320px); margin-right:10px; min-height:0; }
+    #vPlay .pad { flex:1; min-height:52px; overflow:hidden; }
+    #vPlay .pads-hint { line-height:1.25; }
+    .down-ov { padding:8px; font-size:15px; line-height:1.3; }
+    @container (min-height:130px) and (max-height:211px) {
+      .rounds { display:flex; }
+    }
+    @container (max-height:98px) {
+      .trigger small, .reload small { display:none; }
+    }
     #waitT { margin-top:0; }
     #vStart #torchBox .pcgh-toggle { padding:5px 10px; }
+  }
+  @media (orientation:landscape) and (max-height:400px) {
+    #vStart.on {
+      display:grid; grid-template-columns:minmax(0,1fr) minmax(0,43%); align-content:safe center;
+      grid-auto-rows:max-content;gap:6px 18px;padding-block:4px;align-items:center;
+    }
+    #vStart .phone-logo,#vStart h1,#vStart p {grid-column:1;min-width:0;width:100%;margin:0;}
+    #vStart .phone-logo {font-size:clamp(24px,5vw,32px);}
+    #vStart h1 {font-size:18px;text-align:left;}
+    #vStart p,#vStart .rtip span {font-size:13px;line-height:1.36;}
+    #vStart p.rtip {padding:6px 8px;}
+    #vStart #torchBox {grid-area:1/2/4/3;align-self:end;margin:0;}
+    #vStart #btnStart {grid-area:4/2/5/3;align-self:start;margin:0!important;min-height:48px;}
+  }
+  @media (orientation:landscape) and (max-height:320px) {
+    #vPlay .pads-hint { display:none; }
   }
   @media (max-width:365px) {
     #setBox .pcgp-lv { display:none; }
@@ -282,7 +388,8 @@
     </svg>
     <div class="phone-logo title-print" translate="no">ZOMBIE GUN</div>
     <h1>폰이 총이 됩니다</h1>
-    <p>폰을 화면에 겨누고 큰 버튼을 눌러요.</p>
+    <p>화면을 겨누고 발사를 누를 때마다 한 발씩 쏴요.</p>
+    <p class="rtip"><b>장전은 직접 해요</b><span>장전 버튼을 누르거나, 폰 끝을 아래로 까딱 내렸다 올려요.</span></p>
     <p class="note hidden" id="httpNote">https 아니면 버튼으로 해요.</p>
     <div class="torchbox" id="torchBox"></div>
     <button class="primary" id="btnStart" style="margin-top:4px">참가하기</button>
@@ -300,7 +407,10 @@
     <div class="readyrow hidden" id="readyRow"></div>
     <button class="primary go" id="btnGo">준비</button>
     <button class="ghost" id="btnCalLobby">다시 맞추기</button>
-    <button class="practice-pad hidden" id="btnPractice"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="3"/><path d="M24 3v10M24 35v10M3 24h10M35 24h10"/></svg><span><b>연습 사격</b></span></button>
+    <div id="practicePads" class="hidden">
+      <button class="practice-pad" id="btnPractice"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="3"/><path d="M24 3v10M24 35v10M3 24h10M35 24h10"/></svg><span><b>연습 사격</b><small id="practiceAmmo">12 / 12</small></span></button>
+      <button class="ghost" id="btnPracticeReload">장전</button>
+    </div>
     <div id="tutLink"></div>
   </section>
 
@@ -328,9 +438,17 @@
     <div class="ammo" id="ammo"></div>
     <div class="status" id="status">곧 시작해요</div>
     <div class="pads" id="pads">
-      <button class="reload" id="btnReload">장전</button>
-      <button class="trigger" id="btnTrigger">발사</button>
-      <div class="down-ov" id="downOv">쓰러졌어요<br>다음 웨이브가 끝나면 부활해요</div>
+      <button class="reload" id="btnReload">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M38 20a15 15 0 1 0 1 9"/><path d="M39 9v11H28"/></svg>
+        <b id="rldT">장전</b>
+        <small id="flickTip">또는 아래로 까딱</small>
+      </button>
+      <button class="trigger" id="btnTrigger"><i class="chamber-flash" id="chamberFlash" aria-hidden="true"></i>
+        <span class="rounds" id="rounds" aria-hidden="true"><strong id="roundN">12</strong>/ 12</span>
+        <span class="hammer" id="hammer"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="16"/><path d="M24 1v13M24 34v13M1 24h13M34 24h13"/><circle cx="24" cy="24" r="3"/></svg><span id="trigT">발사</span><small>한 번에 한 발</small></span>
+      </button>
+      <div class="down-ov" id="downOv">쓰러졌어요<br>팀이 이번 웨이브를 넘기면 부활해요</div>
+      <div class="down-ov" id="outcome" role="status"></div>
     </div>
     <div class="fallback hidden" id="fallback">
       <div class="pad" id="pad"><div class="dotp" id="padDot"></div><span>끌어서 조준</span></div>
@@ -339,6 +457,7 @@
   </section>
 </main>
 <div class="toast hidden" id="toast"></div>
+<div class="shout" id="shout" aria-hidden="true">장전!</div>
 <div id="flash"></div>
 <div class="debug" id="debug"></div>
 <script src="/socket.io/socket.io.js"></script>
