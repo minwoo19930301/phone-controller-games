@@ -42,6 +42,12 @@ function srand(seed) {
 const RB = (w, h, d, r, s = 2) => new RoundedBoxGeometry(w, h, d, s, r);
 const merge = (list) => mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)), false);
 
+const blushCache = new Map();
+function blushOf(skin) {
+  if (!blushCache.has(skin)) blushCache.set(skin, '#' + new THREE.Color(skin).lerp(new THREE.Color('#e4574a'), 0.34).getHexString());
+  return blushCache.get(skin);
+}
+
 // ---------- 부위 모양(1.75 m 사람 기준) ----------
 function makeGeoms() {
   const G = {};
@@ -54,8 +60,14 @@ function makeGeoms() {
     return merge([body, collar, hem]);
   })();
   G.apron = (() => { const a = RB(0.3, 0.5, 0.035, 0.015); const strap = RB(0.045, 0.14, 0.02, 0.008); strap.translate(0.1, 0.29, -0.01); const s2 = strap.clone(); s2.translate(-0.2, 0, 0); return merge([a, strap, s2]); })();
-  G.head = new THREE.SphereGeometry(0.155, 14, 10);
-  G.hair = (() => { const h = new THREE.SphereGeometry(0.158, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.55); h.rotateX(-0.35); return h; })();
+  // 머리·코·귀는 같은 살색이라 한 덩어리로 묶습니다(그리기 호출이 늘지 않음).
+  G.head = (() => {
+    const skull = new THREE.SphereGeometry(0.155, 22, 16);
+    const nose = new THREE.SphereGeometry(0.022, 10, 8); nose.scale(0.9, 1.15, 1); nose.translate(0, -0.012, 0.154);
+    const ears = [1, -1].map((sd) => { const e = new THREE.SphereGeometry(0.034, 10, 8); e.scale(0.5, 1, 0.75); e.translate(sd * 0.155, -0.004, -0.004); return e; });
+    return merge([skull, nose, ...ears]);
+  })();
+  G.hair = (() => { const h = new THREE.SphereGeometry(0.1615, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.55); h.rotateX(-0.64); return h; })();
   G.cap = (() => {
     const dome = new THREE.SphereGeometry(0.168, 16, 7, 0, Math.PI * 2, 0, Math.PI * 0.44);
     const brim = RB(0.24, 0.02, 0.16, 0.01); brim.translate(0, 0.032, 0.19); // 챙을 키움(위에서도 모자 색이 보이게)
@@ -68,7 +80,16 @@ function makeGeoms() {
   G.leg = new THREE.CapsuleGeometry(0.088, 0.244, 3, 9); // 다리 마디(길이 0.42)
   G.hand = (() => { const h = new THREE.SphereGeometry(0.066, 10, 8); h.scale(1, 0.9, 1.15); const th = new THREE.CapsuleGeometry(0.022, 0.04, 2, 6); th.rotateX(1.1); th.translate(0, 0.012, 0.06); return merge([h, th]); })();
   G.shoe = (() => { const s = RB(0.125, 0.085, 0.25, 0.035, 1); s.translate(0, 0.0425, 0.04); const sole = RB(0.13, 0.025, 0.255, 0.01, 1); sole.translate(0, 0.012, 0.04); return merge([s, sole]); })();
-  G.eye = new THREE.SphereGeometry(0.02, 6, 4);
+  // 눈동자와 눈썹은 한 덩어리, 눈빛(흰 점)과 볼은 따로
+  G.eye = (() => {
+    const ball = new THREE.SphereGeometry(0.022, 12, 10); ball.scale(1, 1.25, 0.65);
+    const brow = new THREE.CapsuleGeometry(0.0065, 0.036, 2, 6); brow.rotateZ(Math.PI / 2); brow.translate(0, 0.04, 0.002);
+    return merge([ball, brow]);
+  })();
+  G.glint = new THREE.SphereGeometry(0.007, 6, 5);
+  G.blush = (() => merge([1, -1].map((sd) => {
+    const c = new THREE.SphereGeometry(0.026, 10, 8); c.scale(1, 0.65, 0.2); c.rotateY(sd * 0.6); c.translate(sd * 0.087, -0.03, 0.125); return c;
+  })))();
   G.mouth = new THREE.TorusGeometry(0.035, 0.009, 5, 12, Math.PI); // 웃는 호(뒤집으면 찡그림)
   G.tray = (() => {
     const W = 0.8, D = 0.6, lip = 0.03, h = 0.06;
@@ -89,8 +110,8 @@ function makeGeoms() {
   return G;
 }
 
-const PARTS = ['torso', 'apron', 'head', 'hair', 'cap', 'beanie', 'sunhat', 'limb', 'leg', 'hand', 'shoe', 'eye', 'mouth', 'tray', 'bag', 'glasses', 'pack', 'phone'];
-const PER = { torso: 1, apron: 1, head: 1, hair: 1, cap: 1, beanie: 1, sunhat: 1, limb: 5, leg: 5, hand: 2, shoe: 2, eye: 2, mouth: 1, tray: 1, bag: 1, glasses: 1, pack: 1, phone: 1 };
+const PARTS = ['torso', 'apron', 'head', 'hair', 'cap', 'beanie', 'sunhat', 'limb', 'leg', 'hand', 'shoe', 'eye', 'glint', 'blush', 'mouth', 'tray', 'bag', 'glasses', 'pack', 'phone'];
+const PER = { torso: 1, apron: 1, head: 1, hair: 1, cap: 1, beanie: 1, sunhat: 1, limb: 5, leg: 5, hand: 2, shoe: 2, eye: 2, glint: 2, blush: 1, mouth: 1, tray: 1, bag: 1, glasses: 1, pack: 1, phone: 1 };
 
 export function createActorSystem(scene, opts = {}) {
   const max = Math.max(8, opts.maxActors || 48);
@@ -103,7 +124,7 @@ export function createActorSystem(scene, opts = {}) {
     dark: new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.1 }),
     paper: new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 })
   };
-  const matOf = { torso: 'cloth', apron: 'cloth', head: 'skin', hair: 'cloth', cap: 'cloth', beanie: 'cloth', sunhat: 'cloth', limb: 'cloth', leg: 'cloth', hand: 'skin', shoe: 'gloss', eye: 'dark', mouth: 'dark', tray: 'gloss', bag: 'paper', glasses: 'dark', pack: 'cloth', phone: 'dark' };
+  const matOf = { torso: 'cloth', apron: 'cloth', head: 'skin', hair: 'cloth', cap: 'cloth', beanie: 'cloth', sunhat: 'cloth', limb: 'cloth', leg: 'cloth', hand: 'skin', shoe: 'gloss', eye: 'dark', glint: 'gloss', blush: 'skin', mouth: 'dark', tray: 'gloss', bag: 'paper', glasses: 'dark', pack: 'cloth', phone: 'dark' };
   const mesh = {};
   for (const p of PARTS) {
     const m = new THREE.InstancedMesh(G[p], mats[matOf[p]], max * PER[p]);
@@ -112,7 +133,7 @@ export function createActorSystem(scene, opts = {}) {
     m.instanceColor.setUsage(THREE.DynamicDrawUsage);
     m.count = 0;
     m.frustumCulled = false;
-    m.castShadow = shadows && !['eye', 'mouth', 'glasses', 'phone'].includes(p);
+    m.castShadow = shadows && !['eye', 'glint', 'blush', 'mouth', 'glasses', 'phone'].includes(p);
     m.receiveShadow = true;
     m.name = `actor-${p}`;
     scene.add(m);
@@ -297,23 +318,28 @@ export function createActorSystem(scene, opts = {}) {
     A.head.copy(tmp.v);
     // ---- 부위 쓰기 ----
     put('torso', chest, A.shirt);
-    if (A.apron) put('apron', child(spine, 0, 0.16, 0.15, -0.06), A.apron);
+    if (A.apron) put('apron', child(spine, 0, 0.16, 0.166, -0.06), A.apron);
     if (A.vest) put('apron', scaled(child(spine, 0, 0.3, 0.13, -0.03), 1.18, 0.82, 1), A.vest);
     put('head', head, A.skin);
     put('limb', scaled(child(spine, 0, 0.53, 0), 1.1, 0.4, 1.1), A.skin); // 목
     const hat = A.hat;
-    if (hat === 'cap') put('cap', child(head, 0, 0.03, 0.0, 0.1), A.hatC);
-    else if (hat === 'beanie') put('beanie', child(head, 0, 0.01, 0, -0.05), A.hatC);
+    if (hat === 'cap') put('cap', child(head, 0, 0.062, -0.006, -0.04), A.hatC);
+    else if (hat === 'beanie') put('beanie', child(head, 0, 0.066, -0.01, -0.16), A.hatC);
     else if (hat === 'sunhat') put('sunhat', child(head, 0, 0.08, 0, -0.1), A.hatC);
     // 모자 쓴 사람은 머리카락을 모자 안쪽(0.95 배, 조금 아래·뒤)으로: 모자를 뚫고 나오지 않게(리뷰 1)
-    if (hat === 'cap') put('hair', scaled(child(head, 0, -0.012, -0.018), 0.95, 0.9, 0.97), A.hairC);
+    if (hat === 'cap') put('hair', scaled(child(head, 0, 0.002, -0.012), 0.98, 0.98, 0.99), A.hairC);
     else if (hat !== 'beanie' && hat !== 'sunhat') put('hair', scaled(child(head, 0, 0.005, -0.012), 1, A.hairStyle > 0.6 ? 1.08 : 1, A.hairStyle > 0.6 ? 1.12 : 1), A.hairC);
-    for (const sd of [1, -1]) put('eye', child(head, sd * 0.056, 0.022, 0.136), '#2b1d14');
+    for (const sd of [1, -1]) {
+      // 화나면 눈썹 안쪽이 내려갑니다
+      put('eye', child(head, sd * 0.056, 0.018, 0.141, 0, sd * 0.3, A.mood === 'angry' ? sd * 0.34 : 0), '#2b1d14');
+      put('glint', child(head, sd * 0.056 + 0.007, 0.028, 0.157), '#ffffff');
+    }
+    put('blush', head, blushOf(A.skin));
     // 입: 기분(웃음 = 호, 화남 = 뒤집은 호, 보통 = 납작)
     const mood = A.mood;
-    const mouthBase = child(head, 0, -0.052, 0.14, 0, 0, mood === 'angry' ? 0 : Math.PI);
-    put('mouth', scaled(mouthBase, mood === 'happy' ? 1.1 : mood === 'angry' ? 0.9 : 0.85, mood === 'happy' ? 1 : mood === 'angry' ? 0.7 : 0.25, 1), mood === 'happy' ? '#7a2a20' : '#3b2016');
-    if (A.glasses) put('glasses', child(head, 0, 0.025, 0.145), '#222');
+    const mouthBase = child(head, 0, -0.056, 0.144, 0, 0, mood === 'angry' ? 0 : Math.PI);
+    put('mouth', scaled(mouthBase, mood === 'happy' ? 1.1 : mood === 'angry' ? 0.9 : 0.85, mood === 'happy' ? 1 : mood === 'angry' ? 0.7 : 0.45, 1), mood === 'happy' ? '#7a2a20' : '#3b2016');
+    if (A.glasses) put('glasses', child(head, 0, 0.018, 0.166), '#222');
     if (A.pack) put('pack', child(spine, 0, 0.3, -0.2), A.packC);
     if (!A.driver && !A.seated) put('leg', scaled(child(hip, 0, -0.02, 0), 2.05, 0.42, 1.45), A.pants); // 엉덩이(바지 색)
     for (const L of legs) {

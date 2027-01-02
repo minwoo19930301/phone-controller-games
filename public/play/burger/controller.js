@@ -3,10 +3,10 @@
 // - 보내는 것: move {x, y}(-1..1, 오른쪽 +x, 위 +y, 0.01 단위, volatile). 엄지가 데드존(0.12)을 처음 벗어나는 순간 한 번, 그 뒤
 //   손가락이 닿아 있는 동안 50 ms 마다(값이 같아도) 보냅니다. 데드존과 "60 % 에서 최고 속도" 곡선은 큰 화면(sim)이 적용하고,
 //   폰은 끈 거리 / 52 px 를 그대로(길이 1 이하로 잘라) 보냅니다.
-//   stop {} 은 잡은 손가락을 뗄 때, pointercancel, 창이 포커스를 잃을 때, 다시 연결돼 자리를 받을 때 보냅니다.
+//   stop {} 은 잡은 손가락을 뗄 때, pointercancel, 창이 포커스를 잃을 때, 다시 연결돼 첫 상태를 받을 때 보냅니다.
 //   stop {hidden: true} 은 화면이 꺼지거나 다른 앱으로 갈 때(visibilitychange hidden, pagehide) 보냅니다 → 큰 화면이 자동으로 돌립니다.
 //   calibrate {} 는 자리를 받을 때, start_game {} 은 준비 버튼.
-// - 받는 것: game_state(놀이 중 p[내 자리] = { k, n, c, h, auto }, wallet, t, len, closing), cue {text, vars, kind}, result, haptic.
+// - 받는 것: game_state(놀이 중 p[내 자리] = { k, n, load, c, h, auto }, shift, wallet, t, len, closing), cue {text, vars, kind}, result, haptic.
 // - 진동은 큰 화면이 보내는 haptic 만 씁니다(집기·내리기 tick, 돈 good, 구매 success, 가득·잘못 warn). 폰이 따로 울리지 않습니다.
 // - 시험: ?debug 이면 아래쪽에 보낸 횟수·값이 보입니다. window.__burgerPhone 으로 상태를 볼 수 있습니다. ?tut=1 이면 튜토리얼이 저절로 뜹니다.
 import { mountKitchen } from '/burger/kitchen-ui.js';
@@ -59,11 +59,16 @@ const socket = io({ autoConnect: false, transports: ['websocket', 'polling'], tr
 const sent = { move: 0, stop: 0, hiddenStop: 0, lastMove: null, lastStop: null };
 function send(event, data, volatile) {
   if (!socket.connected) return false;
+  if (state.phase === 'playing' && (event === 'move' || event === 'stop' || event === 'kitchen')) {
+    data = { ...data, shift: state.shift };
+  }
   (volatile ? socket.volatile : socket).emit('c2d', { event, data });
   return true;
 }
 
 let me = null;
+let displayConnected = true;
+let awaitingState = false;
 let state = { phase: 'lobby' };
 let mode = 'start'; // start | connecting | msg | wait | play | tut
 let readyList = [], readyInfo = null, roster = [];
@@ -76,7 +81,7 @@ function show(id) {
 }
 function message(title, body, btn) {
   mode = 'msg';
-  stick.end();
+  resetControls();
   $('msgT').textContent = title; $('msgB').textContent = body || '';
   $('btnMsg').classList.toggle('hidden', !btn);
   if (btn) { $('btnMsg').textContent = btn.label; $('btnMsg').onclick = btn.onClick; }
@@ -162,6 +167,8 @@ const stick = (() => {
   }
   function draw() {
     const m = Math.hypot(vx, vy);
+    baseEl.style.setProperty('--heading', `${Math.atan2(vx, vy)}rad`);
+    baseEl.style.setProperty('--pressure', String(Math.min(1, m / FULL)));
     baseEl.style.transform = `translate3d(${bx - BASE_R}px, ${by - BASE_R}px, 0)`;
     knobEl.style.transform = `translate3d(${bx + vx * TRAVEL - 31}px, ${by - vy * TRAVEL - 31}px, 0) scale(${m >= FULL ? 1.08 : 1})`;
   }
@@ -185,7 +192,7 @@ const stick = (() => {
     }
   }
   function start(e, el, extra) {
-    if (!me) return; // 자리를 받기 전에는 보낼 곳이 없음
+    if (!me || awaitingState || !socket.connected || !displayConnected) return;
     if (owner !== null) { others.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
     owner = e.pointerId; surfaceEl = el; onMove = extra || null;
     try { el.setPointerCapture(e.pointerId); } catch (x) { /* 가짜 포인터 등 */ }
@@ -214,13 +221,13 @@ const stick = (() => {
     end();
   }
   // 끝: 손가락 정리, stop 한 번
-  function end(hidden) {
+  function end(hidden, force = false) {
     const had = owner !== null || live;
     clearInterval(timer); timer = 0;
     owner = null; others.clear(); live = false; vx = vy = 0; onMove = null;
     layer.classList.remove('on');
     if (hidden) { if (send('stop', { hidden: true })) { sent.stop++; sent.hiddenStop++; sent.lastStop = { hidden: true }; } return; }
-    if (had && send('stop', {})) { sent.stop++; sent.lastStop = {}; }
+    if ((had || force) && send('stop', {})) { sent.stop++; sent.lastStop = {}; }
   }
   function bind(el, extra) {
     el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button !== 0) return; start(e, el, extra); });
@@ -271,7 +278,7 @@ function maybeAutoTutorial() {
 const ICON = {
   patty: '<svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="24" rx="16" ry="8" fill="#4a2a1c"/><ellipse cx="20" cy="21" rx="16" ry="8" fill="#6b3a26"/><path d="M10 20q10 4 20 0" stroke="#8a4a2c" stroke-width="2" fill="none"/></svg>',
   burger: '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 27h28v3a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="#f0c27f"/><rect x="5" y="21" width="30" height="6" rx="3" fill="#6b3a26"/><path d="M4 20h32l-3 3H7z" fill="#f7c52b"/><path d="M5 18h30l-2 2H7z" fill="#7dba3c"/><path d="M6 17q14-16 28 0z" fill="#e0a458"/><circle cx="15" cy="12" r="1" fill="#f7e8c8"/><circle cx="21" cy="10" r="1" fill="#f7e8c8"/><circle cx="26" cy="13" r="1" fill="#f7e8c8"/></svg>',
-  none: '<svg viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="22" width="30" height="8" rx="4" fill="none" stroke="currentColor" stroke-width="2.4" opacity=".55"/></svg>'
+  none: '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 26Q8 11 20 11T34 26" fill="#a1bab4"/><path d="M9 24Q12 14 19 14M20 10V7M17 7H23" fill="none" stroke="#e2ebe9" stroke-width="2.6" stroke-linecap="round"/><path d="M2 28H38L33 33H7Z" fill="#6b8f8b"/><path d="M2 28H38" stroke="#cfe0dd" stroke-width="2"/></svg>'
 };
 const ui = { wallet: null, walletShown: 0, clockCls: '', k: undefined, c: 0, n: -1, full: null, hint: null, hintTimer: 0, auto: null };
 function setText(id, s) { const e = $(id); if (e.textContent !== s) e.textContent = s; }
@@ -298,13 +305,17 @@ function paintStack(k, n, c) {
   if (box.childElementCount !== c) { box.textContent = ''; for (let i = 0; i < c; i++) box.appendChild(document.createElement('i')); }
   [...box.children].forEach((el, i) => { el.className = i < n && k ? `f ${k}` : ''; });
 }
-const paintKitchen = mountKitchen($('kitchenPhone'), action => {
-  if (state.phase === 'playing' && me) send('kitchen', { action });
+const paintKitchen = mountKitchen($('kitchenPhone'), (action, load) => {
+  if (state.phase === 'playing' && me && !awaitingState && displayConnected) send('kitchen', { action, load });
 });
+function resetControls(hidden = false, force = false) {
+  stick.end(hidden, force);
+  paintKitchen(null); // 버리기 길게 누르기도 함께 취소합니다.
+}
 function renderPlay() {
   const s = state || {};
   const p = (s.p && me && (s.p[me.slot] || s.p[String(me.slot)])) || null;
-  paintKitchen(s.kitchen, p?.n || 0);
+  paintKitchen(s.kitchen, p?.n || 0, p?.load);
   // 지갑·시계
   rollWallet(Math.max(0, Math.round(Number(s.wallet) || 0)));
   const len = Number(s.len) || 0, tt = Number(s.t) || 0;
@@ -327,7 +338,8 @@ function renderPlay() {
     ui.k = k; ui.c = c; ui.n = n;
   }
   const full = n >= c && n > 0;
-  if (full !== ui.full) { $('carry').classList.toggle('full', full); setText('carryFull', full ? t('가득') : ''); ui.full = full; }
+  if (full !== ui.full) { $('carry').classList.toggle('full', full); ui.full = full; }
+  setText('carryFull', t(full ? '가득' : k === 'burger' ? '버거' : k === 'patty' ? '패티' : '내 쟁반'));
   // 안내 한 줄(큰 화면이 우선순위·1.5초 유지를 정해 보냄). 자동이면 '끌면 다시 내가 움직여요' 를 덧붙이고, 끌자마자 둘 다 숨깁니다.
   const now = performance.now();
   const autoOn = Boolean(p && p.auto) && now - lastDragAt > AUTO_CLEAR_MS;
@@ -371,9 +383,8 @@ function paintReadyRow() {
 }
 // 내 결과: result 이벤트, 없으면(다시 붙은 폰) game_state.results[내 자리]
 function myResult() {
-  if (lastResult) return lastResult;
   const rs = state && state.results;
-  return rs && me ? rs[me.slot] || rs[String(me.slot)] || null : null;
+  return rs && me ? rs[me.slot] || null : lastResult;
 }
 function paintResult() {
   const r = state.phase === 'over' ? myResult() : null;
@@ -430,9 +441,16 @@ function join() {
 }
 let noRoomTries = 0;
 socket.on('connect', () => { if (bannerText === t('서버 연결이 끊겼어요. 다시 잇는 중…')) banner(''); socket.emit('join', { role: 'controller', room: ROOM, token }); });
-socket.on('disconnect', () => { if (me) banner(t('서버 연결이 끊겼어요. 다시 잇는 중…')); });
+socket.on('disconnect', () => {
+  awaitingState = true;
+  resetControls();
+  if (me) banner(t('서버 연결이 끊겼어요. 다시 잇는 중…'));
+});
 socket.on('assigned', (p) => {
   if (!p || p.game !== 'burger') { location.replace(`${PLAY_URL(p && p.game ? p.game : 'baseball')}?room=${encodeURIComponent((p && p.code) || ROOM)}`); return; }
+  awaitingState = true;
+  resetControls();
+  lastResult = null; lastDragAt = -1e9;
   me = p; noRoomTries = 0;
   document.documentElement.style.setProperty('--c', p.color || COLORS[p.slot] || '#f2b33d');
   tut.setColor(p.color);
@@ -441,13 +459,15 @@ socket.on('assigned', (p) => {
   if (mode === 'connecting' || mode === 'msg') mode = 'idle';
   send('calibrate', {});
   setTimeout(maybeAutoTutorial, 400);
-  // 다시 붙었으면 끊긴 사이 남았을 입력을 지웁니다. 손가락이 아직 닿아 있으면 다음 move 가 곧 이어 줍니다.
-  if (send('stop', {})) { sent.stop++; sent.lastStop = {}; }
   render();
 });
 socket.on('players', (pl) => { roster = pl && Array.isArray(pl.players) ? pl.players : []; if (mode === 'wait') render(); });
 socket.on('ready_state', (st) => { readyInfo = st || null; readyList = st && Array.isArray(st.ready) ? st.ready : []; if (mode === 'wait') render(); });
-socket.on('display_status', ({ connected } = {}) => { banner(connected ? '' : t('큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.')); render(); });
+socket.on('display_status', ({ connected } = {}) => {
+  if (displayConnected !== !!connected) { awaitingState = true; resetControls(); }
+  displayConnected = !!connected;
+  banner(connected ? '' : t('큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.')); render();
+});
 socket.on('no_room', () => {
   if (noRoomTries++ < 15) { message('방에 다시 연결하는 중', '잠시만 기다려 주세요.'); setTimeout(() => socket.connected && socket.emit('join', { role: 'controller', room: ROOM, token }), 2000); return; }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
@@ -458,13 +478,17 @@ socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새
 socket.on('game_state', (s) => {
   const prev = state;
   state = s && typeof s === 'object' ? s : { phase: 'lobby' };
-  if (state.phase === 'playing' && prev.phase !== 'playing') {
+  const opening = state.phase === 'playing' && (prev.phase !== 'playing' || prev.shift !== state.shift);
+  // 새 탭이 자리를 넘겨받으면 첫 상태를 받은 뒤에야 어느 영업의 스틱을 멈출지 압니다.
+  if (awaitingState || opening || (state.phase !== 'playing' && prev.phase === 'playing')) {
+    resetControls(document.hidden, awaitingState);
+    awaitingState = false;
+  }
+  if (opening) {
     lastResult = null; readyList = []; readyInfo = null;
     if (tut.isRunning()) { tut.cancel(); mode = 'idle'; }
-    stick.end(); // 대기실에서 끌던 손가락은 놓고 새로
     ui.n = -1; ui.hint = null; ui.wallet = null;
   }
-  if (state.phase !== 'playing' && prev.phase === 'playing') stick.end();
   render();
 });
 socket.on('cue', (c) => {
@@ -509,14 +533,14 @@ $('btnGo').addEventListener('click', () => {
 // ---------- 화면 꺼짐·다른 앱·회전 ----------
 // 화면이 꺼지거나 다른 앱으로 가면 pointerup 이 안 올 수 있어 여기서 끊고 stop {hidden} 을 보냅니다(큰 화면이 자동으로 돌림).
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { stick.end(true); return; }
+  if (document.hidden) { resetControls(true); return; }
   if (mode !== 'start') keepAwake();
   render();
 });
-addEventListener('pagehide', () => stick.end(true));
+addEventListener('pagehide', () => resetControls(true));
 addEventListener('blur', () => { if (stick.active) stick.end(); });
 // 돌리면 좌표가 바뀌므로 잡고 있던 스틱을 놓습니다(다시 대면 새로 시작)
-const onRotate = () => { if (stick.active) stick.end(); placeCue(); };
+const onRotate = () => { resetControls(); placeCue(); };
 if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', onRotate);
 else addEventListener('orientationchange', onRotate);
 addEventListener('resize', () => { placeCue(); });

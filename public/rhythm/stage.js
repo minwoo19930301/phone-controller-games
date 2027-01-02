@@ -15,10 +15,52 @@ const BANDS = 32;
 const HEADS = 8;
 const TRUSS_Y = 10.4;
 const TRUSS_Z = -1.5;
+const PATTERNS = ['fan', 'sweep', 'cross', 'swirl'];
 
 function hsl(h, s, l) { return new THREE.Color().setHSL(((h % 360) + 360) % 360 / 360, s, l); }
 
+// The fork turns about Y. Its head pivots only on the two X bearings.
+// Ease through each 16-beat cue with finite pan and tilt motor speeds.
+function turn(angle, target, speed, dt) {
+  const travel = (target - angle) * (1 - Math.exp(-8 * dt));
+  return angle + THREE.MathUtils.clamp(travel, -speed * dt, speed * dt);
+}
+
+export function aimHead(head, i, t, beat, dt) {
+  const cue = Math.floor(beat / 16);
+  const pattern = PATTERNS[((cue % PATTERNS.length) + PATTERNS.length) % PATTERNS.length];
+  let pan, tilt;
+  if (pattern === 'fan') {
+    const side = (i - (HEADS - 1) / 2) * .13 + Math.sin(t * .8) * .06;
+    const forward = .28 + .08 * Math.sin(beat * Math.PI * .5);
+    pan = Math.atan2(Math.tan(side), Math.sin(forward));
+    tilt = Math.acos(Math.cos(side) * Math.cos(forward));
+  } else if (pattern === 'sweep') {
+    pan = Math.sin(t * .9 + i * .42) * .55;
+    tilt = .42 + .16 * Math.sin(t * 1.25 + i);
+  } else if (pattern === 'cross') {
+    pan = (i % 2 ? 1 : -1) * (.75 + Math.sin(t * 1.1) * .25);
+    tilt = .48 + .08 * Math.sin(beat * Math.PI);
+  } else {
+    pan = Math.sin(t * 1.6 + i * 1.1) * .8;
+    tilt = .32 + .22 * Math.sin(t * 2.1 + i * .7);
+  }
+  head.pan.rotation.y = head.aimed ? turn(head.pan.rotation.y, pan, 2.4, dt) : pan;
+  head.tilt.rotation.x = head.aimed ? turn(head.tilt.rotation.x, -tilt, 1.45, dt) : -tilt;
+  head.aimed = true;
+}
+
+// Interpolate the beat accent separately from the lane and judgement clocks.
+// Multiple combo awards on the same frame share one bounded colour wash.
+export function updateEnvelope(env, dt, beat) {
+  env.beat = Math.max(beat, env.beat * Math.exp(-dt * 4.8));
+  env.pulse += (env.beat - env.pulse) * (1 - Math.exp(-dt * 24));
+  env.accent *= Math.exp(-dt * 5);
+  env.flash += (env.accent - env.flash) * (1 - Math.exp(-dt * 18));
+}
+
 export function createStage(canvas) {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -98,6 +140,7 @@ export function createStage(canvas) {
   // ---------------- LED 벽 ----------------
   const wallU = {
     uTime: { value: 0 }, uPulse: { value: 0 }, uEnergy: { value: 0 }, uBands: { value: bandTex },
+    uPhase: { value: 0 },
     uColA: { value: colA.clone() }, uColB: { value: colB.clone() }, uColC: { value: colC.clone() }, uMood: { value: 0 }
   };
   const wall = new THREE.Mesh(
@@ -107,7 +150,7 @@ export function createStage(canvas) {
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
       fragmentShader: `
         varying vec2 vUv;
-        uniform float uTime, uPulse, uEnergy, uMood;
+        uniform float uTime, uPulse, uEnergy, uMood, uPhase;
         uniform sampler2D uBands;
         uniform vec3 uColA, uColB, uColC;
         void main(){
@@ -128,16 +171,17 @@ export function createStage(canvas) {
           float k = clamp((cell.y - base) / .58, 0., 1.);
           vec3 barCol = mix(uColA, mix(uColB, uColC, smoothstep(.5, .95, k)), smoothstep(0., .55, k));
           float cap = step(top - .022, cell.y) * step(cell.y, top) * gap * step(.04, b);
-          col += inBar * barCol * (.42 + uPulse * .38) + cap * vec3(1.) * .55;
+          col += inBar * barCol * (.38 + uPulse * .33) + cap * vec3(1.) * .43;
           // 바닥 쪽 반사(아래로 비치는 막대)
           float refl = step(cell.y, base - .015) * step(base - .015 - b * .18, cell.y) * gap;
           col += refl * barCol * .12;
           // 박자마다 가운데서 퍼지는 고리
           float d = length((cell - vec2(.5, .55)) * vec2(2.9, 1.));
-          col += uColC * smoothstep(.05, 0., abs(d - (1. - uPulse) * 1.7)) * uPulse * .45;
+          float radius = uPhase * (2. - uPhase) * 1.7;
+          col += uColC * (1. - smoothstep(0., .055, abs(d - radius))) * uPulse * .32;
           // 위·아래 띠 조명
-          col += uColB * smoothstep(.035, 0., abs(cell.y - .96)) * (.25 + uPulse * .45);
-          col += uColA * smoothstep(.03, 0., abs(cell.y - .04)) * (.2 + uPulse * .3);
+          col += uColB * (1. - smoothstep(0., .035, abs(cell.y - .96))) * (.25 + uPulse * .36);
+          col += uColA * (1. - smoothstep(0., .03, abs(cell.y - .04))) * (.2 + uPulse * .28);
           // LED 알갱이
           vec2 g = fract(vUv * grid) - .5;
           // 음악이 아직 시작되지 않은 대기 중에는 LED 매트릭스에 느린 파동이 흐릅니다.
@@ -145,7 +189,10 @@ export function createStage(canvas) {
           float wave = abs(cell.y - crest);
           vec3 phosphor = mix(uColA, uColB, .5 + .5 * sin(cell.x * 6.28 + uTime * .33));
           col += phosphor * (exp(-wave * 10.) * .135 + exp(-wave * 96.) * .48) * (1. - uMood * .82);
-          float dotm = 1. - smoothstep(.26, .5, length(g));
+          float footprint = max(fwidth(vUv.x) * grid.x, fwidth(vUv.y) * grid.y);
+          float aa = clamp(.54 * footprint, .12, .32);
+          float dotm = 1. - smoothstep(.38-aa, .38+aa, length(g));
+          dotm = mix(dotm, .47, smoothstep(.32, .7, footprint));
           col = col * (dotm * 1.35 + .04);
           gl_FragColor = vec4(col * mix(.7, 1., uMood), 1.);
         }`
@@ -161,6 +208,7 @@ export function createStage(canvas) {
     uTime: { value: 0 }, uPulse: { value: 0 }, uRing: { value: 0 }, uBeatN: { value: 0 }, uEnergy: { value: 0 },
     uColA: { value: colA.clone() }, uColB: { value: colB.clone() }, uColC: { value: colC.clone() },
     uSpots: { value: Array.from({ length: MAXSPOT }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uSpotAxes: { value: Array.from({ length: MAXSPOT }, () => new THREE.Vector2()) },
     uSpotCols: { value: Array.from({ length: MAXSPOT }, () => new THREE.Color(0, 0, 0)) },
     uFlash: { value: new THREE.Color(0, 0, 0) }
   };
@@ -174,6 +222,7 @@ export function createStage(canvas) {
         uniform float uTime, uPulse, uRing, uBeatN, uEnergy;
         uniform vec3 uColA, uColB, uColC, uFlash;
         uniform vec4 uSpots[${MAXSPOT}];
+        uniform vec2 uSpotAxes[${MAXSPOT}];
         uniform vec3 uSpotCols[${MAXSPOT}];
         float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
         void main(){
@@ -181,20 +230,22 @@ export function createStage(canvas) {
           vec2 id = floor(g);
           vec2 f = fract(g);
           float edge = min(min(f.x, 1. - f.x), min(f.y, 1. - f.y));
-          float line = smoothstep(.035, 0., edge);
+          float line = 1. - smoothstep(0., .035, edge);
           float tile = smoothstep(.0, .08, edge);
           vec3 col = vec3(.008, .009, .016);
           // 유리 타일마다 조금씩 다른 바탕, 타일 안쪽 서리 낀 듯한 결
           col *= .75 + .5 * hash(id + 11.3);
-          col += vec3(.006, .007, .012) * smoothstep(.5, .0, length(f - .5)) * tile;
+          col += vec3(.006, .007, .012) * (1. - smoothstep(.0, .5, length(f - .5))) * tile;
           // 박자마다 몇 칸씩 켜짐
-          float h = hash(id + vec2(uBeatN * 1.7, uBeatN * .3));
-          float lit = step(.9, h) * uPulse;
+          vec2 stepId = vec2(1.7, .3);
+          float oldCell = step(.9, hash(id + stepId * (uBeatN - 1.)));
+          float newCell = step(.9, hash(id + stepId * uBeatN));
+          float lit = mix(oldCell, newCell, smoothstep(0., 1.5, uRing)) * uPulse;
           vec3 tc = mix(uColA, uColB, hash(id + 3.1));
-          col += tc * lit * tile * .55;
+          col += tc * lit * tile * .27;
           // 무대 쪽에서 퍼지는 고리
           float d = length(vW.xz - vec2(0., -8.5));
-          float ring = exp(-pow((d - uRing) * .9, 2.)) * uPulse;
+          float ring = exp(-.81 * (d - uRing) * (d - uRing)) * uPulse;
           col += uColC * ring * tile * .35;
           // 칸 경계선
           col += mix(uColA, uColB, .5) * line * (.05 + uEnergy * .08);
@@ -202,11 +253,14 @@ export function createStage(canvas) {
           for (int i = 0; i < ${MAXSPOT}; i++) {
             vec4 s = uSpots[i];
             if (s.w <= 0.) continue;
-            float dd = length(vW.xz - s.xy);
-            col += uSpotCols[i] * smoothstep(s.z, s.z * .15, dd) * s.w * .55;
+            // Project a circular beam onto the floor along its actual axis.
+            vec2 delta = vW.xz - s.xy;
+            float along = dot(delta, uSpotAxes[i]);
+            float dd = sqrt(max(0., dot(delta, delta) - along * along));
+            col += uSpotCols[i] * (1. - smoothstep(s.z * .13, s.z, dd)) * s.w * .47;
           }
           // 뒤 LED 벽이 비치는 반사
-          float back = smoothstep(4., -9., vW.z);
+          float back = 1. - smoothstep(-9., 4., vW.z);
           col += mix(uColA, uColB, smoothstep(-14., 14., vW.x)) * back * (.05 + uEnergy * .12);
           // 유리 바닥에 반사된 양쪽 조명탑과 뒷벽의 빛. 반사각은 현재 카메라 기준.
           vec3 ray = reflect(normalize(vW-cameraPosition),vec3(0.,1.,0.));
@@ -219,7 +273,8 @@ export function createStage(canvas) {
           vec3 tint = mix(uColA,uColB,step(0.,landed.x));
           col += tint * stripes * falloff * (.42+.5*grain) * (.33+.16*uPulse)*tile;
           col += tint * (1.-smoothstep(1.,11.,vW.z)) * (.02+.024*grain)*tile;
-          col += uFlash * .25 * smoothstep(30., 0., d);
+          col += uFlash * .11 * (1. - smoothstep(0., 30., d));
+          col *= .05 + .95 * smoothstep(-9.5, -5., vW.z);
           gl_FragColor = vec4(col, 1.);
         }`
     })
@@ -229,7 +284,8 @@ export function createStage(canvas) {
   scene.add(floor);
   // 무대 단(바닥보다 조금 높은 검은 단과 앞 모서리 LED 줄)
   const edgeMat = new THREE.MeshBasicMaterial({ color: colA.clone().multiplyScalar(2.2) });
-  const edge = new THREE.Mesh(new THREE.BoxGeometry(33.9, 0.035, 0.05), edgeMat);
+  const edge = new THREE.Mesh(mergeGeometries([-1, 1].map(side =>
+    new THREE.BoxGeometry(15.69, .035, .05).translate(side * 9.105, 0, 0))), edgeMat);
   edge.position.set(0, 0.632, -2.69);
   scene.add(edge);
 
@@ -264,7 +320,7 @@ export function createStage(canvas) {
     beam.position.y = -0.36;
     tilt.add(beam);
     scene.add(base);
-    heads.push({ base, pan, tilt, beam, beamU, x, color: new THREE.Color(1, 1, 1), lensColor: new THREE.Color(1, 1, 1), hit: new THREE.Vector3() });
+    heads.push({ base, pan, tilt, beamU, color: new THREE.Color(1, 1, 1), lensColor: new THREE.Color(1, 1, 1) });
   }
 
   const venue = createVenue(scene, { trussY: TRUSS_Y, trussZ: TRUSS_Z, heads });
@@ -291,11 +347,11 @@ export function createStage(canvas) {
     const z = 10.6 + row * 1.3;
     const n = 13 + row * 2;
     for (let i = 0; i < n; i++) {
-      const x = -9.5 + (19 / (n - 1)) * i + (R() - 0.5) * 0.8 + (row ? 0.6 : 0);
+      const x = -9.5 + (19 / (n - 1)) * i + (R() - 0.5) * 0.38 + (row ? 0.6 : 0);
       crowd.push({ x, z: z + (R() - 0.5) * 0.5, s: 0.82 + R() * 0.22, ph: R() * Math.PI * 2, hands: R() < 0.45, amp: 0.6 + R() * 0.6 });
     }
   }
-  const crowdK = createCrowd(scene, crowd, { tier: 'mid' });
+  const crowdK = createCrowd(scene, crowd, { tier: 'mid', camera });
 
   // ---------------- 연기 입자 ----------------
   const HZ = 520;
@@ -316,7 +372,7 @@ export function createStage(canvas) {
       map: hzTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     glow.scale.set(1.92, 1.92, 1);
-    glow.position.set(0, -.42, .19);
+    glow.position.set(0, -.39, 0);
     head.tilt.add(glow);
     head.glow = glow;
   }
@@ -329,26 +385,12 @@ export function createStage(canvas) {
   composer.addPass(new OutputPass());
 
   // ---------------- 움직임 ----------------
-  let time = 0, lastBeatN = -1, pulse = 0, ringR = 0, flashAmt = 0;
+  let time = 0, lastBeatN = null, ringR = 0;
+  const env = { beat: 0, pulse: 0, accent: 0, flash: 0 };
   const flashCol = new THREE.Color(0, 0, 0);
   let mood = 'select';
   let moodK = 0;
   const dir = new THREE.Vector3();
-  const PATTERNS = ['fan', 'sweep', 'cross', 'swirl'];
-
-  function aim(i, pattern, t, beatPos) {
-    const h = heads[i];
-    const k = i - (HEADS - 1) / 2;
-    const sgn = i % 2 ? 1 : -1;
-    let panA = 0, tiltA = 0.3;
-    if (pattern === 'fan') { panA = 0; tiltA = k * 0.13 + Math.sin(t * 0.8) * 0.06; h.pan.rotation.y = 0; h.tilt.rotation.z = tiltA; h.tilt.rotation.x = -0.28 - 0.08 * Math.sin(beatPos * Math.PI * 0.5); return; }
-    if (pattern === 'sweep') { panA = Math.sin(t * 0.9 + i * 0.42) * 0.55; tiltA = 0.42 + 0.16 * Math.sin(t * 1.25 + i); }
-    else if (pattern === 'cross') { panA = sgn * (0.75 + Math.sin(t * 1.1) * 0.25); tiltA = 0.48 + 0.08 * Math.sin(beatPos * Math.PI); }
-    else { panA = Math.sin(t * 1.6 + i * 1.1) * 0.8; tiltA = 0.32 + 0.22 * Math.sin(t * 2.1 + i * 0.7); }
-    h.tilt.rotation.z = 0;
-    h.pan.rotation.y = panA;
-    h.tilt.rotation.x = -tiltA;
-  }
 
   // 화질: ?q=low 이면 처음부터, 아니면 경기 중 프레임이 2초 넘게 느리면(40fps 아래가 대부분) 한 번 낮춥니다.
   // 낮추면 화면 배율 1, 관객 자세는 프레임마다 절반씩 번갈아 풉니다.
@@ -372,15 +414,17 @@ export function createStage(canvas) {
     const beatPos = o.beatPos ?? time * 1.6;
     const energy = Math.max(0, Math.min(1, o.energy ?? 0.3));
     const beatN = Math.floor(beatPos);
+    let drive = 0;
     if (beatN !== lastBeatN) {
       lastBeatN = beatN;
       const strong = o.barLen ? beatN % o.barLen === 0 : beatN % 4 === 0;
-      pulse = Math.max(pulse, strong ? 1 : 0.7);
+      drive = strong ? 1 : .7;
       ringR = 0;
     }
-    pulse *= Math.exp(-dt * 4.2);
+    updateEnvelope(env, dt, drive);
+    const pulse = env.pulse * (reducedMotion.matches ? .22 : 1);
+    const flashAmt = reducedMotion.matches ? 0 : env.flash;
     ringR += dt * 16;
-    flashAmt *= Math.exp(-dt * 5);
     moodK += ((mood === 'play' ? 1 : 0) - moodK) * Math.min(1, dt * 1.5);
 
     // 주파수 띠
@@ -407,6 +451,7 @@ export function createStage(canvas) {
 
     wallU.uTime.value = time;
     wallU.uPulse.value = pulse;
+    wallU.uPhase.value = beatPos - beatN;
     wallU.uEnergy.value = energy;
     wallU.uMood.value = 0.78 + moodK * 0.22;
     floorU.uTime.value = time;
@@ -420,15 +465,14 @@ export function createStage(canvas) {
     edgeMat.color.copy(colA).multiplyScalar(1.4 + pulse * 1.6);
 
     // 무빙 라이트
-    const pattern = PATTERNS[((Math.floor(beatPos / 16) % PATTERNS.length) + PATTERNS.length) % PATTERNS.length];
     const palette = [colA, colB, colC, ...playerCols];
     for (let i = 0; i < HEADS; i++) {
       const h = heads[i];
-      aim(i, pattern, time, beatPos);
+      aimHead(h, i, reducedMotion.matches ? 0 : time, reducedMotion.matches ? 0 : beatPos, dt);
       const pi = (((i + Math.floor(beatPos / 8)) % palette.length) + palette.length) % palette.length;
       const want = palette[pi];
       h.color.lerp(want, Math.min(1, dt * 3));
-      const inten = (0.45 + 0.55 * pulse * (i % 2 === beatN % 2 ? 1 : 0.55)) * (0.78 + moodK * 0.22) * (0.97 + energy * 0.4);
+      const inten = (0.45 + 0.55 * pulse * (i % 2 === Math.abs(beatN % 2) ? 1 : 0.55)) * (0.78 + moodK * 0.22) * (0.97 + energy * 0.4);
       h.beamU.uColor.value.copy(h.color);
       h.beamU.uIntensity.value = inten;
       h.lensColor.copy(h.color).multiplyScalar(2.6 + inten * 3.8);
@@ -436,14 +480,15 @@ export function createStage(canvas) {
       h.tilt.updateWorldMatrix(true, false);
       dir.set(0, -1, 0).transformDirection(h.tilt.matrixWorld);
       h.glow.material.color.copy(h.color);
-      h.glow.material.opacity = (.14 + .83 * inten) * (.46 + Math.max(0, dir.z));
+      h.glow.material.opacity = Math.min(.85, (.14 + .73 * inten) * (.46 + Math.max(0, dir.z)));
       const p0 = tmpP.setFromMatrixPosition(h.tilt.matrixWorld);
       const s = floorU.uSpots.value[i];
       if (dir.y < -0.15) {
         const dist = p0.y / -dir.y;
         const hx = p0.x + dir.x * dist, hz = p0.z + dir.z * dist;
-        const rad = 0.2 + 2.95 * Math.min(1, dist / BEAM_LEN);
-        s.set(hx, hz, rad * 1.1, inten);
+        const rad = .16 + (3.1 - .16) * Math.min(1, (dist - .36) / BEAM_LEN);
+        s.set(hx, hz, rad, inten);
+        floorU.uSpotAxes.value[i].set(dir.x, dir.z);
         floorU.uSpotCols.value[i].copy(h.color);
       } else s.set(0, 0, 0, 0);
     }
@@ -451,8 +496,6 @@ export function createStage(canvas) {
     venue.update();
     venue.wings(colA, colB, time, pulse, moodK);
 
-    // 관객(키트 사람): 박자에 맞춰 춤·환호
-    crowdK.update(dt, { beatPos, energy, moodK, play: mood === 'play', palette });
     backLight.color.copy(colA).lerp(colB, 0.5 + 0.5 * Math.sin(beatPos * Math.PI / 8));
     backLight.intensity = (1.6 + pulse * 2.0) * (0.78 + moodK * 0.22);
     wash[0].color.copy(colA); wash[1].color.copy(colB);
@@ -469,12 +512,14 @@ export function createStage(canvas) {
     haze.material.opacity = 0.1 + energy * 0.12;
 
     // 카메라: 천천히 흔들리고, 센 박에 살짝 들썩
-    camera.position.x = Math.sin(time * 0.07) * 1.4;
-    camera.position.y = 3.42 + Math.sin(time * 0.11) * 0.25 + pulse * 0.05 * moodK;
-    camera.position.z = 18.4 - moodK * 0.65;
+    const motion = reducedMotion.matches ? 0 : 1;
+    camera.position.x = Math.sin(time * 0.07) * 1.4 * motion;
+    camera.position.y = 3.42 + (Math.sin(time * 0.11) * 0.25 + pulse * .016 * moodK) * motion;
+    camera.position.z = 18.4 - moodK * .65 * motion;
     if (camPinned) { camera.position.set(DBG_CAM[0], DBG_CAM[1], DBG_CAM[2]); look.set(DBG_CAM[3], DBG_CAM[4], DBG_CAM[5]); }
     camera.lookAt(look);
-    bloom.strength = 0.43 + pulse * 0.14 + flashAmt * 0.31;
+    crowdK.update(dt, { beatPos, energy, moodK, play: mood === 'play', palette, motion });
+    bloom.strength = .43 + pulse * .11 + flashAmt * .15;
   }
 
   function render() { composer.render(); }
@@ -500,7 +545,7 @@ export function createStage(canvas) {
     },
     setPlayers(colors) { playerCols = (colors || []).map((c) => new THREE.Color(c)); },
     setMood(m) { mood = m; },
-    flash(color, s = 1) { flashCol.set(color); flashAmt = Math.max(flashAmt, s); pulse = Math.max(pulse, 0.6 * s); },
-    get pulse() { return pulse; }
+    flash(color, s = 1) { flashCol.set(color); env.accent = Math.max(env.accent, Math.min(1, s)); },
+    get pulse() { return env.pulse; }
   };
 }

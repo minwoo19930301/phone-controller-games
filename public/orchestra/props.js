@@ -174,6 +174,17 @@ export function propMaterials() {
   if (MATS) return MATS;
   const P = THREE.MeshPhysicalMaterial, S = THREE.MeshStandardMaterial;
   const spruce = spruceTex(), maple = mapleTex();
+  // Satin grain keeps broad stage-light reflections legible on flat bars.
+  const brushed = canvasTex(128, 128, (g, w, h) => {
+    const edge = g.createLinearGradient(0, 0, w, 0);
+    edge.addColorStop(0, '#828282'); edge.addColorStop(.065, '#f5f5f5');
+    edge.addColorStop(.89, '#cacaca'); edge.addColorStop(1, '#8a8a8a');
+    g.fillStyle = edge; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x++) {
+      g.globalAlpha = .045 + .043 * Math.sin(x * 39.46);
+      g.fillStyle = '#373737'; g.fillRect(x, 0, 1, h);
+    }
+  });
   MATS = {
     top: new P({ map: spruce, bumpMap: spruce, bumpScale: 0.0004, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.21 }),
     back: new P({ map: maple, bumpMap: maple, bumpScale: 0.00055, roughness: 0.34, clearcoat: 0.88, clearcoatRoughness: 0.2 }),
@@ -181,6 +192,9 @@ export function propMaterials() {
     maple: new S({ color: 0xc79a5c, roughness: 0.55 }),
     ebony: new S({ color: 0x0c0a0a, roughness: 0.3, envMapIntensity: 1.2 }),
     dark: new S({ color: 0x050404, roughness: 0.9 }),
+    brightBar: new S({ map: brushed, color: 0xb4bdcb, metalness: .82, roughness: .49, envMapIntensity: 1.26 }),
+    darkBar: new S({ map: brushed, color: 0xb18441, metalness: .76, roughness: .44, envMapIntensity: 1.2 }),
+    rosewood: new P({ map: maple, color: 0xc99783, roughness: .39, clearcoat: .49, clearcoatRoughness: .38 }),
     steel: new S({ color: 0xd6d9df, metalness: 1, roughness: 0.3, envMapIntensity: 1.5 }),
     gut: new S({ color: 0xe9d9b0, roughness: 0.5 }),
     pernambuco: new P({ color: 0x5a2410, roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.25 }),
@@ -189,10 +203,10 @@ export function propMaterials() {
     brass: new S({ color: 0xd8a437, metalness: 1, roughness: 0.2, envMapIntensity: 1.7 }),
     brassBell: new S({ color: 0xd8a437, metalness: 1, roughness: 0.2, envMapIntensity: 1.7, side: THREE.DoubleSide }),
     brassDark: new S({ color: 0xa87a22, metalness: 1, roughness: 0.34, envMapIntensity: 1.3 }),
-    silver: new S({ color: 0xe2e6ec, metalness: 1, roughness: 0.16, envMapIntensity: 1.7 }),
+    silver: new S({ color: 0xd9dfe7, metalness: 1, roughness: .299, envMapIntensity: 1.45 }),
     nickel: new S({ color: 0xb9bcc2, metalness: 1, roughness: 0.3, envMapIntensity: 1.4 }),
     copper: new P({ color: 0xd07a44, metalness: 1, roughness: 0.24, clearcoat: 0.5, clearcoatRoughness: 0.25, envMapIntensity: 2.4 }),
-    chrome: new S({ color: 0xf0f2f5, metalness: 1, roughness: 0.1, envMapIntensity: 1.8 }),
+    chrome: new S({ color: 0xe2e4eb, metalness: 1, roughness: .219, envMapIntensity: 1.54 }),
     bronze: new S({ color: 0xc9a24a, metalness: 1, roughness: 0.32, envMapIntensity: 1.3 }),
     iron: new S({ color: 0xb98f3c, metalness: 0.9, roughness: 0.45 }),
     lacquer: new P({ color: 0x050506, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.6 }),
@@ -275,10 +289,12 @@ function ribStrip(outline, z0, z1) {
   return orient(g, (nn, pp) => nn.x * pp.x + nn.y * (pp.y * 0.3));
 }
 const STRING_KINDS = {
-  violin: { scale: 1, rib: 0.03, arch: 0.014, bridge: 0.032, chin: true, pin: 0, shoulder: 1 },
-  viola: { scale: 1.14, rib: 0.033, arch: 0.014, bridge: 0.033, chin: true, pin: 0, shoulder: 1 },
-  cello: { scale: 2.3, rib: 0.05, arch: 0.016, bridge: 0.04, chin: false, pin: 0.115, shoulder: 0.96 },
-  bass: { scale: 2.9, rib: 0.066, arch: 0.015, bridge: 0.05, chin: false, pin: 0.05, shoulder: 0.8, gears: true },
+  violin: { scale: 1, rib: 0.03, arch: 0.014, bridge: 0.032, chin: true, shoulder: 1 },
+  viola: { scale: 1.14, rib: 0.033, arch: 0.014, bridge: 0.033, chin: true, shoulder: 1 },
+  cello: { scale: 2.06, rib: 0.05, arch: 0.016, bridge: 0.04, shoulder: 0.96,
+    position: [.055, .62, .282], tilt: [-.43, -.02, -.23] },
+  bass: { scale: 2.72, rib: 0.06, arch: 0.015, bridge: 0.04, shoulder: 0.8, gears: true,
+    position: [.22, .95, .285], tilt: [-.035, -.13, -.025] },
 };
 function buildStringInstrument(kind) {
   const M = propMaterials(), K = new Kit(), c = STRING_KINDS[kind];
@@ -364,17 +380,33 @@ function buildStringInstrument(kind) {
     K.add(M.ebony, cyl(0.006, 0.004, 0.012, 10), { p: [0, -0.197, 0] });
     if (!c.gears) for (let i = 0; i < 4; i++) K.add(M.steel, cyl(0.0016, 0.0016, 0.007, 6), { p: [(i - 1.5) * 0.0088, -0.09, zb + hb * 0.5 + 0.0085], r: [Math.PI / 2, 0, 0] });
   }
+  // Centre-mounted ebony chinrest. Two short clamps straddle the tailpiece.
+  const restZ = zb + hb * .5 + .015;
   if (c.chin) {
-    K.add(M.ebony, sph(1, 16, 10), { p: [-0.056, -0.152, zt + 0.013], s: [0.04, 0.034, 0.009] });
-    for (const dz of [0]) K.add(M.steel, rod([-0.062, -0.189, zt + 0.008], [-0.062, -0.189, -zt - 0.004], 0.0014));
+    const cup = sph(1, 24, 12), points = cup.attributes.position;
+    for (let i = 0; i < points.count; i++) {
+      const x = points.getX(i), y = points.getY(i);
+      points.setZ(i, points.getZ(i) + .78 * x * x + .44 * y * y);
+    }
+    cup.computeVertexNormals();
+    K.add(M.ebony, cup, { p: [0, -.151, restZ], s: [.046, .031, .008] });
+    for (const x of [-.026, .026]) {
+      K.add(M.ebony, rod([x, -.176, restZ], [x, -.188, zt + .006], .004));
+      K.add(M.steel, rod([x, -.193, zt + .006], [x, -.193, -zt - .004], .0015));
+      for (const z of [zt + .006, -zt - .004]) K.add(M.ebony, rod([x, -.193, z], [x, -.18, z], .003));
+    }
   }
-  if (c.pin) {
-    K.add(M.steel, rod([0, -0.198, 0], [0, -0.198 - c.pin, 0], 0.0022, 0.0016));
-    K.add(M.rubber, sph(0.004, 8, 6), { p: [0, -0.198 - c.pin, 0] });
+  if (c.tilt) {
+    // Account for tilt and the rubber foot so the endpin rests on each riser.
+    const vertical = V3(0, 1, 0).applyEuler(new THREE.Euler(...c.tilt)).y;
+    const foot = [0, -(c.position[1] / c.scale - .004) / vertical, 0];
+    K.add(M.steel, rod([0, -.198, 0], foot, .0022, .0016));
+    K.add(M.rubber, sph(.004, 12, 8), { p: foot });
   }
   // 현 네 줄: 너트 → 브리지 → 줄걸이
+  const bridgeSpan = .017, nutSpan = .0085, arch = .0022;
   for (let i = 0; i < 4; i++) {
-    const u = (i - 1.5) / 1.5, xN = u * 0.0085, xB = u * 0.017, crown = (1 - u * u) * 0.0022;
+    const u = (i - 1.5) / 1.5, xN = u * nutSpan, xB = u * bridgeSpan, crown = (1 - u * u) * arch;
     const r = lerp(0.00085, 0.00045, i / 3) * (c.scale > 2 ? 0.75 : 1);
     K.add(M.steel, rod([xN, yNut + 0.003, zNut + 0.0036], [xB, -0.015, zBridgeTop + crown - 0.0005], r, r, 5));
     K.add(M.steel, rod([xB, -0.015, zBridgeTop + crown - 0.0005], [u * 0.013, -0.084, zb + hb * 0.5 + 0.007], r, r, 5));
@@ -382,8 +414,16 @@ function buildStringInstrument(kind) {
   }
   const g = K.build({ shadow: c.scale > 2 }); // 손에 든 바이올린·비올라는 그림자를 따로 드리우지 않습니다(몸 그림자에 묻힘)
   g.scale.setScalar(c.scale);
-  g.userData.contact = V3(0, 0.014, zBridgeTop + 0.002); // 활이 닿는 자리(지판 끝과 브리지 사이)
-  g.userData.neck = V3(0, 0.24, zNut - 0.012);
+  if (c.tilt) {
+    g.position.fromArray(c.position);
+    g.rotation.set(...c.tilt);
+  }
+  if (c.chin) g.userData.chin = V3(0, -.151, restZ + .008);
+  const contactY = .014, t = (contactY + .015) / (yNut + .003 + .015);
+  g.userData.contact = V3(0, contactY, lerp(zBridgeTop + arch - .0005, zNut + .0036, t));
+  g.userData.span = lerp(bridgeSpan, nutSpan, t);
+  g.userData.crown = arch * (1 - t);
+  g.userData.nut = V3(nutSpan, yNut + .003, zNut + .0036);
   return g;
 }
 function buildBow(len = 0.72) {
@@ -412,27 +452,29 @@ function mouthpiece(K, M, z0, mat = M.silver, s = 1) {
 function buildTrumpet() {
   const M = propMaterials(), K = new Kit();
   const y1 = 0.02, y2 = -0.075, xl = 0.018, xb = -0.018, rT = 0.0058;
+  const vz = [-.052, -.028, -.004], pistons = [];
   mouthpiece(K, M, -0.28);
   K.add(M.brass, cyl(0.0072, 0.0072, 0.03, 12), { p: [0.006, y1 * 0.6, -0.2], r: [Math.PI / 2, 0, 0] }); // 리시버
   // 리드파이프 → 앞쪽 주 조율관(U) → 아래 관 → 3번 밸브
   K.add(M.brass, tube([[0, 0.004, -0.215], [0.008, 0.012, -0.18], [xl, y1, -0.14], [xl, y1, 0.0], [xl, y1, 0.105],
     ...arcPts([xl, (y1 + y2) / 2, 0.105], [0, 0, 1], [0, 1, 0], (y1 - y2) / 2, 90, -90, 12),
-    [xl, y2, 0.06], [0.01, y2 + 0.012, 0.03], [0, y2 + 0.02, 0.014]], rT, 10));
+    [xl, y2, 0.06], [0.01, y2 + 0.012, 0.03], [0, y2 + 0.02, vz[2]]], rT, 10));
   K.add(M.silver, cyl(rT + 0.0012, rT + 0.0012, 0.05, 12), { p: [xl, y1, 0.078], r: [Math.PI / 2, 0, 0] });
   K.add(M.silver, cyl(rT + 0.0012, rT + 0.0012, 0.04, 12), { p: [xl, y2, 0.085], r: [Math.PI / 2, 0, 0] });
   // 밸브 3개: 몸통·위아래 뚜껑·누름대·자개 단추
-  const vz = [-0.066, -0.028, 0.01];
   for (const z of vz) {
     K.add(M.brass, cyl(0.0098, 0.0098, 0.112, 14), { p: [0, -0.037, z] });
     K.add(M.silver, cyl(0.0108, 0.0108, 0.009, 14), { p: [0, 0.0235, z] });
     K.add(M.silver, cyl(0.0106, 0.0092, 0.011, 14), { p: [0, -0.0985, z] });
-    K.add(M.silver, cyl(0.0022, 0.0022, 0.03, 6), { p: [0, 0.042, z] });
-    K.add(M.silver, cyl(0.0076, 0.0076, 0.004, 14), { p: [0, 0.058, z] });
-    K.add(M.pearl, cyl(0.0062, 0.0062, 0.0016, 14), { p: [0, 0.0608, z] });
+    const piston = new Kit();
+    piston.add(M.silver, cyl(.0022, .0022, .03, 6), { p: [0, .042, z] });
+    piston.add(M.silver, cyl(.0076, .0076, .004, 14), { p: [0, .058, z] });
+    piston.add(M.pearl, cyl(.0062, .0062, .0016, 14), { p: [0, .0608, z] });
+    pistons.push(piston.build({ shadow: false }));
   }
-  for (const y of [-0.03, -0.062]) K.add(M.brass, cyl(0.0042, 0.0042, 0.076, 8), { p: [0, y, -0.028], r: [Math.PI / 2, 0, 0] });
+  for (const y of [-.03, -.062]) K.add(M.brass, rod([0, y, vz[0]], [0, y, vz[2]], .0042));
   // 벨 관: 1번 밸브 → 뒤쪽 굽은 관 → 위로 올라와 앞으로 → 벨
-  K.add(M.brass, tube([[0, y2 + 0.012, -0.076], [-0.008, y2, -0.1], [xb, y2, -0.13],
+  K.add(M.brass, tube([[0, y2 + 0.012, vz[0]], [-0.008, y2, -0.1], [xb, y2, -0.13],
     ...arcPts([xb, (y1 + y2) / 2, -0.15], [0, 0, -1], [0, -1, 0], (y1 - y2) / 2, 90, -90, 12),
     [xb, y1, -0.08], [xb, y1, 0.06]], rT, 10));
   K.add(M.brassBell, latheAlong([[rT, 0], [0.0066, 0.05], [0.0082, 0.1], [0.011, 0.14], [0.016, 0.172], [0.025, 0.196], [0.039, 0.212], [0.054, 0.221], [0.063, 0.2245], [0.0645, 0.2262], [0.063, 0.2272]], [xb, y1, 0.054], [0, 0, 1], 32));
@@ -453,6 +495,11 @@ function buildTrumpet() {
   K.add(M.brass, torus(0.01, 0.0018, 6, 16), { p: [0.02, -0.006, -0.1], r: [0, Math.PI / 2, 0] });
   K.add(M.silver, box(0.004, 0.004, 0.022), { p: [xl, (y1 + y2) / 2 - 0.052, 0.14], r: [0.5, 0, 0] });
   const g = K.build({ shadow: false });
+  g.userData.parts = {};
+  pistons.forEach((piston, i) => {
+    g.userData.parts['v' + i] = g.children.length;
+    g.add(piston);
+  });
   return g;
 }
 function buildTrombone() {
@@ -538,17 +585,20 @@ function buildHorn() {
   const g = K.build({ shadow: false });
   return g;
 }
-function buildFlute() {
+function buildFlute(piccolo = false) {
   const M = propMaterials(), K = new Kit();
   // x 축으로 누운 관. 입술판(+x 쪽)에서 오른손 쪽(-x)으로 뻗습니다
-  K.add(M.silver, cyl(0.0095, 0.0095, 0.6, 14), { p: [-0.03, 0, 0], r: [0, 0, Math.PI / 2] });
+  K.add(piccolo ? M.ebony : M.silver, cyl(0.0095, 0.0095, 0.6, 14), { p: [-0.03, 0, 0], r: [0, 0, Math.PI / 2] });
   K.add(M.silver, cyl(0.0098, 0.0086, 0.06, 14), { p: [0.3, 0, 0], r: [0, 0, -Math.PI / 2] }); // 머리관 끝(살짝 가늘어짐)
   K.add(M.silver, sph(0.0092, 12, 8), { p: [0.33, 0, 0], s: [0.55, 1, 1] }); // 크라운
   K.add(M.gold, sph(1, 16, 10), { p: [0.22, 0.0085, 0], s: [0.022, 0.006, 0.0135] }); // 입술판
   K.add(M.dark, cyl(0.0052, 0.0052, 0.004, 12), { p: [0.22, 0.0128, 0], s: [1.2, 1, 0.9] });
   for (const x of [0.135, -0.19]) K.add(M.silver, cyl(0.0108, 0.0108, 0.022, 14), { p: [x, 0, 0], r: [0, 0, Math.PI / 2] }); // 이음 고리
   // 키: 관 위에 줄지은 뚜껑과 옆으로 지나는 축
-  const keys = [0.085, 0.052, 0.022, -0.008, -0.04, -0.075, -0.105, -0.135, -0.165, -0.215, -0.245, -0.275];
+  // The shorter piccolo still needs room for adult fingers.
+  const keys = piccolo
+    ? [.100, .052, .003, -.030, -.061, -.076, -.092, -.140, -.187, -.222, -.260, -.297]
+    : [.085, .052, .022, -.008, -.04, -.075, -.105, -.135, -.165, -.215, -.245, -.275];
   keys.forEach((x, i) => {
     const big = i > 8;
     K.add(M.silver, cyl(big ? 0.0098 : 0.0086, big ? 0.0098 : 0.0086, 0.003, 14), { p: [x, 0.0118, big ? 0.004 : 0], r: [big ? 0.25 : 0, 0, 0] });
@@ -560,13 +610,15 @@ function buildFlute() {
   for (const x of [0.105, 0.0, -0.09, -0.185]) K.add(M.silver, sph(0.0028, 6, 5), { p: [x, 0.0075, 0.0125] });
   K.add(M.silver, sph(1, 10, 6), { p: [0.11, -0.004, 0.0125], s: [0.012, 0.0028, 0.006] }); // 엄지 키
   const g = K.build({ shadow: false });
+  if (piccolo) g.scale.setScalar(.63);
+  g.userData.keys = keys;
   return g;
 }
 
 // ───────── 타악기 ─────────
-function buildTimpani() {
+function buildTimpani(single) {
   const M = propMaterials(), K = new Kit();
-  for (const [x, r] of [[-0.42, 0.36], [0.42, 0.32]]) {
+  for (const [x, r] of single ? [[0, .28]] : [[-0.42, 0.36], [0.42, 0.32]]) {
     const top = 0.8, depth = r * 1.22, z = 0.35;
     // 구리 솥: 반구에 가까운 포물면
     const prof = [];
@@ -622,7 +674,7 @@ function tripod(K, M, x, z, h, spread = 0.26) {
     K.add(M.rubber, sph(0.014, 8, 6), { p: [fx, 0.012, fz] });
   }
 }
-function buildKit() {
+function buildKit(snareOnly) {
   const M = propMaterials(), K = new Kit();
   // 스네어: 받침 위 얕은 북(위아래 테·조임쇠·울림줄)
   K.add(M.shellWood, cyl(0.2, 0.2, 0.13, 36, true), { p: [0, 0.66, 0.36] });
@@ -632,6 +684,7 @@ function buildKit() {
   K.add(M.chrome, box(0.03, 0.05, 0.018), { p: [0.21, 0.66, 0.36] }); // 울림줄 레버
   tripod(K, M, 0, 0.36, 0.56, 0.22);
   for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2 + 0.5; K.add(M.chrome, rod([0, 0.55, 0.36], [Math.cos(a) * 0.19, 0.6, 0.36 + Math.sin(a) * 0.19], 0.006)); }
+  if (snareOnly) return K.build();
   // 큰북: 누운 통(광택 칠)·나무 테·조임쇠·다리·페달
   const bx = 0.45, by = 0.34, bz = 0.5;
   K.add(M.shellRed, cyl(0.32, 0.32, 0.36, 44, true), { p: [bx, by, bz], r: [Math.PI / 2, 0, 0] });
@@ -689,7 +742,7 @@ function buildBassDrum() {
   const cym = C.build();
   cym.position.set(-0.82, 0.9, 0.3);
   g.add(cym);
-  g.userData.parts = { cym: g.children.indexOf(cym) };
+  // The spare pair rests on a felt table. Only the kit has a playable cymbal.
   return g;
 }
 // Two octaves, G5–G7. The mallet targets use the same layout as the metal bars.
@@ -699,7 +752,27 @@ export function glockBar(midi) {
   const raised = !Number.isInteger(step);
   return { x: (7 - step) * .051, y: raised ? .966 : .926, z: raised ? .635 : .426, length: .207 - .0036 * i, raised };
 }
-function buildGlock() {
+// Mouthpiece at the origin, bell down the negative Y axis.
+function buildReed(oboe) {
+  const M = propMaterials(), K = new Kit();
+  const length = oboe ? .637 : .682;
+  K.add(oboe ? M.ivory : M.ebony, cyl(.004,.012,.067,10), { p:[0,-.033,0] });
+  K.add(M.ebony, cyl(.012,.02,length-.157,16), { p:[0,-(length-.023)/2,0] });
+  K.add(M.ebony, cyl(.019,oboe ? .031 : .047,.095,16), { p:[0,-length+.047,0] });
+  K.add(M.silver, cyl(oboe ? .032 : .048,oboe ? .032 : .048,.004,16), { p:[0,-length+.002,0] });
+  for (const d of [.072,.11,.32,.34,length-.092]) {
+    const r = .013 + .014*d;
+    K.add(M.silver, cyl(r,r,.006,12), {p:[0,-d,0]});
+  }
+  for (const side of [-1,1]) K.add(M.silver, rod([side*.015,-.135,0],[side*.022,-length+.115,0],.0016));
+  for (let i = 0; i < 15; i++) {
+    const y = -.14 - i*.026, side = (i%3-1);
+    K.add(M.silver, rod([side*.017,y,0],[side*.008,y,.021],.002));
+    K.add(M.silver, cyl(.008,.008,.004,10), { p:[side*.008,y,.022],r:[1.57,0,0] });
+  }
+  return K.build();
+}
+function buildGlock(wood = false) {
   const M = propMaterials(), K = new Kit();
   // Folding steel X stand, rubber feet, rosewood box, red felt rails.
   for (const s of [-1, 1]) {
@@ -722,7 +795,13 @@ function buildGlock() {
   }
   for (let midi = 79; midi <= 103; midi++) {
     const { x, y, z, length, raised } = glockBar(midi);
-    K.add(raised ? M.brass : M.silver, box(.044,.014,length), {p:[x,y-.007,z]});
+    if (wood && !raised) {
+      const len = .55 - (midi-79) * .015;
+      K.add(M.gold, cyl(.02,.02,len,10), { p:[x,.85-len/2,z+.072] });
+      K.add(M.ebony, cyl(.021,.021,.012,10), { p:[x,.85-len,z+.072] });
+    }
+    const mat = wood ? (raised ? M.ebony : M.rosewood) : (raised ? M.darkBar : M.brightBar);
+    K.add(mat, box(.044,wood ? .026 : .014,length), {p:[x,y-.007,z]});
     for (const s of [-1,1]) K.add(M.ebony, cyl(.003,.004,.005,6), {p:[x,y,z+s*length*.27]});
   }
   return K.build();
@@ -766,6 +845,26 @@ function keyboard(K, M, y, zFront, width = 1.224, depth = 0.15) {
   }
   K.add(M.ivory, mergeGeometries(whites.map((g) => g.toNonIndexed()), false));
   K.add(M.ebony, mergeGeometries(blacks.map((g) => g.toNonIndexed()), false));
+}
+function buildCabinet(organ) {
+  const M = propMaterials(), K = new Kit();
+  for (const x of [-.399,.399]) {
+    K.add(M.varnish, box(.052,.72,.32), {p:[x,.36,-.082]});
+    K.add(M.gold, box(.056,.01,.324), {p:[x,.04,-.082]});
+  }
+  K.add(M.varnish, box(.858,.07,.405), {p:[0,.676,-.024]});
+  K.add(M.ebony, box(.838,.42,.163), {p:[0,.897,-.148]});
+  // Audience-facing panel on the compact celesta and organ.
+  K.add(M.rosewood, box(.784,.320,.012), {p:[0,.899,-.23]});
+  for (const y of [.74,1.059]) K.add(M.gold, box(.795,.005,.01), {p:[0,y,-.235]});
+  for (let x = -.325; x < .34; x += .065)
+    K.add(M.ebony, box(.017,.212,.009), {p:[x,.897,-.234]});
+  K.add(M.varnish, box(.85,.038,.179), {p:[0,1.116,-.148]});
+  K.add(M.gold, box(.835,.008,.17), {p:[0,1.09,-.148]});
+  K.add(M.gold, box(.112,.021,.01), {p:[0,.96,-.062]});
+  keyboard(K,M,.73,.169,.77,.136);
+  if (organ) keyboard(K,M,.83,.063,.77,.131);
+  return K.build();
 }
 function grandShape() {
   const s = new THREE.Shape();
@@ -913,6 +1012,8 @@ function buildOrganConsole() {
   const M = propMaterials(), K = new Kit();
   const wood = M.shellWood;
   K.add(wood, box(1.56, 0.62, 0.5), { p: [0, 0.31, -0.25] });
+  K.add(wood, box(1.56, 0.21, 0.34), { p: [0, .72, -.33] });
+  K.add(M.gold, box(1.57, .011, .35), { p: [0, .8, -.33] });
   K.add(wood, box(1.56, 0.66, 0.34), { p: [0, 1.15, -0.33] });
   K.add(wood, box(1.62, 0.05, 0.44), { p: [0, 1.5, -0.3] });
   K.add(M.gold, box(1.62, 0.02, 0.02), { p: [0, 1.47, -0.08] });
@@ -942,10 +1043,11 @@ function buildOrganConsole() {
   }
   K.add(wood, box(1.3, 0.06, 0.08), { p: [0, 0.03, 0.15] });
   const g = K.build();
-  // 의자(조금 높은 오르간 의자)
+  // The organist sits on the front edge with thighs sloping down to the pedals.
   const B = new Kit();
-  B.add(M.shellWood, box(1.0, 0.06, 0.34), { p: [0, 0.6, 0.66] });
-  for (const sx of [-1, 1]) B.add(M.shellWood, box(0.05, 0.57, 0.3), { p: [sx * 0.44, 0.285, 0.66] });
+  B.add(M.fabric, box(1, .041, .30), { p: [0, .563, .8] });
+  B.add(wood, box(1.02, .04, .31), { p: [0, .524, .8] });
+  for (const sx of [-1, 1]) B.add(wood, box(.05, .51, .28), { p: [sx * .44, .255, .8] });
   g.add(B.build());
   return g;
 }
@@ -1105,9 +1207,14 @@ export const props = {
   trombone: () => proto('trombone', buildTrombone),
   horn: () => proto('horn', buildHorn),
   flute: () => proto('flute', buildFlute),
+  piccolo: () => proto('piccolo', () => buildFlute(true)),
+  clarinet: () => proto('clarinet', () => buildReed(false)),
+  oboe: () => proto('oboe', () => buildReed(true)),
+  marimba: () => proto('marimba', () => buildGlock(true)),
+  cabinet: organ => proto('cabinet-' + organ, () => buildCabinet(organ)),
   glock: () => proto('glock', buildGlock),
-  timpani: () => proto('timpani', buildTimpani),
-  kit: () => proto('kit', buildKit),
+  timpani: (single = false) => proto('timpani-' + single, () => buildTimpani(single)),
+  kit: (snare = false) => proto('kit-' + snare, () => buildKit(snare)),
   bassDrum: () => proto('bassdrum', buildBassDrum),
   stick: (kind = 'stick') => proto('stick-' + kind, () => buildStick(kind)),
   castanet: () => proto('castanet', buildCastanet),

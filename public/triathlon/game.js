@@ -3,6 +3,8 @@
 // 화면 → 폰: game_state · fb(그 폰의 순위·힘·체력·울타리) · cue · result. 판정은 전부 sim.mjs 에서 합니다.
 // 시험 주소: ?bots=N&autostart  &fast=4  &low   window.__triathlon.jump('horse') 로 구간 건너뛰기.
 import { createScene } from './scene.js';
+import { TRACK_HALF } from './world.js';
+import { layoutLabels, layoutDots } from './labels.mjs';
 import * as L from './sim.mjs';
 import { sfx, audio } from './sfx.js';
 import { createSettings, fields } from '/common/settings.js';
@@ -16,7 +18,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, L.MAX_PLAYERS);
 const AUTOSTART = params.has('autostart');
 const FAST = clamp(Number(params.get('fast')) || 1, 1, 12);
-const CPU_COLORS = ['#8fa4c2', '#c29a8f', '#93bd93', '#b8a0c8'];
+const CPU_COLORS = ['#25b8ee', '#ff6845', '#d4ef34', '#ae82ff', '#25caae', '#f698b4', '#ffbf36', '#7399ff', '#56d985', '#f48722'];
 const STAGE_KO = { swim: '수영', horse: '말', run: '달리기' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clock = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
@@ -72,11 +74,11 @@ function infoFor(slot, p) {
   return { slot, name: p.name, color: p.color, coat: (slot + 9) % 10, seed: slot, cpu: false };
 }
 function cpuInfo(i) {
-  return { slot: -i, name: `CPU ${i}`, color: CPU_COLORS[(i - 1) % CPU_COLORS.length], coat: (10 - i * 2 + 10) % 10, seed: 20 + i, cpu: true };
+  return { slot: -i, name: `CPU ${i}`, color: CPU_COLORS[(i - 1) % CPU_COLORS.length], coat: (30 - i * 3) % 10, seed: 20 + i, cpu: true };
 }
 function laneFor(n, i) {
-  const gap = Math.min(2.5, 19 / Math.max(1, n - 1));
-  return (i - (n - 1) / 2) * gap;
+  const first = Math.floor((L.MAX_PLAYERS-n)/2);
+  return (first+i+.5)*(2*TRACK_HALF/L.MAX_PLAYERS)-TRACK_HALF;
 }
 function assignLanes() {
   lanes.clear();
@@ -86,7 +88,8 @@ function assignLanes() {
 function lateLane() {
   let best = 0, bd = -1;
   const used = [...lanes.values()];
-  for (let x = -10.5; x <= 10.5; x += 0.5) {
+  for (let i=0; i<L.MAX_PLAYERS; i++) {
+    const x = laneFor(L.MAX_PLAYERS,i);
     const d = Math.min(20, ...used.map((u) => Math.abs(u - x))) - Math.abs(x) * 0.02;
     if (d > bd) { bd = d; best = x; }
   }
@@ -105,7 +108,7 @@ function buildDemo() {
   const race = L.createRace({ countdown: 0 });
   [...infos.keys()].forEach((slot, i) => {
     const r = L.addRacer(race, { slot, cpu: true, profile: L.PROFILES.average, seed: i + 3 });
-    r.stage = 'horse'; r.stageT = 20; r.s = L.S_SWIM_END + 40 + i * 1.3; r.v = 6; r.drive = 0.6;
+    r.stage = 'horse'; r.stageT = 20; r.s = L.S_SWIM_END + 40 + i * .27; r.v = 6; r.drive = 0.6;
   });
   game.demo = race;
 }
@@ -357,7 +360,9 @@ const tagEls = new Map();
 function drawTags(shots) {
   const seen = new Set();
   const race = game.race;
+  const blockers = [$('ranks'),$('hud').querySelector('.join'),$('hud').querySelector('.top')].map(el => el.getBoundingClientRect());
   for (const shot of shots) {
+    const tags = [];
     for (const v of shot.list) {
       const key = v.info.slot;
       if (seen.has(key)) continue;
@@ -365,24 +370,38 @@ function drawTags(shots) {
       if (!p) continue;
       // 작은 화면에 가려진 선수의 이름은 띄우지 않습니다
       if (shot.main && shots.some((s) => !s.main && p.x > s.rect.x - 50 && p.y > s.rect.y - 6 && p.y < s.rect.y + s.rect.h + 30)) continue;
-      if (!shot.main && (p.x < shot.rect.x + 24 || p.x > shot.rect.x + shot.rect.w - 24)) continue;
       seen.add(key);
       let el = tagEls.get(key);
       if (!el) { el = document.createElement('div'); el.className = 'tag'; el.innerHTML = '<b></b><em></em>'; $('tags').appendChild(el); tagEls.set(key, el); }
       el.style.setProperty('--c', v.info.color);
       el.classList.toggle('cpu', v.info.cpu);
       el.classList.toggle('small', !shot.main);
-      el.querySelector('b').textContent = v.info.name;
+      const name = el.querySelector('b'), hint = el.querySelector('em');
+      // 작은 화면에 여러 무리를 함께 보여 줄 때는 하단 지도와 같은 배번을 씁니다.
+      const label = !shot.main && shot.list.length>3 ? (v.info.cpu ? 'C'+Math.abs(key) : String(key)) : v.info.name;
+      if (name.textContent !== label) name.textContent = label;
+      el.classList.toggle('dense',shot.list.length > 6);
       const r = race.racers.get(key);
       let note = '';
       const eta = r && L.fenceEta(r);
       if (r && r.stage === 'horse' && eta != null && eta < 1.1 && r.jumping < 0) note = t('점프!');
       else if (r && r.stage === 'horse' && !(r.holdL && r.holdR)) note = t('두 손 잡기');
-      el.querySelector('em').textContent = note;
-      el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+      if (hint.textContent !== note) hint.textContent = note;
       el.style.display = '';
+      tags.push({ el, x:p.x, y:p.y });
     }
-    if (!shot.main) continue;
+    for (const tag of tags) {
+      tag.w = tag.el.offsetWidth;
+      tag.h = tag.el.offsetHeight;
+    }
+    const {x,y} = shot.rect;
+    layoutLabels(tags, shot.rect, shot.main ? blockers : [{left:x,top:y,right:x+87,bottom:y+24}]);
+    for (const {el,x,y,cx,bottom} of tags) {
+      el.style.transform = `translate(${cx.toFixed(1)}px, ${bottom.toFixed(1)}px) translate(-50%, -100%)`;
+      const offset = Math.hypot(x-cx,y-bottom);
+      el.style.setProperty('--line',offset>6 ? offset.toFixed(1)+'px' : '0px');
+      el.style.setProperty('--angle',offset>6 ? Math.atan2(cx-x,y-bottom).toFixed(3)+'rad' : '0rad');
+    }
   }
   for (const [k, el] of tagEls) if (!seen.has(k)) el.style.display = 'none';
   // 작은 화면 테두리
@@ -408,23 +427,34 @@ function drawHud(now) {
   const lead = order[0];
   const stageNow = lead.stage === 'swim' || lead.stage === 't1' ? '1 / 3 · 수영' : lead.stage === 'horse' || lead.stage === 't2' ? '2 / 3 · 말 타기' : '3 / 3 · 달리기';
   $('stageName').textContent = t(stageNow);
+  $('hud').dataset.stage = lead.stage === 'swim' || lead.stage === 't1' ? 'swim' : lead.stage === 'horse' || lead.stage === 't2' ? 'horse' : 'run';
   const left = race.firstFinish != null ? Math.ceil(L.AFTER_FIRST - (race.t - race.firstFinish)) : null;
   $('limit').textContent = left != null && left > 0 ? t('마감까지 {s}초', { s: left }) : '';
   $('ranks').innerHTML = order.map((r, i) => {
     const info = infos.get(r.slot);
-    const gap = r.finish != null ? lapTime(r.finish) : i === 0 ? `${Math.round(L.COURSE - r.s)}m` : `+${Math.round(lead.s - r.s)}m`;
+    const behind = lead.s-r.s;
+    const gap = r.finish != null ? lapTime(r.finish) : i === 0 ? `${Math.round(L.COURSE - r.s)}m` : `+${behind < 5 ? behind.toFixed(1) : Math.round(behind)}m`;
     const st = r.stage === 'swim' || r.stage === 't1' ? '수영' : r.stage === 'horse' || r.stage === 't2' ? '말' : r.stage === 'run' ? '달리기' : '결승';
     return `<li class="${info.cpu ? 'cpu' : ''}" style="--c:${info.color}"><span>${i + 1}</span><b>${esc(info.name)}</b><em>${esc(t(st))}</em><i>${gap}</i></li>`;
   }).join('');
+  const dots = [], width = $('map').clientWidth;
   for (const [i, r] of order.entries()) {
     let d = mapDots.get(r.slot);
     if (!d || !d.isConnected) { d = document.createElement('i'); d.className = 'dot'; $('map').appendChild(d); mapDots.set(r.slot, d); }
     const info = infos.get(r.slot);
     d.style.setProperty('--c', info.color);
-    d.style.left = `${(r.s / L.COURSE) * 100}%`;
+    if (info.cpu) d.style.left = `${(r.s / L.COURSE) * 100}%`;
+    else dots.push({ el:d, x:r.s/L.COURSE*width });
     d.style.zIndex = String(30 - i);
     d.textContent = info.cpu ? '' : String(r.slot);
     d.classList.toggle('cpu', info.cpu);
+  }
+  layoutDots(dots,width);
+  for (const {el,x,cx} of dots) {
+    el.style.left = cx+'px';
+    el.style.setProperty('--dx',(x-cx)+'px');
+    el.style.setProperty('--length',Math.hypot(x-cx,25)+'px');
+    el.style.setProperty('--angle',Math.atan2(cx-x,25)+'rad');
   }
   for (const [k, d] of mapDots) if (!race.racers.has(k)) { d.remove(); mapDots.delete(k); }
 }

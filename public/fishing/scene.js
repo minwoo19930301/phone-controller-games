@@ -1,19 +1,20 @@
-import { Structure, firTrees } from '/common/sport-venues.js';
+import { Structure } from '/common/sport-venues.js';
+import { panorama, addGrove } from '/golf/nature.js';
 // 배스 낚시 3D 장면(1인칭): 선착장 끝에 선 사람의 눈으로 맑은 호수를 내려다봅니다.
 // 맑은 늦은 아침 하늘과 구름, 비치는 수면(반사·프레넬·반짝임), 보이는 바닥(모래·자갈·수초·통나무·바위·물빛 무늬),
 // 물속에서 헤엄치는 물고기와 바닥 그림자, 사람마다의 낚싯대·줄·찌·조준선, 물결·물보라, 조과 카드 속 물고기.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import {
   LAKE, LILY, DOCK, EYE, SUN, SHELF, LOG, ROCKS, AREA, CAST_MIN, CAST_MAX, BAIT_DEPTH,
-  lakeQ, terrainH, bedDepth, laneFracs, coverAt, crowdLayout, SLOT_COLORS, MAX_SEATS
+  lakeQ, terrainH, bedDepth, laneFracs, coverAt, lakeView, HAND_FWD, HAND_UP, SLOT_COLORS, MAX_SEATS
 } from './logic.js';
-import { makeDock, makeTackle, makeNet, makeRod, makeBobber, makeBait } from './props.js';
+import { makeDock, makeCanoe, makeRodRests, makeTackle, makeNet, makeRod, makeBobber, makeBait } from './props.js';
 import { createShowcase } from './showcase.js';
 import { makeFish, fishShadowTexture } from './fish.js';
 import { UW, underwater, UW_TRANSMIT_GLSL } from './underwater.js';
@@ -70,11 +71,13 @@ function waterNormals() {
     waves.push({ kx, ky, a: 1 / Math.pow(Math.hypot(kx, ky), 1.3), p: r() * TAU });
   }
   const h = new Float32Array(N * N);
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      let v = 0;
-      for (const w of waves) v += w.a * Math.sin(TAU * (w.kx * x + w.ky * y) / N + w.p);
-      h[y * N + x] = v;
+  // 각 파동은 한 주기만 굽습니다. 정수 파수라 x, y 모두 같은 표를 씁니다.
+  const wave = new Float32Array(N);
+  for (const w of waves) {
+    for (let i = 0; i < N; i++) wave[i] = w.a * Math.sin(TAU * i / N + w.p);
+    for (let y = 0; y < N; y++) {
+      let phase = w.ky * y;
+      for (let x = 0; x < N; x++, phase += w.kx) h[y * N + x] += wave[phase & (N - 1)];
     }
   }
   const c = document.createElement('canvas');
@@ -283,66 +286,6 @@ const barkTex = (() => {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 })();
-// 하늘 띠 구름(뭉게구름 무리). 원통 안쪽에 붙여 지평선 위에 띄웁니다.
-const cloudTex = (() => {
-  const r = rng(99);
-  const t = tex(cv(2048, 512, (g, W, H) => {
-    g.clearRect(0, 0, W, H);
-    const puff = (x, y, rad, shade) => {
-      for (const ox of [-W, 0, W]) {
-        const gr = g.createRadialGradient(x + ox, y - rad * 0.25, rad * 0.1, x + ox, y, rad);
-        gr.addColorStop(0, `rgba(255,255,255,${0.95 * shade})`);
-        gr.addColorStop(0.55, `rgba(246,248,252,${0.75 * shade})`);
-        gr.addColorStop(1, 'rgba(230,236,245,0)');
-        g.fillStyle = gr;
-        g.beginPath();
-        g.arc(x + ox, y, rad, 0, TAU);
-        g.fill();
-      }
-    };
-    for (let c = 0; c < 15; c++) {
-      const cx = r() * W;
-      const base = H * (0.55 + r() * 0.3);
-      const width = 90 + r() * 260;
-      const tall = 40 + r() * 110;
-      for (let i = 0; i < 26; i++) {
-        const u = r();
-        const x = cx + (u - 0.5) * width;
-        const hump = Math.sin(u * Math.PI);
-        const y = base - hump * tall * (0.4 + r() * 0.6);
-        puff(x, y, 18 + hump * (20 + r() * 40), 0.75 + r() * 0.25);
-      }
-      // 아랫면은 평평하고 조금 어둡게
-      const sh = g.createLinearGradient(0, base - 20, 0, base + 18);
-      sh.addColorStop(0, 'rgba(170,185,205,0)');
-      sh.addColorStop(1, 'rgba(170,185,205,0.35)');
-      g.globalCompositeOperation = 'source-atop';
-      g.fillStyle = sh;
-      g.fillRect(cx - width, base - 20, width * 2, 38);
-      g.globalCompositeOperation = 'destination-out';
-      g.fillStyle = 'rgba(0,0,0,1)';
-      g.fillRect(cx - width, base + 14, width * 2, 60);
-      g.globalCompositeOperation = 'source-over';
-    }
-    // 아주 얇은 새털구름
-    for (let i = 0; i < 40; i++) {
-      const x = r() * W;
-      const y = H * (0.1 + r() * 0.35);
-      const gr = g.createRadialGradient(x, y, 0, x, y, 120);
-      gr.addColorStop(0, 'rgba(255,255,255,.12)');
-      gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr;
-      g.save();
-      g.translate(x, y);
-      g.scale(3, 0.25);
-      g.translate(-x, -y);
-      g.fillRect(x - 120, y - 120, 240, 240);
-      g.restore();
-    }
-  }));
-  t.wrapS = THREE.RepeatWrapping;
-  return t;
-})();
 // 찌 위 표시(그 사람 색 핀 + 번호). 멀리서도 같은 크기로 보입니다.
 function markerTexture(color, name) {
   return tex(cv(128, 160, (g, W) => {
@@ -382,7 +325,7 @@ export function createScene(cvEl) {
 
   const scene = new THREE.Scene();
   const hazeColor = new THREE.Color('#c4d6e2');
-  scene.fog = new THREE.FogExp2(hazeColor, 0.0016);
+  scene.fog = new THREE.FogExp2(hazeColor, 0.0046);
   const camera = new THREE.PerspectiveCamera(EYE.fov, 16 / 9, 0.08, 6000);
   camera.rotation.order = 'YXZ';
   camera.layers.enable(L_UNDER);
@@ -396,11 +339,10 @@ export function createScene(cvEl) {
   const sunDir = new THREE.Vector3(SUN.dir[0], SUN.dir[1], SUN.dir[2]).normalize();
   UW.uSunDir.value.copy(sunDir);
   const skyParams = { turbidity: 2.2, rayleigh: 1.05, mieCoefficient: 0.0035, mieDirectionalG: 0.82 };
-  const sky = new Sky();
-  sky.scale.setScalar(4000);
-  for (const k of Object.keys(skyParams)) sky.material.uniforms[k].value = skyParams[k];
-  sky.material.uniforms.sunPosition.value.copy(sunDir);
-  scene.add(sky);
+  // 같은 산 능선이 수면에도 비칩니다. 환경광은 아래에서 따로 굽습니다.
+  const mountains = panorama(scene, 'alpine');
+  mountains.material.uniforms.gain.value = 1.65;
+  mountains.material.uniforms.elevation.value = 1.8;
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
   const sky2 = new Sky();
@@ -428,17 +370,6 @@ export function createScene(cvEl) {
   fill.position.set(EYE.x - 2, EYE.y + 4, EYE.z - 6);
   fill.target.position.set(0, 1.2, 2);
   scene.add(fill, fill.target);
-
-  // 지평선 위 뭉게구름 띠
-  {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(2600, 2600, 820, 72, 1, true),
-      new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, depthWrite: false, side: THREE.BackSide, fog: false, color: '#ffffff' }));
-    cloudTex.repeat.set(3, 1);
-    m.position.set(0, 330, 0);
-    m.renderOrder = -1;
-    // 물에는 비추지 않습니다(흰 구름이 잔물결에 번져 거품처럼 보이지 않게).
-    scene.add(under(m));
-  }
 
   // ---------- 지형(호수 바닥 + 둑 + 언덕) ----------
   // 가까운 곳은 촘촘하게(35cm), 먼 곳은 성기게 나눈 격자 하나.
@@ -531,49 +462,6 @@ export function createScene(cvEl) {
   })();
   void ground;
 
-  // ---------- 먼 산(두 겹 능선) ----------
-  {
-    const ridge = (z, base, amp, seed, color) => {
-      const r = rng(seed);
-      const N = 160;
-      const width = 2800;
-      const ph = [r() * 6, r() * 6, r() * 6];
-      const ROWS = 6;
-      const pos = [];
-      const col = [];
-      const idx = [];
-      const base0 = new THREE.Color(color);
-      const c = new THREE.Color();
-      for (let i = 0; i <= N; i++) {
-        const x = -width / 2 + (i / N) * width;
-        const k = i / N;
-        const hgt = base + amp * (0.55 + 0.25 * Math.sin(k * 9 + ph[0]) + 0.15 * Math.sin(k * 23 + ph[1]) + 0.07 * Math.sin(k * 61 + ph[2]));
-        const zz = z + Math.sin(i * 0.37) * 30;
-        for (let j = 0; j <= ROWS; j++) {
-          const v = j / ROWS;
-          pos.push(x, -20 + (hgt + 20) * v + (j && j < ROWS ? (r() - 0.5) * amp * 0.12 : 0), zz + 40 * v + (r() - 0.5) * 18);
-          // 숲 얼룩 + 아래로 갈수록 물안개
-          const patch = 0.82 + 0.3 * r() + 0.12 * Math.sin(k * 140 + j * 2.1);
-          c.copy(base0).multiplyScalar(patch).lerp(hazeColor, 0.55 * Math.pow(1 - v, 1.6));
-          col.push(c.r, c.g, c.b);
-          if (i < N && j < ROWS) {
-            const a = i * (ROWS + 1) + j;
-            const b = a + ROWS + 1;
-            idx.push(a, b, a + 1, a + 1, b, b + 1);
-          }
-        }
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      geo.setIndex(idx);
-      geo.computeVertexNormals();
-      scene.add(new THREE.Mesh(geo, std('#ffffff', 1, { side: THREE.DoubleSide, vertexColors: true })));
-    };
-    ridge(700, 10, 50, 3, '#5f7f74');
-    ridge(1150, 24, 110, 8, '#7e9aa6');
-  }
-
   // 맞은편의 목조 보트 창고. 최대 캐스팅 거리보다 멀리 놓고 수면 반사에 포함한다.
   const pier = new Structure();
   const timber = [0x654632, 0x87583a, 0x7e5038, 0x714331];
@@ -604,319 +492,38 @@ export function createScene(cvEl) {
   pier.box(0xb9ac91, 10, 3.53, 53.35, 5.72, .21, .24);
   pier.lamp(0xffce88, 10, 3.75, 53.2, .47, .17, .21);
   boathouseFinish(pier.build(scene, 'Timber boathouse', true));
+  const canoe = makeCanoe();
+  canoe.position.set(10, 0, 48.2);
+  scene.add(canoe);
 
-  // 물가 침엽수는 능선을 따라 심고 가까운 가지와 둥근 수관은 아래의 입체 나무로 채운다.
-  const forest = [];
-  const firRand = rng(6712);
-  for (let i = 0; i < 1040; ++i) {
-    const a = firRand() * TAU;
-    const r = 1.06 + firRand() ** 1.35 * 1.89;
-    const x = LAKE.cx + Math.cos(a) * LAKE.ax * r;
-    const z = LAKE.cz + Math.sin(a) * LAKE.az * r;
-    if (z < 2 || lakeQ(x, z) < 1.038 || (x > 5 && x < 15 && z < 63)) continue;
-    const h = (6 + firRand() * 10) * (z > 46 && Math.abs(x) < 25 ? .61 : 1);
-    forest.push([x, terrainH(x, z), z, h]);
-  }
-  firTrees(scene, forest, 178);
-
-  // ---------- 나무 ----------
-  // 활엽수: 혹 여러 개를 합친 둥근 수관(매끈한 면, 바깥으로 편 노멀, 아래·안쪽이 어두운 정점 색, 잎 무늬 텍스처)
-  // 침엽수: 가장자리가 들쭉날쭉 처진 층 여러 겹(층마다 아래가 어둡게). 줄기는 뿌리 쪽이 퍼지고 껍질 무늬.
-  // 가까운 나무(눈에서 55m 안, 경기 시선 안쪽)는 촘촘한 모양으로, 방향별 네 덩어리로 나눠 화면 밖 덩어리는 그리지 않습니다.
-  // 수면 반사에는 가까운 나무도 성긴 모양으로 그립니다(water 의 onBeforeRender 에서 바꿔 끼움).
-  const treeSwap = { hi: [], lo: [] };
+  // 양옆은 울창하고 건너편은 능선과 창고가 보이도록 낮아지는 혼합림.
+  // 수관·가지가 잘린 곳으로 하늘과 주변 나무가 보이고, 수면에도 같은 윤곽이 비칩니다.
   {
-    const r = rng(23);
-    const spots = [];
-    for (let i = 0; i < 12000 && spots.length < 325; i++) {
+    const r = rng(6712);
+    const layers = { fir: [], redpine: [], oak: [], canopy: [], shrub: [], tuft: [] };
+    for (let i = 0; i < 980; i++) {
       const a = r() * TAU;
-      const q = 1.1 + Math.pow(r(), 1.4) * 2.4;
-      const x = LAKE.cx + Math.cos(a) * LAKE.ax * q;
-      const z = LAKE.cz + Math.sin(a) * LAKE.az * q;
-      if (lakeQ(x, z) < 1.09) continue;
-      if (z < -6) continue;
-      const h = terrainH(x, z);
-      if (h < 0.5) continue;
-      // 먼 물가(정면)는 키 작은 나무로: 하늘과 먼 산이 보이게
-      const front = z > 45 && Math.abs(x) < 40 ? 0.7 : 1;
-      spots.push({ x, z, y: h, s: (0.55 + r() * 0.6) * front, pine: r() < 0.14 && q > 1.8, rot: r() * TAU, tint: r() });
+      const bank = i < 430;
+      const radius = bank ? 1 + r() * .26 : 1.06 + r() ** 1.25 * 1.4;
+      const x = LAKE.cx + Math.cos(a) * LAKE.ax * radius;
+      const z = LAKE.cz + Math.sin(a) * LAKE.az * radius;
+      if (z < -5 || lakeQ(x, z) < (bank ? 1.003 : 1.06) || (x > 5 && x < 15 && z < 63)) continue;
+      const y = terrainH(x, z);
+      const side = clamp((Math.abs(x) - 10) / 28, 0, 1);
+      const kind = bank ? (r() < .55 ? 'tuft' : 'shrub')
+        : r() < .58 ? 'fir' : r() < .48 ? 'redpine' : r() < .65 ? 'oak' : 'canopy';
+      const s = bank ? .7 + r() * 1.25 : (.54 + .78 * r()) * (.42 + .65 * side);
+      layers[kind].push({ x, y, z, rot: r() * TAU, tint: r(), s });
     }
-    // 선착장 뒤 둑(경기 시선 밖): 성긴 모양 나무 띠. x 로 잘게 나눈 덩어리라 앞을 볼 때는 통째로 그리지 않습니다.
-    const back = [];
-    for (let i = 0; i < 6000 && back.length < 150; i++) {
-      const x = (r() - 0.5) * 90;
-      const z = -9 - Math.pow(r(), 0.8) * 26;
-      if (lakeQ(x, z) < 1.09) continue;
-      const h = terrainH(x, z);
-      if (h < 0.5) continue;
-      back.push({ x, z, y: h, s: 0.6 + r() * 0.55, pine: r() < 0.45, rot: r() * TAU, tint: r(), back: true });
-    }
-    const v = new THREE.Vector3();
-    const n = new THREE.Vector3();
-    // 상자 투영 uv(면 방향에 따라 xz / zy / xy). 잎 무늬가 늘어나지 않게
-    const boxUV = (g, k) => {
-      const p = g.attributes.position;
-      const nn = g.attributes.normal;
-      const uv = new Float32Array(p.count * 2);
-      for (let i = 0; i < p.count; i++) {
-        const ax = Math.abs(nn.getX(i));
-        const ay = Math.abs(nn.getY(i));
-        const az = Math.abs(nn.getZ(i));
-        const x = p.getX(i);
-        const y = p.getY(i);
-        const z = p.getZ(i);
-        if (ay > ax && ay > az) uv.set([x * k, z * k], i * 2);
-        else if (ax > az) uv.set([z * k, y * k], i * 2);
-        else uv.set([x * k, y * k], i * 2);
-      }
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    };
-    // 수관 한 그루: lobes = [x, y, z, 반지름, 세분], 혹마다 울퉁불퉁하게. 노멀은 수관 가운데에서 바깥으로 반쯤 폅니다.
-    const canopy = (lobes, seed) => {
-      const rr = rng(seed);
-      const parts = lobes.map(([x, y, z, rad, det]) => {
-        let g = new THREE.IcosahedronGeometry(rad, det);
-        g.deleteAttribute('uv');
-        g = mergeVertices(g);
-        const p = g.attributes.position;
-        const ph = rr() * 10;
-        for (let i = 0; i < p.count; i++) {
-          v.set(p.getX(i), p.getY(i), p.getZ(i));
-          const d = 1 + 0.16 * Math.sin(v.x * 2.3 + ph) * Math.cos(v.y * 1.9 - ph) * Math.sin(v.z * 2.1 + ph * 0.7)
-            + 0.07 * Math.sin(v.x * 5.3 + v.z * 4.1 + ph) + 0.04 * Math.sin(v.y * 9.1 + v.x * 7.7);
-          p.setXYZ(i, x + v.x * d, y + v.y * d * 0.86, z + v.z * d);
-        }
-        return g;
-      });
-      const g = mergeGeometries(parts);
-      g.computeVertexNormals();
-      let cy = 0;
-      let maxR = 0;
-      for (const L of lobes) cy += L[1] / lobes.length;
-      const p = g.attributes.position;
-      const nn = g.attributes.normal;
-      const col = new Float32Array(p.count * 3);
-      for (let i = 0; i < p.count; i++) maxR = Math.max(maxR, Math.hypot(p.getX(i), p.getY(i) - cy, p.getZ(i)));
-      for (let i = 0; i < p.count; i++) {
-        v.set(p.getX(i), p.getY(i) - cy, p.getZ(i));
-        const out = v.length() / maxR;
-        n.set(nn.getX(i), nn.getY(i), nn.getZ(i)).multiplyScalar(0.45).addScaledVector(v.normalize(), 0.55).normalize();
-        nn.setXYZ(i, n.x, n.y, n.z);
-        // 위·바깥은 밝게, 아래·안쪽(혹 사이 골)은 어둡게
-        const up = clamp((p.getY(i) - cy + 2.2) / 4.2, 0, 1);
-        const ao = clamp(0.35 + 0.65 * Math.pow(out, 1.6), 0, 1) * (0.55 + 0.45 * up);
-        col.set([ao * 0.98, ao, ao * 0.9 + 0.05 * up], i * 3);
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      boxUV(g, 0.55);
-      return g;
-    };
-    // 큰 혹 여섯 + 가장자리·아래에 작은 잎 뭉치 넷(윤곽이 매끈한 공처럼 보이지 않게)
-    const leafHi = canopy([[0, 7.0, 0, 2.05, 2], [1.35, 5.75, 0.55, 1.75, 2], [-1.25, 5.95, -0.6, 1.8, 2], [0.15, 5.6, -1.35, 1.6, 2], [-0.35, 5.3, 1.3, 1.55, 2], [0.5, 4.75, 0.1, 1.3, 1],
-      [2.45, 6.2, -0.5, 0.75, 1], [-2.35, 5.2, 0.7, 0.8, 1], [0.9, 7.9, 1.0, 0.85, 1], [-1.5, 4.4, -1.4, 0.72, 1]], 5);
-    const leafLo = canopy([[0, 6.6, 0, 2.3, 1], [1.4, 5.3, 0.6, 1.9, 1], [-1.3, 5.45, -0.5, 1.95, 1], [0.2, 5.0, -1.2, 1.6, 0]], 5);
-    // 침엽수 층: 열린 원뿔, 아래 가장자리를 들쭉날쭉 처지게. 층 밑면은 짙은 얕은 원뿔로 막음
-    const pine = (tiers, segs, seed) => {
-      const rr = rng(seed);
-      const parts = [];
-      tiers.forEach(([R, h, y], ti) => {
-        const ph = rr() * 6;
-        let g = new THREE.ConeGeometry(R, h, segs, 3, true);
-        g.deleteAttribute('uv');
-        g = mergeVertices(g);
-        const p = g.attributes.position;
-        for (let i = 0; i < p.count; i++) {
-          const yy = p.getY(i);
-          const k = (h / 2 - yy) / h; // 0 꼭대기 → 1 아래 가장자리
-          const a = Math.atan2(p.getZ(i), p.getX(i));
-          // 가지 끝마다 바깥으로 뾰족, 가지 사이는 들어가고 더 처짐(층마다 가지 수가 다름)
-          const nb = 7 + ti;
-          const tip = Math.pow(Math.abs(Math.cos((a * nb) / 2 + ph)), 0.6);
-          const jag = 1 + k * k * (0.2 * (tip - 0.55) + 0.07 * Math.sin(a * 13 + ph * 2));
-          p.setXYZ(i, p.getX(i) * jag, yy - k * k * (0.26 + 0.22 * (1 - tip) + 0.08 * Math.sin(a * 5 + ph)) * R * 0.35, p.getZ(i) * jag);
-        }
-        g.translate(0, y, 0);
-        const c = new Float32Array(p.count * 3);
-        for (let i = 0; i < p.count; i++) {
-          const k = clamp((y + h / 2 - p.getY(i)) / h, 0, 1);
-          const t = 0.5 + 0.5 * (ti / (tiers.length - 1));
-          const ao = (0.45 + 0.55 * (1 - Math.pow(Math.abs(k - 0.62) / 0.62, 2))) * (0.75 + 0.25 * t);
-          c.set([ao * 0.95, ao, ao * 0.95], i * 3);
-        }
-        g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-        parts.push(g);
-        // 밑면
-        let u = new THREE.ConeGeometry(R * 0.92, h * 0.28, segs, 1, true);
-        u.deleteAttribute('uv');
-        u = mergeVertices(u);
-        u.rotateX(Math.PI);
-        u.translate(0, y - h / 2 + h * 0.1, 0);
-        u.setAttribute('color', new THREE.BufferAttribute(new Float32Array(u.attributes.position.count * 3).fill(0.4), 3));
-        parts.push(u);
-      });
-      const g = mergeGeometries(parts);
-      g.computeVertexNormals();
-      boxUV(g, 0.9);
-      return g;
-    };
-    const pineHi = pine([[2.5, 3.0, 3.4], [2.15, 2.8, 4.9], [1.8, 2.6, 6.3], [1.45, 2.4, 7.6], [1.05, 2.1, 8.8], [0.62, 1.8, 9.9]], 22, 7);
-    const pineLo = pine([[2.4, 4.4, 3.8], [1.95, 3.8, 5.9], [1.4, 3.2, 7.8], [0.8, 2.2, 9.4]], 9, 7);
-    const trunkGeo = (segs, hs) => {
-      const g = new THREE.CylinderGeometry(0.15, 0.27, 4.6, segs, hs, hs < 3).translate(0, 2.2, 0);
-      const p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const y = p.getY(i);
-        const fl = 1 + 0.55 * Math.max(0, 0.7 - y) / 0.7; // 뿌리 쪽으로 퍼짐
-        const a = Math.atan2(p.getZ(i), p.getX(i));
-        const w = 1 + 0.08 * Math.sin(a * 3 + y * 1.3);
-        p.setX(i, p.getX(i) * fl * w);
-        p.setZ(i, p.getZ(i) * fl * w);
-      }
-      g.computeVertexNormals();
-      const uv = g.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, p.getY(i) * 0.5);
-      // 줄기 윗부분에서 갈라져 수관 속으로 들어가는 굵은 가지 넷(수관 아래로 살짝 보임). 먼 나무(성긴 줄기)에는 달지 않습니다.
-      if (segs < 8) return g;
-      const parts = [g];
-      const up = new THREE.Vector3(0, 1, 0);
-      for (const [a, y0, len, tilt] of [[0.3, 3.1, 2.3, 0.75], [2.2, 3.5, 2.1, 0.7], [4.1, 3.3, 2.2, 0.8], [5.4, 3.9, 1.6, 0.55]]) {
-        const b = new THREE.CylinderGeometry(0.045, 0.1, len, Math.max(4, segs - 4), 1, true).translate(0, len / 2, 0);
-        const dir = new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt));
-        b.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir)).translate(0, y0, 0);
-        const bu = b.attributes.uv;
-        const bp = b.attributes.position;
-        for (let i = 0; i < bu.count; i++) bu.setXY(i, bu.getX(i) * 1.2, bp.getY(i) * 0.5);
-        parts.push(b);
-      }
-      return mergeGeometries(parts.map((x) => (x.index ? x.toNonIndexed() : x)));
-    };
-    // 잎·솔잎 무늬(무채색: 색은 인스턴스 색이 정함). 텍스처로 색 얼룩 + 요철
-    const leafTex = tex(cv(256, 256, (g, W, H) => {
-      const q = rng(3);
-      g.fillStyle = '#a0a0a0';
-      g.fillRect(0, 0, W, H);
-      // 이음매 없이 반복되게 가장자리를 넘는 것은 반대편에도 그립니다.
-      const wrap = (x, y, rad, f) => {
-        for (const ox of [-W, 0, W]) for (const oy of [-H, 0, H]) if (x + ox > -rad && x + ox < W + rad && y + oy > -rad && y + oy < H + rad) f(x + ox, y + oy);
+    for (const [kind, entries] of Object.entries(layers)) {
+      const grove = addGrove(scene, kind, entries);
+      if (!grove) continue;
+      grove.castShadow = true;
+      // 고정 그림자는 나무 텍스처가 다 들어온 뒤 다시 굽습니다.
+      grove.material.map.onUpdate = () => {
+        renderer.shadowMap.needsUpdate = true;
+        grove.material.map.onUpdate = null;
       };
-      // 큰 그늘 얼룩(잎 뭉치 사이 골)
-      for (let i = 0; i < 26; i++) {
-        const x = q() * W;
-        const y = q() * H;
-        const rad = 18 + q() * 30;
-        wrap(x, y, rad, (px, py) => {
-          const gr = g.createRadialGradient(px, py, 0, px, py, rad);
-          gr.addColorStop(0, 'rgba(40,40,40,.45)');
-          gr.addColorStop(1, 'rgba(40,40,40,0)');
-          g.fillStyle = gr;
-          g.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-        });
-      }
-      // 잎: 위가 밝고 아래가 어두운 작은 타원
-      for (let i = 0; i < 1500; i++) {
-        const x = q() * W;
-        const y = q() * H;
-        const l = 120 + q() * 135;
-        const rot = q() * TAU;
-        const a = 4 + q() * 5;
-        const b = 2.2 + q() * 2.4;
-        wrap(x, y, a + 2, (px, py) => {
-          g.save();
-          g.translate(px, py);
-          g.rotate(rot);
-          g.fillStyle = `rgb(${l * 0.55},${l * 0.55},${l * 0.55})`;
-          g.beginPath();
-          g.ellipse(0.8, 1.2, a, b, 0, 0, TAU);
-          g.fill();
-          g.fillStyle = `rgb(${l},${l},${l})`;
-          g.beginPath();
-          g.ellipse(0, 0, a, b, 0, 0, TAU);
-          g.fill();
-          g.restore();
-        });
-      }
-    }), true);
-    leafTex.wrapS = leafTex.wrapT = THREE.RepeatWrapping;
-    const needleTex = tex(cv(128, 128, (g, W, H) => {
-      const q = rng(4);
-      g.fillStyle = '#8a8a8a';
-      g.fillRect(0, 0, W, H);
-      for (let i = 0; i < 900; i++) {
-        const x = q() * W;
-        const y = q() * H;
-        const l = 90 + q() * 150;
-        g.strokeStyle = `rgb(${l},${l},${l})`;
-        g.lineWidth = 1 + q();
-        g.beginPath();
-        g.moveTo(x, y);
-        g.lineTo(x + (q() - 0.5) * 10, y + 4 + q() * 8);
-        g.stroke();
-      }
-    }), true);
-    needleTex.wrapS = needleTex.wrapT = THREE.RepeatWrapping;
-    const leafMat = std('#ffffff', 0.88, { vertexColors: true, map: leafTex, bumpMap: leafTex, bumpScale: 1.2 });
-    const pineMat = std('#ffffff', 0.9, { vertexColors: true, map: needleTex, bumpMap: needleTex, bumpScale: 1.2 });
-    const trunkMat = std('#ffffff', 0.92, { map: barkTex, color: '#8f7a64' });
-    // 방향별 덩어리(가까운 나무만): 눈에서 본 방위각
-    const angOf = (t) => Math.atan2(-(t.x - EYE.x), t.z - EYE.z) / RD;
-    const NEAR = 55;
-    const groups = new Map();
-    for (const t of back) {
-      const key = `b${Math.floor((t.x + 45) / 15)}`;
-      if (!groups.has(key)) groups.set(key, { near: false, list: [] });
-      groups.get(key).list.push(t);
-    }
-    for (const t of spots) {
-      const a = angOf(t);
-      // 경기 시선(좌우 약 ±43°) 밖 나무는 가까워도 성긴 모양으로
-      const near = Math.hypot(t.x - EYE.x, t.z - EYE.z) < NEAR && Math.abs(a) < 52;
-      const sec = near ? (a < -22 ? 0 : a < 0 ? 1 : a < 22 ? 2 : 3) : 9;
-      const key = `${near ? 'n' : 'f'}${sec}`;
-      if (!groups.has(key)) groups.set(key, { near, list: [] });
-      groups.get(key).list.push(t);
-    }
-    const o = new THREE.Object3D();
-    const mk = (geo, mat, list, colorFn) => {
-      const m = new THREE.InstancedMesh(geo, mat, list.length);
-      const c = new THREE.Color();
-      list.forEach((t, i) => {
-        o.position.set(t.x, t.y - 0.3, t.z);
-        o.rotation.set(0, t.rot, 0);
-        o.scale.setScalar(t.s);
-        o.updateMatrix();
-        m.setMatrixAt(i, o.matrix);
-        if (colorFn) m.setColorAt(i, colorFn(t, c));
-      });
-      m.computeBoundingSphere();
-      scene.add(m);
-      return m;
-    };
-    const pineCol = (t, c) => c.setHSL(0.34 + t.tint * 0.04, 0.36, 0.25 + t.tint * 0.08);
-    const leafCol = (t, c) => c.setHSL(0.21 + t.tint * 0.07, 0.46, 0.37 + t.tint * 0.13);
-    for (const { near, list } of groups.values()) {
-      const pines = list.filter((t) => t.pine);
-      const leafs = list.filter((t) => !t.pine);
-      if (pines.length) {
-        const m = mk(near ? pineHi : pineLo, pineMat, pines, pineCol);
-        m.castShadow = true;
-        if (near) {
-          treeSwap.hi.push(m);
-          const lo = mk(pineLo, pineMat, pines, pineCol);
-          lo.visible = false;
-          treeSwap.lo.push(lo);
-        }
-      }
-      if (leafs.length) {
-        const m = mk(near ? leafHi : leafLo, leafMat, leafs, leafCol);
-        m.castShadow = true;
-        if (near) {
-          treeSwap.hi.push(m);
-          const lo = mk(leafLo, leafMat, leafs, leafCol);
-          lo.visible = false;
-          treeSwap.lo.push(lo);
-        }
-      }
-      mk(trunkGeo(near ? 10 : 5, near ? 5 : 2), trunkMat, list, null).castShadow = true;
     }
   }
 
@@ -964,7 +571,8 @@ export function createScene(cvEl) {
       o.scale.set(t.s, t.s * (0.8 + r() * 0.5), t.s);
       o.updateMatrix();
       inst.setMatrixAt(i, o.matrix);
-      inst.setColorAt(i, c.setHSL(0.2 + r() * 0.06, 0.35, 0.62 + r() * 0.25));
+      const dry = Math.sin(t.z * 0.94 + t.x * 0.71) * 0.24 + r() * 0.52;
+      inst.setColorAt(i, c.setHSL(0.21 - dry * 0.16, 0.4, 0.62 + r() * 0.25));
     });
     scene.add(inst);
   }
@@ -1207,8 +815,13 @@ export function createScene(cvEl) {
   }
 
   // ---------- 선착장 끝과 구석 소품 ----------
+  const dock = makeDock();
+  const extension = dock.getObjectByName('deckExtension');
+  const rests = makeRodRests();
+  scene.add(under(rests.mesh));
+  const tb = makeTackle();
+  const net = makeNet();
   {
-    const dock = makeDock();
     // 판자 밑 그늘판은 물 반사에서 뺍니다(밑면이 비칠 일이 없음).
     const shade = dock.getObjectByName('deckShade');
     if (shade) shade.layers.set(L_UNDER);
@@ -1219,7 +832,6 @@ export function createScene(cvEl) {
   }
   {
     // 선착장 위 소품의 물 반사는 선착장 판자 밑에 가려 보이지 않으므로 반사에서 뺍니다(삼각형 절약).
-    const tb = makeTackle();
     tb.traverse((o) => {
       o.layers.set(L_UNDER);
       if (o.isMesh) o.castShadow = o.receiveShadow = true;
@@ -1227,7 +839,6 @@ export function createScene(cvEl) {
     tb.position.set(DOCK.x1 - 0.4, DOCK.y, DOCK.z1 - 0.3);
     tb.rotation.y = Math.PI + 0.45;
     scene.add(tb);
-    const net = makeNet();
     net.traverse((o) => {
       if (o.isMesh) o.castShadow = o.receiveShadow = true;
     });
@@ -1245,14 +856,16 @@ export function createScene(cvEl) {
       tDiffuse: { value: null },
       textureMatrix: { value: null },
       uNormals: { value: waterNormal },
+      uRipples: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
+      uRippleCount: { value: 0 },
       uTime: { value: 0 },
       uSunDir: { value: sunDir.clone() },
       uSunCol: { value: new THREE.Color('#fff4e0').multiplyScalar(5) },
       uTint: { value: new THREE.Color('#5d9a8f') },
       uTintA: { value: 0.085 },
-      uReflK: { value: 0.66 },
+      uReflK: { value: 0.82 },
       uFogColor: { value: hazeColor },
-      uFogDensity: { value: 0.0016 },
+      uFogDensity: { value: scene.fog.density },
       uHeight: { value: null }
     },
     vertexShader: `
@@ -1268,6 +881,8 @@ export function createScene(cvEl) {
     fragmentShader: `
       uniform sampler2D tDiffuse;
       uniform sampler2D uNormals;
+      uniform vec4 uRipples[6];
+      uniform int uRippleCount;
       uniform float uTime;
       uniform vec3 uSunDir;
       uniform vec3 uSunCol;
@@ -1305,13 +920,28 @@ export function createScene(cvEl) {
         float shallow = 1.0 - smoothstep(0.15, 2.2, depth);
         float far = smoothstep(18.0, 70.0, dist);
         g *= mix(1.0, 0.45, far);
+        // 실제 찌·물고기가 만든 파문의 마루와 골에서 반사의 각도도 달라집니다.
+        float wake = 0.0;
+        for (int i = 0; i < 6; i++) {
+          if (i >= uRippleCount) break;
+          vec4 pulse = uRipples[i];
+          vec2 offset = p - pulse.xy;
+          float radius = length(offset);
+          float e = pulse.z - radius;
+          if (e > -0.1 && e < 0.5) {
+            float band = smoothstep(-0.1, 0.05, e) * (1.0 - smoothstep(0.05, 0.5, e));
+            float slope = cos(42.0 * e) * pulse.w * band;
+            g += 0.68 * slope * offset / max(0.01, radius);
+            wake += slope;
+          }
+        }
         vec3 n = normalize(vec3(g.x, 1.0 / 0.32, g.y));
         float cosT = clamp(dot(n, V), 0.0, 1.0);
         float F = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
         // 잔물결 비탈이 하늘을 조금 더 비춥니다(가까운 물에서도 수면이 느껴지게).
-        F = min(F * uReflK + smoothstep(0.16, 0.5, length(g)) * 0.085 * (1.0 - far), 0.78);
+        F = min(F * uReflK + smoothstep(0.12, 0.48, length(g)) * 0.14 * (1.0 - far), 0.78);
         // 반사: 잔물결로 흔들고, 세 점을 섞어 하늘·숲 경계가 거품처럼 번쩍이지 않게 부드럽게
-        vec2 dv = n.xz * 0.022 / (1.0 + dist * 0.06);
+        vec2 dv = n.xz * vec2(0.028, 0.052) / (1.0 + dist * 0.06);
         vec2 ruv = vRUv.xy / vRUv.w + dv;
         vec3 refl = (texture2D(tDiffuse, ruv).rgb * 2.0 + texture2D(tDiffuse, ruv + dv * 0.7 + vec2(0.0, 0.004)).rgb + texture2D(tDiffuse, ruv - dv * 0.7 - vec2(0.0, 0.004)).rgb) * 0.25 * 0.84;
         // 해 반짝임: 넓은 윤기 + 가는 반짝이(잔물결이 해를 비출 때)
@@ -1319,14 +949,17 @@ export function createScene(cvEl) {
         float sd = max(dot(R, uSunDir), 0.0);
         vec3 nh = normalize(vec3(c.x * 2.6 + b.x, 1.0, c.y * 2.6 + b.y));
         vec3 H = normalize(V + uSunDir);
-        float glit = pow(max(dot(nh, H), 0.0), 1600.0) * smoothstep(9.0, 22.0, dist) * (1.0 - far * 0.5);
-        vec3 spec = uSunCol * (pow(sd, 700.0) * 4.0 + pow(sd, 60.0) * 0.05 + glit * 0.45);
+        // 바람이 닿는 쪽으로만 얕은 잔물결이 빛을 받습니다.
+        float facing = smoothstep(-0.22, 0.94, dot(normalize(-V.xz), normalize(uSunDir.xz)));
+        float glit = pow(max(dot(nh, H), 0.0), 520.0) * facing * smoothstep(4., 16., dist) * (1.0 - far);
+        vec3 spec = uSunCol * (pow(sd, 700.0) * 4.0 + pow(sd, 60.0) * 0.05 + glit * 0.11);
+        spec += vec3(0.019, 0.027, 0.031) * clamp(wake, 0.0, 1.0);
         // 비치는 물: 가까이·내려다볼수록 맑고, 멀수록 조금 더 물빛
         float tintA = uTintA * (0.7 + 0.6 * smoothstep(3.0, 30.0, dist));
         // 얕은 곳은 맑고 모래빛, 깊은 곳은 짙고 푸르게
         float deep = smoothstep(1.4, 4.0, depth);
         tintA = tintA * mix(1.0, 0.45, shallow) + deep * 0.13;
-        vec3 body = mix(mix(uTint, vec3(0.42, 0.52, 0.36), shallow), vec3(0.025, 0.11, 0.13), deep);
+        vec3 body = mix(mix(uTint, vec3(0.42, 0.52, 0.36), shallow), vec3(0.014, 0.076, 0.105), deep);
         vec3 col = outTone(refl) * F + outTone(body) * tintA * (1.0 - F) + outTone(spec);
         float alpha = F + tintA * (1.0 - F);
         // 물가: 물은 땅에 닿기 전에 스르르 사라지고, 그 위에 거품 띠와 밀려오는 가는 거품 줄을 얹습니다.
@@ -1336,7 +969,7 @@ export function createScene(cvEl) {
         float band = smoothstep(0.02, 0.1, dn) * (1.0 - smoothstep(0.18, 0.36, dn));
         float roll = smoothstep(0.8, 1.0, sin(depth * 15.0 + uTime * 1.5 + lap * 7.0)) * smoothstep(0.3, 0.45, depth) * (1.0 - smoothstep(0.6, 0.95, depth));
         float breakup = 0.45 + 0.55 * smoothstep(0.35, 0.62, texture2D(uNormals, p * 0.83 + uTime * vec2(-0.02, 0.017)).y);
-        float foam = clamp(band + roll * 0.55, 0.0, 1.0) * breakup;
+        float foam = clamp(band + roll * 0.55, 0.0, 1.0) * breakup * 0.6;
         col = col * (1.0 - foam) + outTone(vec3(1.3, 1.34, 1.26)) * foam;
         alpha = alpha + foam * (1.0 - alpha);
         float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
@@ -1367,18 +1000,6 @@ export function createScene(cvEl) {
   water.renderOrder = 5;
   scene.add(water);
   const wU = water.material.uniforms;
-  // 반사 그림에는 가까운 나무도 성긴 모양으로(반사는 반 해상도라 차이가 안 보이고 삼각형만 줄어듭니다).
-  {
-    const reflect = water.onBeforeRender;
-    water.onBeforeRender = function (...args) {
-      for (const m of treeSwap.hi) m.visible = false;
-      for (const m of treeSwap.lo) m.visible = true;
-      reflect.apply(this, args);
-      for (const m of treeSwap.hi) m.visible = true;
-      for (const m of treeSwap.lo) m.visible = false;
-    };
-  }
-
   // ---------- 물결 고리 ----------
   const ripples = [];
   {
@@ -1414,15 +1035,23 @@ export function createScene(cvEl) {
   pGeo.setAttribute('size', new THREE.BufferAttribute(pSize, 1));
   pGeo.setAttribute('alpha', new THREE.BufferAttribute(pAlpha, 1));
   const pMat = new THREE.ShaderMaterial({
-    uniforms: { uScale: { value: 600 }, uColor: { value: new THREE.Color('#ffffff') } },
+    uniforms: { uScale: { value: 600 } },
     vertexShader: `attribute float size; attribute float alpha; varying float vA; uniform float uScale;
       void main() { vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float d = max(0.1, -mv.z);
         gl_PointSize = size * uScale / d * max(1.0, d / 9.0);
         gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `varying float vA; uniform vec3 uColor;
-      void main() { vec2 c = gl_PointCoord - 0.5; float r = length(c); if (r > 0.5) discard;
-        float a = smoothstep(0.5, 0.12, r) * vA; gl_FragColor = vec4(uColor * (0.92 + (0.3 - r) * 0.4), a); }`,
+    fragmentShader: `varying float vA;
+      void main() {
+        vec2 c = (gl_PointCoord - 0.5) * vec2(1.16, 1.0);
+        float r = length(c);
+        if (r > 0.5) discard;
+        float edge = smoothstep(0.12, 0.44, r);
+        float glint = 1.0 - smoothstep(0.03, 0.22, length(c + vec2(0.11, 0.17)));
+        float a = (1.0 - smoothstep(0.35, 0.5, r)) * vA;
+        vec3 color = mix(vec3(0.29, 0.59, 0.68), vec3(0.94, 0.99, 1.0), max(glint, edge));
+        gl_FragColor = vec4(color, a * (0.42 + 0.58 * max(glint, edge)));
+      }`,
     transparent: true,
     depthWrite: false
   });
@@ -1443,7 +1072,7 @@ export function createScene(cvEl) {
       pVel[i * 3 + 1] = (1.6 + Math.random() * 2.8) * power + 0.4;
       pVel[i * 3 + 2] = Math.sin(a) * h * (0.8 + Math.random());
       pLife[i] = 0.6 + Math.random() * 0.6;
-      pSize[i] = 0.03 + Math.random() * 0.05 * (0.5 + power);
+      pSize[i] = 0.019 + Math.random() * 0.041 * (0.5 + power);
     }
   }
 
@@ -1703,7 +1332,7 @@ export function createScene(cvEl) {
     scene.add(bait);
     const leader = makeLeader();
     scene.add(leader);
-    const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: markerTexture(p.color, p.name), depthTest: false, transparent: true, sizeAttenuation: false, fog: false }));
+    const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: markerTexture(p.color, `${p.slot}P`), depthTest: false, transparent: true, sizeAttenuation: false, fog: false }));
     marker.center.set(0.5, 0);
     marker.renderOrder = 20;
     scene.add(under(marker));
@@ -1794,38 +1423,36 @@ export function createScene(cvEl) {
 
   // 사람이 많을 때: 카메라를 물리고 선착장 끝에 넓은 마루를 깝니다.
   const crowd = { on: false, back: 0, up: 0, camBack: 0, camUp: 0 };
-  const SEAT_SPAN = (n) => 0.46 * n + 0.6;
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(1, 0.12, 2.6), std('#8a6a48', 0.92));
-  deck.position.set(0, DOCK.y - 0.075, -1.35);
-  deck.receiveShadow = true;
-  deck.visible = false;
-  scene.add(under(deck));
 
   // 낚싯대 자리: 화면 가로 비율 → 손(릴) 위치. 화면 아래 가장자리 조금 위에 릴이 보이게 둡니다.
-  const HAND_UP = 0.62; // 눈보다 아래(m)
-  const HAND_FWD = 0.85; // 눈보다 앞(m)
   function layoutLanes() {
     const slots = [...rigs.values()].filter((R) => R.on).map((R) => R.slot).sort((a, b) => a - b);
     const fr = laneFracs(slots.length);
-    const many = crowdLayout(slots.length, baseCam.aspect);
-    crowd.on = Boolean(many);
-    crowd.back = many ? many.back : 0;
-    crowd.up = many ? many.up : 0;
-    deck.visible = crowd.on;
-    if (crowd.on) deck.scale.x = SEAT_SPAN(slots.length);
+    const { xs, back, up, depth } = lakeView(slots.length, baseCam.aspect);
+    crowd.on = Boolean(xs);
+    crowd.back = back;
+    crowd.up = up;
+    if (!crowd.initialized) {
+      crowd.camBack = back;
+      crowd.camUp = up;
+      crowd.initialized = true;
+    }
+    net.visible = slots.length < 6;
+    tb.visible = slots.length < 7;
+    rests.mesh.visible = slots.length >= 6;
     baseCam.position.set(EYE.x, EYE.y + crowd.up, EYE.z - crowd.back);
     crowd.dirty = true;
     const tanH = Math.tan((EYE.fov / 2) * RD) * baseCam.aspect;
-    const depth = HAND_FWD * Math.cos(EYE.pitch * RD) + HAND_UP * Math.sin(EYE.pitch * RD);
     const next = new Map();
     slots.forEach((slot, i) => {
-      const x = many ? many.xs[i] : -(fr[i] * 2 - 1) * depth * tanH * 0.96;
-      const ndc = many ? -many.xs[i] / (many.depth * tanH) : fr[i] * 2 - 1;
+      const x = xs ? xs[i] : -(fr[i] * 2 - 1) * depth * tanH * 0.96;
+      const ndc = xs ? -xs[i] / (depth * tanH) : fr[i] * 2 - 1;
       const prev = lanes.get(slot);
       const hand = prev ? prev.hand : new THREE.Vector3(x, EYE.y - HAND_UP, EYE.z + HAND_FWD);
-      next.set(slot, { ndc, x, hand, lean: ndc * (many ? 2 : 20) });
+      next.set(slot, { ndc, x, hand, lean: ndc * (xs ? 2 : 20) });
     });
     lanes = next;
+    extension.visible = slots.length >= 7 || [...lanes.values()].some(lane => Math.abs(lane.x) > DOCK.x1 - .35);
   }
   function laneOf(slot) {
     return lanes.get(slot) || null;
@@ -1888,11 +1515,14 @@ export function createScene(cvEl) {
     if (!L) return;
     // 손은 자리 사이를 부드럽게 옮겨 갑니다(사람이 들어오고 나갈 때).
     tv.a.set(L.x, EYE.y - HAND_UP, EYE.z + HAND_FWD);
-    L.hand.lerp(tv.a, Math.min(1, dt * 4));
+    L.hand.lerp(tv.a, 1 - Math.exp(-dt * 4.5));
     const e = d.elev * RD;
     const y = (d.yawV != null ? d.yawV : d.yaw + L.lean) * RD;
     tv.dir.set(-Math.sin(y) * Math.cos(e), Math.sin(e), Math.cos(y) * Math.cos(e));
     const lure = d.lure;
+    // 멀리 있는 얇은 원줄이 찌와 낚싯대 자체보다 밝은 띠가 되지 않게 합니다.
+    R.line.material.linewidth = crowd.on ? 1 : lanes.size >= 6 ? 1.2 : 1.6;
+    R.line.material.opacity = crowd.on ? (lure?.mode === 'tip' ? .36 : .69) : .9;
     // Reproject the actual jaw after this frame's pose and scale. This keeps
     // the line on upturned mouths and at the base of the sailfish's bill.
     if (lure?.mouth) {
@@ -1902,6 +1532,7 @@ export function createScene(cvEl) {
     let pullTo = null;
     if (d.pull) pullTo = tv.pull.set(d.pull[0], d.pull[1], d.pull[2]);
     R.rod.pose(L.hand, tv.dir, d.bend || 0, pullTo, d.spin || 0);
+    if (rests.mesh.visible) rests.place(L.hand, tv.dir);
     const st = R.rod.st;
     const tip = st.tip;
     R.hasTip = true;
@@ -2054,7 +1685,7 @@ export function createScene(cvEl) {
 
     // 조준선
     const aimOn = Boolean(d.aim && d.aim.on);
-    R.aimOp += ((aimOn ? 1 : 0) - R.aimOp) * Math.min(1, dt * 6);
+    R.aimOp += ((aimOn ? d.aim.opacity : 0) - R.aimOp) * Math.min(1, dt * 6);
     R.aim.visible = R.aimOp > 0.01;
     if (R.aim.visible && d.aim) {
       const U = R.aim.material.uniforms;
@@ -2071,7 +1702,7 @@ export function createScene(cvEl) {
       const start = 0.4;
       for (let i = 0; i <= AIM_N; i++) {
         const dist = start + (d.aim.end - start) * (i / AIM_N);
-        const w = 0.1 + 0.024 * dist;
+        const w = (0.1 + 0.024 * dist) * (crowd.on ? .26 : lanes.size > 4 ? .62 : 1);
         const cx = ox + dx * dist;
         const cz = oz + dz * dist;
         const k = i * 6;
@@ -2145,8 +1776,10 @@ export function createScene(cvEl) {
     UW.uTime.value += dt;
     GROUND_TIME.value = UW.uTime.value;
     windU.uTime.value = t;
+    canoe.position.y = 0.018 * Math.sin(t * 1.51);
+    canoe.rotation.set(0.024 * Math.sin(t * 1.15), -0.062, 0.009 * Math.cos(t * 1.16));
     // 숨 쉬듯 아주 조금 흔들리는 시선
-    const ease = Math.min(1, dt * 2);
+    const ease = 1 - Math.exp(-dt * 4.5);
     crowd.camBack += (crowd.back - crowd.camBack) * ease;
     crowd.camUp += (crowd.up - crowd.camUp) * ease;
     camera.position.set(EYE.x + Math.sin(t * 0.23) * 0.006, EYE.y + crowd.camUp + Math.sin(t * 0.85) * 0.005, EYE.z - crowd.camBack);
@@ -2156,22 +1789,31 @@ export function createScene(cvEl) {
 
     if (v.fish) updateFish(v.fish, dt);
     fanRods(v.players);
+    rests.mesh.count = 0;
     for (const d of v.players) {
       const R = rigs.get(d.slot);
       if (R && R.on) updateRig(R, d, t, dt);
     }
+    if (rests.mesh.count) rests.mesh.instanceMatrix.needsUpdate = true;
     // 물결
-    for (const r of ripples) {
+    // 큰 파문 중 최근 6개만 수면 노멀에 반영합니다. 나머지는 옅은 고리만 남깁니다.
+    let fronts = 0;
+    for (let i = 0; i < ripples.length; ++i) {
+      const r = ripples[(ripI + ripples.length - 1 - i) % ripples.length];
       if (!r.m.visible) continue;
-      const u = (now - r.t0) / 1000 / r.life;
+      const u = Math.max(0, now - r.t0) / 1000 / r.life;
       if (u >= 1) {
         r.m.visible = false;
         continue;
       }
       const s = 0.15 + r.size * 2.2 * (1 - Math.pow(1 - u, 2.2));
       r.m.scale.set(s, 1, s);
-      r.m.material.opacity = (1 - u) * (1 - u) * 0.8 * r.str;
+      const strength = (1 - u) * (1 - u) * r.str;
+      const active = strength >= 0.09 && r.str >= 0.3 && fronts < wU.uRipples.value.length;
+      if (active) wU.uRipples.value[fronts++].set(r.m.position.x, r.m.position.z, s * 0.425, strength);
+      r.m.material.opacity = strength * (active ? 0.21 : 0.43);
     }
+    wU.uRippleCount.value = fronts;
     // 물보라
     let live = 0;
     for (let i = 0; i < MAXP; i++) {
@@ -2188,7 +1830,8 @@ export function createScene(cvEl) {
       if (pPos[i * 3 + 1] < 0) pLife[i] = 0;
       pAlpha[i] = clamp(pLife[i] * 2.2, 0, 0.9);
     }
-    if (live || pI) {
+    points.visible = live > 0;
+    if (live) {
       pGeo.attributes.position.needsUpdate = true;
       pGeo.attributes.alpha.needsUpdate = true;
       pGeo.attributes.size.needsUpdate = true;

@@ -76,6 +76,15 @@ export function minPaletteDistance(n = MAX_PLAYERS) {
 // ---------- 판정 ----------
 /** 차이 영역 하나의 실제로 맞는 가로·세로 반지름(둘 다 사진 가로 길이 비율). rx·ry 가 없으면 원 r 로 봅니다. */
 export const regionRadii = (d) => ({ rx: d.rx || d.r || 0.03, ry: d.ry || d.r || 0.03 });
+// 시험용 참가자도 실제 포인터와 같은 A | B 좌표와 타원 반경을 사용합니다.
+export function botAim(d, aspect, rng = Math.random) {
+  const { rx, ry } = regionRadii(d);
+  const pic = rng() < 0.5 ? 0 : 1;
+  return {
+    x: (pic + d.x + (rng() - 0.5) * rx * 0.8) / 2,
+    y: d.y + (rng() - 0.5) * ry * 0.45 / aspect
+  };
+}
 export function hitRadii(d, cfg) {
   const { rx, ry } = regionRadii(d);
   return { rx: Math.max(rx, MIN_HIT_R) * cfg.hitMul + cfg.slop, ry: Math.max(ry, MIN_HIT_R) * cfg.hitMul + cfg.slop };
@@ -88,14 +97,17 @@ function ellipseDist(d, nx, ny, aspect, cfg) {
   return q <= 1 ? q : -1;
 }
 
-/** (nx, ny)가 맞는 차이의 번호. 겹치면 아직 못 찾은 것을 우선, 그다음 더 가까운 것. 없으면 -1. aspect = 사진 h/w */
+/** 차이 자체를 눌렀다면 옆 차이의 여유 범위보다 우선. 같은 범위에선 미발견 → 가까운 순. */
 export function hitTest(diffs, found, nx, ny, aspect, cfg) {
   let best = -1;
   let bestKey = Infinity;
   for (let i = 0; i < diffs.length; i++) {
     const q = ellipseDist(diffs[i], nx, ny, aspect, cfg);
     if (q < 0) continue;
-    const key = q + (found && found[i] ? 10 : 0);
+    const { x, y } = diffs[i];
+    const { rx, ry } = regionRadii(diffs[i]);
+    const inside = ((nx - x) / rx) ** 2 + ((ny - y) * aspect / ry) ** 2 <= 1;
+    const key = (inside ? 0 : 4) + (found?.[i] ? 2 : 0) + q;
     if (key < bestKey) { bestKey = key; best = i; }
   }
   return best;
@@ -112,7 +124,7 @@ export function createRound(scene, { durationMs = 90000, level = 'hard', startAt
   const diffs = scene.diffs || [];
   return {
     sceneId: scene.id, diffs, aspect: scene.h && scene.w ? scene.h / scene.w : 2 / 3,
-    found: diffs.map(() => null), // { slot, at, points } 
+    found: diffs.map(() => null), // { slot, at, points, nx, ny }
     players: new Map(), startAt, durationMs, level, cfg: diffCfg(level), over: false, reason: null, dups: 0, misses: 0
   };
 }
@@ -130,18 +142,22 @@ export const foundCount = (round) => round.found.reduce((n, f) => n + (f ? 1 : 0
 /** 누르기. 결과 kind: 'hit' | 'dup' | 'miss' | 'cooldown' | 'dead' | 'over' | 'early' */
 export function mark(round, slot, x, y, now) {
   const p = ensurePlayer(round, slot);
-  if (round.over) return { kind: 'over', p };
+  if (round.over || now >= round.startAt + round.durationMs) return { kind: 'over', p };
   if (now < round.startAt) return { kind: 'early', p };
   if (p.dead) return { kind: 'dead', p };
   if (now < p.nextAt) return { kind: 'cooldown', p };
   p.nextAt = now + COOLDOWN_MS;
   const { pic, nx, ny } = splitStage(x, y);
+  // 여유 범위가 두 군데에 걸쳐도 똑같은 점을 여러 정답으로 세지 않습니다.
+  // A·B로 나뉜 10비트 좌표는 같은 그림 위치라도 가로 한 칸이 어긋날 수 있습니다.
+  const repeat = round.found.findIndex(f => f && Math.abs(nx - f.nx) <= 1 / QMAX + 1e-9 && Math.abs(ny - f.ny) < .5 / QMAX);
+  if (repeat !== -1) { round.dups++; return { kind: 'dup', idx: repeat, pic, p }; }
   const idx = hitTest(round.diffs, round.found, nx, ny, round.aspect, round.cfg);
   if (idx >= 0 && round.found[idx]) { round.dups++; return { kind: 'dup', idx, pic, p }; }
   if (idx >= 0) {
     const frac = round.durationMs > 0 ? remainingMs(round, now) / round.durationMs : 0;
     const points = BASE_POINTS + Math.round(BONUS_POINTS * frac);
-    round.found[idx] = { slot, at: now, points };
+    round.found[idx] = { slot, at: now, points, nx, ny };
     p.score += points;
     p.found += 1;
     return { kind: 'hit', idx, pic, points, p };
@@ -150,6 +166,17 @@ export function mark(round, slot, x, y, now) {
   p.hearts -= 1;
   if (p.hearts <= 0) { p.hearts = 0; p.dead = true; }
   return { kind: 'miss', pic, p, broke: true };
+}
+
+// 공개 단계에 들어가면 이번 장면의 점수도 이미 totals에 들어 있습니다.
+export function playerStats(round, totals, slot) {
+  const p = round?.players.get(slot);
+  const t = totals.get(slot);
+  return {
+    h: p?.hearts ?? HEARTS,
+    s: (t?.score ?? 0) + (round?.over ? 0 : p?.score ?? 0),
+    f: (t?.found ?? 0) + (round?.over ? 0 : p?.found ?? 0)
+  };
 }
 
 /** 끝났는지. activeSlots = 아직 참여 중인 자리들(전원이 하트를 다 잃으면 일찍 끝냅니다) */
@@ -180,6 +207,14 @@ export function pickScenes(scenes, count, rng = Math.random) {
   const pool = [...scenes];
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
   return pool.slice(0, Math.max(1, Math.min(count, pool.length)));
+}
+
+/** 장면을 다 보기 전에는 새 장면부터. 한 바퀴 돌 때는 오래 전에 본 순서로 채웁니다. */
+export function nextScenes(scenes, count, collection, history, rng = Math.random) {
+  const pool = scenes.filter(s => collection === 'art' ? s.gallery : collection === 'photo' ? !s.gallery : true);
+  const seen = new Map(history.map((id, i) => [id, i]));
+  const order = s => seen.get(s.id) ?? -1;
+  return pickScenes(pool, pool.length, rng).sort((a, b) => order(a) - order(b)).slice(0, Math.max(1, count));
 }
 
 /** 쉬움 힌트: 아직 못 찾은 차이 하나 근처(영역 반지름 안쪽 어딘가). 정확한 중심은 피합니다. */

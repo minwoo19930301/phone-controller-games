@@ -16,11 +16,11 @@
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
     font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
     overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; }
-  body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 12px);
+  body { display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 8px) max(14px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(14px, env(safe-area-inset-left));
     background: radial-gradient(120% 55% at 50% 0%, color-mix(in srgb, var(--c) 22%, transparent), transparent 70%), var(--bg); }
   .hidden { display: none !important; }
   header { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; height: 40px; flex: none; }
-  .me { font-weight: 900; font-size: 18px; padding: 4px 14px; border-radius: 999px; background: var(--c); color: #0b0f17; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .me { font-weight: 900; font-size: 18px; padding: 4px 14px; border-radius: 999px; background: var(--c); color: var(--ink, #0b0f17); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .room { flex: 1; color: var(--dim); font-size: 13px; letter-spacing: .1em; }
   .langbox { position: absolute; top: 0; right: 0; z-index: 3; }
   .banner { margin: 4px 0 0; padding: 8px 12px; border-radius: 12px; background: rgba(255,90,95,.14); color: #ffb3b5; font-size: 13px; text-align: center; flex: none; }
@@ -33,7 +33,7 @@
   .logo { font-family: Anton, Impact, sans-serif; font-size: 40px; letter-spacing: .03em; background: linear-gradient(100deg, #fff 20%, var(--c)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   button { font: inherit; border: 0; cursor: pointer; color: inherit; }
   button:disabled { opacity: .5; }
-  .primary { width: 100%; padding: 18px; border-radius: 18px; background: var(--c); color: #0b0f17; font-size: 20px; font-weight: 800; box-shadow: 0 0 30px color-mix(in srgb, var(--c) 35%, transparent); }
+  .primary { width: 100%; padding: 18px; border-radius: 18px; background: var(--c); color: var(--ink, #0b0f17); font-size: 20px; font-weight: 800; box-shadow: 0 0 30px color-mix(in srgb, var(--c) 35%, transparent); }
   .primary.waiting { background: rgba(255,255,255,.1); color: var(--fg); box-shadow: none; border: 1.5px solid var(--c); }
   .ghost { width: 100%; padding: 13px; border-radius: 15px; background: transparent; color: var(--fg); border: 1.5px solid var(--line); font-size: 15px; font-weight: 700; }
   .namebox { width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
@@ -46,7 +46,7 @@
   .chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   .chip { padding: 7px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: 14px; color: var(--dim); }
   .chip b { color: var(--fg); font-size: 16px; margin-left: 4px; }
-  .wait { justify-content: flex-start; overflow-y: auto; padding-top: 6px; }
+  .wait { justify-content: flex-start; overflow-y: auto; touch-action: pan-y; padding-top: 6px; }
   .wait > * { flex: none; }
   .readyrow { color: var(--dim); font-size: 14px; }
 
@@ -69,7 +69,7 @@
   .map::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
   .map i { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px 4px var(--c), 0 0 0 2px #000; }
   .padhint { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; color: var(--dim); font-size: 12px; }
-  .mark { position: relative; flex: none; margin-top: 10px; height: clamp(120px, 28vh, 230px); width: 100%; border-radius: 28px; background: var(--c); color: #0b0f17; font-size: 34px; font-weight: 900;
+  .mark { position: relative; flex: none; margin-top: 10px; height: clamp(120px, 28vh, 230px); width: 100%; border-radius: 28px; background: var(--c); color: var(--ink, #0b0f17); font-size: 34px; font-weight: 900;
     box-shadow: 0 0 40px color-mix(in srgb, var(--c) 45%, transparent), inset 0 -8px 0 rgba(0,0,0,.18); overflow: hidden; touch-action: none; }
   .mark:active, .mark.on { transform: scale(.985); filter: brightness(1.12); }
   .mark .cd { position: absolute; left: 0; bottom: 0; height: 100%; width: 100%; background: rgba(0,0,0,.45); transform-origin: left; transform: scaleX(0); }
@@ -83,6 +83,41 @@
   .debug { display: none; position: fixed; left: 6px; bottom: 4px; font-size: 10px; color: #8f8; z-index: 30; }
   body.dbg .debug { display: block; }
   @media (max-height: 640px) { .mark { height: 100px; font-size: 26px; } .hearts svg { width: 28px; height: 28px; } .logo { font-size: 32px; } }
+  @media (max-height: 640px) {
+    .wait { gap: 7px; }
+    .big { font-size: 25px; }
+    .namebox input { font-size: 18px; padding: 10px 12px; }
+    .primary { padding: 13px; font-size: 18px; }
+  }
+  @media (orientation: landscape) and (max-height: 520px) {
+    header { height: 34px; }
+    .me { font-size: 16px; }
+    #vStart { gap: 7px; }
+    #vStart h1 { font-size: 21px; }
+    #vStart .logo { display: none; }
+    #vStart p, #waitB { font-size: 13px; line-height: 1.35; }
+    #vStart .namebox, #btnStart { max-width: 420px; }
+    #vStart .langbox { top: -32px; }
+    #vWait.on { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-content: start; gap: 7px 14px; }
+    #waitT, #waitB, .flagprev, #vWait .namebox, .chips { grid-column: 1; }
+    #setBox { grid-column: 2; grid-row: 1 / span 3; min-width: 0; }
+    #readyRow { grid-column: 2; grid-row: 4; align-self: start; }
+    #btnGo { grid-column: 2; grid-row: 4; margin-top: 21px; }
+    #btnCalLobby { grid-column: 2; grid-row: 5; padding: 10px; }
+    .flagprev { justify-self: center; font-size: 16px; }
+    .chip { font-size: 12px; padding: 5px 7px; }
+    .chip b { font-size: 13px; }
+    #vPlay.on { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px 12px; }
+    .stat { padding: 5px 12px; }
+    .sc b { font-size: 26px; }
+    .status { display: grid; place-items: center; margin: 0; font-size: 14px; }
+    .pad { grid-row: 2 / 4; min-height: 0; }
+    .map { width: min(calc(100% - 12px), 95vh); left: 50%; right: auto; transform: translate(-50%,-50%); }
+    .mark { height: 100%; min-height: 0; margin: 0; border-radius: 20px; }
+    .tools { margin: 0; }
+    .tools button { min-height: 44px; padding: 6px; font-size: 13px; }
+  }
 </style>
 <script type="module">import '/common/i18n-common.js'; import '/spot/i18n.js';</script>
 </head>

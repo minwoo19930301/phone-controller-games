@@ -33,7 +33,7 @@ test('난입은 준비한 시점의 매 60초에 시작 체력 한 칸씩, 최�
     const before=g.snapshot()
     assert.equal(before.joinHP,hp)
     assert.equal(g.join(1,0),false)
-    assert.equal(g.join(15,0),false)
+    assert.equal(g.join(51,0),false)
     assert.equal(g.join(14,14),false)
     assert.equal(g.join(14,0),true)
     const next=g.snapshot(),added=player(g,14)
@@ -423,4 +423,77 @@ test('팀원의 부활 대기 중에는 승패를 정하지 않고 한 번 복�
   g.step(305)
   assert.equal(g.snapshot().phase,'over')
   assert.ok(g.snapshot().winnerTeam)
+})
+
+test('50인 개인전과 25대25 팀전은 거리와 보행 공간을 확보한 위치에서 출발한다',()=>{
+  const all=Array.from({length:50},(_,i)=>i+1)
+  for(const seed of [1,13,27,52,101,1234]){
+    const teams=seed%2===0
+    const g=createArena(plan,all,{teams,seed})
+    const {players}=g.snapshot()
+    assert.equal(players.length,50)
+    if(teams)assert.equal(players.filter(p=>p.team==='A').length,25)
+    assert.ok(players.every(p=>!p.bot&&p.avatar>=0&&p.avatar<14&&p.level==='street'))
+    for(const p of players) {
+      assert.ok(players.every(q=>p===q||dist(p,q)>10))
+      g.input(p.slot,{y:1})
+    }
+    g.step(.5)
+    for(const [index,p] of g.snapshot().players.entries())assert.ok(dist(p,players[index])>.6)
+  }
+})
+test('기본 14인 경기에도 50번째 참가자까지 중도 합류할 수 있다',()=>{
+  const g=createArena(plan,[1],{teams:true,seed:91})
+  for(let slot=2;slot<=50;slot++)assert.equal(g.join(slot,(slot-1)%14),true)
+  const {players}=g.snapshot()
+  assert.equal(players.length,50)
+  assert.equal(players.filter(p=>p.team==='B').length,25)
+  assert.ok(players.every(p=>!p.bot))
+})
+
+import {packFrame,unpackFrame} from '../public/seoul/frame.mjs'
+test('50인 중계 패킷은 직전 프레임 없이도 개인 동작과 장비, 팀을 복구한다',()=>{
+  const all=Array.from({length:50},(_,i)=>i+1)
+  const game=createArena(plan,all,{teams:true,seed:7})
+  game.input(1,{fire:true})
+  game.input(28,{pitch:.27,y:1,run:true})
+  game.step(.05)
+  const {cover,loot,...frame}=game.snapshot()
+  const packed=JSON.stringify(packFrame(frame))
+  assert.ok(packed.length<JSON.stringify(frame).length*.42)
+  assert.deepEqual(unpackFrame(JSON.parse(packed)),JSON.parse(JSON.stringify(frame)))
+  assert.equal(unpackFrame(frame),frame)
+})
+
+test('50인 중계는 이동 중에도 빈 슬롯과 선택 동작, 자동차 소유권을 구별한다',()=>{
+  const slots=Array.from({length:50},(_,i)=>i+1)
+  const game=createArena(plan,slots,{teams:true,seed:27})
+  let total=0, compressed=0
+  for(let tick=0;tick<65;tick++){
+    for(const i of slots){
+      game.input(i,{yaw:i+.02*tick,pitch:Math.sin(i*tick)*.2,run:i%3===0,
+        fire:i%7===0,x:Math.sin(i+tick)*.5,y:.95})
+      if((i+tick)%35===0) game.action(i,'jump')
+    }
+    game.step(1/15)
+    const {loot,...frame}=game.snapshot({includeCover:false})
+    const full=JSON.stringify(frame), packet=JSON.stringify(packFrame(frame))
+    total+=full.length
+    compressed+=packet.length
+    // Intentionally skip updates and decode out of sequence.
+    if(tick%7===0)assert.deepEqual(unpackFrame(JSON.parse(packet)),JSON.parse(full))
+  }
+  assert.ok(compressed/total<.25, 'busy match should average under 25% of the full snapshot')
+  const frame={players:slots.map(slot=>({slot,alive:true,vehicle:null,mods:{}})),cars:slots.slice(0,12).map(id=>({id,hp:99}))}
+  frame.players[0].liftTo=null
+  frame.players[1].liftTo=8
+  frame.players[49].vehicle=2
+  frame.players[38].mods={bubble:4.5}
+  frame.cars[1].heldBy=50
+  frame.cars[6].taxi=true
+  const expanded=unpackFrame(JSON.parse(JSON.stringify(packFrame(frame))))
+  assert.deepEqual(expanded,frame)
+  assert.notEqual(expanded.players[2].mods,expanded.players[3].mods)
+  const old={common:{alive:true},players:[{slot:1},{slot:2}]}
+  assert.deepEqual(unpackFrame(old),{players:[{slot:1,alive:true},{slot:2,alive:true}]})
 })

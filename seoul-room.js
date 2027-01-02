@@ -1,5 +1,6 @@
 // Only the server advances a match. A phone may submit controls for its own
 // reserved slot, never positions, hits, health, gear, or someone else's input.
+const { packFrame } = require('./public/seoul/frame.mjs');
 const plan = require('./public/seoul/plan.json');
 const { createArena, teamFor, MAX_PLAYERS, MAX_HP } = require('./public/seoul/arena.mjs');
 const actions = new Set(['car','heal','take','drop','reload','lift','skill','jump']);
@@ -69,7 +70,7 @@ function arenaRoom(room, io, onPhase) {
     // for the rest of this tick. Keep its matching state in order, while
     // ordinary motion frames remain droppable on a slow connection.
     const channel = done ? all() : changed || updateRoster ? live() : live().volatile;
-    channel.emit('arena:state', frame);
+    channel.emit('arena:state', packFrame(frame));
   }
   function tick() {
     if (room.closed) return stop();
@@ -128,10 +129,19 @@ function arenaRoom(room, io, onPhase) {
     }, 1000/15);
     interval.unref?.();
   }
-  function join(socket) {
-    const slot = socket.data.slot || 0;
+  function releaseControls(slot) {
     loaded.delete(slot);
     ready.delete(slot);
+    // A live tab handoff retires the old socket without disconnecting it.
+    // Release held directions and firing before the new device finishes loading.
+    const owner = !slot && keyboard ? 1 : slot;
+    if (sim && owner && inputs.delete(owner)) {
+      sim.input(owner,{x:0,y:0,turn:0,fire:false,brake:false,run:false,aim:false});
+    }
+  }
+  function join(socket) {
+    const slot = socket.data.slot || 0;
+    releaseControls(slot);
     // Preload only the private skin, including a returning player's choice.
     // The separate loaded acknowledgement still gates readiness.
     if (slot) socket.emit('arena:avatar', avatars[slot-1]);
@@ -142,12 +152,7 @@ function arenaRoom(room, io, onPhase) {
     }
   }
   function leave(slot) {
-    loaded.delete(slot);
-    ready.delete(slot);
-    if (sim && slot && playing(slot)) {
-      inputs.delete(slot);
-      sim.input(slot,{x:0,y:0,turn:0,fire:false,brake:false,run:false,aim:false});
-    }
+    releaseControls(slot);
     status();
   }
   function handle(socket, data) {

@@ -1,6 +1,7 @@
 import { speaker } from '/common/sound-output.js';
 // 호숫가의 녹음과 낚시 효과음. 녹음을 못 받은 경우에만 WebAudio 합성음을 씁니다.
 import { createSamples } from '/common/samples.js';
+import { SFX } from '/common/sfx/manifest.js';
 let actx = null;
 let master = null;
 let noiseBuf = null;
@@ -28,7 +29,7 @@ export function audio() {
     noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    smp = createSamples(actx, master);
+    smp = createSamples(actx, master, { manifest: SFX });
     smp.preload(PRELOAD).then(upgradeAmbience);
     actx.onstatechange = () => { stat.state = actx.state; if (stateCb) stateCb(actx.state); if (actx.state === 'running' && wantAmb && !amb) startAmbience(); };
     stat.state = actx.state;
@@ -113,12 +114,12 @@ function tone(freq, dur, { gain = 0.3, type = 'sine', at = 0, to = null, attack 
   o.stop(t + dur + 0.05);
 }
 
-// ---------- 주변 소리: 잔물결, 먼 새소리 ----------
+// ---------- 주변 소리: 잔물결 ----------
 let wantAmb = false;
 let amb = null;
 function startAmbience() {
   if (!live() || amb) return;
-  // 녹음(호숫가 물결·먼 새소리)이 있으면 그걸 깔고, 없으면 아래 합성 바탕
+  // 녹음(호숫가 물결)이 있으면 그걸 깔고, 없으면 아래 합성 바탕
   const h = smp && smp.loop('water/lake-loop', { gain: 0 });
   if (h) {
     h.set({ gain: hidden ? 0 : G.amb, glide: 1.2 });
@@ -271,23 +272,6 @@ export const sfx = {
   drag(slot, T) {
     if (!live() || hidden) return;
     if (dragLoops.size + drags.size >= 2 && !dragLoops.has(slot) && !drags.has(slot)) return;
-    if (smp && smp.has('swing/reel-drag-loop')) {
-      let d = dragLoops.get(slot);
-      if (!d) {
-        const h = smp.loop('swing/reel-drag-loop', { gain: 0 });
-        if (h) {
-          d = { h, until: 0 };
-          dragLoops.set(slot, d);
-          stat.played['swing/reel-drag-loop'] = (stat.played['swing/reel-drag-loop'] || 0) + 1;
-        }
-      }
-      if (d) {
-        d.until = performance.now() + 120;
-        const t = Math.max(0, Math.min(1.2, T));
-        d.h.set({ gain: G.drag * (0.3 + 0.7 * Math.min(1, t)), rate: 0.8 + 0.35 * t, glide: 0.05 });
-        return;
-      }
-    }
     const d = dragNode(slot);
     d.until = performance.now() + 120;
     d.o.frequency.setTargetAtTime(38 + T * 34, actx.currentTime, 0.05);

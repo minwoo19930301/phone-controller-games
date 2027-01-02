@@ -6,7 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as M from './models.js';
 import { finishRoom, plantStreet, finishFood } from './finish.js';
-import { buildRoom, buildOutside, buildGrill, buildGrillSite, buildIsland, buildIslandSite, buildRegister, buildCashTable, buildDrive, buildDriveSite } from './shop.js';
+import { buildRoom, buildEquipment, buildOutside, buildGrill, buildGrillSite, buildIsland, buildIslandSite, buildRegister, buildCashTable, buildDrive, buildDriveSite } from './shop.js';
 import { createActorSystem } from './actors.js';
 import { createChain, stepChain } from './sway.mjs';
 import { STATIONS, PADS, RING, SPAWNS, CASHIER_POST, DOOR, SEATS, CAR_STOPS } from './layout.mjs';
@@ -145,6 +145,8 @@ export function createScene(canvas, { low = false } = {}) {
   finishRoom(scene, MAT, T, low, roomEnv);
   const room = buildRoom(T, MAT);
   scene.add(room);
+  const equipment = buildEquipment(MAT, low);
+  scene.add(equipment.root);
   // 바닥 가운데 앞쪽 둥근 가게 문양(빈 바닥 채우기, 칠한 듯 닳음)
   {
     const logo = new THREE.Mesh(new THREE.CircleGeometry(1.05, 48).rotateX(-PI / 2), std({ map: M.texFloorLogo(), transparent: true, roughness: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
@@ -344,8 +346,8 @@ export function createScene(canvas, { low = false } = {}) {
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp;\nvarying vec2 vPUv;')
           .replace('#include <color_fragment>', `#include <color_fragment>
             float stripe = abs(fract((vPUv.x + vPUv.y) * 4.5) - 0.5);
-            float mark = smoothstep(0.1, 0.035, stripe) * step(0.6, vUp);
-            float rim = smoothstep(0.75, 0.35, abs(vUp)) * 0.22;
+            float mark = (1.0 - smoothstep(0.035, 0.1, stripe)) * step(0.6, vUp);
+            float rim = (1.0 - smoothstep(0.35, 0.75, abs(vUp))) * 0.22;
             diffuseColor.rgb = diffuseColor.rgb * (1.0 - 0.6 * mark) + vec3(0.30, 0.17, 0.09) * rim;`);
       };
       return m;
@@ -365,7 +367,7 @@ export function createScene(canvas, { low = false } = {}) {
     coin: mkInst(M.coinGeometry(), itemMat.coin, 140, false)
   };
   const BP = M.burgerParts();
-  BP.lettuce = M.lettuceLeafGeometry(0.2); // 조립 장면에서는 주름진 잎 한 장(완성 버거 속은 그대로)
+  BP.lettuce = M.lettuceLeafGeometry(0.236);
   const parts = {};
   for (const k of Object.keys(BP)) parts[k] = mkInst(BP[k], itemMat.part, 4);
   // 그릴 위 패티(굽기 정도 aCook → 날것 색에서 익은 색, 위쪽에 그릴 자국)
@@ -387,9 +389,10 @@ export function createScene(canvas, { low = false } = {}) {
         float ck = clamp(vCook, 0.0, 1.0);
         vec3 meat = ck < 0.5 ? mix(rawC, midC, ck * 2.0) : mix(midC, doneC, (ck - 0.5) * 2.0);
         float stripe = abs(fract((vPUv.x + vPUv.y) * 4.5) - 0.5);
-        float mark = smoothstep(0.1, 0.03, stripe) * step(0.6, vUp) * smoothstep(0.45, 0.7, ck);
+        float mark = (1.0 - smoothstep(0.03, 0.1, stripe)) * step(0.6, vUp) * smoothstep(0.45, 0.7, ck);
         diffuseColor.rgb = meat * vColor.r * (1.0 - 0.75 * mark);`);
   };
+  if (!low) finishFood(gPattyMat, true);
   const gPatty = mkInst(gPattyGeo, gPattyMat, 12);
 
   // ================================================================
@@ -902,6 +905,7 @@ export function createScene(canvas, { low = false } = {}) {
           break;
         }
         case 'pay': {
+          if (St.equipment.packer) equipment.sale(clock);
           const tb = e.table;
           const m = cnt.get(`pay:${tb}`), j0 = nth(`pay:${tb}`, e.bundles);
           const total = St.cash[tb].bundles.length;
@@ -976,6 +980,7 @@ export function createScene(canvas, { low = false } = {}) {
   // 하루 시작·모드
   // ================================================================
   function clearDay() {
+    equipment.reset();
     flights.length = 0; pending.clear(); landT.clear(); flipT.clear(); custBag.clear(); sinking.length = 0;
     for (const f of fxPool) { f.on = false; f.ring.visible = f.ring2.visible = f.pillar.visible = false; }
     for (const c of custs.values()) actors.remove(c.A);
@@ -1343,6 +1348,11 @@ export function createScene(canvas, { low = false } = {}) {
   const gcol = new THREE.Color();
   function updateCooking(St, dt) {
     let gi = 0, fi = 0;
+    if (St?.kitchen.fries.remaining && Math.random() < dt * (low ? 4 : 10)) {
+      const x = (St.equipment.fryer && Math.random() > .5 ? -.97 : -1.73) + (Math.random() - .5) * .37;
+      emit(soft, { x, y: 1.14, z: -6.02, vy: .55, life: 1.18, s0: .14, s1: .58, a: .25, color: '#fff6d8', curl: .17, drag: .35 });
+      emit(glowP, { x, y: 1.13, z: -5.95, vy: 1.4, life: .31, s0: .048, s1: .019, a: .8, color: '#ffe9a3', g: 9.8, drag: .6 });
+    }
     const grills = St ? St.grills : [{ id: 'G1', open: true, spots: lobbyGrill, tray: 5, trayCap: 10 }];
     if (!St) for (let i = 0; i < 4; i++) lobbyGrill[i] = (lobbyGrill[i] + dt / 9.6) % 1;
     const heat = St ? (St.upgrades.heat || 0) : 0;
@@ -1354,10 +1364,13 @@ export function createScene(canvas, { low = false } = {}) {
         const ft = flipT.get(`${g.id}:${j}`);
         const nt = flipT.get(`${g.id}:${j}:new`);
         let rx = 0, lift = 0, s = 1;
-        if (ft != null && clock - ft < 0.35) { const u = (clock - ft) / 0.35; rx = u * PI; lift = Math.sin(u * PI) * 0.16; }
+        if (ft != null && clock - ft < 0.35) {
+          const u = (clock - ft) / 0.35;
+          rx = u * PI;
+          lift = .96 * u * (1 - u) + .035 * (1 - Math.cos(rx));
+        }
         if (nt != null && clock - nt < 0.2) s = 0.6 + 2 * (clock - nt);
-        dummy.position.set(p.x, p.y + lift + (rx ? 0.035 : 0), p.z); dummy.rotation.set(rx, j * 1.3, 0); dummy.scale.set(s, 1, s); dummy.updateMatrix();
-        if (rx) { dummy.position.y = p.y + lift; }
+        dummy.position.set(p.x, p.y + lift, p.z); dummy.rotation.set(rx, j * 1.3, 0); dummy.scale.set(s, 1, s); dummy.updateMatrix();
         gPatty.setMatrixAt(gi, dummy.matrix);
         aCook.setX(gi, g.spots[j]);
         gi++;
@@ -1384,30 +1397,32 @@ export function createScene(canvas, { low = false } = {}) {
     flames.count = fi; flames.instanceMatrix.needsUpdate = true;
     flameMat.uniforms.uTime.value = clock;
     flameMat.uniforms.uBlue.value = heat >= 1 ? 1 : 0;
-    // 조립 장면: 빵 → 패티 → 치즈 → 양상추 → 빵 이 통에서 호를 그리며 쌓임
+    // 뒤 선반의 실제 재료통에서 한 장씩 꺼냅니다. 업그레이드 뒤에는 치즈도 두 번 올립니다.
     for (const k of Object.keys(parts)) parts[k].count = 0;
     const isls = St ? St.islands : [{ id: 'A1', open: true, building: (clock / 1.8) % 1, inBin: [1] }];
-    let ci = 0;
     for (const isl of isls) {
       if (!isl.open || !(isl.inBin.length || isl.building > 0)) continue;
       const b = clamp(isl.building, 0, 1);
       const bp = buildPos(isl.id);
-      const steps = [['bottom', 0.0], ['patty', 0.18], ['cheese', 0.38], ['lettuce', 0.52], ['top', 0.66]];
-      const src = { bottom: v3(bp.x - 0.4, 2.0, bp.z - 0.35), patty: inPos(isl.id, 0).add(v3(0, 0.3, 0)), cheese: v3(bp.x + 0.25, 2.0, bp.z - 0.35), lettuce: v3(bp.x + 0.45, 2.05, bp.z - 0.35), top: v3(bp.x - 0.4, 2.0, bp.z - 0.35) };
-      for (const [part, t0] of steps) {
+      const steps = [['bottom', 0, -.06], ['patty', .14], ['cheese', .28, .29],
+        ['lettuce', .49, .49], ['tomato', .62, .71], ['top', .75, .09]];
+      if (recipeOn) steps.splice(3, 0, ['cheese', .385, .29, PI / 4]);
+      for (const [part, t0, x, yaw = 0] of steps) {
         if (b < t0) continue;
-        const u = clamp((b - t0) / 0.14, 0, 1);
-        const to = bp.clone().add(v3(0, M.BURGER_STACK[part], 0));
-        const from = src[part];
-        const p = from.clone().lerp(to, ease(u));
-        p.y += Math.sin(u * PI) * 0.35;
-        dummy.position.copy(p); dummy.rotation.set(0, (1 - u) * 2, 0); dummy.scale.setScalar(1); dummy.updateMatrix();
+        const u = clamp((b - t0) / .15, 0, 1);
+        const h = M.BURGER_STACK[part] + (recipeOn && t0 > .28 ? .012 : 0);
+        const from = part === 'patty' ? inPos(isl.id, 0).add(v3(0, .42, .35)) : v3(bp.x + x, 2.04, bp.z - .35);
+        const p = from.lerp(bp.clone().add(v3(0, h, 0)), ease(u));
+        const arc = 4 * u * (1 - u);
+        p.y += arc * .31;
+        dummy.position.copy(p);
+        dummy.rotation.set(.26 * arc, yaw + (1 - u) * 1.45, (part === 'lettuce' ? .55 : -.19) * arc);
+        dummy.scale.setScalar(.54 + .46 * Math.min(1, u * 3.5));
+        dummy.updateMatrix();
         const m = parts[part]; m.setMatrixAt(m.count++, dummy.matrix);
       }
-      ci++;
     }
     for (const k of Object.keys(parts)) parts[k].instanceMatrix.needsUpdate = true;
-    void ci; void gcol;
   }
 
   function updateItems(St, dt) {
@@ -1614,6 +1629,7 @@ export function createScene(canvas, { low = false } = {}) {
     update(dt, St, alpha = 1, practiceList) {
       clock += dt;
       const live = mode === 'play' ? St || S : mode === 'over' ? S : null;
+      equipment.update(live, clock);
       if (mode === 'play' && St) { S = St; openFromState(St, false); }
       updateStations(live, dt);
       if (mode === 'lobby') updateCrew(null, 1, dt, practiceList);

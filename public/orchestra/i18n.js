@@ -7,6 +7,17 @@ import { register } from '/common/i18n.js';
 // [원문, en, ja, zh]
 const ROWS = [
   // ───── 악기 이름·역할·조작 ─────
+  ['비올라', 'Viola', 'ビオラ', '中提琴'],
+  ['트롬본', 'Trombone', 'トロンボーン', '长号'],
+  ['팀파니', 'Timpani', 'ティンパニ', '定音鼓'],
+  ['피콜로', 'Piccolo', 'ピッコロ', '短笛'],
+  ['클라리넷', 'Clarinet', 'クラリネット', '单簧管'],
+  ['오보에', 'Oboe', 'オーボエ', '双簧管'],
+  ['마림바', 'Marimba', 'マリンバ', '马林巴'],
+  ['첼레스타', 'Celesta', 'チェレスタ', '钢片琴'],
+  ['불며 슬라이드 이동', 'Blow and slide', '吹きながらスライド', '吹气并滑动'],
+  ['슬라이드를 움직여요', 'Move the slide', 'スライドを動かす', '移动滑管'],
+  ['다음 {n} · 위치 {v}', 'Next {n} · position {v}', '次 {n} · 位置 {v}', '下一音 {n} · 位置 {v}'],
   ['지휘자', 'Conductor', '指揮者', '指挥'],
   ['첼로', 'Cello', 'チェロ', '大提琴'],
   ['더블베이스', 'Double bass', 'コントラバス', '低音提琴'],
@@ -92,7 +103,7 @@ const ROWS = [
   ['폰 오케스트라', 'Phone Orchestra', 'スマホオーケストラ', '手机管弦乐团'],
   ['참가', 'Join', '参加', '加入'],
   ['참가 QR', 'Join QR', '参加用QR', '加入二维码'],
-  ['PHONE ORCHESTRA · 1~10인', 'PHONE ORCHESTRA · 1–10 players', 'PHONE ORCHESTRA · 1〜10人', 'PHONE ORCHESTRA · 1~10人'],
+  ['PHONE ORCHESTRA · 1~50인', 'PHONE ORCHESTRA · 1–50 players', 'PHONE ORCHESTRA · 1〜50人', 'PHONE ORCHESTRA · 1~50人'],
   ['오케스트라', 'Orchestra', 'オーケストラ', '管弦乐团'],
   ['각자 폰이 악기가 돼요', 'Your phone is your instrument', 'スマホが楽器になる', '手机变成乐器'],
   ['QR을 찍고 폰에서 악기를 골라요.', 'Scan the QR and pick an instrument on your phone.', 'QRを読み取って、スマホで楽器を選ぼう。', '扫二维码，在手机上选乐器。'],
@@ -204,6 +215,15 @@ const ROWS = [
   ['큰 화면의 QR을 찍어 주세요.', 'Scan the QR on the big screen.', '大画面のQRを読み取ってください。', '请扫描大屏幕上的二维码。'],
 
   // ───── 폰: 악기 고르기·대기실 ─────
+  ['전체', 'All', 'すべて', '全部'],
+  ['현악', 'Strings', '弦', '弦乐'],
+  ['관악', 'Winds', '管', '管乐'],
+  ['건반', 'Keys', '鍵盤', '键盘'],
+  ['타악', 'Percussion', '打楽器', '打击乐'],
+  ['지휘·성악', 'Leads', '指揮・歌', '指挥与声乐'],
+  ['{n}명 선택', '{n} selected', '{n}人が選択', '{n} 人已选'],
+  ['건반 확대', 'Larger keys', '鍵盤を拡大', '放大琴键'],
+  ['건반 축소', 'Smaller keys', '鍵盤を縮小', '缩小琴键'],
   ['악기 고르기', 'Pick an instrument', '楽器を選ぶ', '选乐器'],
   ['맡을 악기 고르기', 'Pick your instrument', '担当する楽器を選ぶ', '选择你的乐器'],
   ['{name} 합류', '{name} joined', '{name} が参加', '{name} 加入了'],

@@ -24,3 +24,27 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0705; c
 .adult { position: fixed; right: 1vw; bottom: .6vh; font-size: clamp(10px, .75vw, 13px); color: #bfae93; text-shadow: 0 1px 4px #000; }
 .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; background: #0b0705ee; }
 .screen p { margin-top: 10px; color: #cdb99a; }
+#labels div { border-radius: 7px; gap: .46em; padding: .4em .75em; background: linear-gradient(150deg,#2b1c12e6,#0e0906ed); box-shadow: inset 0 1px #ffe4b218, 0 2px 10px #10080566; }
+#labels i { box-shadow: 0 0 7px currentColor; }
+@media (max-width: 640px) {
+  .title { left: 12px; top: 14px; max-width: 60vw; }
+  .title h1 { font-size: 17px; }
+  .corner { top: 68px; left: 12px; gap: 4px; flex-wrap: wrap; max-width: 60vw; }
+  .qr { padding: 7px; flex-direction: column; }
+  .qr span { display:none }
+  .qr b { font-size: 16px; text-align: center; }
+  .empty { max-width: 96vw; font-size: 4vw; }
+  #labels div { font-size: 10px; padding: .3em .42em; }
+  .adult { text-align:center; width: 98vw; }
+}
+
+#arrival {
+  position:fixed; inset:0; z-index:100; display:grid; place-content:center; justify-items:center; gap:12px;
+  color:#ffe1ad; background:radial-gradient(ellipse at center,#352115,#110b08 68%);
+}
+#arrival svg { width:82px; filter:drop-shadow(0 7px 10px #ff914b99); }
+#arrival svg path:last-child {animation:lit 1.4s ease-in-out alternate infinite}
+#arrival p { text-align:center; padding:0 24px; font-size:clamp(15px,1.35vw,22px); }
+#arrival button { color:#291604; background:#ffd79e; border:0; font:inherit; font-weight:700; border-radius:10px; padding:.8em 1.5em; cursor:pointer; }
+@keyframes lit { from { opacity:.18 } to { opacity:1 } }
+@media(prefers-reduced-motion:reduce){ #arrival svg path:last-child { animation:none } }

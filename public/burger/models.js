@@ -723,7 +723,7 @@ export function cheeseGeometry(W = 0.4, R = 0.195, T = 0.012, seg = 8) {
   g.rotateX(-Math.PI / 2);
   const pos = g.attributes.position;
   const col = new Float32Array(pos.count * 3);
-  const base = C('#F7C52B'), tip = C('#FFE07A');
+  const base = C('#EC8B11'), tip = C('#FFC246');
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i), z = pos.getZ(i);
     // 네모 → 둥근 모서리(초타원 p=5)
@@ -731,7 +731,8 @@ export function cheeseGeometry(W = 0.4, R = 0.195, T = 0.012, seg = 8) {
     if (m > 1e-6) { const sp = Math.pow(Math.pow(Math.abs(x), 5) + Math.pow(Math.abs(z), 5), 1 / 5); const k = m / sp; x *= k; z *= k; }
     const rr = Math.hypot(x, z);
     const over = Math.max(0, rr - R); // R = 패티 윗면 둥근 가장자리 시작
-    const drop = over * 1.0 + over * over * 8; // 패티 밖으로 나가는 만큼 아래로
+    // 패티 윗면까지는 평평하게 두고 그 둘레를 넘어서야 모서리가 녹아내립니다.
+    const drop = over * (.12 + 16 * over);
     // 처지는 만큼 바깥으로 덜 나가게: 귀 끝이 패티 옆면(0.22) 바깥, 빵 둘레(0.23)를 4 % 쯤만 넘게 걸림
     const pull = over > 0 ? (R + over * 0.85) / rr : 1;
     pos.setXYZ(i, x * pull, -drop, z * pull);
@@ -745,22 +746,36 @@ export function cheeseGeometry(W = 0.4, R = 0.195, T = 0.012, seg = 8) {
   const back = g.clone(); back.translate(0, -T, 0);
   const idx = back.index.array; for (let i = 0; i < idx.length; i += 3) { const t0 = idx[i]; idx[i] = idx[i + 2]; idx[i + 2] = t0; }
   back.computeVertexNormals();
-  return mergeGeometries([prep(g), prep(back)], false);
+  // 양면 사이의 옆선을 이어 가까이에서도 치즈가 두 장으로 갈라지지 않게 합니다.
+  const rim = new THREE.BufferGeometry(), coords = [], colors = [], indices = [];
+  const n = seg + 1, corners = [0, seg, n * n - 1, seg * n];
+  for (let side = 0; side < 4; side++) for (let j = 0; j < seg; j++) {
+    const i = corners[side] + [1, n, -1, -n][side] * j;
+    const a = coords.length / 3, b = (a + 2) % (8 * seg);
+    coords.push(pos.getX(i), pos.getY(i), pos.getZ(i), pos.getX(i), pos.getY(i) - T, pos.getZ(i));
+    for (const shade of [1, .76]) colors.push(col[i * 3] * shade, col[i * 3 + 1] * shade, col[i * 3 + 2] * shade);
+    indices.push(a, b, b + 1, a, b + 1, a + 1);
+  }
+  rim.setAttribute('position', new THREE.Float32BufferAttribute(coords, 3));
+  rim.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  rim.setIndex(indices);
+  rim.computeVertexNormals();
+  return mergeGeometries([prep(g), prep(back), prep(rim)], false);
 }
-// 양상추: 주름이 빵 둘레 밖으로 5 % 넘게 안 나오게(R × 1.14 ≈ 0.24)
+// 양상추의 넓은 굴곡 사이에 작은 주름을 둡니다.
 export function lettuceGeometry(R = 0.21, seg = 44) {
   const g = new THREE.RingGeometry(R * 0.3, R, seg, 2);
   g.rotateX(-Math.PI / 2);
   const pos = g.attributes.position;
   const col = new Float32Array(pos.count * 3);
-  const c1 = C('#7DBA3C'), c2 = C('#B8DD7A');
+  const c1 = C('#4E9D23'), c2 = C('#B3D955');
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     const a = Math.atan2(z, x), rr = Math.hypot(x, z);
     const t = (rr - R * 0.3) / (R * 0.7);
-    const wob = 1 + 0.09 * Math.sin(a * 13) + 0.05 * Math.sin(a * 29 + 1);
+    const wob = 1 + 0.044 * Math.sin(a * 7) + 0.026 * Math.sin(a * 13 + 1);
     pos.setX(i, x * (t > 0.6 ? wob : 1)); pos.setZ(i, z * (t > 0.6 ? wob : 1));
-    pos.setY(i, t * t * (0.018 * Math.sin(a * 17) - 0.012));
+    pos.setY(i, t * t * (0.011 * Math.sin(a * 8) + .007 * Math.sin(a * 13 + 2) - 0.009));
     const cc = c1.clone().lerp(c2, 0.5 + 0.5 * Math.sin(a * 13 + 0.6) * t);
     col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b;
   }
@@ -804,15 +819,35 @@ export function lettuceLeafGeometry(R = 0.2, seg = 96, rings = 10) {
   back.computeVertexNormals();
   return mergeGeometries([prep(r), prep(back)], false);
 }
-// 완성 버거(지름 0.46, 높이 0.26): 아래 빵 → 패티 → 치즈 → 양상추 → 위 빵(참깨 28개)
+// 조립 중에는 과육과 씨방이 보입니다. 빵으로 덮은 뒤에는 붉은 가장자리만 남깁니다.
+function tomatoSlice(lite) {
+  const slice = lathe(lite ? [[.20, 0], [.224, .003], [.226, .014], [.22, .018]] :
+    [[0, 0], [.20, 0], [.224, .003], [.226, .014], [.22, .018], [0, .018]], lite ? 20 : 32);
+  tint(slice, '#e23a21', { vary: .18, scale: .045, dark: (x, y) => .75 + y * 20 });
+  if (lite) return slice;
+  const parts = [slice];
+  for (let k = 0; k < 5; k++) {
+    const a = k * Math.PI * .4;
+    const pocket = new THREE.SphereGeometry(1, 12, 4);
+    parts.push(tint(place(pocket, .13 * Math.cos(a), .018, .13 * Math.sin(a), 0, -a, 0, .054, .003, .069), '#ff8647'));
+    for (let i = -1; i <= 1; ++i) {
+      const b = a + i * .24;
+      const seed = new THREE.SphereGeometry(1, 6, 3);
+      parts.push(tint(place(seed, .128 * Math.cos(b), .021, .128 * Math.sin(b), 0, -b, 0, .011, .002, .006), '#ffe2a1'));
+    }
+  }
+  return mergeGeometries(parts.map(prep));
+}
+// 완성 버거(지름 0.46, 높이 0.27): 아래 빵 → 패티 → 치즈 → 양상추 → 토마토 → 위 빵
 // lite: 쌓아 그리는 완성 버거용(수백 개). 둘레 18칸, 가려지는 면 빼기 → 삼각형 약 40 % 덜
 export function burgerParts(lite = false) {
   return {
-    bottom: bunBottomGeometry(0.46, 0.07, lite ? 18 : 24, lite),
+    bottom: bunBottomGeometry(0.46, 0.064, lite ? 18 : 24, lite),
     patty: lite ? pattyRimGeometry(9, 0.44, 0.065) : pattyGeometry(9, 0.44, 0.065),
-    cheese: cheeseGeometry(0.4, 0.195, 0.012, lite ? 6 : 8),
-    lettuce: lettuceGeometry(0.21, lite ? 32 : 44),
-    top: bunTopGeometry(0.47, 0.115, 22, 5, lite ? 18 : 24)
+    cheese: cheeseGeometry(0.415, 0.21, 0.012, lite ? 8 : 12),
+    lettuce: lettuceGeometry(0.231, lite ? 40 : 56),
+    tomato: tomatoSlice(lite),
+    top: bunTopGeometry(0.47, 0.105, 22, 5, lite ? 18 : 24)
   };
 }
 // 버거 속 패티: 위·아래가 가려지니 둘레 띠만(같은 울퉁불퉁·색)
@@ -820,13 +855,13 @@ function pattyRimGeometry(seed, D, H) {
   const g = pattyGeometry(seed, D, H, false, 18, true);
   return g;
 }
-export const BURGER_STACK = { bottom: 0, patty: 0.068, cheese: 0.147, lettuce: 0.15, top: 0.152 }; // 각 부분 바닥 높이(치즈는 윗면 기준)
+export const BURGER_STACK = { bottom: 0, patty: 0.062, cheese: 0.14, lettuce: 0.144, tomato: 0.148, top: 0.165 }; // 각 부분 바닥 높이(치즈는 윗면 기준)
 // double: 치즈 두 장(치즈 두 장 업그레이드). 두 번째 장은 45° 돌려 귀가 사이사이로 보이게
 export function burgerGeometry(double = false) {
   const P = burgerParts(true);
   const list = [];
   const lift = double ? 0.012 : 0;
-  for (const [k, g] of Object.entries(P)) { const c = g.clone(); c.translate(0, BURGER_STACK[k] + (k === 'lettuce' || k === 'top' ? lift : 0), 0); list.push(prep(c)); }
+  for (const [k, g] of Object.entries(P)) { const c = g.clone(); c.translate(0, BURGER_STACK[k] + (BURGER_STACK[k] > BURGER_STACK.cheese ? lift : 0), 0); list.push(prep(c)); }
   if (double) { const c = P.cheese.clone(); c.rotateY(Math.PI / 4); c.translate(0, BURGER_STACK.cheese + lift, 0); list.push(prep(c)); }
   const out = mergeGeometries(list, false);
   out.computeBoundingSphere();

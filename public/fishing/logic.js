@@ -447,21 +447,34 @@ const BASE_COLORS = ['#ff5a5f', '#3ab4ff', '#ffc93c', '#5ee07a', '#c77dff', '#ff
 export const SLOT_COLORS = Object.fromEntries(Array.from({ length: MAX_SEATS }, (_, i) => [i + 1, BASE_COLORS[i] || hslHex(Math.round(((i + 1) * 137.508) % 360))]));
 export const SEAT_GAP = 0.46; // 사람 사이 간격(m)
 export const CROWD_FROM = 11;
-const HAND_UP = 0.62, HAND_FWD = 0.85;
+export const HAND_UP = 0.62, HAND_FWD = 0.85;
 /**
  * 11명부터: 선착장 끝에 좌우로 늘어서고(화면 왼쪽 = 세계 +x), 카메라를 뒤·위로 물려 모두가 보이게 합니다.
- * 반환 { xs: 자리 x(자리 순), back, up, depth: 손까지의 시선 거리 }. 10명까지는 null(예전 화면 그대로).
+ * 반환 { xs: 자리 x(자리 순), back, up, depth: 손까지의 시선 거리 }. 10명까지는 null(자유 조준).
  */
 export function crowdLayout(n, aspect = 16 / 9) {
   if (n < CROWD_FROM) return null;
   const half = (SEAT_GAP * (n - 1)) / 2;
   const tanH = Math.tan((EYE.fov / 2) * RD) * aspect;
   const c = Math.cos(EYE.pitch * RD), s = Math.sin(EYE.pitch * RD);
-  const need = (half + 0.25) / (0.94 * tanH);
+  const need = Math.max((half + 0.25) / (0.94 * tanH), 0.23 * n);
   const back = Math.max(0, (need - HAND_FWD * c - HAND_UP * s) / (c + 0.55 * s));
   const up = 0.55 * back;
   return { xs: Array.from({ length: n }, (_, i) => half - i * SEAT_GAP), back, up, depth: (HAND_FWD + back) * c + (HAND_UP + up) * s };
 }
+// 카메라만 물리고 낚싯대와 찌의 실제 거리는 유지합니다. 소수 인원도 한 명씩
+// 들어올 때마다 물러나 11인 고정 간격 배치로 이어집니다.
+export function lakeView(n, aspect = 16 / 9) {
+  const many = crowdLayout(n, aspect);
+  if (many) return many;
+  const c = Math.cos(EYE.pitch * RD), s = Math.sin(EYE.pitch * RD);
+  const t = Math.max(0, n - 1) / (CROWD_FROM - 1);
+  const wide = crowdLayout(CROWD_FROM, Math.max(1, aspect));
+  const back = -0.21 + (wide.back + 0.21) * t;
+  const up = back * (back < 0 ? 0.84 : 0.55);
+  return { back, up, depth: (HAND_FWD + back) * c + (HAND_UP + up) * s };
+}
+
 /** 사람이 많을 때는 던지는 방향을 제 물길 안으로 좁힙니다(옆 사람 줄과 겹치지 않게). */
 export function laneAim(aimDeg, dist) {
   const max = Math.atan2(SEAT_GAP * 0.4, Math.max(1, dist)) / RD;

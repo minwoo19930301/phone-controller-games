@@ -1,4 +1,4 @@
-// 오케스트라 폰 악기 14가지: 화면·감지기·소리·튜토리얼 단계(오르간은 피아노 건반을, 하프는 가로 화면 다섯 줄을 씁니다).
+// 오케스트라 폰 악기 22가지: 화면·감지기·소리·튜토리얼 단계(오르간은 피아노 건반을, 하프는 가로 화면 다섯 줄을 씁니다).
 // 모든 소리는 이 폰 스피커에서 납니다(공용 synth.js). 판정은 큰 화면이 하고, 폰은 동작을 잡자마자 소리·진동을 냅니다.
 //
 // createInstrument(inst, env) → { el, kind, frame(now), tutorial(), destroy(), test }
@@ -6,10 +6,10 @@
 //        dyn(), openMic(voice), debug(text), action(kind, data) }
 //   clock() → { song: 곡 진행 중인지, beat, bpm, live: 판정 중인지 }
 import {
-  INSTRUMENTS, ICONS, targetAt, valvesFor, pitchForValves, valveLabel, FREE_VALVE_NOTE, FLUTE_NOTES, fluteKeys, flutePitch, stringFor,
+  INSTRUMENTS, ICONS, targetAt, valvesFor, pitchForValves, valveLabel, FREE_VALVE_NOTE, FLUTE_NOTES, fluteKeys, flutePitch, slideFor, slidePitch, stringFor,
   solfa, noteName, patternOf, PATTERNS, DIR_ARROW, DIR_KO, VOICE_FIX, PITCH_TOL, T, harpStrings, HARP_N,
 } from '/orchestra/parts.js';
-import { createFlick, createHarpTracker } from '/orchestra/gesture.js';
+import { createFlick, createHarpTracker, slidePosition } from '/orchestra/gesture.js';
 import { warmHarp } from '/orchestra/sounds.js';
 import { createBreath, createPitch } from './audio-in.js';
 import { sensors } from './sensors.js';
@@ -21,6 +21,31 @@ const r2 = (x) => Math.round(x * 100) / 100;
 const now = () => performance.now();
 function div(cls, html) { const e = document.createElement('div'); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
 const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+
+// Keep the note readout stable while a tone is sustained. Recreating its
+// children every frame also triggered the page translation observer.
+function readout(host, title, detail) {
+  if (!host.firstElementChild) host.append(document.createElement('b'), document.createElement('span'));
+  const top = host.firstElementChild, bottom = host.lastElementChild;
+  if (top.textContent !== title) top.textContent = title;
+  if (bottom.textContent !== detail) bottom.textContent = detail;
+}
+
+// A captured thumb can keep blowing while another finger changes a key.
+// Leaving the button bounds should not end a note by accident.
+function holdButton(button, change) {
+  const fingers = new Set();
+  const set = active => { button.classList.toggle('on', active); change(active); };
+  button.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { button.setPointerCapture(e.pointerId); } catch {}
+    fingers.add(e.pointerId);
+    if (fingers.size === 1) set(true);
+  });
+  const up = e => { if (fingers.delete(e.pointerId) && !fingers.size) set(false); };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, up);
+  return () => { fingers.clear(); set(false); };
+}
 
 // 액션 공통 꼬리표: 감지한 뒤 지난 시간(ago), 폰 왕복 시간(rtt), 폰이 본 박(pb)
 function stamp(env, t, extra) {
@@ -72,10 +97,10 @@ function metronome(env, ms = 600) {
 
 // ═════════════════════ 드럼(막대기처럼 아래로 톡) ═════════════════════
 function createDrum(env) {
-  const el = div('ins drum', `
+  const el = div('ins drum ' + env.inst, `
     <div class="drum-stage" id="drumStage">
       <div class="drum-shell"></div>
-      <div class="drum-head"><i class="drum-logo">${ICONS.drum}</i></div>
+      <div class="drum-head"><i class="drum-logo">${ICONS[env.inst]}</i></div>
       <div class="drum-ripple"></div>
       <div class="stick l"></div><div class="stick r"></div>
       <div class="drum-pow"></div>
@@ -87,7 +112,7 @@ function createDrum(env) {
   const TH = { easy: 6, normal: 9, hard: 13.5 };
   let inPeak = false, peak = 0, peakT = 0, lastHit = -1e9, peakGrav = null, lastAny = -1e9, weakAt = 0;
   const nudge = createNudge(el);
-  const drums = env.voice('drums');
+  const drums = env.voice(INSTRUMENTS[env.inst].synth);
   const off = sensors.onMotion((d) => {
     if (env.active && !env.active()) return;
     const a = Math.hypot(d.lin[0], d.lin[1], d.lin[2]);
@@ -114,7 +139,7 @@ function createDrum(env) {
     let note = tom === 1 ? 45 : tom === 2 ? 48 : near ? near.m : 38;
     drums.play(note, { vel });
     // 폰 스피커는 킥(낮은 북)이 잘 안 들려서 낮은 탐을 살짝 겹칩니다.
-    if (note === 36 || note === 35) drums.play(43, { vel: vel * 0.55 });
+    if (env.inst === 'drum' && (note === 36 || note === 35)) drums.play(43, { vel: vel * 0.55 });
     if (note === 49) drums.play(38, { vel: vel * 0.6 });
     stage.classList.remove('hit', 'tom');
     void stage.offsetWidth;
@@ -265,7 +290,7 @@ function createCastanets(env) {
 }
 
 // ═════════════════════ 피아노(진짜 건반) ═════════════════════
-function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }) {
+function mountKeyboard(host, { lo, hi, mini = false, big = false, bars = false, onDown, onUp }) {
   // 흰 건반 경계(C·F)로 넓히고, 최소 1.5옥타브(18반음)를 보장합니다.
   let a = Math.floor(lo), b = Math.ceil(hi);
   while (b - a < 18) { a -= 1; b += 1; }
@@ -278,12 +303,19 @@ function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }
   const track = div('kb-track');
   view.appendChild(track);
   const bar = div('kb-bar', `<button type="button" class="kb-z" data-z="-1">－</button><div class="kb-map"><div class="kb-win"></div></div><button type="button" class="kb-z" data-z="1">＋</button>`);
+  for (const btn of bar.querySelectorAll('.kb-z'))
+    btn.setAttribute('aria-label', T(btn.dataset.z === '1' ? '건반 확대' : '건반 축소'));
   if (!mini) root.appendChild(bar);
   root.appendChild(view);
   host.appendChild(root);
   const keys = new Map();
+  const labels = [];
   for (let m = a; m <= b; m++) {
-    const k = div('key ' + (isBlack(m) ? 'blk' : 'wht'), isBlack(m) ? '' : `<span>${((m % 12) === 0) ? solfa(m) + (Math.floor(m / 12) - 1) : ''}</span>`);
+    const rootNote = m % 12 === 0;
+    const name = rootNote ? solfa(m) + (Math.floor(m / 12) - 1) : solfa(m);
+    const label = rootNote || (!mini && (big || bars)) ? '<span>' + name + '</span>' : '';
+    const k = div('key ' + (isBlack(m) ? 'blk' : 'wht'), label);
+    if (label) labels.push({ span: k.firstChild, center: isBlack(m) ? whites.indexOf(m - 1) + 1 : whites.indexOf(m) + .5 });
     k.dataset.m = m;
     track.appendChild(k);
     keys.set(m, k);
@@ -302,7 +334,8 @@ function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }
     }
     const W = view.clientWidth || 360;
     ww = W / vis;
-    const bw = ww * 0.6;
+    const bw = ww * (bars ? .96 : ww < 39 ? .68 : .6);
+    root.style.setProperty('--key-width', ww + 'px');
     track.style.width = `${whites.length * ww}px`;
     whites.forEach((m, i) => { const k = keys.get(m); k.style.left = `${i * ww}px`; k.style.width = `${ww}px`; });
     for (let m = a; m <= b; m++) {
@@ -316,6 +349,12 @@ function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }
   }
   function setOff(x) {
     off = clamp(x, 0, Math.max(0, whites.length - vis));
+    // Keep the partly visible key playable, but avoid cutting the name of
+    // a note in half at the edge of the keyboard as the score scrolls.
+    for (const { span, center } of labels) {
+      const clipped = center - off < .29 || center - off > vis - .29;
+      if (span.hidden !== clipped) span.hidden = clipped;
+    }
     track.style.transform = `translateX(${(-off * ww).toFixed(1)}px)`;
     const map = bar.querySelector('.kb-win');
     map.style.left = `${(off / whites.length) * 100}%`;
@@ -351,9 +390,13 @@ function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }
     const m = keyAt(e.clientX, e.clientY);
     const prev = held.get(e.pointerId);
     if (m == null || m === prev) return;
-    keys.get(prev).classList.remove('on');
-    onUp(prev, e.pointerId);
+    // Absorb small touch jitter near the edge of a raised key.
+    const r = keys.get(m).getBoundingClientRect();
+    const inset = Math.min(3, r.width * .12);
+    if (e.clientX < r.left + inset || e.clientX > r.right - inset) return;
     held.set(e.pointerId, m);
+    if (![...held.values()].includes(prev)) keys.get(prev).classList.remove('on');
+    onUp(prev, e.pointerId);
     keys.get(m).classList.add('on');
     onDown(m, e.pointerId, velAt(m, e.clientY));
   });
@@ -366,6 +409,8 @@ function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }
   };
   view.addEventListener('pointerup', up);
   view.addEventListener('pointercancel', up);
+  view.addEventListener('lostpointercapture', up);
+  const release = () => { for (const pointerId of held.keys()) up({ pointerId }); };
   // 위쪽 작은 지도: 끌어서 옮기기, －/＋ 로 보이는 건반 수
   const mapEl = bar.querySelector('.kb-map');
   let dragMap = false;
@@ -376,7 +421,8 @@ function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }
   };
   mapEl.addEventListener('pointerdown', (e) => { e.preventDefault(); dragMap = true; try { mapEl.setPointerCapture(e.pointerId); } catch (err) {} mapMove(e); });
   mapEl.addEventListener('pointermove', (e) => { if (dragMap) mapMove(e); });
-  mapEl.addEventListener('pointerup', () => { dragMap = false; });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    mapEl.addEventListener(type, () => { dragMap = false; });
   bar.querySelectorAll('.kb-z').forEach((btn) => btn.addEventListener('click', () => {
     const c = off + vis / 2;
     vis = clamp(vis - Number(btn.dataset.z) * 2, 7, Math.max(7, whites.length));
@@ -400,12 +446,13 @@ function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }
     },
     flash(m) { const k = keys.get(m); if (!k) return; k.classList.remove('flash'); void k.offsetWidth; k.classList.add('flash'); },
     follow(m) {
-      if (m == null || now() - userAt < 600 || mini) return;
+      if (m == null || now() - userAt < 650 || mini || held.size || dragMap) return;
       const i = whiteIdx(m);
       if (i < off + 1.5 || i > off + vis - 2.5) setOff(off + ((i - vis / 2) - off) * 0.18);
     },
     centerOn(m) { setOff(whiteIdx(m) - vis / 2); },
-    destroy() { ro.disconnect(); root.remove(); },
+    release,
+    destroy() { release(); ro.disconnect(); root.remove(); },
   };
 }
 
@@ -413,7 +460,8 @@ function mountKeyboard(host, { lo, hi, mini = false, big = false, onDown, onUp }
 function createPiano(env) {
   const organ = env.inst === 'organ';
   const glock = env.inst === 'glock';
-  const el = div('ins piano' + (organ ? ' organ' : glock ? ' glock' : ''), `<canvas class="fall" id="fallCv"></canvas><div class="kb-host"></div><div class="ins-mini-hint" id="pianoHint"></div>`);
+  const bars = glock || env.inst === 'marimba';
+  const el = div('ins piano ' + env.inst + (bars ? ' glock' : ''), `<canvas class="fall" id="fallCv"></canvas><div class="kb-host"></div><div class="ins-mini-hint" id="pianoHint"></div>`);
   const piano = env.voice(env.inst);
   const nudge = createNudge(el);
   const voices = new Map(); // pointerId -> { v, m }
@@ -430,7 +478,7 @@ function createPiano(env) {
     const lo = p && p.notes.length ? p.lo : glock ? 79 : 60;
     const hi = p && p.notes.length ? p.hi : glock ? 98 : 76;
     const big = env.diff() !== 'hard';
-    kb = mountKeyboard(el.querySelector('.kb-host'), { lo, hi, big, onDown: (m, id, vel) => down(m, id, vel), onUp: (m, id) => up(m, id) });
+    kb = mountKeyboard(el.querySelector('.kb-host'), { lo, hi, big, bars, onDown: (m, id, vel) => down(m, id, vel), onUp: (m, id) => up(m, id) });
     const first = p && p.notes[0] ? p.notes[0].m : glock ? 84 : 64;
     kb.centerOn(first);
   }
@@ -482,7 +530,8 @@ function createPiano(env) {
     if (!h) return;
     voices.delete(id);
     h.v.off();
-    env.send('release', { m: h.m });
+    // Easy mode can map two different fingers to the same written note.
+    if (![...voices.values()].some(other => other.m === h.m)) env.send('release', { m: h.m });
   }
   rebuild();
   let partSeen = env.part();
@@ -500,7 +549,7 @@ function createPiano(env) {
     fg.clearRect(0, 0, W, H);
     const showFall = c.song && p && diff !== 'hard';
     el.classList.toggle('hard', diff === 'hard' || !c.song);
-    el.querySelector('#pianoHint').textContent = c.song && diff !== 'hard' ? T(glock ? '음판을 톡톡 쳐요' : organ ? '아무 건반이나 꾹 누르고 있어요' : '아무 건반이나 톡') : organ && !c.song ? T('누르고 있는 동안 울려요') : '';
+    el.querySelector('#pianoHint').textContent = c.song && diff !== 'hard' ? T(bars ? '음판을 톡톡 쳐요' : organ ? '아무 건반이나 꾹 누르고 있어요' : '아무 건반이나 톡') : organ && !c.song ? T('누르고 있는 동안 울려요') : '';
     if (showFall) {
       const ahead = 2.4;
       const col = env.color();
@@ -531,6 +580,12 @@ function createPiano(env) {
       fg.fillStyle = 'rgba(255,255,255,.35)';
       fg.fillRect(0, H - 2 * dpr, W, 2 * dpr);
     }
+    if (c.song && p && diff === 'hard') {
+      // Exact-note mode still has to keep upcoming keys reachable. No
+      // automatic note substitution or highlights in this mode.
+      const next = p.notes.find(n => !n.chord && !played.has(n.i) && n.b >= c.beat - .25);
+      if (next && (kb.keyX(next.m) < kb.ww / 2 || kb.keyX(next.m) > kb.width - kb.ww / 2)) kb.follow(next.m);
+    }
     if (kb) kb.highlight(map);
   }
   return {
@@ -539,7 +594,7 @@ function createPiano(env) {
       const seq = glock ? [84, 88, 91] : [60, 64, 67];
       let k = 0;
       return [
-        { title: glock ? '빛나는 음판을 톡 쳐요' : organ ? '빛나는 건반을 꾹 눌러요' : '빛나는 건반을 눌러요', waitFor: 'key', count: 3, hint: '도 · 미 · 솔',
+        { title: bars ? '빛나는 음판을 톡 쳐요' : organ ? '빛나는 건반을 꾹 눌러요' : '빛나는 건반을 눌러요', waitFor: 'key', count: 3, hint: '도 · 미 · 솔',
           check: (d) => (d.key === seq[k] ? (k++, true) : `${solfa(seq[k])} 건반이 빛나요`),
           render: (s) => {
             k = 0;
@@ -551,7 +606,8 @@ function createPiano(env) {
           } },
       ];
     },
-    destroy() { for (const h of voices.values()) h.v.off(); if (kb) kb.destroy(); },
+    release() { kb.release(); },
+    destroy() { kb.destroy(); for (const h of voices.values()) h.v.off(); },
     test: { down: (m) => { down(m, 'test', 0.8); setTimeout(() => up(m, 'test'), 220); }, get kb() { return kb; } },
   };
 }
@@ -565,13 +621,14 @@ function rr(g, x, y, w, h, r) {
 // ═════════════════════ 관악기(트럼펫·호른): 마이크에 "후" + 밸브 ═════════════════════
 function ringMeter(cls = '') {
   const e = div('ring ' + cls, `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" pathLength="100"/></svg><div class="ring-txt"><b></b><span></span></div>`);
+  const title = e.querySelector('b'), subtitle = e.querySelector('span');
   return {
     el: e,
     set(level, big, small) {
       e.style.setProperty('--lv', clamp(level, 0, 1).toFixed(3));
       e.classList.toggle('on', level > 0.04);
-      if (big != null) e.querySelector('b').textContent = big;
-      if (small != null) e.querySelector('span').textContent = small;
+      if (big != null && title.textContent !== big) title.textContent = big;
+      if (small != null && subtitle.textContent !== small) subtitle.textContent = small;
     },
   };
 }
@@ -588,6 +645,7 @@ function mountValves(host, onChange, cls = '') {
   const up = (e) => { if (press.delete(e.pointerId)) paint(); };
   box.addEventListener('pointerup', up);
   box.addEventListener('pointercancel', up);
+  box.addEventListener('lostpointercapture', up);
   box.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') up(e); });
   return {
     el: box,
@@ -596,9 +654,58 @@ function mountValves(host, onChange, cls = '') {
     destroy() { box.remove(); },
   };
 }
+function mountSlide(host, onChange, cls = '') {
+  const box = div('brass-slide ' + cls, '<div class="rail"></div><div class="handle"></div>' + [1,2,3,4,5,6,7].map(n => '<b>' + n + '</b>').join(''));
+  host.appendChild(box);
+  const stops = [...box.querySelectorAll('b')];
+  let position = -1, finger = null;
+  box.setAttribute('role', 'slider');
+  box.setAttribute('aria-label', T('트롬본'));
+  box.setAttribute('aria-valuemin', '1');
+  box.setAttribute('aria-valuemax', '7');
+  box.tabIndex = 0;
+  function set(pos) {
+    if (position === pos) return;
+    position = pos;
+    box.setAttribute('aria-valuenow', String(pos + 1));
+    box.style.setProperty('--slide', String(pos));
+    stops.forEach((stop, i) => stop.classList.toggle('active', i === pos));
+    onChange(pos);
+  }
+  function move(e) {
+    if (finger !== e.pointerId) return;
+    const r = box.getBoundingClientRect();
+    const pos = slidePosition((e.clientX - r.left) / Math.max(1, r.width), e.type === 'pointerdown' ? null : position);
+    if (pos !== position) haptics.tick({ noFlash: true });
+    set(pos);
+  }
+  box.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (finger != null) return;
+    finger = e.pointerId;
+    try { box.setPointerCapture(finger); } catch {}
+    move(e);
+  });
+  box.addEventListener('pointermove', move);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    box.addEventListener(type, e => { if (finger === e.pointerId) finger = null; });
+  box.addEventListener('keydown', e => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    set(clamp(position + (e.key === 'ArrowRight' ? 1 : -1), 0, 6));
+  });
+  set(0);
+  return {
+    set, destroy() { box.remove(); },
+    hint(pos) { stops.forEach((stop, i) => stop.classList.toggle('want', i === pos)); },
+  };
+}
 function createWind(env) {
-  const horn = env.inst === 'horn', flute = env.inst === 'flute';
-  const fingering = flute ? fluteKeys : valvesFor;
+  const horn = env.inst === 'horn', flute = INSTRUMENTS[env.inst].woodwind;
+  const slide = env.inst === 'trombone';
+  const mount = slide ? mountSlide : mountValves;
+  const shift = { piccolo: 12, clarinet: -24, oboe: -12 }[env.inst] || 0;
+  const fingering = slide ? slideFor : flute ? fluteKeys : valvesFor;
   const el = div('ins wind' + (horn ? ' horn' : flute ? ' flute' : ''), `
     <div class="wind-top"><div class="wind-meter"></div><div class="wind-side"><div class="wind-now" id="windNow"></div><div class="wind-next" id="windNext"></div></div></div>
     <div class="valve-host"></div>
@@ -613,12 +720,12 @@ function createWind(env) {
   const valveSrc = { main: 0, tut: 0 };
   const setMask = (src, m) => {
     valveSrc[src] = m;
-    mask = valveSrc.main | valveSrc.tut;
+    mask = slide ? m : valveSrc.main | valveSrc.tut;
     // 숨을 넣지 않고 키만 누르면 음을 미리 듣습니다. 이 소리는 채점하지 않습니다.
     if (src === 'main' && m && !voice && !button)
       synthInst.play(pitchNow().m, { vel: 0.62, dur: 0.2 });
   };
-  const valves = mountValves(el.querySelector('.valve-host'), (m) => setMask('main', m));
+  const valves = mount(el.querySelector('.valve-host'), (m) => setMask('main', m));
   let breath = null, micState = 'opening';
   const meters = new Set();
   env.openMic(false).then((mic) => {
@@ -628,11 +735,10 @@ function createWind(env) {
   });
   let breathUntil = 0;
   const blowBtn = el.querySelector('#blowBtn');
-  blowBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); button = true; breathUntil = now() + 115; blowBtn.classList.add('on'); });
-  const bUp = () => { button = false; blowBtn.classList.remove('on'); };
-  blowBtn.addEventListener('pointerup', bUp);
-  blowBtn.addEventListener('pointercancel', bUp);
-  blowBtn.addEventListener('pointerleave', bUp);
+  const stopBlow = holdButton(blowBtn, held => {
+    button = held;
+    if (held) breathUntil = now() + 115;
+  });
   let wasOn = false;
   function pitchNow() {
     const c = env.clock();
@@ -640,10 +746,10 @@ function createWind(env) {
     if (c.song && p && p.notes.length) {
       const tg = targetAt(p, c.beat);
       const t = tg ? tg.m : 67;
-      return { m: env.diff() !== 'hard' ? t : flute ? flutePitch(mask, t) : pitchForValves(mask, t), want: tg ? fingering(tg.m) : null, tg };
+      return { m: env.diff() !== 'hard' ? t : slide ? slidePitch(mask, t) : flute ? flutePitch(mask, t) : pitchForValves(mask, t), want: tg ? fingering(tg.m) : null, tg };
     }
     const base = FREE_VALVE_NOTE[mask] ?? 67;
-    return { m: flute ? FLUTE_NOTES[mask] : horn ? base - 7 : base, want: null, tg: null };
+    return { m: slide ? 53 - mask : flute ? FLUTE_NOTES[mask] + shift : horn ? base - 7 : base, want: null, tg: null };
   }
   function frame(t = now()) {
     const pressed = button || t < breathUntil;
@@ -660,9 +766,9 @@ function createWind(env) {
     const d = env.diff();
     // 밸브 안내: 보통은 눌러야 할 밸브를 밝혀 주고, 어려움은 악보 숫자만
     valves.hint(env.clock().song && d === 'normal' && pn.want != null ? pn.want : null);
-    el.querySelector('#windNow').innerHTML = `<b>${solfa(pn.m)}</b><span>${noteName(pn.m)}</span>`;
+    readout(el.querySelector('#windNow'), solfa(pn.m), noteName(pn.m));
     const nx = pn.tg && pn.tg.next;
-    el.querySelector('#windNext').textContent = env.clock().song && nx ? (d !== 'hard' ? T('다음 {n}', { n: solfa(nx.m) }) : T(flute ? '다음 {n} · 키 {v}' : '다음 {n} · 밸브 {v}', { n: solfa(nx.m), v: valveLabel(fingering(nx.m)) })) : '';
+    el.querySelector('#windNext').textContent = env.clock().song && nx ? (d !== 'hard' ? T('다음 {n}', { n: solfa(nx.m) }) : T(slide ? '다음 {n} · 위치 {v}' : flute ? '다음 {n} · 키 {v}' : '다음 {n} · 밸브 {v}', { n: solfa(nx.m), v: slide ? fingering(nx.m) + 1 : valveLabel(fingering(nx.m)) })) : '';
     meter.set(lv, st.on ? T('후~') : '', st.on ? '' : T('불어요'));
     for (const f of meters) f(lv, st.on, pn.m);
     if (st.on) {
@@ -701,15 +807,13 @@ function createWind(env) {
         const m2 = ringMeter('mini');
         box.appendChild(m2.el);
         let v2 = null;
-        if (withValves) v2 = mountValves(box, (m) => setMask('tut', m), 'mini');
+        if (withValves) v2 = mount(box, (m) => setMask('tut', m), 'mini');
         const st = div('tut-mic');
         box.appendChild(st);
         const b2 = document.createElement('button');
         b2.className = 'tut-btn ghost';
         b2.textContent = '눌러서 불기';
-        b2.addEventListener('pointerdown', (e) => { e.preventDefault(); button = true; });
-        b2.addEventListener('pointerup', () => { button = false; });
-        b2.addEventListener('pointerleave', () => { button = false; });
+        holdButton(b2, held => { button = held; });
         box.appendChild(b2);
         s.appendChild(box);
         const f = (lv, on, m) => {
@@ -717,13 +821,18 @@ function createWind(env) {
           st.textContent = micState === 'denied' ? T('버튼으로 불어요') : micState === 'opening' ? T('마이크 여는 중…') : '';
         };
         meters.add(f);
-        return () => { meters.delete(f); setMask('tut', 0); button = false; if (v2) v2.destroy(); box.remove(); };
+        return () => { meters.delete(f); setMask('tut', slide ? valveSrc.main : 0); button = false; if (v2) v2.destroy(); box.remove(); };
       };
       return [
         { title: '마이크에 후~ 불어요', waitFor: 'blow', okText: '소리가 났어요!', render: (s) => meterStage(s, false) },
-        { title: flute ? '키를 누르며 불어요' : '밸브를 누르며 불어요', waitFor: ['valve', 'blow'],
-          check: (d) => (d.mask ? true : flute ? '키를 눌러요' : '밸브를 눌러요'), render: (s) => meterStage(s, true) },
+        { title: slide ? '불며 슬라이드 이동' : flute ? '키를 누르며 불어요' : '밸브를 누르며 불어요', waitFor: ['valve', 'blow'],
+          check: (d) => (d.mask ? true : slide ? '슬라이드를 움직여요' : flute ? '키를 눌러요' : '밸브를 눌러요'), render: (s) => meterStage(s, true) },
       ];
+    },
+    release() {
+      stopBlow(); breathUntil = 0; wasOn = false;
+      if (!slide) valves.set(0);
+      if (voice) { voice.off(); voice = null; env.send('release', {}); }
     },
     destroy() { if (voice) voice.off(); valves.destroy(); },
     test: { blow(level = 0.8) { if (breath) breath.sim.level = level; else button = level > 0; }, valves: (m) => valves.set(m), get mic() { return micState; } },
@@ -735,14 +844,25 @@ function createWind(env) {
 function mountBowPad(host, { onStroke, onMove, onStop, minSpeed = () => 140 }, cls = '') {
   const pad = div('bowpad ' + cls, `<div class="bow"><i class="bow-stick"></i><i class="bow-hair"></i></div><div class="bowpad-hint">← 쓱쓱 →</div>`);
   host.appendChild(pad);
+  const board = div('fingerboard', '<i></i><i></i><i></i><i></i>');
+  pad.prepend(board);
   const bow = pad.querySelector('.bow');
+  const strings = [...pad.querySelectorAll('.fingerboard i')];
   let id = null, lx = 0, ly = 0, lt = 0, vx = 0, vy = 0, dir = 0, axis = null, moved = 0, speed = 0, stopTimer = null, touched = false, tdir = 1;
+  function trace(e) {
+    const r = pad.getBoundingClientRect();
+    const x = clamp((e.clientX - r.left) / r.width, 0, 1);
+    const y = clamp((e.clientY - r.top) / r.height, 0, 1);
+    bow.style.setProperty('--bx', ((x - .5) * 42) + '%');
+    bow.style.top = (39 + y * 22) + '%';
+  }
   pad.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     if (id != null) return;
     id = e.pointerId;
     try { pad.setPointerCapture(id); } catch (err) {}
     lx = e.clientX; ly = e.clientY; lt = e.timeStamp || now(); vx = vy = 0; dir = 0; axis = null; moved = 0;
+    trace(e);
     // 대자마자 첫 음(움직임을 기다리지 않음)
     touched = true;
     tdir = -tdir; // 연습 음계가 한쪽으로만 가지 않게 번갈아
@@ -758,19 +878,19 @@ function mountBowPad(host, { onStroke, onMove, onStop, minSpeed = () => 140 }, c
     vy = vy * 0.5 + (dy / dt) * 1000 * 0.5;
     moved += Math.hypot(dx, dy);
     if (!axis && moved > 14) axis = Math.abs(vx) >= Math.abs(vy) ? 'x' : 'y';
-    const r = pad.getBoundingClientRect();
-    bow.style.setProperty('--bx', `${(((e.clientX - r.left) / r.width) - 0.5) * 100}%`);
+    trace(e);
     if (!axis) return;
     const v = axis === 'x' ? vx : vy;
     speed = Math.hypot(vx, vy);
     const sgn = Math.sign(v);
+    let firstDirection;
     if (speed > minSpeed() && sgn && sgn !== dir) {
       dir = sgn;
       // 방금 터치로 낸 첫 음이 있으면 첫 움직임은 새 음으로 세지 않음
-      if (touched) touched = false;
+      if (touched) { touched = false; firstDirection = dir; }
       else onStroke(dir, clamp(speed / 1600, 0.25, 1), t);
     }
-    if (dir) onMove(clamp(speed / 1500, 0.12, 1));
+    if (dir) onMove(clamp(speed / 1500, .12, 1), firstDirection);
     clearTimeout(stopTimer);
     stopTimer = setTimeout(() => { if (dir) { dir = 0; onStop(); touched = false; } }, 160);
   });
@@ -782,7 +902,18 @@ function mountBowPad(host, { onStroke, onMove, onStop, minSpeed = () => 140 }, c
   };
   pad.addEventListener('pointerup', up);
   pad.addEventListener('pointercancel', up);
-  return { el: pad, destroy() { clearTimeout(stopTimer); pad.remove(); } };
+  pad.addEventListener('lostpointercapture', up);
+  const release = () => { if (id != null) up({ pointerId: id }); };
+  let index = null;
+  return {
+    el: pad, release,
+    string(i) {
+      if (i === index) return;
+      index = i;
+      strings.forEach((s, j) => s.classList.toggle('playing', i === j));
+    },
+    destroy() { release(); clearTimeout(stopTimer); pad.remove(); },
+  };
 }
 function createBowed(env) {
   const inst = env.inst;
@@ -804,6 +935,7 @@ function createBowed(env) {
   const strUp = (e) => { if (strSrc.delete(e.pointerId)) strPaint(); };
   el.querySelector('.vio-strbtns').addEventListener('pointerup', strUp);
   el.querySelector('.vio-strbtns').addEventListener('pointercancel', strUp);
+  el.querySelector('.vio-strbtns').addEventListener('lostpointercapture', strUp);
   function pitchNow(newStroke, dir) {
     const c = env.clock(), p = env.part();
     if (c.song && p && p.notes.length) {
@@ -835,7 +967,12 @@ function createBowed(env) {
     strokeAt = t;
   }
   let strokeAt = 0;
-  function move(lv) { level = level * 0.6 + lv * 0.4; }
+  function move(lv, firstDirection) {
+    level = level * .6 + lv * .4;
+    // Onset happens on touch. Once the direction is known, update the bow
+    // without scoring a second note for this same gesture.
+    if (firstDirection) env.send('level', { lv: r2(level), m: curM, str: strHeld, dir: firstDirection });
+  }
   function stop() {
     bowing = false;
     el.classList.remove('bowing');
@@ -857,9 +994,10 @@ function createBowed(env) {
     }
     const pn = c.song && env.part() ? targetAt(env.part(), c.beat) : null;
     const showM = voice ? curM : pn ? pn.m : strHeld != null ? OPEN_STRING[strHeld] : SCALE[scaleI];
+    pad.string(bowing ? strHeld ?? stringFor(showM, inst) : strHeld);
     const wanted = hard && pn ? stringFor(pn.m, inst) : -1;
     strBtns.forEach((btn,i) => btn.classList.toggle('want', i === wanted));
-    el.querySelector('#vioNow').innerHTML = `<b>${solfa(showM)}</b><span>${noteName(showM)}${hard && pn ? ` · ${T('{s}현', { s: STRINGS[stringFor(pn.m, inst)] })}` : ''}</span>`;
+    readout(el.querySelector('#vioNow'), solfa(showM), noteName(showM) + (hard && pn ? ' · ' + T('{s}현', { s: STRINGS[wanted] }) : ''));
     el.querySelector('#vioNext').textContent = !c.song ? '' : pn && pn.next ? (hard ? T('다음 {n} · {s}현', { n: solfa(pn.next.m), s: STRINGS[stringFor(pn.next.m, inst)] }) : T('다음 {n}', { n: solfa(pn.next.m) })) : '';
   }
   return {
@@ -875,7 +1013,8 @@ function createBowed(env) {
         { title: inst === 'violin' ? '화면을 좌우로 쓱쓱' : INSTRUMENTS[inst].how, waitFor: 'stroke', count: 3, hint: '세 번 그어요', render: mini },
       ];
     },
-    destroy() { if (voice) voice.off(); pad.destroy(); },
+    release() { pad.release(); strSrc.clear(); strPaint(); if (voice) stop(); },
+    destroy() { pad.destroy(); if (voice) voice.off(); },
     test: {
       stroke: (dir = 1, ms = 600) => { stroke(dir, 0.8); const iv = setInterval(() => move(0.7), 50); setTimeout(() => { clearInterval(iv); stop(); }, ms); },
       string(i) { strSrc.clear(); if (i != null) strSrc.set('test', i); strPaint(); },
@@ -908,11 +1047,10 @@ function createVoice(env) {
   });
   let humUntil = 0;
   const humBtn = el.querySelector('#humBtn');
-  humBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); hum = true; humUntil = now() + 115; humBtn.classList.add('on'); });
-  const hUp = () => { hum = false; humBtn.classList.remove('on'); };
-  humBtn.addEventListener('pointerup', hUp);
-  humBtn.addEventListener('pointercancel', hUp);
-  humBtn.addEventListener('pointerleave', hUp);
+  const stopHum = holdButton(humBtn, held => {
+    hum = held;
+    if (held) humUntil = now() + 115;
+  });
   let matchSince = 0, voicedSince = 0;
   let tutTarget = null;
   const voiced0 = (rd) => rd.midi != null && rd.midi > 35 && rd.midi < 96;
@@ -972,7 +1110,8 @@ function createVoice(env) {
     while (trace.length && trace[0].t < t - 4200) trace.shift();
     el.style.setProperty('--lv', (voiced ? rd.level : 0).toFixed(2));
     for (const f of meters) f(voiced ? rd.midi : null, fix, target);
-    el.querySelector('#voNow').innerHTML = target != null ? `<b>${solfa(target)}</b><span>${noteName(target)}</span>` : `<b>${voiced ? solfa(fix) : T('아~')}</b><span>${voiced ? noteName(fix) : T('편하게 불러 봐요')}</span>`;
+    const pitchLabel = target ?? (voiced ? fix : null);
+    readout(el.querySelector('#voNow'), pitchLabel == null ? T('아~') : solfa(pitchLabel), pitchLabel == null ? T('편하게 불러 봐요') : noteName(pitchLabel));
     el.querySelector('#voFix').textContent = c.song ? T('보정 {n}%', { n: Math.round((VOICE_FIX[diff] ?? 0.75) * 100) }) : T('보정 켜짐');
     el.querySelector('#voHint').textContent = micState === 'denied' ? T('버튼으로 노래해요') : micState === 'opening' ? T('마이크 여는 중…') : '';
     drawPitch(cv, g, trace, t, env.color());
@@ -986,9 +1125,7 @@ function createVoice(env) {
         const b2 = document.createElement('button');
         b2.className = 'tut-btn ghost';
         b2.textContent = '눌러서 노래';
-        b2.addEventListener('pointerdown', (e) => { e.preventDefault(); hum = true; });
-        b2.addEventListener('pointerup', () => { hum = false; });
-        b2.addEventListener('pointerleave', () => { hum = false; });
+        holdButton(b2, held => { hum = held; });
         box.appendChild(b2);
         s.appendChild(box);
         const f = (raw, fix, target) => {
@@ -1009,6 +1146,10 @@ function createVoice(env) {
       return [
         { title: '마이크에 아~ 불러요', waitFor: 'voiced', okText: '잘 들려요!', render: (s) => meterStage(s, null) },
       ];
+    },
+    release() {
+      stopHum(); humUntil = 0; matchSince = 0;
+      if (voice) { voice.off(); voice = null; env.send('release', {}); }
     },
     destroy() { if (voice) voice.off(); },
     test: { sing(midi, level = 0.7) { if (pitch) { pitch.sim.midi = midi; pitch.sim.level = midi == null ? 0 : level; } else hum = midi != null; }, get mic() { return micState; } },
@@ -1109,6 +1250,7 @@ function mountHarpPad(host, { onPluck, notes, color, next, mini = false }) {
   cv.addEventListener('pointermove', move);
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', up);
+  cv.addEventListener('lostpointercapture', up);
   layout();
   function draw(t) {
     if (!W || !H) { layout(); if (!W || !H) return; }

@@ -289,3 +289,56 @@ dl{display:grid;grid-template-columns:1fr 2.2fr;gap:12px}dt{color:var(--lime);fo
 #ranking strong,.pov b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #air .anchor{width:auto;min-width:32px;max-width:110px;margin-left:0;padding:0 5px;translate:-50% 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #joinLive{top:108px}
+#runners.large{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:.24em;font-size:clamp(10px,min(1.22vw,1.68vh),19px)}
+#runners.large b{width:2.3em;height:1.66em}
+#lobby:has(#runners.large) article{gap:min(2vh,1em)}
+#lobby:has(#runners.large) #intro,.phone #runners.large{display:none}
+#lineup.large span{font-size:min(1.32vw,2.2vh);border-radius:.2em;padding:0}
+#lineup.large b{max-width:3.2vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.88em}
+
+/* With a full room the numbered camera feeds stay at the perimeter.
+   Hover, tab or select one to see its connector and player name. */
+#air .pov.waiting{background:#0d1d24}
+#air .pov b{max-width:92%}
+#air.crowded{--stroke:2px}
+#air.crowded .anchor:not(.tracking){width:7px;min-width:0;height:7px;margin-top:-3px;overflow:hidden;padding:0;color:transparent;background:var(--tint);box-shadow:0 0 0 1px #000b}
+#air.crowded .anchor.tracking{z-index:2}
+#air.crowded .pov.mini{border-width:1px;border-radius:7px}
+#air.crowded .pov.mini .action,#air.crowded .pov.tiny :is(.motor,strong,.aim){display:none}
+#air.crowded .pov.tiny b{font:850 10px/1.1 race;padding:1px 3px;border-radius:3px}
+#air.crowded .pov.tiny{border-radius:4px}
+#air.crowded .pov:is(:hover,:focus-visible,[aria-pressed=true]){z-index:1;box-shadow:0 0 0 2px #fff,0 0 10px var(--tint)}
+#air.crowded #extras{bottom:3px;right:54px;padding:.4em .6em;margin:0}
+/* Keep notices and the scan-to-join card clear of the top and left feeds. */
+#hud.on-air:has(#air.crowded) #joinLive{left:var(--pov-left);top:var(--pov-top)}
+#hud.on-air:has(#air.crowded) :is(#cityEvent,#warning){top:var(--pov-top);left:50%;transform:translateX(-50%);max-width:60%;width:max-content}
+#hud.on-air:has(#air.crowded):has(#warning:not(:empty)) #cityEvent{display:none}
+body:not(.touch) #hud.crowded.on-air:has(#cityEvent:not([hidden])) #feed{top:auto}
+#hud.crowded #liveCard{pointer-events:none}
+#hud.crowded:has(.cell) #joinLive{top:auto;bottom:var(--lower)}
+@media(max-width:760px),(max-height:560px){
+ #hud.crowded #liveCard{width:92px;padding:5px}
+ #hud.crowded #liveCost{display:none}
+ #hud.crowded #joinLive button{padding:4px;font-size:10px}
+ #hud.on-air:has(#air.crowded) #cityEvent{font-size:10px;max-width:46%;text-align:center}
+}
+#hud.multi.crowded #ribbon{display:flex;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;scrollbar-width:thin;scrollbar-color:#d7f882a6 #0919208c}
+#hud.multi.crowded #ribbon button{flex:1 0 114px;touch-action:pan-x}
+#hud.multi.crowded #ribbon button span{min-width:0}
+#hud.multi.crowded #ribbon button small{flex:none}
+#hud.crowded .cell{container-type:inline-size}
+#hud.crowded .cell span{padding:4px 6px 6px;font-size:clamp(10px,7cqw,15px);gap:.38em}
+@container (max-width:135px){#hud.crowded .cell em{display:none}}
+@container (max-width:85px){
+ #hud.crowded .cell small{display:none}
+ #hud.crowded .cell span{padding:2px 3px 4px}
+}
+#ranking.large{scrollbar-width:thin;scrollbar-color:#d7f882a6 #0919208c;touch-action:pan-y}
+#ranking.large div{grid-template-columns:3em minmax(0,1fr) 4.5em 4em;text-align:left;gap:.5em;font-variant-numeric:tabular-nums}
+#ranking.large span{text-align:right}
+#ranking.large div:nth-child(odd){background:#ffffff06}
+@media(min-width:1040px) and (min-height:590px){
+ #end:has(#ranking.large) article{max-width:min(1380px,94vw)}
+ #ranking.large{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-auto-flow:column;column-gap:1.5em;grid-template-rows:repeat(var(--rows),auto)}
+ #ranking.large div{height:clamp(18px,2.91vh,42px);padding:0 .5em;font-size:clamp(12px,min(1.55vh,1.12vw),19px)}
+}

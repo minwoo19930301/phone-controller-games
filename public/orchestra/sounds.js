@@ -285,11 +285,93 @@ function pipeOrgan(synth, opts) {
   return inst;
 }
 
-export const CUSTOM_VOICES = ['organ', 'harp'];
-/**
- * 공용 synth 의 악기 틀을 빌려 오르간·하프 음색을 냅니다(출력·잔향·좌우 자리·allOff 는 그대로).
- * synth.instrument(name) 은 모르는 이름을 피아노로 바꾸므로, 이 둘은 꼭 이 함수로 만듭니다.
- */
+// 음색별 배음 세기·어택·비브라토. 주기파는 같은 AudioContext 안에서 공유합니다.
+const WINDS_AND_STRINGS = {
+  clarinet: [[1,.07,.57,.06,.32,.03,.16,.02,.09], .032, 2],
+  oboe: [[.58,1,.77,.68,.53,.32,.18,.16,.09,.04], .028, 8],
+  piccolo: [[1,.23,.07,.035], .022, 5],
+  viola: [[1,.78,.7,.26,.47,.37,.21,.23,.14,.12,.08,.06,.04,.02], .068, 15],
+  trombone: [[1,.79,.65,.5,.37,.24,.15,.1,.07], .046, 3],
+};
+const waves = new WeakMap();
+function sustainedVoice(inst, midi, t, vel) {
+  const { ctx, name } = inst;
+  const [spectrum, attack, depth] = WINDS_AND_STRINGS[name];
+  if (!waves.has(ctx)) waves.set(ctx, {});
+  const bank = waves.get(ctx);
+  bank[name] ??= ctx.createPeriodicWave(new Float32Array(spectrum.length + 1), Float32Array.of(0, ...spectrum));
+  const osc = ctx.createOscillator(), vib = ctx.createOscillator(), amount = ctx.createGain();
+  const tone = ctx.createBiquadFilter(), env = ctx.createGain(), level = ctx.createGain();
+  const freq = mtof(midi);
+  osc.setPeriodicWave(bank[name]);
+  osc.frequency.setValueAtTime(freq * (name === 'trombone' ? .968 : .996), t);
+  osc.frequency.exponentialRampToValueAtTime(freq, t + attack);
+  vib.frequency.value = 5.1 + Math.random() * .6;
+  amount.gain.setValueAtTime(0, t);
+  amount.gain.setTargetAtTime(depth, t + .1, .12);
+  vib.connect(amount).connect(osc.detune);
+  tone.type = 'lowpass';
+  tone.frequency.setValueAtTime(freq * 1.7, t);
+  tone.frequency.exponentialRampToValueAtTime(1900 + 3000 * vel, t + attack);
+  tone.frequency.setTargetAtTime(1400 + 2200 * vel, t + attack, .18);
+  const gain = (name === 'piccolo' ? .12 : .26) * velGain(vel);
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(gain, t + attack);
+  env.gain.setTargetAtTime(gain * .85, t + attack, .08);
+  osc.connect(tone).connect(env).connect(level).connect(inst.out);
+  osc.start(t); vib.start(t);
+  return {
+    midi, stopAt: Infinity,
+    off(when = ctx.currentTime) {
+      const end = Math.max(t + .008, when, ctx.currentTime);
+      if (this.stopAt <= end + .32) return;
+      this.stopAt = end + .32;
+      if (env.gain.cancelAndHoldAtTime) env.gain.cancelAndHoldAtTime(end);
+      else env.gain.cancelScheduledValues(end);
+      env.gain.setTargetAtTime(.00001, end, .05);
+      osc.stop(this.stopAt); vib.stop(this.stopAt);
+    },
+    setPitch(note, glide = .025) { this.midi = note; osc.frequency.setTargetAtTime(mtof(note), ctx.currentTime, glide); },
+    setLevel(x, tc = .03) { level.gain.setTargetAtTime(Math.max(0, x), ctx.currentTime, tc); },
+    setBend(cents) { osc.detune.setTargetAtTime(cents, ctx.currentTime, .025); },
+  };
+}
+
+// 충격을 받은 막·나무·금속은 부분음마다 다른 속도로 감쇠합니다. [주파수 비율, 세기, 감쇠 시간]
+const MALLETS = {
+  timpani: [[1,.9,.38],[1.5,.72,.27],[2.01,.54,.16],[2.46,.27,.095],[3.34,.22,.045]],
+  marimba: [[1,.94,.19],[4,.37,.053],[10.08,.14,.021],[17.36,.05,.01]],
+  celesta: [[1,.82,.42],[2.01,.23,.21],[3.97,.16,.12],[5.44,.33,.052],[9.29,.18,.02]],
+};
+function struckVoice(inst, midi, t, vel) {
+  const { ctx, name } = inst;
+  const out = ctx.createGain();
+  const strength = (name === 'timpani' ? .32 : .22) * velGain(vel);
+  out.connect(inst.out);
+  let stopAt = t;
+  for (const [ratio, amp, decay] of MALLETS[name]) {
+    const freq = mtof(midi) * ratio;
+    if (freq > ctx.sampleRate * .45) break;
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.frequency.setValueAtTime(freq * (name === 'timpani' ? 1.09 : 1), t);
+    osc.frequency.setTargetAtTime(freq, t, .023);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(strength * amp, t + .003);
+    g.gain.setTargetAtTime(0, t + .003, decay);
+    osc.connect(g).connect(out);
+    osc.start(t);
+    osc.stop(t + decay * 7);
+    stopAt = Math.max(stopAt, t + decay * 7);
+  }
+  return {
+    midi, stopAt,
+    off(when = ctx.currentTime) { out.gain.setTargetAtTime(0, Math.max(t + .045, when), .08); },
+    setPitch() {}, setLevel() {}, setBend() {},
+  };
+}
+
+export const CUSTOM_VOICES = ['organ', 'harp', ...Object.keys(WINDS_AND_STRINGS), ...Object.keys(MALLETS)];
+// 공용 synth의 출력·잔향·좌우 자리를 빌려 합주 전용 음색을 만듭니다.
 export function orchVoice(synth, name, opts = {}) {
   if (!CUSTOM_VOICES.includes(name)) return synth.instrument(name, opts);
   if (synth.acoustic && name === 'organ') return pipeOrgan(synth, opts);
@@ -297,14 +379,15 @@ export function orchVoice(synth, name, opts = {}) {
   const base = synth.instrument(name === 'organ' ? 'choir' : 'celesta', { reverb: name === 'organ' ? 0.5 : 0.34, ...opts });
   const ctx = base.ctx;
   const voices = [];
-  const make = name === 'organ' ? organVoice : harpVoice;
+  const make = name === 'organ' ? organVoice : name === 'harp' ? harpVoice
+    : MALLETS[name] ? struckVoice : sustainedVoice;
   const inst = Object.assign(base, {
     name,
     noteOn(midi, { when, vel = 0.8 } = {}) {
       const t = Math.max(when ?? ctx.currentTime, ctx.currentTime);
       const now = ctx.currentTime;
       for (let i = voices.length - 1; i >= 0; i--) if (voices[i].stopAt < now) voices.splice(i, 1);
-      if (voices.length >= 24) { const old = voices.shift(); old.off(t); }
+      if (voices.length >= (opts.maxVoices || 24)) { const old = voices.shift(); old.off(t); }
       const v = make(inst, midi, t, vel);
       voices.push(v);
       return v;
@@ -312,7 +395,7 @@ export function orchVoice(synth, name, opts = {}) {
     play(midi, { when, dur = 0.4, vel = 0.8 } = {}) {
       const t = Math.max(when ?? ctx.currentTime, ctx.currentTime);
       const v = inst.noteOn(midi, { when: t, vel });
-      if (name === 'organ') v.off(t + Math.max(0.05, dur));
+      if (name === 'organ' || WINDS_AND_STRINGS[name]) v.off(t + Math.max(0.05, dur));
       return v;
     },
     allOff(when) { for (const v of voices) v.off(when ?? ctx.currentTime); },

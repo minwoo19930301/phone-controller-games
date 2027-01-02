@@ -11,7 +11,7 @@ import {lobbyAt,towerAt,lobbyPoint,outsideRoof} from './lobbies.mjs'
 import { BUILDINGS, buildingAt, liftAt, groundY, floorY, levelHit, sightBlocked } from './levels.mjs'
 
 export const BOUNDS = Object.freeze({ minX:-70, maxX:95, minZ:36, maxZ:640 })
-export const MAX_PLAYERS=14
+export const MAX_PLAYERS=50
 export const joinHealth=time=>Math.max(2,MAX_HP-Math.floor((time+1e-7)/60))
 export const MAX_HP=5
 export const SPEED = Object.freeze({ walk:2.45, jog:4.95, run:8.35 })
@@ -119,7 +119,7 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
     const id=cars.length+1
     cars.push({id,x,z,y:groundY(x,z),kind:vehicleKind(id-1),a,speed:0,hp:100,driver:null,lock:0,bumpAt:0})
   }
-  const spawns=starts?start.map((pad,i)=>starts[i]||pad):(authored?start:shuffle(start.slice()).map(([x,z,a])=>{
+  const spawns=starts?start.map((pad,i)=>starts[i]||pad):(authored?start.slice():shuffle(start.slice()).map(([x,z,a])=>{
     // Slide within the protected spawn corridor without facing a solid wall.
     const back=rand()*2.5
     const u=cents(x-sin(a)*back),v=cents(z+cos(a)*back)
@@ -156,10 +156,45 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
     for(const z of shuffle(bands))addOne(z)
     for(const z of shuffle(bands))if(cars.length<16)addOne(z)
   }
+  // Small rooms retain their fourteen-seat AI match. Extra people get
+  // street-level starts distributed across the whole district, including
+  // players who enter after the match has begun.
+  function extendPads(count){
+    if(count<=spawns.length)return
+    const pool=[]
+    for(let z=BOUNDS.minZ+9;z<BOUNDS.maxZ-8;z+=8){
+      for(let x=BOUNDS.minX+8;x<BOUNDS.maxX-7;x+=8){
+        if(groundY(x,z)!==0||buildingAt(x,z)||lobbyAt(x,z)||!floor(x,z,1.1))continue
+        if(supplies.some(([u,v])=>hypot(x-u,z-v)<4))continue
+        pool.push({x,z,gap:min(...spawns.map(([u,v])=>hypot(u-x,v-z)))})
+      }
+    }
+    while(spawns.length<count){
+      const q=pool.reduce((best,p)=>!best||p.gap>best.gap?p:best,null)
+      if(!q || q.gap < 2)throw new RangeError('No open street remains for this spawn')
+      const {x,z}=q
+      // Face a clear approach. Never spawn looking directly into a wall.
+      const heading=bearing(q,{x:20,z:330})
+      q.gap=-1
+      for(const offset of [0,1,-1,2,-2,3,-3,4]){
+        const a=heading+offset*PI/4
+        let d=1
+        for(;d<=7;d++){
+          const u=x+sin(a)*d,v=z-cos(a)*d
+          if(groundY(u,v)!==0||!floor(u,v,.65))break
+        }
+        if(d<=7)continue
+        spawns.push(starts?.[spawns.length]||[x,z,a])
+        for(const p of pool)p.gap=min(p.gap,hypot(p.x-x,p.z-z))
+        break
+      }
+    }
+  }
+  extendPads(max(0,...humans))
   function runner(slot,avatar,bot,team,[x,z,a,y=groundY(x,z)]){
     return {
       slot,team,bot,x,y,z,a,face:a,hp:MAX_HP,kills:0,gear:null,heals:0,
-      avatar:Number.isInteger(avatar)&&SKILLS[avatar]?avatar:slot-1,
+      avatar:Number.isInteger(avatar)&&SKILLS[avatar]?avatar:(slot-1)%SKILLS.length,
       item:null,mods:{},buff:null,buffUntil:0,bonusLife:false,skillUntil:0,skillReady:0,hop:null,
       ammo:0,reserve:0,refill:0,ride:null,fall:null,
       respawns:!bot&&respawns?1:0,respawnAt:0,protectedUntil:0,
@@ -168,8 +203,12 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
       seekUntil:ai.search*(1+rand()*.9),tap:false,swapAt:0,alertAt:ai.grace
     }
   }
+  let fill=bots?max(0,start.length-humans.size):0
   for(let slot=1;slot<=MAX_PLAYERS;slot++){
-    if(!humans.has(slot)&&!bots)continue
+    if(!humans.has(slot)){
+      if(!fill)continue
+      fill--
+    }
     players.push(runner(slot,avatars[slot-1],!humans.has(slot),teamFor(slot,humans,teams),spawns[slot-1]))
   }
   const bag=[]
@@ -219,7 +258,7 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
       const index=sites.findIndex(q=>q.z>=lo&&q.z<hi)
       if(index>=0)initial.push(...sites.splice(index,1))
     }
-    while(initial.length<MAX_PLAYERS+BUILDINGS.length*2+6&&sites.length)initial.push(sites.pop())
+    while(initial.length<spawns.length+BUILDINGS.length*2+6&&sites.length)initial.push(sites.pop())
     firstScope=initial[Math.floor(rand()*initial.length)]
     for(const q of initial)place(q===firstScope?'aurora':drawGear(),q.x,q.z,q.y)
     refillSites.push(...shuffle([...sites,...initial]))
@@ -895,7 +934,9 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
     // Prefer an empty start away from live players, the last KO and forecasts.
     let spot,best=-Infinity
     const others=players.filter(v=>v.alive&&v!==p)
-    for(const [x,z,a] of shuffle(start.slice())){
+    if(joining&&players.length>=spawns.length&&players.length<MAX_PLAYERS)extendPads(MAX_PLAYERS)
+    const pads=spawns.length>start.length?spawns:start
+    for(const [x,z,a] of shuffle(pads.slice())){
       if(!floor(x,z,.6)||buildingAt(x,z))continue
       // During warm-up the outgoing bot's pad is the one open spot.
       const q={x,z},distance=min(80,joining?Infinity:dist(p,q),...others.map(v=>dist(q,v)))
@@ -905,7 +946,7 @@ export function createArena(plan, slots, {bots=true, difficulty='normal', seed=M
     }
     // A vehicle or an earlier drop may now occupy every original pad.
     if(!spot){
-      for(let i=1;i<=10&&!spot;i++)for(const [x,z,a] of start){
+      for(let i=1;i<=10&&!spot;i++)for(const [x,z,a] of pads){
         const q={x:cents(x+sin(a)*i),z:cents(z-cos(a)*i),a}
         if(floor(q.x,q.z,.56)&&groundY(q.x,q.z)===0&&!buildingAt(q.x,q.z)&&
           !others.some(v=>within(q,v,2))&&!loot.some(v=>within(q,v,2.2))){spot=q;break}

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { DOCK } from './logic.js';
+import { DOCK, SEAT_GAP, MAX_SEATS } from './logic.js';
 import { underwater } from './underwater.js';
 import { weatheredWood } from './finish.js';
 
@@ -124,6 +124,46 @@ function merged(parts) {
   return mergeGeometries(gs);
 }
 const M4 = () => new THREE.Matrix4();
+
+// 맞은편 선착장에 묶인 카누. 물 아래 용골부터 짙은 적색 선체, 크림색 테두리까지
+// 같은 단면을 따라 올려 뱃머리와 꼬리가 수면 위로 부드럽게 휘도록 합니다.
+export function makeCanoe() {
+  const boat = new THREE.Group();
+  const xyz = [], rgb = [], idx = [];
+  const profile = [
+    [-0.21, 0], [-0.05, 0.76, 0x521e1d], [0.29, 0.98, 0xba3925],
+    [0.36, 1, 0xe3c493], [0.4, 1, 0x5b2f18], [0.4, 0.91, 0xc19761],
+    [0.02, 0.68, 0x684833], [0.02, 0, 0x69422a]
+  ];
+  for (const side of [-1, 1]) for (let row = 1; row < profile.length; row++) {
+    const color = new THREE.Color(profile[row][2]);
+    for (let i = 0; i <= 36; ++i) {
+      const u = i / 18 - 1;
+      const j = xyz.length / 3;
+      for (const [y, radius] of [profile[row - 1], profile[row]]) {
+        xyz.push(u * (2.62 + y * 0.28), y + 0.23 * u ** 4, side * radius * 0.6 * (1 - u * u));
+        rgb.push(color.r, color.g, color.b);
+      }
+      if (i) idx.push(j - 2, j, j + 1, j + 1, j - 1, j - 2);
+    }
+  }
+  const hull = new THREE.BufferGeometry();
+  hull.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  hull.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  hull.setIndex(idx);
+  hull.computeVertexNormals();
+  boat.add(new THREE.Mesh(hull, std(0xffffff, 0.49, { vertexColors: true, side: THREE.DoubleSide })));
+  const seats = [-1.47, 0, 1.47].map(x => [
+    new THREE.BoxGeometry(0.35, 0.065, x ? 0.76 : 1.1).translate(x, 0.315, 0)
+  ]);
+  const rope = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(2.56, 0.56, 0), new THREE.Vector3(3.1, 0.51, 0.46), new THREE.Vector3(3.52, 0.83, 1.4)
+  ]);
+  seats.push([new THREE.TubeGeometry(rope, 14, 0.023, 5)]);
+  boat.add(new THREE.Mesh(merged(seats), std(0xffd299, 0.82, { map: woodTex })));
+  return boat;
+}
+
 // 사람 색과 상관없는 재질은 낚싯대 4벌이 한 개씩 같이 씁니다(재질 수·유니폼 올리기를 줄임). 지우지 않습니다.
 const SHARED = new Map();
 function shared(key, make) {
@@ -248,16 +288,36 @@ export function makeDock() {
     }
   }
   for (let z = DOCK.z0 - boardW / 2 - gap; z > DOCK.shoreZ; z -= boardW + gap) boards.push({ x: 0, z, lx: DOCK.walkW, lz: boardW, deck: false });
+  // 단체용 양쪽 확장판도 본 선착장과 같은 결·모따기·못을 씁니다.
+  // 카메라가 멀어질 때 텍스처가 늘어나지 않도록 실제 길이로 한 번만 만듭니다.
+  const extension = new THREE.Group();
+  extension.name = 'deckExtension';
+  g.add(extension);
+  const endX = (MAX_SEATS - 1) * SEAT_GAP / 2 + 1.25;
+  const wingRand = rng(112);
+  for (const sign of [-1, 1]) {
+    for (let z = DOCK.z1 - boardW / 2; z > DOCK.z0; z -= boardW + gap) {
+      let x = DOCK.x1 + .006;
+      while (x < endX - .05) {
+        let len = x < DOCK.x1 + .01 ? .9 + wingRand() * 1.6 : 2.2 + wingRand() * .45;
+        if (x + len > endX - .42) len = endX - x;
+        boards.push({ x: sign * (x + len / 2), z, lx: len, lz: boardW, deck: true, wing: true });
+        x += len + .006;
+      }
+    }
+  }
   // 판자: 판마다 둥근 상자 하나. 결 텍스처는 판 길이를 따라, 판마다 뒤집거나 밀어서 같은 무늬가 줄지어 보이지 않게
-  const geos = [];
+  const mainBoards = [], wingBoards = [], mainNails = [], wingNails = [];
   const joists = [];
   for (let x = DOCK.x0 + 0.5; x < DOCK.x1; x += 1.2) joists.push(x);
-  const nails = [];
+  for (let x = DOCK.x1 + .6; x < endX; x += 1.2) joists.push(-x, x);
   const nailHead = new THREE.SphereGeometry(0.0062, 6, 2, 0, TAU, 0, Math.PI / 2).scale(1, 0.4, 1).toNonIndexed();
   for (const b of boards) {
+    const nails = b.wing ? wingNails : mainNails;
     const near = b.z > DOCK.z0 - 0.5;
     // 맨 앞 줄(화면 아래에 크게 보임)만 둥근 모서리를 촘촘히, 나머지는 모따기 한 번
-    const bg = new RoundedBoxGeometry(b.lx, thick, b.lz, b.z > -0.3 ? 2 : 1, 0.009);
+    const bg = b.wing && b.z < -2.7 ? new THREE.BoxGeometry(b.lx, thick, b.lz).toNonIndexed()
+      : new RoundedBoxGeometry(b.lx, thick, b.lz, b.z > -0.3 ? 2 : 1, 0.009);
     const uv = bg.attributes.uv;
     const flip = r() < 0.5;
     const du = r() * 0.3;
@@ -281,7 +341,7 @@ export function makeDock() {
     bg.rotateX((r() - 0.5) * 0.01);
     bg.translate(b.x, deckY - thick / 2 + (r() - 0.5) * 0.006, b.z);
     void ry;
-    geos.push(bg);
+    (b.wing ? wingBoards : mainBoards).push(bg);
     if (b.deck || near) {
       for (const jx of joists) {
         if (jx < b.x - b.lx / 2 + 0.03 || jx > b.x + b.lx / 2 - 0.03) continue;
@@ -294,15 +354,25 @@ export function makeDock() {
       }
       // 판 끝 못(가장자리 보 위)
       for (const ex of [b.x - b.lx / 2 + 0.03, b.x + b.lx / 2 - 0.03]) {
-        if (ex < DOCK.x0 + 0.06 || ex > DOCK.x1 - 0.06) continue;
+        if (!b.wing && (ex < DOCK.x0 + 0.06 || ex > DOCK.x1 - 0.06)) continue;
         for (const s of [-1, 1]) nails.push(nailHead.clone().translate(ex, deckY + 0.0003, b.z + s * b.lz * 0.28));
       }
     }
   }
   const boardMat = std('#ffffff', 1, { map: woodTex, vertexColors: true, ...woodMaps });
   boardMat.color.setScalar(1.3); // 사진 나뭇결을 겹치며 어두워진 만큼 올림
-  g.add(new THREE.Mesh(mergeGeometries(geos), boardMat));
-  g.add(new THREE.Mesh(mergeGeometries(nails), std('#9a948c', 0.42, { metalness: 0.85 })));
+  const nailMat = std('#9a948c', 0.42, { metalness: 0.85 });
+  g.add(new THREE.Mesh(mergeGeometries(mainBoards), boardMat));
+  g.add(new THREE.Mesh(mergeGeometries(mainNails), nailMat));
+  extension.add(new THREE.Mesh(mergeGeometries(wingBoards), boardMat));
+  extension.add(new THREE.Mesh(mergeGeometries(wingNails), nailMat));
+  const wingBeams = [];
+  for (const sign of [-1, 1]) {
+    const x = sign * (endX + DOCK.x1) / 2;
+    wingBeams.push(new THREE.BoxGeometry(endX - DOCK.x1, .18, DOCK.z1 - DOCK.z0)
+      .translate(x, deckY - thick - .095, (DOCK.z0 + DOCK.z1) / 2));
+  }
+  extension.add(new THREE.Mesh(mergeGeometries(wingBeams), std('#302317', .93, { map: woodTex })));
 
   // 테두리 보와 장선(둥근 모서리)
   const beamMat = std('#6a5644', 1, { map: woodTex, ...woodMaps });
@@ -464,6 +534,48 @@ export function makeDock() {
 }
 
 // ================================================================
+// 손잡이가 화면에 다 보이는 거리에서는 선착장에 볼트로 고정된 받침대를 둡니다.
+// 발판은 고정한 채 윗부분만 그립의 움직임을 따르고, 모든 자리를 한 번에 그립니다.
+export function makeRodRests() {
+  const parts = [];
+  function add(geo, tint) {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    const col = new THREE.Color(tint);
+    const rgb = new Float32Array(g.attributes.position.count * 3);
+    for (let i = 0; i < rgb.length; i += 3) col.toArray(rgb, i);
+    g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    parts.push(g);
+  }
+  function tube(r, y0, y1, tint) {
+    add(new THREE.CylinderGeometry(r, r, y1 - y0, 12).translate(0, (y0 + y1) / 2, 0), tint);
+  }
+  add(new RoundedBoxGeometry(.18, .026, .14, 1, .009).translate(0, .013, 0), '#34404a');
+  for (const x of [-.065, .065]) for (const z of [-.048, .048]) {
+    add(new THREE.CylinderGeometry(.011, .011, .009, 6).translate(x, .03, z), '#b5bdc3');
+  }
+  tube(.051, .02, .081, '#65737b');
+  tube(.029, .08, .58, '#253239');
+  tube(.035, .55, .62, '#b68848');
+  tube(.018, .61, .966, '#b3c0c6');
+  tube(.026, .92, .973, '#26343a');
+  add(new THREE.TorusGeometry(.031, .012, 6, 12, Math.PI).rotateZ(Math.PI).translate(0, 1, 0), '#182226');
+  const mesh = new THREE.InstancedMesh(mergeGeometries(parts), std('#ffffff', .48, { metalness: .5, vertexColors: true }), MAX_SEATS);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.castShadow = mesh.receiveShadow = true;
+  const mat = new THREE.Matrix4();
+  function place(hand, dir) {
+    const h = hand.y - .22 * dir.y - DOCK.y;
+    mat.set(1, -.22 * dir.x, 0, hand.x,
+      0, h, 0, DOCK.y,
+      0, .2 - .22 * dir.z, 1, hand.z - .2,
+      0, 0, 0, 1);
+    mesh.setMatrixAt(mesh.count++, mat);
+  }
+  mesh.count = 0;
+  return { mesh, place };
+}
+
 // 화면 아래 구석 소품: 뚜껑 열린 태클박스(왼쪽), 기대 둔 뜰채(오른쪽)
 // ================================================================
 const tackleLabelTex = tex(cv(256, 96, (g, W, H) => {

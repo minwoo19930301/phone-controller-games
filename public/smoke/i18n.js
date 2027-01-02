@@ -3,6 +3,12 @@ import '/common/i18n-common.js';
 import { register } from '/common/i18n.js';
 // [원문, en, ja, zh]
 const ROWS = [
+  ['마이크로 불기', 'Use microphone for blowing', 'マイクに吹きかける', '用麦克风吹气'],
+  ['마이크 끄기', 'Mute microphone', 'マイクをオフ', '关闭麦克风'],
+  ['마이크 켜기', 'Enable microphone', 'マイクをオン', '开启麦克风'],
+  ['라운지에 불을 켜고 있어요', 'Lighting the lounge', 'ラウンジの明かりをつけています', '正在点亮休息室'],
+  ['3D 화면을 열지 못했어요. 연결과 브라우저의 그래픽 가속 설정을 확인해 주세요.', 'Could not open the 3D view. Check your connection and browser graphics acceleration.', '3D画面を開けません。接続とブラウザのグラフィックアクセラレーション設定をご確認ください。', '无法打开3D画面，请检查连接和浏览器图形加速设置。'],
+  ['다시 시도', 'Try again', 'もう一度試す', '重试'],
   ['가상 흡연실', 'Virtual Smoking Lounge', 'バーチャル喫煙室', '虚拟吸烟室'],
   ['진짜 담배 0개비', 'Real cigarettes: 0', '本物のタバコ 0本', '真烟 0 支'],
   ['{m}분째 쉬는 중 · 진짜 담배 0개비', 'Resting {m} min · real cigarettes: 0', '休憩{m}分 · 本物のタバコ 0本', '已休息{m}分钟 · 真烟 0 支'],

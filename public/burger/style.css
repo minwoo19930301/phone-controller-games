@@ -237,3 +237,6 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 3p
 /* 긴 이름(10글자)은 말줄임 */
 .slot b, .chip b, .card .ch b, .lbl-tag span { display: inline-block; max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .slot b { max-width: 100%; }
+
+/* 결과 화면에서는 '다시 시작' 단추가 일꾼 카드를 가리지 않게 오른쪽 아래로 내립니다. */
+body:has(#over:not(.hidden)) #pcgHostControls.center { top: auto; bottom: 18px; left: auto; right: 84px; transform: none; }

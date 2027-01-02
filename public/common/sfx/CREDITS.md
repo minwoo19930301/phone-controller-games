@@ -152,8 +152,6 @@
 | `swing/bow-release-2.mp3` | Arrow strike.mp3 | plantmonkey | https://freesound.org/people/plantmonkey/sounds/410751/ | CC0 |
 | `swing/cast.mp3` | Casting Fishing Rod for Game Fishing SFX | el_boss | https://freesound.org/people/el_boss/sounds/853287/ | CC0 |
 | `swing/reel-click-1.mp3` | Angel Fly Fish Reel Slow Wind_1.wav | paulprit | https://freesound.org/people/paulprit/sounds/507078/ | CC0 |
-| `swing/reel-click-2.mp3` | Angel Fly Fish Reel Slow Wind_1.wav | paulprit | https://freesound.org/people/paulprit/sounds/507078/ | CC0 |
-| `swing/reel-drag-loop.mp3` | Fly Fishing Reel Running_2.wav | paulprit | https://freesound.org/people/paulprit/sounds/507097/ | CC0 |
 | `swing/rope-creak.mp3` | rope leathery creaking.wav | vestibule-door | https://freesound.org/people/vestibule-door/sounds/664929/ | CC0 |
 | `swing/swoosh-heavy-1.mp3` | FX - Swoosh - Low Pitch | bolkmar | https://freesound.org/people/bolkmar/sounds/475135/ | CC0 |
 | `swing/swoosh-heavy-2.mp3` | bat swoosh | MrGungus | https://freesound.org/people/MrGungus/sounds/766542/ | CC0 |

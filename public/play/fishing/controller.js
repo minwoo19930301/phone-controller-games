@@ -1,6 +1,6 @@
 import { createMotionReader } from '/common/linear-motion.mjs';
-import { SHORT_LIFT, releaseDrop, castPower } from '/fishing/casting.mjs';
-import { SPECIES, RARITY_NAMES, formatKg } from '/fishing/logic.js';
+import { SHORT_LIFT, FOLLOW_THROUGH_MS, releaseDrop, alignCastMotion, castPower } from '/fishing/casting.mjs';
+import { SPECIES, RARITY_NAMES, formatKg, castDist } from '/fishing/logic.js';
 import { speaker } from '/common/sound-output.js';
 // 배스 낚시 컨트롤러. 폰이 낚싯대입니다. 호수는 늘 열려 있어서 QR 을 찍고 시작을 누르면 바로 낚시합니다.
 // 폰을 뒤로 젖혔다가 앞으로 휘두르면 캐스팅, 찌가 들어가면 위로 들어 올려 챔질합니다.
@@ -36,9 +36,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   };
   let diff = 'easy';
   let K = CTRL.easy;
-  // 큰 화면의 거리 식(logic.js castDist)과 같습니다: 초릿대에서 2.6m + 27.4m × 힘
-  const distOf = (p) => 2.6 + 27.4 * Math.max(0, Math.min(1, p));
   const HOOK_WIN_MS = 90;
+  const RECAST_WINDOW_MS = 500; // 입질이 없을 때만, 다시 던지려고 드는 동작인지 기다립니다.
+  const NIBBLE_MS = 900;
   const REEL_MS = 66; // 감기 전송 간격(약 15Hz)
   const AIM_MAX = 35;
   const WAIT_HINT_MS = 12000; // 기다림이 이만큼 길면 '다시 던져요'
@@ -55,7 +55,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   const socket = io({ autoConnect: false, transports: ['websocket', 'polling'], tryAllTransports: true });
   // 끊긴 동안 보낸 이벤트는 다시 붙을 때 join 보다 먼저 흘러가 버려지므로, 끊겨 있으면 보내지 않습니다.
   function send(event, data, volatile) {
-    if (!socket.connected || !me) return false;
+    if (!socket.connected || !me || !displayOnline) return false;
     (volatile ? socket.volatile : socket).emit('c2d', { event, data });
     return true;
   }
@@ -70,6 +70,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   let sensorTimer;
   let pendingCal = false;
   let noRoomTries = 0;
+  let displayOnline = true;
+  let sheetOpen = false;
+  let inputSince = -Infinity;
 
   function show(id) {
     for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id);
@@ -77,6 +80,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     $('btnSet').classList.toggle('hidden', !(me && id === 'vPlay'));
   }
   function message(t, b) {
+    resetControls();
     // 연습 중에 연결 문제가 생기면 연습을 닫고(기록하지 않음) 안내를 보여 줍니다.
     if (tut.isRunning()) tut.cancel();
     closeSheet();
@@ -123,7 +127,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   }
 
   // ---------- 기준축 ----------
-  let basis = null; // { r, u, f, e0 }
+  let basis = null; // { r, u, f, e0, offset }
   let calAt = -1e9;
   function makeBasis(top, face) {
     const u = [0, 1, 0];
@@ -143,6 +147,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   const oriBuf = [];
   const eHist = []; // { t, e, yaw }
   let rotNow = 0;
+  let gyroAt = -Infinity;
   const rotHist = [];
   const motion = createMotionReader((q, v) => qRot(q, [v[0], v[2], -v[1]]));
   let nextPoseAt = 0;
@@ -150,8 +155,10 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   let motCount = 0;
   function evTime(e) {
     const n = performance.now();
-    const ts = e && e.timeStamp;
-    return ts > 0 && Math.abs(n - ts) < 1000 ? ts : n;
+    let ts = e?.timeStamp;
+    // 일부 WebView의 epoch 시각도 같은 기준에 맞춰, 잠금 전 큐에 쌓인 표본을 걸러냅니다.
+    if (ts > 1e12 && Number.isFinite(performance.timeOrigin)) ts -= performance.timeOrigin;
+    return ts > 0 && ts < n + 1000 ? ts : n;
   }
 
   function myStage() {
@@ -163,32 +170,46 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     return state.players[me.slot] || state.players[String(me.slot)] || null;
   }
   // 큰 화면이 'open'(늘 열린 호수)을 보내고 내 자리가 있으면 바로 낚시합니다.
-  const playing = () => (state.phase === 'open' || state.phase === 'playing') && Boolean(myInfo());
+  const playing = () => socket.connected && displayOnline && (state.phase === 'open' || state.phase === 'playing') && Boolean(myInfo());
+  const controlsLive = () => !document.hidden && !sheetOpen && (mode === 'play' || mode === 'tut') && playing();
 
   function onOrientation(e) {
-    if (!Number.isFinite(e.beta)) return;
+    if (document.hidden || sheetOpen || !Number.isFinite(e.beta)) return;
     const t = evTime(e);
+    if (t < inputSince || t <= oriBuf.at(-1)?.t) return;
     oriCount += 1;
-    ori = deviceVectors(e.alpha || 0, e.beta || 0, e.gamma || 0);
-    oriBuf.push({ t, top: ori.top, face: ori.face });
+    ori = deviceVectors(Number.isFinite(e.alpha) ? e.alpha : 0, e.beta, Number.isFinite(e.gamma) ? e.gamma : 0);
+    oriBuf.push({ t, ...ori });
     while (oriBuf.length && oriBuf[0].t < t - 400) oriBuf.shift();
     if (!gotOri) {
       gotOri = true;
       sensorsChanged();
     }
+    if (t - gyroAt > 150) hasGyro = false; // 모션 스트림만 멈추는 기기는 방향 센서로 계속 챕니다.
     maybeAutoBasis(t);
     if (!basis) return;
     const s = inBasis(basis, ori.top);
-    const el = elevOf(s);
+    let el = elevOf(s) - basis.offset;
+    const previous = eHist.at(-1);
+    // 폰을 뒤로 젖히다 +179°가 -179°가 되면 실제로는 2° 더 젖힌 것입니다.
+    // 한 바퀴를 완전히 돌려 앞쪽으로 돌아온 경우에는 새 자세부터 잽니다.
+    if (previous && Math.abs(previous.e - el) > 180) {
+      if (s[2] < 0) el += 360 * Math.round((previous.e - el) / 360);
+      else {
+        eHist.length = 0;
+        cast.state = 'idle';
+        cast.prevEl = Infinity;
+      }
+    }
     eHist.push({ t, e: el, yaw: yawOf(s), s });
     while (eHist.length && eHist[0].t < t - 700) eHist.shift();
     // 자이로(rotationRate)가 없는 폰은 방향 값만으로 챔질을 봅니다.
     if (!hasGyro) {
-      if (hookWin) hookWin.speed = Math.max(hookWin.speed, eRate(t));
-      else hookCheck(t);
+      if (!hookWin) hookCheck(t);
+      else if (t - hookWin.t0 <= HOOK_WIN_MS) hookWin.speed = Math.max(hookWin.speed, eRate(t));
     }
     // 약 40Hz 로 줄여 보냅니다(경기 중 필요한 단계에서만).
-    if (playing() && STREAM_STAGES.includes(myStage()) && t >= nextPoseAt) {
+    if (controlsLive() && STREAM_STAGES.includes(myStage()) && t >= nextPoseAt) {
       nextPoseAt = Math.max(nextPoseAt + POSE_MS, t + POSE_MS * 0.4);
       send('pose', { s: r3(s), fc: r3(inBasis(basis, ori.face)) }, true);
     }
@@ -200,33 +221,37 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   function onMotion(e) {
     const rr = e.rotationRate;
     const t = evTime(e);
+    if (document.hidden || sheetOpen || t < inputSince || t <= rotHist.at(-1)?.t) return;
     motCount += 1;
     rotNow = Math.hypot(rr?.alpha || 0, rr?.beta || 0, rr?.gamma || 0);
     if (!Number.isFinite(rotNow)) return;
-    if (rotNow > 0) hasGyro = true;
-    rotHist.push({ t, rot: rotNow, ...motion.read(e, ori?.q, rotNow) });
+    if (rotNow > 0) { hasGyro = true; gyroAt = t; }
+    // 가만한 동안에는 중력의 부호만 익히고, 스윙은 나중에 같은 시각의 자세와 짝지어요.
+    if (ori && rotNow < 60 && e.accelerationIncludingGravity) motion.read(e, ori.q, rotNow);
+    rotHist.push({ t, rot: rotNow, acceleration: e.acceleration, accelerationIncludingGravity: e.accelerationIncludingGravity });
     while (rotHist.length && rotHist[0].t < t - 700) rotHist.shift();
     if (hasGyro) hookCheck(t);
   }
 
   // 낚싯대 끝이 올라가는 속도(도/초). iPhone 은 같은 값이 겹쳐 와서 이웃 표본 대신 60ms 떨어진 두 점으로 잽니다.
   function eRate(t) {
-    if (eHist.length < 2) return 0;
-    const b = eHist[eHist.length - 1];
+    let i = eHist.length - 1;
+    while (i > 0 && eHist[i].t > t) i--;
+    if (i < 1) return 0;
+    const b = eHist[i];
     let a = eHist[0];
-    for (let i = eHist.length - 2; i >= 0; i--) {
+    for (i--; i >= 0; i--) {
       if (b.t - eHist[i].t >= 60) {
         a = eHist[i];
         break;
       }
     }
     const dt = (b.t - a.t) / 1000;
-    void t;
     return dt > 0.02 ? (b.e - a.e) / dt : 0;
   }
-  function rotPeak(since) {
+  function rotPeak(since, until) {
     let p = 0;
-    for (const r of rotHist) if (r.t >= since) p = Math.max(p, r.rot);
+    for (const r of rotHist) if (r.t >= since && r.t <= until) p = Math.max(p, r.rot);
     return p;
   }
 
@@ -239,7 +264,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   function canCast(t) {
     const st = myStage();
     const on = mode === 'play' || (mode === 'tut' && TUT_CAST.has(tutStage));
-    return playing() && (st === 'ready' || st === 'wait') && t - calAt > CAL_GUARD_MS && t > cast.blockUntil && on;
+    return controlsLive() && !basisAsk.manual && (st === 'ready' || st === 'wait') && t - calAt > CAL_GUARD_MS && t > cast.blockUntil && on;
   }
   function castCheck(t, el, s) {
     const prevEl = cast.prevEl;
@@ -291,21 +316,35 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       return;
     }
     const aim = clamp(yawOf(s), -AIM_MAX, AIM_MAX);
+    if (waiting && hookWin?.maybeCast && t - nibbleAt > NIBBLE_MS) {
+      clearTimeout(hookWin.timer);
+      hookWin = null;
+    }
     // 자세와 가속도 이벤트의 순서가 다른 폰에서도 손을 뻗는 마지막 구간까지 모읍니다.
     cast.state = 'release';
-    setTimeout(() => {
+    cast.timer = setTimeout(() => {
       if (cast.state !== 'release' || cast.topAt !== topAt) return;
       cast.state = 'idle';
-      if (!canCast(performance.now()) || waiting !== (myStage() === 'wait')) return;
-      deliverCast(castPower(rotHist, topAt, t, lift, peak), aim, peak);
-    }, 65);
+      const now = performance.now();
+      if (now - t > 500 || !canCast(now) || waiting !== (myStage() === 'wait')) {
+        drawCastHint();
+        return;
+      }
+      // 다시 던질 때는 놓는 각도를 일찍 지나도, 세기는 첫 캐스팅과 같은 구간에서 잽니다.
+      const drop = releaseDrop(lift, false, KA.releaseDeg);
+      const follow = waiting && cast.eMax - el < drop &&
+        eHist.find(p => p.t > t && p.t <= t + FOLLOW_THROUGH_MS && cast.eMax - p.e >= drop);
+      const speed = follow ? Math.max(peak, -eRate(follow.t)) : peak;
+      const samples = alignCastMotion(motion, rotHist.filter(m => m.t <= t + FOLLOW_THROUGH_MS), oriBuf);
+      deliverCast(castPower(samples, topAt, follow ? follow.t : t, lift, speed), aim, speed);
+    }, FOLLOW_THROUGH_MS);
   }
   function deliverCast(power, aim, peak) {
     if (!send('cast', { power: round(power, 3), near: power < 0.065, aim: round(aim, 1), speed: Math.round(peak), rtt: Math.round(rtt()) })) {
       hint('연결을 확인해 주세요');
       return false;
     }
-    const dist = distOf(power);
+    const dist = castDist(power);
     cast.msg = `${Math.round(power * 100)}% · ≈ ${dist.toFixed(1)}m`;
     cast.blockUntil = performance.now() + 600;
     whoosh(power);
@@ -319,10 +358,10 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   let lastHook = -1e9;
   let weakAt = -1e9;
   function hookCheck(t) {
-    if (hookWin || !basis) return;
+    if (hookWin || !basis || basisAsk.manual || eHist.length < 2) return;
     if (mode !== 'play' && !(mode === 'tut' && TUT_HOOK.has(tutStage))) return;
     const st = myStage();
-    if (!playing() || (st !== 'wait' && st !== 'bite')) return;
+    if (!controlsLive() || (st !== 'wait' && st !== 'bite')) return;
     if (t - lastHook < 700 || t - calAt < CAL_GUARD_MS) return;
     let hit;
     let rise;
@@ -343,8 +382,8 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       hit = rise > K.hookNoGyro;
     }
     if (hit) {
-      hookWin = { t0: t, speed: hasGyro ? 0 : rise };
-      setTimeout(finishHook, HOOK_WIN_MS);
+      hookWin = { t0: t, speed: hasGyro ? 0 : rise, maybeCast: st === 'wait' && t - nibbleAt > NIBBLE_MS };
+      hookWin.timer = setTimeout(finishHook, HOOK_WIN_MS);
     }
   }
   function weakHook(t) {
@@ -354,11 +393,25 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   }
   function finishHook() {
     const w = hookWin;
-    hookWin = null;
     if (!w) return;
+    const now = performance.now();
+    const ago = Math.max(0, Math.round(now - w.t0));
+    // 큰 동작으로 다시 던질 때 준비 구간을 챔질로 보내면 1.5초 동안 던질 수 없게 됩니다.
+    // 예신·입질은 원래 타이밍으로 처리하고, 찌를 당기기만 한 경우엔 기존 툭 동작을 유지합니다.
+    if (w.maybeCast && myStage() === 'wait' && now - nibbleAt > NIBBLE_MS) {
+      if (cast.state === 'armed') {
+        hookWin = null; // 낚싯대를 충분히 젖힌 채 조준 중입니다.
+        return;
+      }
+      if (ago < RECAST_WINDOW_MS && eRate(now) > 0) {
+        w.timer = setTimeout(finishHook, 40);
+        return;
+      }
+    }
+    hookWin = null;
+    if (ago > 700 || !controlsLive() || !['wait', 'bite'].includes(myStage())) return;
     // 자이로가 없으면 회전 기록이 비어 있으니 낚싯대 끝이 올라간 최고 속도를 보냅니다.
-    const speed = hasGyro ? rotPeak(w.t0 - 40) : w.speed;
-    const ago = Math.max(0, Math.round(performance.now() - w.t0));
+    const speed = Math.max(w.speed, rotPeak(w.t0 - 40, w.t0 + HOOK_WIN_MS));
     if (!send('hookset', { speed: Math.round(speed), motion: true, ago, rtt: Math.round(rtt()) })) {
       hint('연결을 확인해 주세요');
       return;
@@ -372,6 +425,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
 
   // ---------- 릴 감기(화면 핸들 또는 폰 돌리기) ----------
   const reel = { pending: 0, total: 0, rate: 0, lastMoveAt: 0, lastSend: performance.now(), clickAcc: 0, lastClick: 0, sentZero: true };
+  const reelLive = () => controlsLive() && ['wait', 'bite', 'fight'].includes(myStage());
   function addTurns(n) {
     if (!(n > 0)) return;
     reel.pending += n;
@@ -393,8 +447,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     reel.lastSend = now;
     const inst = reel.pending / dt;
     reel.rate = now - reel.lastMoveAt > 240 ? 0 : reel.rate * 0.45 + inst * 0.55;
-    const st = myStage();
-    const live = playing() && (st === 'wait' || st === 'fight' || st === 'bite');
+    const live = reelLive();
     if (live && (reel.pending > 0 || reel.rate > 0.02)) {
       send('reel', { turns: round(reel.pending, 3), rate: round(reel.rate, 2), total: round(reel.total, 3) }, true);
       reel.sentZero = false;
@@ -420,19 +473,28 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   }
   $('dial').addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    if (dial.active || holdReel.on || !reelLive()) return;
     audio();
     try { $('dial').setPointerCapture(e.pointerId); } catch (err) {}
-    const { a } = dialAngle(e);
-    Object.assign(dial, { active: true, last: a, acc: 0, lock: 0, wrong: 0, id: e.pointerId });
-    setArm(a);
+    const { a, rr } = dialAngle(e);
+    Object.assign(dial, { active: true, last: rr < K.dialDead ? null : a, acc: 0, lock: 0, wrong: 0, id: e.pointerId });
+    if (dial.last != null) setArm(a);
   });
   $('dial').addEventListener('pointermove', (e) => {
-    if (!dial.active || e.pointerId !== dial.id) return;
+    if (!dial.active || e.pointerId !== dial.id || !reelLive()) return;
+    // 한 화면 갱신에 여러 점이 묶여 오면 하나씩 읽어 정상 회전을 순간이동으로 버리지 않습니다.
+    const points = e.getCoalescedEvents?.();
+    if (points?.length) for (const point of points) moveDial(point);
+    else moveDial(e);
+  });
+  function moveDial(e) {
     const { a, rr } = dialAngle(e);
-    let d = wrap(a - dial.last);
+    // 중심점에서는 각도가 정해지지 않습니다. 가장자리로 돌아온 첫 점부터 다시 잽니다.
+    if (rr < K.dialDead) { dial.last = null; return; }
+    const d = dial.last == null ? 0 : wrap(a - dial.last);
     dial.last = a;
     setArm(a);
-    if (rr < K.dialDead || Math.abs(d) > K.dialJump) return;
+    if (!d || Math.abs(d) > K.dialJump) return;
     // 쉬움: 방향을 가리지 않고 어떻게 휘저어도 감깁니다. 보통·어려움: 처음 움직인 방향만 셉니다(보통은 조금만 돌려도 정함).
     if (!K.dialLock) {
       addTurns(Math.abs(d) / TAU);
@@ -456,22 +518,24 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
         $('dialHint').classList.add('warn');
       }
     }
-  });
+  }
   const endDial = (e) => {
-    if (e.pointerId !== dial.id) return;
+    if (!dial.active || (e && e.pointerId !== dial.id)) return;
     dial.active = false;
+    dial.id = null;
     $('dialHint').classList.remove('warn');
     drawDialHint();
   };
   $('dial').addEventListener('pointerup', endDial);
   $('dial').addEventListener('pointercancel', endDial);
+  $('dial').addEventListener('lostpointercapture', endDial);
 
   // 폰 돌리기(실험): 폰 끝으로 원을 그리면 그 각도를 이어 붙입니다.
   const mc = { on: false, mean: null, last: null, acc: 0, lock: 0, lastT: 0 };
   function motionCrank(t, s) {
     if (!mc.on) return;
     const st = myStage();
-    if (!playing() || (st !== 'wait' && st !== 'fight')) {
+    if (!controlsLive() || holdReel.on || dial.active || (st !== 'wait' && st !== 'fight')) {
       mc.last = null;
       return;
     }
@@ -496,13 +560,14 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     }
     mc.last = a;
   }
-  $('btnMotion').addEventListener('click', () => {
-    mc.on = !mc.on;
+  function setMotionCrank(on) {
+    mc.on = on;
     Object.assign(mc, { mean: null, last: null, acc: 0, lock: 0 });
     $('btnMotion').classList.toggle('on', mc.on);
     $('btnMotion').textContent = mc.on ? '폰 돌려서 감기 켜짐' : '폰 돌려서 감기 (실험)';
     drawDialHint();
-  });
+  }
+  $('btnMotion').addEventListener('click', () => setMotionCrank(diff === 'hard' && !mc.on));
 
   // ---------- 서버까지 왕복 시간 ----------
   const rtts = [];
@@ -590,24 +655,20 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     src.start(t, Math.random() * 0.5);
     src.stop(t + dur + 0.05);
   }
-  const tick = (f) => tone(f || 1500, 0.05, 0.25);
-  const click = () => { if (P('swing/reel-click', { gain: 0.8, rate: 1 })) return; noise(0.018, 3600, 3, 0.22); };
+  const tick = (f) => tone((f || 1000) * 0.78, 0.05, 0.085);
+  const click = () => { if (P('swing/reel-click', { gain: 0.44, rate: 1 })) return; noise(0.018, 2600, 3, 0.12); };
   const whoosh = (p) => {
-    if (P('swing/cast', { gain: 0.55 + 0.45 * p, rate: 0.94 + 0.14 * p })) return;
-    noise(0.4 + p * 0.25, 600, 0.8, 0.25 + p * 0.3, { sweep: 2800, attack: 0.06 });
-    for (let i = 0; i < 9; i++) noise(0.025, 5000, 4, 0.08, { at: 0.15 + i * (0.05 + p * 0.03) });
+    if (P('swing/cast', { gain: 0.35 + 0.31 * p, rate: 0.94 + 0.14 * p })) return;
+    noise(0.4 + p * 0.25, 600, 0.8, 0.16 + p * 0.2, { sweep: 2400, attack: 0.06 });
+    for (let i = 0; i < 6; i++) noise(0.025, 2700, 3, 0.04, { at: 0.15 + i * (0.05 + p * 0.03) });
   };
-  const whip = () => noise(0.12, 1800, 0.9, 0.35, { sweep: 500 });
-  const plop = () => { tone(500, 0.12, 0.3, 'sine', 170); noise(0.3, 900, 0.6, 0.18, { attack: 0.01 }); };
-  const nibbleSnd = () => tone(620, 0.06, 0.25, 'sine', 480);
-  const biteSnd = () => { if (P('water/splash-small', { gain: 1, rate: 0.9 })) return; tone(90, 0.7, 0.4, 'sawtooth', 55); noise(0.6, 500, 0.7, 0.3, { attack: 0.02 }); };
-  const hookedSnd = () => { tone(160, 0.25, 0.4, 'triangle', 70); tone(1400, 0.2, 0.15, 'triangle', 2200, 0.05); };
-  const snapSnd = () => { noise(0.06, 5000, 0.6, 0.6, { type: 'highpass' }); tone(1700, 0.12, 0.2, 'square', 300); };
-  const splashSnd = () => { if (P('water/splash-small', { gain: 0.8 })) return; noise(0.5, 900, 0.5, 0.35, { attack: 0.01 }); };
-  function fanfare(big) {
-    const notes = big ? [523, 659, 784, 1047, 1319] : [587, 740, 880, 1175];
-    notes.forEach((f, i) => tone(f, 0.3, 0.2, 'triangle', null, i * 0.09));
-  }
+  const whip = () => noise(0.12, 1600, 0.9, 0.22, { sweep: 500 });
+  const plop = () => { tone(500, 0.12, 0.16, 'sine', 170); noise(0.3, 900, 0.6, 0.12, { attack: 0.01 }); };
+  const nibbleSnd = () => tone(620, 0.06, 0.13, 'sine', 480);
+  const biteSnd = () => { if (P('water/splash-small', { gain: 0.88, rate: 0.9 })) return; tone(300, 0.25, 0.25, 'sine', 95); noise(0.5, 700, 0.7, 0.26, { attack: 0.02 }); };
+  const hookedSnd = () => { tone(190, 0.25, 0.21, 'triangle', 90); noise(0.12, 1500, 0.7, 0.13, { sweep: 600 }); };
+  const snapSnd = () => { noise(0.06, 2500, 0.6, 0.24); tone(990, 0.12, 0.11, 'triangle', 300); };
+  const splashSnd = () => { if (P('water/splash-small', { gain: 0.52 })) return; noise(0.5, 900, 0.5, 0.23, { attack: 0.01 }); };
   // 드랙 소리(줄이 풀릴 때 지이익)
   let dragNode = null;
   let dragUntil = 0;
@@ -620,7 +681,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       o.frequency.value = 50;
       const f = a.createBiquadFilter();
       f.type = 'bandpass';
-      f.frequency.value = 2600;
+      f.frequency.value = 1900;
       f.Q.value = 0.9;
       const g = a.createGain();
       g.gain.value = 0;
@@ -631,7 +692,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (on) {
       dragUntil = performance.now() + 220;
       dragNode.o.frequency.setTargetAtTime(40 + T * 40, a.currentTime, 0.05);
-      dragNode.g.gain.setTargetAtTime(0.06 + Math.max(0, T - 0.8) * 0.4, a.currentTime, 0.03);
+      dragNode.g.gain.setTargetAtTime(0.04 + Math.max(0, T - 0.8) * 0.18, a.currentTime, 0.03);
     }
   }
   setInterval(() => {
@@ -642,7 +703,9 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   // 시작하고 처음 가만한 순간(최대 2.5초 기다린 뒤에는 그 자세 그대로)에 잡고, '다시 맞추기'는 0.5초 뒤 가만할 때 다시 잡습니다.
   const basisAsk = { on: true, at: 0, manual: false };
   function maybeAutoBasis(t) {
-    if (!basisAsk.on) return;
+    // 입장할 때 폰을 세워 화면을 읽었다면, 처음 수평으로 낮춰 멈춘 높이만 다시 잡습니다.
+    const settle = !basisAsk.on;
+    if (settle && (!basis?.settle || cast.state !== 'idle' || myStage() !== 'ready')) return;
     // 입장 화면을 벗어나면 시작합니다. 입질을 기다리거나 릴을 감다가 재접속해도 기준축이 필요합니다.
     if (!basisAsk.manual && !((mode === 'play' || mode === 'tut') && playing())) {
       basisAsk.at = 0;
@@ -651,20 +714,31 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (!basisAsk.at) basisAsk.at = t;
     if (t - basisAsk.at < 400 || oriBuf.length < 3) return;
     const ref = oriBuf[oriBuf.length - 1].top;
+    if (settle) {
+      const angle = elevOf(inBasis(basis, ref));
+      if (angle < -10 || angle > 45 || t - oriBuf[0].t < 300) return;
+    }
     // 가만히 있고, 폰을 세워 들여다보는 자세(윗부분이 거의 하늘)가 아닐 때
     const still = oriBuf.every((o) => dot(o.top, ref) > 0.997) && (!hasGyro || rotNow < 40) && ref[1] < 0.94;
-    if (still || t - basisAsk.at > 2500) captureBasis();
+    if (still || (!settle && t - basisAsk.at > 2500)) captureBasis(settle);
   }
-  function captureBasis() {
+  function captureBasis(keepHeading) {
     const t = performance.now();
     let src = oriBuf.filter((o) => o.t >= t - 250);
     if (!src.length && ori) src = [ori];
     if (!src.length) return;
     const top = norm(src.reduce((a, o) => add(a, o.top), [0, 0, 0]));
     const face = norm(src.reduce((a, o) => add(a, o.face), [0, 0, 0]));
-    basis = makeBasis(top, face);
-    basis.e0 = clamp(elevOf(inBasis(basis, top)), -10, 45);
-    calAt = t;
+    if (!keepHeading) {
+      basis = makeBasis(top, face);
+      calAt = t;
+    }
+    // 화면의 기본 각도는 좁은 범위로 제한하지만, 손이 실제로 들린 높이는
+    // 쥐고 있던 자세에서 잽니다. 세워 쥔 폰도 준비선을 아래에서 통과할 수 있습니다.
+    const rest = clamp(elevOf(inBasis(basis, top)), -45, 75);
+    basis.e0 = clamp(rest, -10, 45);
+    basis.offset = rest - basis.e0;
+    basis.settle = !keepHeading && !basisAsk.manual && basis.offset > 0;
     nextPoseAt = 0;
     eHist.length = 0;
     rotHist.length = 0;
@@ -674,7 +748,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     drawCastHint();
     if (mode === 'tut') tutRefresh();
     // 큰 화면은 이 신호로 낚싯대 기준을 다시 잡습니다. 이 뒤의 pose 는 새 기준축 값입니다.
-    if (!send('calibrate', { e0: round(basis.e0, 1) })) pendingCal = true;
+    pendingCal = !send('calibrate', { e0: round(basis.e0, 1) });
     if (basisAsk.manual) {
       basisAsk.manual = false;
       tone(1320, 0.12, 0.3);
@@ -684,6 +758,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   }
   // 선택: 머리의 '다시 맞추기' (TV 쪽을 보고 낚싯대처럼 쥔 뒤 누릅니다)
   function recalibrate() {
+    resetControls();
     Object.assign(basisAsk, { on: true, at: performance.now() + 500, manual: true });
     note('잠깐 그대로!');
   }
@@ -744,11 +819,16 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       $('pads').classList.toggle('hidden', !canReel);
       $('btnReel').disabled = !canReel;
       $('btnTwitch').disabled = st !== 'wait';
-      if (!canReel) stopHoldReel();
+      if (!canReel) resetReel();
       if (st === 'wait') waitSince = performance.now();
       waitHinted = false;
       for (const id of ['btnReel', 'btnTwitch']) $(id).style.opacity = $(id).disabled ? 0.4 : 1;
       if (st === 'ready') cast.msg = '';
+      // The display can finish lifting the fish before the result timer runs out.
+      if ((prev === 'landed' && st === 'ready') || st === 'cast') {
+        clearTimeout($('card')._t);
+        $('card').classList.remove('on');
+      }
       if (prev === 'fight' && st !== 'fight') dragSound(false);
       if (st !== 'fight') fight = { value: 0, dist: 0, drag: false, run: false, side: 0, at: 0 };
       drawCastHint();
@@ -801,9 +881,11 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     $('tLabel').textContent = label;
     setStatus('파이팅!', '', cls);
     const sh = $('sideHint');
-    if (fight.side && diff === 'hard') {
-      sh.innerHTML = fight.side < 0 ? '<i>←</i> 폰을 오른쪽으로 눕혀요 <i>→</i>' : '<i>←</i> 폰을 왼쪽으로 눕혀요 <i>→</i>';
-    } else sh.textContent = '';
+    const lean = !fight.side || diff !== 'hard' ? '' : fight.side < 0 ? 'right' : 'left';
+    if (sh.dataset.lean !== lean) {
+      sh.dataset.lean = lean;
+      sh.textContent = lean ? T(lean === 'right' ? '폰을 오른쪽으로 눕혀요' : '폰을 왼쪽으로 눕혀요') : '';
+    }
   }
 
   function showCard(kind, k, n, w, s, ms, species) {
@@ -815,7 +897,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     if (fish) img.src = '/fishing/portraits/' + fish.id + '.webp';
     else img.removeAttribute('src');
     const c = $('card');
-    c.className = `card${kind === 'bad' ? ' bad' : kind === 'hold' ? ' hold' : ''}`;
+    c.className = 'card ' + (kind === 'good' ? 'caught' : kind);
     $('cardK').textContent = k;
     if (RARITY_NAMES[rarity]) {
       const badge = document.createElement('span');
@@ -918,6 +1000,7 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     $('btnSet').dataset.diff = d;
     diff = CTRL[d] ? d : 'easy';
     K = CTRL[diff];
+    if (mc.on && diff !== 'hard') setMotionCrank(false);
     if (mode === 'play') updatePlay(true);
     if (knownDiff && knownDiff !== d) {
       const by = info && info.chose ? 'me' : lastChange && lastChange.key === 'difficulty' ? lastChange.by : null;
@@ -940,11 +1023,14 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
     noteTimer = setTimeout(() => n.classList.remove('on'), ms || 2600);
   }
   function openSheet() {
+    sheetOpen = true;
+    resetControls();
     audio();
     $('sheet').classList.remove('hidden');
     requestAnimationFrame(() => $('sheet').classList.add('on'));
   }
   function closeSheet() {
+    sheetOpen = false;
     const sh = $('sheet');
     if (!sh || sh.classList.contains('hidden')) return;
     sh.classList.remove('on');
@@ -963,19 +1049,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   const TUT_HOOK = new Set(['hook', 'reel']);
   let tutStage = null;
   let tutView = null; // 단계 안 작은 화면 { bob, cue }
-  // 연습용 찌: 물(반투명 사각)을 찌 위에 그려서, 떠 있을 때는 윗반만, 쑥 들어가면 안테나 끝만 보입니다.
-  const BOB_SVG = '<svg class="tbob" viewBox="-120 -86 240 146" aria-hidden="true"><defs>' +
-    '<linearGradient id="twg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f7a86" stop-opacity=".93"/><stop offset="1" stop-color="#0f2128"/></linearGradient>' +
-    '<radialGradient id="tglow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="var(--c)" stop-opacity=".35"/><stop offset="1" stop-color="var(--c)" stop-opacity="0"/></radialGradient>' +
-    '<clipPath id="tclip"><rect x="-120" y="-90" width="240" height="148" rx="12"/></clipPath></defs>' +
-    '<ellipse cx="0" cy="8" rx="92" ry="30" fill="url(#tglow)" class="tglow"/>' +
-    '<g clip-path="url(#tclip)"><g class="tbobG"><line x1="0" y1="-64" x2="0" y2="-24" stroke="#f6f3ee" stroke-width="4"/>' +
-    '<rect x="-3.5" y="-76" width="7" height="14" rx="2.5" fill="var(--c)"/><path d="M-24 6 A 24 24 0 0 1 24 6 Z" fill="var(--c)"/><path d="M-24 6 A 24 24 0 0 0 24 6 Z" fill="#f6f3ee"/>' +
-    '<path d="M-24 6 h48" stroke="#151515" stroke-width="3"/></g></g>' +
-    '<rect x="-120" y="8" width="240" height="52" rx="12" fill="url(#twg)"/>' +
-    '<ellipse class="tring" cx="0" cy="9" rx="34" ry="7" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="2"/>' +
-    '<ellipse class="tring t2" cx="0" cy="9" rx="34" ry="7" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="1.6"/>' +
-    '<path d="M-110 9 q 18 -5 36 0 t 36 0 t 36 0 t 36 0 t 36 0 t 36 0" stroke="rgba(255,255,255,.35)" stroke-width="2" fill="none"/></svg>';
   function sendTutStage() {
     send('msg', { type: 'tut', stage: tut.isRunning() ? tutStage : null });
   }
@@ -993,14 +1066,14 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       const live = st === 'fight';
       $('tension').classList.toggle('dim', !live);
       if (!live) tutCue(st === 'bite' ? '지금! 위로 확!' : st === 'wait' ? '물면 위로 확!' : st === 'ready' ? '먼저 던져요' : '…', st === 'bite' ? 'hot' : '');
-      else tutCue('핸들을 돌려요', '');
+      else tutCue('', '');
       return;
     }
     if (tutStage !== 'hook') return;
     const t = performance.now();
     if (st === 'ready') tutCue(basis ? '폰 끝을 살짝 들었다가 앞으로 내리세요.' : '폰 끝을 큰 화면 쪽으로 향하고 잠시 멈추세요.');
     else if (st === 'cast') tutCue('날아가요');
-    else if (st === 'wait' && t - nibbleAt > 900) tutCue('찌를 지켜봐요');
+    else if (st === 'wait' && t - nibbleAt > NIBBLE_MS) tutCue('찌를 지켜봐요');
     else if (st === 'bite') tutCue('지금! 위로 확!', 'hot');
     else if (st === 'fight') tutCue('걸렸다!', 'good');
   }
@@ -1011,11 +1084,22 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       render(stage) {
         const box = document.createElement('div');
         box.className = 'tview';
-        box.innerHTML = `${BOB_SVG}<div class="tcue"></div>`;
+        // 실제 찌를 옮겨서 연습과 본 게임의 입질 깊이와 타이밍을 맞춥니다.
+        const bob = $('bob');
+        const home = bob.parentNode;
+        const next = bob.nextSibling;
+        const cue = document.createElement('div');
+        cue.className = 'tcue';
+        bob.classList.remove('hidden');
+        box.append(bob, cue);
         stage.append(box);
-        tutView = { bob: box.querySelector('.tbob'), cue: box.querySelector('.tcue') };
+        tutView = { bob, cue };
         tutRefresh();
-        return () => { tutView = null; };
+        return () => {
+          home.insertBefore(bob, next && next.parentNode === home ? next : null);
+          bob.classList.add('hidden');
+          tutView = null;
+        };
       }
     },
     {
@@ -1094,6 +1178,14 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   });
 
   // ---------- 소켓 ----------
+  // 재접속 때 assigned만으로 이전 자리에 조작을 보내지 않습니다.
+  // 새 큰 화면에서 내 자리가 담긴 첫 game_state를 받아야 다시 시작합니다.
+  function suspendSession() {
+    resetControls();
+    state = { phase: 'lobby' };
+    lastStage = null;
+    pendingCal = Boolean(basis);
+  }
   socket.on('connect', () => {
     measureRtt();
     banner('');
@@ -1101,6 +1193,8 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   });
   socket.on('disconnect', () => {
     if (me) banner('서버 연결이 끊겼어요. 다시 잇는 중…');
+    suspendSession();
+    me = null;
   });
   socket.on('assigned', (p) => {
     if (!p || p.game !== 'fishing') {
@@ -1117,15 +1211,18 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       tut.setColor(p.color);
       sendTutStage();
     }
-    if (pendingCal) {
-      pendingCal = false;
-      send('calibrate', { e0: basis ? round(basis.e0, 1) : 25 });
-    }
     if (sensorHelpOn) return;
     if (mode === 'connecting' || mode === 'msg') mode = 'idle';
     render();
   });
+  // 들어온 뒤에 이름을 적어도 위쪽 표시가 큰 화면과 같아지게 합니다.
+  socket.on('players', (d) => {
+    const mine = me && d?.players?.find((p) => p.slot === me.slot);
+    if (mine) $('me').textContent = mine.name;
+  });
   socket.on('display_status', ({ connected } = {}) => {
+    displayOnline = Boolean(connected);
+    if (!displayOnline) suspendSession();
     banner(connected ? '' : '큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.');
     // 큰 화면이 새로고침되면 연습 단계를 다시 알려 줍니다(물고기 데려오기 등).
     if (connected && tut.isRunning()) setTimeout(sendTutStage, 300);
@@ -1144,9 +1241,11 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 
   socket.on('game_state', (s) => {
+    if (!displayOnline || !me) return;
     const prevPhase = state.phase;
     state = s && typeof s === 'object' ? s : { phase: 'lobby' };
     stateAt = performance.now();
+    if (pendingCal && basis && playing()) pendingCal = !send('calibrate', { e0: round(basis.e0, 1) });
     const open = (p) => p === 'open' || p === 'playing';
     if (open(state.phase) && !open(prevPhase)) {
       lastStage = null;
@@ -1165,11 +1264,10 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       drawCastHint();
     } else if (kind === 'nibble') {
       nibbleAt = performance.now();
-      for (const b of [$('bob'), tutView && tutView.bob].filter(Boolean)) {
-        b.classList.remove('nib');
-        void b.getBoundingClientRect();
-        b.classList.add('nib');
-      }
+      const bob = $('bob');
+      bob.classList.remove('nib');
+      void bob.getBoundingClientRect();
+      bob.classList.add('nib');
       nibbleSnd();
       // 마지막 톡톡(쉬움·보통)은 "곧 쑥 들어가요" 로 다음이 입질임을 미리 알려 줍니다.
       if (c.last) {
@@ -1195,10 +1293,10 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   });
 
   socket.on('bite', () => {
+    nibbleAt = performance.now();
     biteSnd();
     setStatus('지금! 위로 확!', '', 'hot');
     $('bob').classList.add('under');
-    if (tutView && tutView.bob) tutView.bob.classList.add('under');
     tutCue('지금! 위로 확!', 'hot');
   });
 
@@ -1233,7 +1331,6 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
       return;
     }
     if (r.fish) {
-      const big = (r.weight || 0) >= 2.5;
       splashSnd(); // 조용한 게임이라 팡파르 대신 물소리만 냅니다
       setStatus(T('잡았다! {w}kg {fish}', { w: formatKg(r.weight), fish: T(r.fish) }), r.record ? '오늘의 최대어예요!' : '', 'good');
       showCard('good', r.record ? '오늘의 최대어!' : r.best && r.count > 1 ? '개인 최고!' : '잡았다!', T(r.fish),
@@ -1265,30 +1362,64 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   $('btnRecal').addEventListener('click', () => { audio(); recalibrate(); });
 
   // 감기(누르고 있는 동안 초당 2.4바퀴)
-  const holdReel = { on: false, last: 0 };
-  function holdReelLoop() {
-    if (!holdReel.on) return;
+  const holdReel = { on: false, last: 0, source: null, frame: 0 };
+  function countHeldTime() {
     const now = performance.now();
-    addTurns(((now - holdReel.last) / 1000) * 2.4);
+    // 잠금이나 브라우저 정지로 건너뛴 시간을 한 프레임에 몰아서 감지 않습니다.
+    addTurns(Math.min(now - holdReel.last, 150) * .0024);
     holdReel.last = now;
     setArm((reel.total * TAU) % TAU);
-    requestAnimationFrame(holdReelLoop);
   }
-  function startHoldReel() {
-    if ($('btnReel').disabled || holdReel.on) return;
+  function holdReelLoop() {
+    if (!holdReel.on) return;
+    if (!reelLive()) return stopHoldReel();
+    countHeldTime();
+    holdReel.frame = requestAnimationFrame(holdReelLoop);
+  }
+  function startHoldReel(source) {
+    if ($('btnReel').disabled || holdReel.on || dial.active || !reelLive()) return;
     audio();
     holdReel.on = true;
+    holdReel.source = source;
     holdReel.last = performance.now();
     $('btnReel').classList.add('on');
     holdReelLoop();
   }
-  function stopHoldReel() {
+  function stopHoldReel(source) {
+    if (!holdReel.on || (source != null && source !== holdReel.source)) return;
+    if (source != null && reelLive()) countHeldTime();
+    cancelAnimationFrame(holdReel.frame);
     holdReel.on = false;
+    holdReel.source = null;
     $('btnReel').classList.remove('on');
+  }
+  function resetReel() {
+    stopHoldReel();
+    endDial();
+    Object.assign(mc, { mean: null, last: null, acc: 0, lock: 0 });
+    reel.total -= reel.pending;
+    if (!reel.sentZero) send('reel', { turns: 0, rate: 0, total: round(reel.total, 3) }, true);
+    Object.assign(reel, { pending: 0, rate: 0, lastSend: performance.now(), clickAcc: 0, sentZero: true });
+    $('rateT').textContent = '0.0';
+  }
+  function resetControls() {
+    inputSince = performance.now();
+    oriBuf.length = eHist.length = rotHist.length = 0;
+    ori = null;
+    hasGyro = false;
+    rotNow = nextPoseAt = 0;
+    if (!basisAsk.manual) basisAsk.at = 0;
+    clearTimeout(cast.timer);
+    cast.state = 'idle';
+    cast.prevEl = Infinity; // 다시 들어온 첫 각도는 새 동작의 기준점입니다.
+    clearTimeout(hookWin?.timer);
+    hookWin = null;
+    resetReel();
+    if (mode === 'play') drawCastHint();
   }
   // 툭: 핸들을 반 바퀴만 살짝(찌가 톡 움직여 물고기 눈길을 끕니다)
   function padTwitch() {
-    if ($('btnTwitch').disabled) return;
+    if ($('btnTwitch').disabled || !controlsLive() || myStage() !== 'wait') return;
     audio();
     addTurns(0.5);
     tick(1100);
@@ -1297,19 +1428,26 @@ import { t as T, mountSwitcher } from '/common/i18n.js'; // 이 파일에는 지
   $('btnReel').addEventListener('pointerdown', (e) => {
     e.preventDefault();
     try { $('btnReel').setPointerCapture(e.pointerId); } catch (err) {}
-    startHoldReel();
+    startHoldReel(e.pointerId);
   });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('btnReel').addEventListener(ev, stopHoldReel);
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    $('btnReel').addEventListener(ev, e => stopHoldReel(e.pointerId));
+  }
   // 릴 조작은 핸들, 감기 버튼, 키보드로도 가능합니다.
   document.addEventListener('keydown', (e) => {
     if (mode !== 'play' || e.repeat) return;
-    if (e.code === 'KeyR' || e.code === 'KeyJ') startHoldReel();
+    if (e.code === 'KeyR' || e.code === 'KeyJ') startHoldReel(e.code);
     else if (e.code === 'KeyT') padTwitch();
   });
   document.addEventListener('keyup', (e) => {
-    if (e.code === 'KeyR' || e.code === 'KeyJ') stopHoldReel();
+    if (e.code === 'KeyR' || e.code === 'KeyJ') stopHoldReel(e.code);
   });
+  window.addEventListener('blur', resetControls);
+  window.addEventListener('pagehide', resetControls);
+  window.addEventListener('orientationchange', resetControls);
+  window.screen?.orientation?.addEventListener?.('change', resetControls);
   document.addEventListener('visibilitychange', () => {
+    resetControls();
     if (!document.hidden && mode !== 'start' && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
   });
   if (!window.isSecureContext) $('httpNote').classList.remove('hidden');

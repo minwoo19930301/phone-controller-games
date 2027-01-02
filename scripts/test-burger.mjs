@@ -7,7 +7,7 @@ import { createSim, stepMovement, conservation, mulberry32, DT } from '../public
 import { CFG, DIFF, curve, arrivalStep, arrivalTick, priceOf, starTarget, starsFor, openAtStart, pm, sup } from '../public/burger/rules.mjs';
 import { RING, ZONE, OBSTACLES, PADS, SPAWNS, staticLayout, findPath, navFree } from '../public/burger/layout.mjs';
 import { createArrow, hintFor } from '../public/burger/guide.mjs';
-import { kitchenView, MENU, orderMenu } from '../public/burger/kitchen.mjs';
+import { kitchenView, MENU, EQUIPMENT, orderMenu, canPack } from '../public/burger/kitchen.mjs';
 
 const bots = (n, profile = 'normal') => Array.from({ length: n }, (_, i) => ({ id: `b${i + 1}`, slot: i + 1, kind: 'bot', profile }));
 const players = (n) => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, slot: i + 1, kind: 'player' }));
@@ -965,14 +965,69 @@ test('단체 주문은 햄버거 6~10개와 사이드를 기다렸다가 한 번
   assertConserved(sim);
 });
 
+test('포장 중인 주문의 사이드를 다른 창구에 중복 배정하지 않고, 이탈하면 다시 쓸 수 있다', () => {
+  const S = createSim({ seed: 3, workers: players(1) }).state;
+  const counter = Object.assign(S.customers[0], { got: 1, fries: 1, drink: 2 });
+  const car = { state: 'wait', fries: 1, drink: 1, got: 0 };
+  S.drive.cars.push(car);
+  assert.equal(canPack(S, counter), true);
+  assert.equal(canPack(S, car), false);
+  assert.equal(S.kitchen.drink.stock, 2);
+  counter.state = 'angry';
+  assert.equal(canPack(S, car), true);
+  counter.state = 'queue'; counter.got = 0; car.got = 1;
+  assert.equal(canPack(S, counter), false);
+  assert.equal(S.kitchen.drink.sold, 0);
+});
+
+test('결제와 새 손님 입장이 같은 순간에도 먼저 온 대기 손님이 빈칸을 받는다', () => {
+  const sim = createSim({ seed: 4, workers: players(1) });
+  const S = sim.state, r = S.registers[0];
+  S.pop = 40;
+  run(sim, 16);
+  const first = Math.min(...S.overflow.filter(Boolean));
+  assert.ok(Number.isFinite(first));
+  S.customers[0].order = 1;
+  r.rack.push(0);
+  S.count.openBurgers++;
+  r.serveT = CFG.SERVE;
+  place(W(sim, 'p1'), RING.R1.x, RING.R1.z);
+  S.arr.acc = 1.5;
+  const events = sim.step({});
+  assert.ok(events.some(e => e.type === 'pay'));
+  assert.ok(events.some(e => e.type === 'cust_in'));
+  assert.equal(r.queue.at(-1), first);
+  assert.ok(S.overflow.includes(S.ids.customer));
+  assertConserved(sim);
+});
+
+test('조리 진행률이 도중에 얻은 장비에 흔들리지 않고 완성 수량은 재고와 일치한다', () => {
+  const sim = createSim({ seed: 1, workers: players(1) });
+  const S = sim.state;
+  assert.ok(sim.kitchen(1, 'fries'));
+  run(sim, 1.5);
+  const before = kitchenView(S).fries.progress;
+  assert.equal(before, 33);
+  S.equipment.fryer = true;
+  assert.equal(kitchenView(S).fries.progress, before);
+  run(sim, 1.5);
+  assert.equal(kitchenView(S).fries.progress, 67);
+  run(sim, 1.5);
+  const after = kitchenView(S).fries;
+  assert.equal(after.n, after.cooked + 2);
+  assert.equal(after.progress, 0);
+  assert.equal(after.seconds, 0);
+});
+
 test('패티와 버거는 자기 쟁반만 비우고 제자리에서 다시 담지 않는다. 자리를 비워 자동으로 전환해도 다시 일한다', () => {
   const sim = createSim({ seed: 5, workers: players(2) });
   const S = sim.state, a = W(sim, 'p1'), b = W(sim, 'p2');
   place(a, RING.G1.x, RING.G1.z);
   place(b, RING.A1out.x, RING.A1out.z);
   run(sim, 2);
-  assert.equal(sim.kitchen(1, 'discard'), true);
-  assert.equal(sim.kitchen(1, 'discard'), false);
+  const first = a.load;
+  assert.equal(sim.kitchen(1, 'discard', first), true);
+  assert.equal(sim.kitchen(1, 'discard', first), false);
   assert.equal(b.carry.owners.length, CFG.OPEN_BURGERS);
   assert.equal(sim.kitchen(2, 'discard'), true);
   run(sim, 2);
@@ -984,8 +1039,11 @@ test('패티와 버거는 자기 쟁반만 비우고 제자리에서 다시 담�
   run(sim, 0.2);
   place(a, RING.G1.x, RING.G1.z);
   run(sim, 2);
-  assert.ok(a.carry.owners.length);
-  sim.kitchen(1, 'discard');
+  const n = a.carry.owners.length;
+  assert.ok(n > 0 && a.load !== first);
+  assert.equal(sim.kitchen(1, 'discard', first), false, '전에 버린 쟁반 명령은 같은 종류의 다음 재료를 비우지 않는다');
+  assert.equal(a.carry.owners.length, n);
+  assert.equal(sim.kitchen(1, 'discard', a.load), true);
   sim.setAuto(a.id, true);
   run(sim, 36);
   assert.ok(S.sales > 0);
@@ -1024,5 +1082,96 @@ test('바쁜 가게에 추가 배달 도우미가 두 명 합류하고 사이드
     assert.equal(tray.sold + tray.stock, 2 + tray.cooked);
     assert.equal(sim.kitchen(1, k), false);
   }
+  assertConserved(sim);
+});
+
+test('8인 동시 조리와 양쪽 계산대·차량 주문이 겹쳐도 재고, 실적, 해금은 각 주문을 한 번씩 센다', () => {
+  const crew = players(8);
+  const sim = createSim({ seed: 8, workers: crew, difficulty: 'hard', dayLength: 120 });
+  const S = sim.state, paid = new Set(), devices = [], lanes = new Set();
+  sim.debugGrant('drive');
+  for (const w of crew) sim.setAuto(w.id, true);
+  let revenue = 0;
+  run(sim, 150, () => {
+    if (S.steps % 30 === 0) for (const action of ['fries', 'drink', 'bell']) {
+      const accepted = crew.filter(w => sim.kitchen(w.slot, action));
+      assert.ok(accepted.length <= 1, action);
+    }
+    if (S.steps % 300 === 2) for (const w of crew) sim.kitchen(w.slot, 'discard', W(sim, w.id).load);
+    return {};
+  }, (_, events) => {
+    for (const e of events) {
+      if (e.type === 'pay') {
+        const ticket = e.reg === 'DT' ? 'car' + e.car : 'customer' + e.customer;
+        assert.ok(!paid.has(ticket), ticket);
+        paid.add(ticket); lanes.add(e.reg);
+        revenue += e.amount;
+      }
+      if (e.type === 'equipment') devices.push([e.id, paid.size]);
+    }
+    assert.equal(S.sales, revenue);
+    assert.equal(S.servedCustomers, paid.size);
+    assert.equal(S.regulars, paid.size);
+    for (const k of ['fries', 'drink']) {
+      const { stock, sold, cooked } = S.kitchen[k];
+      assert.ok(stock >= 0 && stock <= MENU[k].cap);
+      assert.equal(stock + sold, 2 + cooked);
+    }
+    for (const c of [...S.customers, ...S.drive.cars]) if (c.gotOwners.length) assert.ok(canPack(S, c));
+    assertConserved(sim);
+  });
+  assert.equal(S.phase, 'done');
+  assert.deepEqual([...lanes].sort(), ['DT', 'R1', 'R2']);
+  assert.deepEqual(devices, EQUIPMENT.map(({ id, at }) => [id, at]));
+  assert.equal(sim.carryOut().regulars, paid.size);
+});
+
+test('홍보 벨로 두 명을 부르면 전 직원이 20초를 기다리고 혼잡할 때는 호출할 수 없다', () => {
+  const sim = createSim({ seed: 2, workers: players(2) });
+  const S = sim.state;
+  assert.equal(sim.kitchen(1, 'bell'), false);
+  run(sim, 2.6);
+  assert.equal(S.ids.customer, 2);
+  assert.equal(sim.kitchen(1, 'bell'), true);
+  assert.equal(sim.kitchen(2, 'bell'), false);
+  assert.equal(kitchenView(S).bell, 20);
+  run(sim, 1.6);
+  assert.equal(S.bellOrders, 0);
+  assert.deepEqual(S.customers.slice(2, 4).map(c => [c.order, c.drink]), [[1, 1], [1, 1]]);
+  run(sim, 20);
+  assert.ok(kitchenView(S).full);
+  assert.equal(sim.kitchen(2, 'bell'), false);
+  const late = createSim({ seed: 2, workers: players(1), dayLength: 4 });
+  run(late, 3);
+  assert.equal(late.kitchen(1, 'bell'), false);
+});
+
+test('봇도 장비 네 개를 얻으며 이튿날에도 튀김·음료·인내·포장 효과가 남는다', () => {
+  const sim = createSim({ seed: 2, workers: bots(4), dayLength: 240 });
+  const events = run(sim, 270);
+  assert.deepEqual(events.filter(e => e.type === 'equipment').map(e => e.id), ['fryer', 'soda', 'pager', 'packer']);
+  const next = createSim({ seed: 3, workers: players(1), difficulty: 'normal', carry: sim.carryOut() });
+  const S = next.state;
+  assert.equal(S.customers[0].patienceMax, DIFF.normal.patience + 12);
+  assert.equal(kitchenView(S).equipment, 4);
+  assert.ok(next.kitchen(1, 'fries'));
+  assert.equal(S.kitchen.fries.remaining, 3.375);
+  place(W(next, 'p1'), RING.R1.x, RING.R1.z);
+  S.registers[0].rack.push(0, 0);
+  S.count.openBurgers += 2;
+  assert.equal(run(next, .4).filter(e => e.type === 'take').length, 2);
+  run(next, 3.1);
+  assert.equal(S.kitchen.fries.cooked, 8);
+  assert.equal(S.kitchen.drink.cooked, 6);
+  assertConserved(next);
+});
+
+test('영업일마다 서로 다른 세 가지 행사가 열리고 빠른 응대 팁이 매출·현금에 들어간다', () => {
+  const sim = createSim({ seed: 2, workers: bots(4), dayLength: 240 });
+  const events = run(sim, 270);
+  assert.deepEqual(events.filter(e => e.type === 'special').map(e => e.special), ['tips', 'express', 'fries']);
+  const tips = events.filter(e => e.type === 'pay').reduce((sum, e) => sum + e.tip, 0);
+  assert.ok(tips > 0);
+  assert.equal(sim.state.tips, tips);
   assertConserved(sim);
 });

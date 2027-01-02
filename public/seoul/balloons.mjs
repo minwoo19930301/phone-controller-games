@@ -6,22 +6,32 @@ function ports(width,height,count){
  const top=width>1130?64:width>760&&height>560?106:86
  const bottom=32,space=height-top-bottom
  const inset=56 // The sound control sits above the credits at bottom right.
- const gap=clamp(Math.round(Math.min(width,height)*.012),4,22)
+ const crowded=count>14
+ const gap=crowded?clamp(Math.round(Math.min(width,height)*.007),2,9):clamp(Math.round(Math.min(width,height)*.012),4,22)
  const ratio=1.65
  const scale=.205-.045*clamp((count-2)/8,0,1)
  const target=Math.min(width*.27,Math.max(20,height*.45-top)*ratio,Math.sqrt(width*height*16/9)*scale)
  // Try a small set of layouts. Tall displays can fit extra feeds down each
  // side. Short, wide displays need longer rows above and below the action.
  let best=-Infinity,columns,rows,w,h
- for(let x=1;x<=5;x++)for(let y=1;y<=4;y++){
+ // Above the original 14-seat layout, try every split of the required
+ // perimeter between rows and columns. More ports would only shrink tiles.
+ const pairs=Math.ceil((count+2)/2)
+ function consider(x,y){
   // Two spare ports let us avoid covering players at the edge of the frame.
-  if(2*(x+y)<count+2)continue
+  if(x+y<pairs)return
   const size=Math.min(target,(width-2*inset-(x-1)*gap)/x,ratio*(space-(y+1)*gap)/(y+2))
-  const score=size*(1-.024*Math.abs(3-x)-.019*Math.abs(3-y))
+  const score=crowded?size:size*(1-.024*Math.abs(3-x)-.019*Math.abs(3-y))
   if(score>best){
    best=score;columns=x;rows=y
    w=Math.max(1,Math.floor(size));h=Math.max(1,Math.floor(size/ratio))
+   if(crowded)w=Math.min(w,Math.floor(h*1.7))
   }
+ }
+ if(crowded){
+  for(let x=1;x<pairs;x++)consider(x,pairs-x)
+ }else{
+  for(let x=1;x<=5;x++)for(let y=1;y<=4;y++)consider(x,y)
  }
  const result=[]
  function add(edge,x,y){
@@ -79,7 +89,6 @@ function assign(cost){
 
 export function placeBalloons({width,height,players,previous=[]}){
  if(!players.length||!(width>0&&height>0))return []
- if(players.length>14)throw new RangeError('At most fourteen players fit on the broadcast')
  const candidates=ports(width,height,players.length)
  const anchors=players.map(p=>({
   slot:p.slot,

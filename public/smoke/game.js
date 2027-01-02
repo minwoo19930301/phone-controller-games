@@ -2,7 +2,8 @@
 // 폰 → 화면: msg {type:'state'|…}, pose, take, light, inhale, exhale, msg_v {type:'blow'}, ash, stub, lighter
 // 화면 → 폰: game_state, cue {kind:'lighter'|'together'}
 // 시험: ?bots=N(1~20), ?fast=4, window.__smoke
-import { createScene, W, H, FAN, TRAY } from './scene.js';
+import { createScene, TRAY } from './scene.js';
+import { W, H, loungeLayout, nextSeat } from './framing.mjs';
 import { newCig, light, tick, stub, exhale } from './burn.mjs';
 import { audio, api as sound } from './sfx.js';
 import { t, lang, mountSwitcher } from '/common/i18n.js';
@@ -16,7 +17,23 @@ const TOGETHER_S = 8;
 const BOT_NAMES = ['민지', '준호', '서연', '도윤', '하은', '지훈', '수아', '현우', '예린', '태민', '나래', '성호', '유나', '재원', '소희', '동현', '가영', '우진', '다인', '시우'];
 const BOT_COLORS = ['#ff5a5f', '#3ab4ff', '#ffc93c', '#5ee07a', '#c77dff', '#ff8fd1', '#3ee6d6', '#ff9b3d'];
 
-const view = await createScene($('cv'));
+function sceneFailed(error) {
+  console.error(error);
+  const panel = $('arrival');
+  panel.querySelector('p').textContent = t('3D 화면을 열지 못했어요. 연결과 브라우저의 그래픽 가속 설정을 확인해 주세요.');
+  const retry = panel.querySelector('button');
+  retry.classList.remove('hidden');
+  retry.onclick = () => location.reload();
+  panel.classList.remove('hidden');
+}
+const view = await createScene($('cv')).catch(sceneFailed);
+if (!view) throw new Error('Lounge initialization failed');
+$('arrival').classList.add('hidden');
+$('cv').addEventListener('webglcontextlost', event => {
+  event.preventDefault();
+  sceneFailed('WebGL context lost');
+});
+$('cv').addEventListener('webglcontextrestored', () => $('arrival').classList.add('hidden'));
 // 사전이 있는 언어(en·ja·zh)는 브라우저 자동 번역이 다시 손대지 않게 막습니다.
 if (['en', 'ja', 'zh'].includes(lang())) document.body.classList.add('notranslate');
 mountSwitcher($('langBox'), { reload: true, compact: true });
@@ -48,12 +65,12 @@ let bootedAt = performance.now();
 let haze = 0, clock = 0;
 
 function makePerson(slot, name, color, bot) {
-  const variant = (slot - 1) % 4;
+  const variant = LOOK[(slot - 1) % LOOK.length];
   view.addHand(slot, variant, slot % 2 === 0);
   const el = document.createElement('div');
   el.innerHTML = '<i></i><span></span>'; el.setAttribute('data-i18n', 'off');
   $('labels').append(el);
-  const p = { slot, bot, el, cig: newCig(), has: false, drawing: false, blow: 0, blowAt: -9, blowing: false, raise: 0, alpha: 0, wispAcc: 0, plumeAcc: 0, litAt: -99, connected: true, next: 1 + Math.random() * 4, botDo: null, sway: Math.random() * 7 };
+  const p = { slot, bot, el, cig: newCig(), has: false, drawing: false, blow: 0, blowAt: -9, blowing: false, raise: 0, roll: 0, wrist: 0, flickAt: -9, alpha: 0, wispAcc: 0, plumeAcc: 0, litAt: -99, connected: true, next: 1 + Math.random() * 4, botDo: null, sway: Math.random() * 7 };
   setName(p, name, color);
   people.set(slot, p);
   return p;
@@ -91,33 +108,30 @@ function sync() {
 
 // 손 모양은 자리 번호로 정합니다. 누가 나가거나 들어와도 내 손이 남의 손으로 바뀌지 않게(한 줄·두 줄 어느 쪽이든 옆 사람과는 다른 손)
 const LOOK = [0, 1, 2, 3, 1, 0, 3, 2];
-// 손 자리: 8명까지는 한 줄, 넘으면 뒷줄(작고 어둡게)과 앞줄
+// 각자 자리와 손 모양을 유지하면서 화면에 들어오는 영역만큼 배치합니다.
+let frontHeight;
 function layout() {
   const list = [...people.values()].sort((a, b) => a.slot - b.slot);
-  const n = list.length;
-  const rows = n <= 9 ? [list] : [list.filter((_, i) => i % 2 === 1), list.filter((_, i) => i % 2 === 0)];
-  rows.forEach((row, r) => {
-    const back = rows.length === 2 && r === 0;
-    const hh = n <= 3 ? 620 : n <= 6 ? 560 : n <= 9 ? 480 : back ? 350 : 390;
-    const gap = Math.min(n <= 3 ? 500 : 330, (W - 150) / row.length);
-    row.forEach((p, i) => {
-      const h = view.hands.get(p.slot);
-      view.setLook(h, LOOK[(p.slot - 1) % LOOK.length], (i + r) % 2 === 1);
-      p.hx = W / 2 + (i - (row.length - 1) / 2) * gap + (rows.length === 2 ? (back ? -gap * 0.22 : gap * 0.22) : 0);
-      p.hy = back ? H - 290 + (i % 2) * 12 : H + 30 + (i % 2) * 14;
-      h.h = hh; h.w = hh * 2 / 3; h.z = back ? 1 + i * 0.01 : 2 + i * 0.01;
-      h.dim = back ? 0.66 : 0.9; h.fade = back ? 0.56 : 0.96;
-      h.angle = ((p.hx - W / 2) / W) * -0.16;
-      p.labelW = Math.max(56, gap * 0.86);
-      p.back = back;
-    });
+  const seats = loungeLayout(list.length, innerWidth / innerHeight);
+  frontHeight = seats[0]?.height;
+  list.forEach((p, i) => {
+    const h = view.hands.get(p.slot), seat = seats[i];
+    if (!p.seat) {
+      p.hx = seat.x; p.hy = seat.y; h.h = seat.height;
+      p.labelW = seat.width;
+    }
+    p.seat = seat;
+    h.back = seat.back;
+    h.row = seat.row;
   });
 }
+addEventListener('resize', layout);
 
 // ---------- 폰에서 오는 것 ----------
 const of = (d) => (d ? people.get(d.slot) : null);
 function applyState(p, d) {
   const c = p.cig;
+  if (Number.isFinite(d.roll)) p.roll = Math.min(1, Math.max(-1, d.roll));
   if (typeof d.has === 'boolean') p.has = d.has;
   if (Number.isFinite(d.len)) c.len = Math.min(1, Math.max(0.1, d.len));
   if (Number.isFinite(d.ash)) c.ash = Math.min(0.2, Math.max(0, d.ash));
@@ -155,7 +169,7 @@ function onLight(p) {
   }
 }
 function dropAsh(p) {
-  const h = view.hands.get(p.slot); p.cig.ash = 0; sound.flick();
+  const h = view.hands.get(p.slot); p.cig.ash = 0; p.flickAt = clock; sound.flick();
   for (let i = 0; i < 7; i++) view.emit(h.tip.x + (Math.random() - 0.5) * 24, h.tip.y + Math.random() * 16, (Math.random() - 0.5) * 50, 30 + Math.random() * 60, { life: 1.6, size: 9, grow: 18, alpha: 0.35, sway: 0.3, pull: 0 });
 }
 function onStub(p) {
@@ -163,13 +177,15 @@ function onStub(p) {
   for (let i = 0; i < 12; i++) view.emit(TRAY.x + (Math.random() - 0.5) * 26, TRAY.y, (Math.random() - 0.5) * 12, -20 - Math.random() * 25, { life: 4 + Math.random() * 3, size: 10, grow: 26, alpha: 0.2, sway: 0.7, delay: i * 0.22 });
 }
 function passLighter(p) {
-  const list = [...people.values()].filter((x) => x.connected).sort((a, b) => a.hx - b.hx);
-  if (list.length < 2) return;
-  const i = list.indexOf(p), q = list[(i + 1) % list.length];
-  view.fly({ ...view.hands.get(p.slot).tip }, { ...view.hands.get(q.slot).tip });
-  sound.clink();
-  banner(t('{a} 님이 {b} 님에게 라이터를 건넸어요', { a: p.name, b: q.name }), 2600);
-  if (q.bot) { q.botDo = 'light'; q.next = 1.4; } else send('cue', { kind: 'lighter', from: p.name }, q.slot);
+  const q = nextSeat(people.values(),p);
+  if (!q) return;
+  view.fly(p.slot, q.slot, () => {
+    if (!q.connected || people.get(q.slot) !== q) return;
+    sound.clink();
+    banner(t('{a} 님이 {b} 님에게 라이터를 건넸어요', { a: p.name, b: q.name }), 2600);
+    if (q.bot) { q.botDo = 'light'; q.next = .7; }
+    else send('cue', { kind: 'lighter', from: p.name }, q.slot);
+  });
 }
 function mouthOf(p) {
   const h = view.hands.get(p.slot);
@@ -243,11 +259,12 @@ function frame(now) {
   const dt = Math.min(0.05, real / 1000) * FAST;
   if (clock > 2) { perf.frames++; perf.sum += real; perf.worst = Math.max(perf.worst, real); }
   const c0 = performance.now();
-  step(dt);
+  view.framePeople(people.size, real / 1000, clock, frontHeight);
+  step(dt, 1 - Math.exp(-real * .005));
   view.render(clock, dt, haze * 0.5);
-  perf.cpu += performance.now() - c0;
+  if (clock > 2) perf.cpu += performance.now() - c0;
 }
-function step(dt) {
+function step(dt, ease) {
   clock += dt;
   haze *= Math.exp(-dt / 45);
   const blowers = [...people.values()].filter((p) => p.blow > 0.05 && (p.botBlow > 0 || clock - p.blowAt < 0.4)).length;
@@ -258,12 +275,23 @@ function step(dt) {
     else if (c.lit) c.heat += ((p.drawing ? 1 : 0.3) - c.heat) * Math.min(1, dt * (p.drawing ? 4 : 1.5));
     if (!c.lit) c.heat *= Math.exp(-dt * 3);
     p.alpha += ((p.connected ? 1 : 0.35) - p.alpha) * Math.min(1, dt * 4);
-    const up = p.has ? (p.drawing ? 1.25 : 1) : 0;
+    const up = p.has ? (p.drawing ? 1.34 : 1) : 0;
+    p.wrist += ((p.connected && p.has ? p.roll : 0) - p.wrist) * (1 - Math.exp(-dt * 8));
+    const flickAge = clock - p.flickAt;
+    const flick = flickAge < .5 ? Math.sin(flickAge * 25) * Math.exp(-flickAge * 7) : 0;
     p.raise += (up - p.raise) * Math.min(1, dt * 3);
+    const seat = p.seat;
+    p.hx += (seat.x - p.hx) * ease;
+    p.hy += (seat.y - p.hy) * ease;
+    p.labelW += (seat.width - p.labelW) * ease;
+    h.h += (seat.height - h.h) * ease;
+    h.w = h.h * 2 / 3;
+    h.angle = (p.hx / W - .5) * -.16;
     const sw = Math.sin(clock * 0.7 + p.sway);
-    h.x = p.hx + sw * 5;
-    h.y = p.hy + (1 - Math.min(1, p.raise)) * h.h * 0.2 - Math.max(0, p.raise - 1) * 130 + Math.sin(clock * 1.1 + p.sway * 2) * 4;
-    view.placeHand(h, { len: c.len, ash: c.ash, heat: c.heat, alpha: p.alpha, has: p.has ? 1 : 0 }, clock);
+    h.baseY = p.hy;
+    h.x = p.hx + sw * 5 + p.wrist * h.h * .023;
+    h.y = p.hy + (1 - Math.min(1, p.raise)) * h.h * 0.2 - Math.max(0, p.raise - 1) * h.h * .21 + Math.sin(clock * 1.1 + p.sway * 2) * 4;
+    view.placeHand(h, { len: c.len, ash: c.ash, heat: c.heat, alpha: p.alpha, has: p.has, roll: p.wrist, raise: p.raise, flick }, clock);
     // 끝에서 오르는 실연기
     if (c.lit) {
       p.wispAcc += dt * 9;
@@ -282,7 +310,7 @@ function step(dt) {
       haze = Math.min(1, haze + dt * p.blow * 0.02);
     }
     // 이름표
-    const at = view.toScreen(p.hx, Math.min(H - 52, h.y - h.h * (p.back ? 0.22 : 0.13)));
+    const at = view.toScreen(p.hx, Math.min(H - 46 / view.view.s, p.hy - h.h * (seat.back ? .113 : .13)));
     p.el.style.left = `${at.x}px`; p.el.style.top = `${at.y}px`; p.el.style.maxWidth = `${p.labelW * view.view.s}px`;
   }
   updateZero();

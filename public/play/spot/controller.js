@@ -62,6 +62,7 @@ let lastResult = null;
 let hearts = HEARTS, score = 0, found = 0;
 let dead = false;
 let cdUntil = 0;
+let displayOnline = true;
 let usePad = false; // 터치패드로 조작
 let gotOri = false;
 let permDenied = false;
@@ -107,6 +108,9 @@ function paintMe() {
   if (!me) return;
   const col = slotColor(me.slot);
   document.documentElement.style.setProperty('--c', col);
+  // 파랑·보라처럼 어두운 자리 색 위에서는 글자를 흰색으로 바꿉니다.
+  const lum = [1, 3, 5].reduce((sum, i, k) => sum + (parseInt(col.slice(i, i + 2), 16) / 255) ** 2.2 * [0.2126, 0.7152, 0.0722][k], 0);
+  document.documentElement.style.setProperty('--ink', lum < 0.19 ? '#fff' : '#0b0f17');
   $('me').textContent = name || `${me.slot}P`;
   $('flagName').textContent = name || `${me.slot}P`;
 }
@@ -122,6 +126,13 @@ function paintHearts(lost) {
   });
 }
 function paintScore() { $('score').textContent = score.toLocaleString(); }
+function restoreStats(p) {
+  if (!p) return;
+  hearts = clamp(p.h ?? hearts, 0, HEARTS);
+  score = p.s ?? score;
+  found = p.f ?? found;
+  dead = hearts === 0;
+}
 function setStatus(text, cls, ms = 1800) { statusMsg = { text, cls, until: performance.now() + ms }; paintStatus(); }
 function paintStatus() {
   const el = $('status');
@@ -246,6 +257,7 @@ function captureBasis(quiet) {
   if (!src.length && ori) src = [{ top: ori.top, face: ori.face }];
   if (!src.length) return false;
   basis = makeBasis(norm(src.reduce((a, o) => add(a, o.top), [0, 0, 0])), norm(src.reduce((a, o) => add(a, o.face), [0, 0, 0])));
+  hist.length = 0; // 보정 전의 위치가 눌렀을 때의 손 떨림 보정에 섞이지 않게 합니다.
   cur.x = 0.5; cur.y = 0.5;
   send('calibrate', {});
   if (!quiet) toast('조준을 다시 맞췄어요');
@@ -257,22 +269,23 @@ function captureBasis(quiet) {
 const pad = $('pad');
 let drag = null;
 pad.addEventListener('pointerdown', (e) => {
-  if (!usePad) return;
-  drag = { x: e.clientX, y: e.clientY };
+  if (!usePad || drag || !displayOnline || e.button > 0) return;
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   try { pad.setPointerCapture(e.pointerId); } catch (x) {}
 });
 pad.addEventListener('pointermove', (e) => {
-  if (!drag || !usePad) return;
+  if (!drag || drag.id !== e.pointerId || !usePad) return;
   const w = pad.clientWidth || 300;
   cur.x = clamp(cur.x + (e.clientX - drag.x) / w * PAD_GAIN, 0, 1);
   cur.y = clamp(cur.y + (e.clientY - drag.y) / w * PAD_GAIN * 3, 0, 1);
-  drag = { x: e.clientX, y: e.clientY };
+  drag.x = e.clientX; drag.y = e.clientY;
   remember(performance.now());
   paintMap();
 });
-const dragEnd = () => { drag = null; };
+const dragEnd = e => { if (drag?.id === e.pointerId) drag = null; };
 pad.addEventListener('pointerup', dragEnd);
 pad.addEventListener('pointercancel', dragEnd);
+pad.addEventListener('lostpointercapture', dragEnd);
 function paintMap() {
   const d = $('mapDot');
   d.style.left = `${(cur.x * 100).toFixed(1)}%`;
@@ -281,10 +294,11 @@ function paintMap() {
 function paintMode() {
   pad.classList.toggle('touch', usePad);
   $('btnMode').textContent = tr(usePad ? '센서로' : '터치패드로');
-    $('padHint').textContent = usePad ? tr('여기를 끌어서 점을 움직여요') : tr('폰을 화면에 겨눠요');
+  $('padHint').textContent = usePad ? tr('여기를 끌어서 점을 움직여요') : tr('폰을 화면에 겨눠요');
   $('btnRecal').classList.toggle('hidden', usePad);
 }
 $('btnMode').addEventListener('click', () => {
+  resetPointer();
   if (!usePad) usePad = true;
   else if (gotOri) { usePad = false; basis = null; } else toast('이 폰은 센서가 안 와요');
   paintMode();
@@ -294,14 +308,20 @@ $('btnCalLobby').addEventListener('click', () => { if (usePad || !gotOri) toast(
 
 // ---------- 보내기 ----------
 let lastSent = { x: -1, y: -1 }, lastSentAt = 0;
+function resetPointer() {
+  drag = null;
+  hist.length = 0;
+  lastSentAt = -Infinity;
+  up();
+}
 setInterval(() => {
-  if (!me || state.phase !== 'playing') return;
+  if (!me || !displayOnline || !state.turn || state.phase !== 'playing' || document.hidden) return;
   if (roster.length > CROWD && (aimTick++ & 1)) return; // 사람이 많으면 두 번에 한 번만
   const x = quant(cur.x), y = quant(cur.y);
   const now = performance.now();
   if (x === lastSent.x && y === lastSent.y && now - lastSentAt < 1000) return; // 안 움직이면 1초에 한 번만
   lastSent = { x, y }; lastSentAt = now;
-  send('aim', { x, y }, true);
+  send('aim', { x, y, turn: state.turn }, true);
 }, AIM_MS);
 
 function aimBefore(ms) {
@@ -312,11 +332,11 @@ function aimBefore(ms) {
 const btn = $('btnMark');
 function doMark() {
   const now = performance.now();
-  if (!me || state.phase !== 'playing' || state.sub !== 'round') return;
+  if (!me || !displayOnline || !state.turn || state.phase !== 'playing' || state.sub !== 'round') return;
   if (dead || now < cdUntil) return;
-  cdUntil = now + COOLDOWN_MS;
   const a = usePad ? cur : aimBefore(PRESS_BACK_MS);
-  send('mark', { x: quant(a.x), y: quant(a.y) });
+  if (!send('mark', { x: quant(a.x), y: quant(a.y), turn: state.turn })) return;
+  cdUntil = now + COOLDOWN_MS;
   const cd = $('cd');
   cd.style.transition = 'none';
   cd.style.transform = 'scaleX(1)';
@@ -335,7 +355,7 @@ function render() {
   if (state.phase === 'playing') {
     show('vPlay');
     paintHearts(false); paintScore(); paintMode(); paintStatus();
-    btn.disabled = dead;
+    btn.disabled = dead || !displayOnline || !state.turn || state.sub !== 'round';
     return;
   }
   show('vWait');
@@ -365,10 +385,16 @@ function join() {
   else socket.connect();
 }
 socket.on('connect', () => { banner(''); if (started) socket.emit('join', { role: 'controller', room: ROOM, token }); });
-socket.on('disconnect', () => { if (me) banner('서버 연결이 끊겼어요. 다시 잇는 중…'); });
+socket.on('disconnect', () => {
+  if (me) banner('서버 연결이 끊겼어요. 다시 잇는 중…');
+  resetPointer();
+  displayOnline = false;
+  btn.disabled = true;
+});
 socket.on('assigned', (p) => {
   if (!p || p.game !== 'spot') { location.replace(`${PLAY_URL(p && p.game ? p.game : 'baseball')}?room=${encodeURIComponent((p && p.code) || ROOM)}`); return; }
   me = p;
+  lastResult = null;
   noRoomTries = 0;
   paintMe();
   if (name) send('name', { n: name });
@@ -379,6 +405,8 @@ socket.on('assigned', (p) => {
 socket.on('players', (p) => { roster = p && Array.isArray(p.players) ? p.players : []; if (state.phase !== 'playing') render(); });
 socket.on('ready_state', (st) => { readyInfo = st || null; readyList = st && Array.isArray(st.ready) ? st.ready : []; if (state.phase !== 'playing') render(); });
 socket.on('display_status', ({ connected } = {}) => {
+  displayOnline = Boolean(connected);
+  if (!displayOnline) { resetPointer(); btn.disabled = true; }
   banner(connected ? '' : '큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.');
   if (connected && me && name) send('name', { n: name }); // 큰 화면이 다시 열렸으면 이름을 다시 알려 줍니다
   if (connected && me && (basis || usePad)) send('calibrate', {});
@@ -394,6 +422,17 @@ socket.on('game_state', (s) => {
   const prev = state;
   state = s && typeof s === 'object' ? s : { phase: 'lobby' };
   leftAt = performance.now();
+  if (state.turn !== prev.turn) {
+    resetPointer();
+    cdUntil = 0;
+    $('cd').style.transform = 'scaleX(0)';
+    if (statusMsg?.cls === 'ok' || statusMsg?.cls === 'bad') statusMsg = null;
+  }
+  if (state.turn && me) restoreStats(state.stats?.[me.slot]);
+  if (state.phase === 'over' && state.stats && me) {
+    const p = state.stats[me.slot];
+    lastResult = p && { text: '{rank}위 · {score}점', rank: p.r, score: p.s, found: p.f };
+  }
   if (state.phase === 'playing' && prev.phase !== 'playing') { lastResult = null; readyList = []; readyInfo = null; }
   // 장면 시작 직전(3-2-1)에 화면을 겨누고 있으니 그 자세를 중앙으로 한 번 더 잡습니다.
   if (state.phase === 'playing' && state.sub === 'intro' && prev.sub !== 'intro' && gotOri && !usePad) captureBasis(true);
@@ -401,11 +440,8 @@ socket.on('game_state', (s) => {
 });
 socket.on('cue', (c) => { if (c && c.text) setStatus(tr(c.text, c), 'dim', 2200); });
 socket.on('fb', (f) => {
-  if (!f) return;
-  hearts = clamp(Number(f.h), 0, HEARTS);
-  score = Number(f.s) || score;
-  found = Number(f.f) || found;
-  if (f.k === 'st') { dead = hearts <= 0; btn.disabled = dead; paintHearts(false); paintScore(); paintStatus(); return; }
+  if (!state.turn || f?.turn !== state.turn) return;
+  restoreStats(f);
   if (f.k === 'hit') { flash('#7ef0a0'); setStatus(`+${f.p} ${tr('찾았어요!')}`, 'ok'); }
   else if (f.k === 'miss') { flash('#ff3d5c'); setStatus(tr('하트가 깨졌어요'), 'bad'); }
   else if (f.k === 'dead') { dead = true; flash('#ff3d5c'); btn.disabled = true; }
@@ -447,7 +483,10 @@ $('btnStart').addEventListener('click', async () => {
     if (me) render();
   }, SENSOR_WAIT_MS);
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && started && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) resetPointer();
+  else if (started && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+});
 if (!window.isSecureContext) $('httpNote').classList.remove('hidden');
 mountSwitcher($('langBox'), { reload: true, compact: true });
 paintHearts(false);

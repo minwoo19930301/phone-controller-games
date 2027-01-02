@@ -253,6 +253,62 @@ export function buildSalon(scene, CZ, M) {
       box(gold, 0, y + 0.044, 0.334, 1.51, 0.038, 0.07);
     }
   }
+  // Two pairs of velvet legs. The pleats contract around each braided tieback
+  // and open out towards the floor. Merge the static panels and trims by material.
+  const cloth = [], piping = [];
+  const velvet = new T.MeshPhysicalMaterial({
+    vertexColors: true, roughness: .9, side: T.DoubleSide, sheen: .73, sheenRoughness: .58,
+    sheenColor: new T.Color(0x961737),
+  });
+  for (const side of [-1,1]) for (const wing of [0,1]) {
+    const angle = side * (.616 + wing * .49);
+    const length = wing ? 8.42 : 8.18;
+    bay(angle, 11.52);
+    const panel = new T.PlaneGeometry(1,1,80,52);
+    const attr = panel.attributes.position, uv = panel.attributes.uv;
+    const colors = [];
+    const pleat = (u,t) => {
+      const gather = Math.exp(-Math.pow((t-.316)/.178, 2));
+      const width = (wing ? 2.37 : 1.88) + t*t*.8 - gather * 1.01;
+      const phase = 2*pi * (5.8*u + .081*Math.sin(t*13+2*u) + .16*u*t);
+      const fold = Math.cos(phase) + .24*Math.cos(phase*2.02);
+      const x = side * (.18 + .2*gather + (u-.5)*width - t*t*.36);
+      const y = 1.81 + t*length + .075*fold*Math.pow(1-t, 9);
+      const z = (.145-.067*gather)*fold + .13*Math.sin(t*pi) + .18;
+      return v(x,y,z);
+    };
+    for (let i = 0; i < attr.count; ++i) {
+      const u = uv.getX(i), t = uv.getY(i);
+      const q = pleat(u,t);
+      attr.setXYZ(i,q.x,q.y,q.z);
+      const tone = color(0x8a1026, .41 + Math.max(0, q.z) * 1.7);
+      colors.push(tone.r,tone.g,tone.b);
+    }
+    panel.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    panel.computeVertexNormals();
+    cloth.push(panel.applyMatrix4(base));
+    const cord = (points, radius) => {
+      const line = new T.CatmullRomCurve3(points);
+      piping.push(new T.TubeGeometry(line,points.length*2,radius,6).applyMatrix4(base));
+    };
+    for (const edge of [0,.022]) {
+      cord(Array.from({length:53},(_,i)=>pleat(edge,i/52)),edge ? .008 : .014);
+    }
+    for (const y of [0,.052]) {
+      cord(Array.from({length:13},(_,i)=>{
+        const u = i/12;
+        const pt = pleat(u,.316);
+        return v(pt.x,pt.y + y - .095*Math.sin(pi*u),.36+.058*Math.sin(pi*u));
+      }), .025);
+    }
+    const bob = pleat(.32,.316);
+    cord([v(bob.x,bob.y-.05,.406),v(bob.x-side*.064,bob.y-.2,.46),v(bob.x-side*.1,bob.y-.45,.5)],.015);
+    const tip = new T.CylinderGeometry(.036,.088,.228,14).translate(bob.x-side*.1,bob.y-.56,.5);
+    piping.push(tip.applyMatrix4(base));
+  }
+  const drapes = new T.Mesh(mergeGeometries(cloth),velvet);
+  drapes.receiveShadow = true;
+  scene.add(drapes,new T.Mesh(mergeGeometries(piping),fillet));
   // Footlights, chamfered stage trim and a dim aisle leading up to the stage.
   base.identity();
   for (let i = -24; i <= 24; i++) {

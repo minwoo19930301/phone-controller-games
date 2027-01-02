@@ -361,3 +361,19 @@ body[data-view="vPlay"] .room { overflow:hidden; white-space:nowrap; }
   .hud-combo b { font-size:23px; }
   .hud-j { font-size:18px; }
 }
+
+/* Keep both global controls in the top bar, even on short landscape phones. */
+body:has(#vStart.on) #pcg-sound {
+  bottom:auto !important;top:calc(env(safe-area-inset-top) + 9px) !important;
+  right:calc(env(safe-area-inset-right) + 12px) !important;
+}
+body:has(#vStart.on) header {padding-right:202px;}
+body:has(#vStart.on) .me {display:none;}
+#vStart .langbox {position:fixed;top:calc(env(safe-area-inset-top) + 14px);right:calc(env(safe-area-inset-right) + 60px);}
+@media (orientation:landscape) and (max-height:400px){
+  #vStart .logo {font-size:clamp(27px,10dvh,40px);line-height:1.18;}
+  #vStart .primary {margin-top:0;padding:12px;max-width:450px;}
+  #vStart p {font-size:14px;line-height:1.3;}
+  #vStart .key-art i {width:min(15dvh,56px);height:min(15dvh,56px);font-size:28px;}
+  #vStart {gap:8px;overflow:auto;justify-content:safe center;touch-action:pan-y;}
+}

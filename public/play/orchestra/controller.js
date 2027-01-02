@@ -7,7 +7,7 @@ import { createTutorial } from '/common/tutorial.js';
 import { createSynth } from '/common/music/synth.js';
 import { getSong, songTitle } from '/common/music/songs.js';
 import { mountSwitcher } from '/common/i18n.js';
-import { INSTRUMENTS, INST_ORDER, ICONS, buildPart, GRADE_WORD, JUDGE_LABEL, isSustain, T } from '/orchestra/parts.js';
+import { INSTRUMENTS, INST_ORDER, MAX_PLAYERS, ICONS, instrumentFamily, buildPart, GRADE_WORD, JUDGE_LABEL, isSustain, T } from '/orchestra/parts.js';
 import { createScore } from '/orchestra/score.js';
 import { sampleKit, PHONE_NAMES, orchVoice } from '/orchestra/sounds.js';
 import { createInstrument } from './instruments.js';
@@ -24,8 +24,10 @@ $('room').textContent = ROOM ? T('방 {code}', { code: ROOM }) : '';
 mountSwitcher($('langBox'), { reload: true, compact: true }); // 언어 고르기: 시작 화면에서만 보임
 if (!window.isSecureContext) $('httpNote').classList.remove('hidden');
 $('heroIcons').innerHTML = INST_ORDER.map((k, i) => {
-  const a = (i / INST_ORDER.length) * Math.PI * 2 - Math.PI / 2;
-  return `<i style="left:${89 + Math.cos(a) * 87}px;top:${89 + Math.sin(a) * 87}px;animation-delay:${(i * 0.2).toFixed(1)}s">${ICONS[k]}</i>`;
+  const outer = i < 14;
+  const a = (outer ? i / 14 : (i - 14) / 8) * Math.PI * 2 - Math.PI / 2;
+  const radius = outer ? 90 : 51;
+  return `<i style="left:${89 + Math.cos(a) * radius}px;top:${89 + Math.sin(a) * radius}px;animation-delay:${(i * 0.2).toFixed(1)}s">${ICONS[k]}</i>`;
 }).join('');
 
 let token = null;
@@ -79,7 +81,7 @@ function voice(name) {
   const sampled = name === 'drums' || name === 'castanets';
   const key = sampled ? `${name}:${myInst}` : name;
   if (!voices.has(key)) {
-    // 오르간·하프는 공용 합성기에 없는 음색이라 orchVoice 로 만듭니다(나머지는 그대로 synth.instrument)
+    // 합주 전용 음색도 큰 화면과 같은 방식으로 만듭니다.
     const v = orchVoice(synth, name, { gain: name === 'drums' ? 1.25 : name === 'castanets' ? 1.2 : name === 'harp' ? 1.15 : 1 });
     const names = sampled ? PHONE_NAMES[myInst === 'castanets' ? 'castanets' : myInst === 'conductor' ? 'conductor' : 'drum'] : null;
     voices.set(key, names ? sampleKit(v, names) : v);
@@ -212,6 +214,7 @@ function ensureInstrument() {
   instKey = myInst;
   ensureSynth();
   inst = createInstrument(myInst, env);
+  document.body.dataset.kind = INSTRUMENTS[myInst].kind;
   document.body.dataset.inst = myInst; // 하프는 가로 화면에 맞춰 위 악보 칸을 줄임(style.css)
   // 탭 없이 센서 악기가 정해진 경우(큰 화면이 정해 줌): 권한 창은 못 띄우지만 센서가 열려 있으면 바로 씁니다
   if (INSTRUMENTS[myInst].motion && !motionAsked) { motionAsked = true; sensors.start(); probeMotion(); }
@@ -235,6 +238,7 @@ function sendInstrument() {
 
 // ───────── 화면 ─────────
 function show(id) {
+  if (id !== 'vStage' && $('vStage').classList.contains('on')) inst?.release?.();
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id);
   const docked = id === 'vOver' || (id === 'vStage' && state.phase !== 'playing');
   $('dock').classList.toggle('hidden', !docked);
@@ -249,20 +253,53 @@ function message(t, b, btn) {
 }
 function banner(text) { $('banner').textContent = text || ''; $('banner').classList.toggle('hidden', !text); }
 
-function takenBy() {
-  const out = {};
-  for (const [s, p] of Object.entries(state.players || {})) if (p && p.inst) (out[p.inst] = out[p.inst] || []).push({ slot: Number(s), color: p.color || '#fff', name: p.name || `${s}P` });
-  return out;
-}
+// 정기 상태 동기화가 오더라도 고르는 손가락 밑의 버튼·스크롤은 그대로 둡니다.
+const cards = new Map();
+const sectionButtons = [...$('families').querySelectorAll('button')];
+$('families').addEventListener('click', e => {
+  const button = e.target.closest('[data-family]');
+  if (!button || button.getAttribute('aria-pressed') === 'true') return;
+  for (const item of sectionButtons) item.setAttribute('aria-pressed', String(item === button));
+  for (const [key, card] of cards)
+    card.hidden = button.dataset.family !== 'all' && instrumentFamily(key) !== button.dataset.family;
+  $('instGrid').scrollTop = 0;
+  haptics.tick();
+});
 function renderPick() {
-  const taken = takenBy();
-  $('instGrid').innerHTML = INST_ORDER.map((k) => {
-    const I = INSTRUMENTS[k];
-    const others = (taken[k] || []).filter((x) => !me || x.slot !== me.slot);
-    const who = others.length > 2 ? '<s style="background:var(--gold)">+' + others.length + '</s>' : others.map((x) => `<s style="background:${x.color}">${x.name}</s>`).join('');
-    return `<button type="button" class="card${k === myInst && instChosen ? ' mine' : ''}" data-k="${k}"><i>${ICONS[k]}</i><em>${I.role}</em><span class="who">${who}</span><b>${I.label}</b><span>${I.how}</span></button>`;
-  }).join('');
-  $('btnPickBack').classList.toggle('hidden', !(instChosen && myInst));
+  if (!cards.size) {
+    for (const key of INST_ORDER) {
+      const I = INSTRUMENTS[key], card = document.createElement('button');
+      card.className = 'card';
+      card.dataset.k = key;
+      card.type = 'button';
+      card.innerHTML = '<i>' + ICONS[key] + '</i><em>' + I.role +
+        '</em><span class="who"></span><b>' + I.label + '</b><span>' + I.how + '</span>';
+      cards.set(key, card);
+      $('instGrid').appendChild(card);
+    }
+  }
+  const holders = new Map();
+  for (const [slot, p] of Object.entries(state.players || {})) {
+    if (p?.inst && p.connected !== false && Number(slot) !== me?.slot)
+      holders.set(p.inst, [...(holders.get(p.inst) || []), p.name || `${slot}P`]);
+  }
+  // 10명까지는 이름으로, 그보다 많으면 인원수로 보여 줍니다.
+  const small = Object.keys(state.players || {}).length <= 10;
+  const mine = instChosen && myInst;
+  for (const [key, card] of cards) {
+    card.classList.toggle('mine', key === mine);
+    const who = card.querySelector('.who');
+    const names = holders.get(key) || [];
+    const n = names.length;
+    const text = !n ? '' : !small ? String(n) : n > 1 ? `${names[0]} +${n - 1}` : names[0];
+    if (who.dataset.n === text + '|' + n) continue;
+    who.dataset.n = text + '|' + n;
+    who.textContent = text;
+    who.classList.toggle('named', Boolean(n) && small);
+    if (n) who.setAttribute('aria-label', T('{n}명 선택', { n }));
+    else who.removeAttribute('aria-label');
+  }
+  $('btnPickBack').classList.toggle('hidden', !mine);
 }
 $('instGrid').addEventListener('click', (e) => {
   const b = e.target.closest('[data-k]');
@@ -294,7 +331,7 @@ function previewSound(k) {
     else if (k === 'castanets') { for (let i = 0; i < 3; i++) voice('castanets').play(85, { when: synth.now() + i * 0.12, vel: 0.8 }); }
     else if (k === 'conductor') voice('drums').play(76, { vel: 0.6 });
     else if (k === 'harp') { const v = voice('harp'); [60, 64, 67, 72, 76].forEach((m, i) => v.play(m, { when: synth.now() + i * 0.07, vel: 0.7 })); }
-    else { const v = voice(I.synth); [67, 71, 74].forEach((m, i) => v.play(m + ({ horn: -12, cello: -12, bass: -24, glock: 12, flute: 12 }[k] || 0), { when: synth.now() + i * 0.16, dur: 0.3, vel: 0.6 })); }
+    else { const v = voice(I.synth); [67, 71, 74].forEach((m, i) => v.play(m + ({ viola: -12, trombone: -24, timpani: -24, piccolo: 24, marimba: -12, celesta: 12, horn: -12, cello: -12, bass: -24, glock: 12, flute: 12 }[k] || 0), { when: synth.now() + i * 0.16, dur: 0.3, vel: 0.6 })); }
   } catch (e) {}
 }
 $('instChip').addEventListener('click', () => { if (state.phase !== 'playing') { picking = true; render(); } });
@@ -344,7 +381,8 @@ function render() {
     showResult = false;
   }
   $('instChip').classList.toggle('hidden', !myInst || !instChosen);
-  if (myInst) {
+  if (myInst && $('instChip').dataset.inst !== myInst) {
+    $('instChip').dataset.inst = myInst;
     $('instChipIcon').innerHTML = ICONS[myInst];
     $('instChipName').textContent = INSTRUMENTS[myInst].label;
   }
@@ -381,7 +419,7 @@ function showStage(play) {
   s.classList.toggle('playing', play);
   $('freeTag').classList.toggle('hidden', play);
   $('scoreCv').classList.toggle('hidden', !play);
-  $('combo').textContent = '';
+  if (!play || !combo) $('combo').textContent = '';
   if (play) currentPart();
 }
 
@@ -425,7 +463,7 @@ function showJudge(j) {
 // ───────── 매 프레임 ─────────
 function frame() {
   requestAnimationFrame(frame);
-  if (!inst || mode !== 'app') return;
+  if (!inst || mode !== 'app' || document.hidden || !env.active()) return;
   const now = performance.now();
   try { inst.frame(now); } catch (e) { console.error(e); }
   if (state.phase === 'playing' && $('vStage').classList.contains('on')) {
@@ -480,7 +518,7 @@ socket.on('no_room', () => {
   }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', (d) => message(T('{n}명이 꽉 찼어요', { n: (d && d.max) || 10 }), '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', (d) => message(T('{n}명이 꽉 찼어요', { n: (d && d.max) || MAX_PLAYERS }), '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'));
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 
@@ -489,6 +527,8 @@ socket.on('game_state', (s) => {
   state = s && typeof s === 'object' ? s : { phase: 'lobby' };
   if (state.phase !== 'playing') { clk.song = false; clk.live = false; }
   if (state.phase !== prev.phase) {
+    inst?.release?.();
+    dyn = 1;
     baseVol = state.phase === 'playing' ? PLAY_VOL : FREE_VOL;
     if (synth) synth.setVolume(baseVol, 0.2);
   }
@@ -577,7 +617,7 @@ $('btnStart').addEventListener('click', async () => {
   join();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (synth) synth.allOff(); return; }
+  if (document.hidden) { inst?.release?.(); if (synth) synth.allOff(); return; }
   if (started) keepAwake();
   if (synth && synth.ctx.state !== 'running') synth.ctx.resume().catch(() => {});
   render();

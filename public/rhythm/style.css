@@ -62,11 +62,14 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 2p
 
 /* 아래 사람 카드 */
 .roster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.pc { position: relative; display: grid; grid-template-columns: 58px 1fr auto; gap: 4px 14px; align-items: center; min-height: 112px; padding: 14px 16px;
+.pc { --c:#8192ba; position: relative; display: grid; grid-template-columns: 58px 1fr auto; gap: 4px 14px; align-items: center; min-height: 112px; padding: 14px 16px;
   border-radius: 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--c) 24%, rgba(8, 10, 22, 0.9)), rgba(8, 10, 22, 0.9) 70%);
-  border: 1.5px solid color-mix(in srgb, var(--c) 65%, transparent); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4); overflow: hidden; transition: transform 0.25s, border-color 0.25s; }
+  border: 1.5px solid color-mix(in srgb, var(--c) 65%, transparent); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4); overflow: hidden; transition: transform 0.25s; }
 .pc.empty { background: rgba(8, 10, 22, 0.42); border: 1.5px dashed rgba(255, 255, 255, 0.18); box-shadow: none; grid-template-columns: 58px 1fr; }
 .pc.empty .pc-sub { grid-row: 1 / span 3; align-self: center; white-space: normal; }
+.pc:not(.empty) .pc-badge, .rk .rk-badge { background:#e2edff14; color:#f1f6ff; }
+.pc.pressed { --c:var(--press); border-color:var(--press); }
+.pc.pressed .pc-badge { background:var(--press); color:var(--ink); }
 .pc.empty .pc-badge { background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.35); }
 .pc.away { opacity: 0.55; filter: saturate(0.4); }
 .pc.ready { border-color: #5ef0a0; box-shadow: 0 0 0 2px rgba(94, 240, 160, 0.25), 0 14px 40px rgba(0, 0, 0, 0.4); }
@@ -86,7 +89,7 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 2p
 .pc-arrows { display: flex; gap: 3px; }
 .pc-arrows i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: rgba(255, 255, 255, 0.07); font-style: normal;
   font-size: 13px; font-weight: 900; color: rgba(255, 255, 255, 0.45); transition: background 0.35s, color 0.35s, transform 0.35s; }
-.pc-arrows i.on { background: var(--c); color: #0b1220; transform: scale(1.18); transition: none; }
+.pc-arrows i.on { background: var(--press); color: var(--ink) !important; transform: scale(1.18); transition: none; }
 .foot { display: flex; justify-content: center; gap: 22px; font-size: 13px; font-weight: 700; color: var(--dim); flex-wrap: wrap; }
 .foot span { display: inline-flex; align-items: center; gap: 6px; }
 
@@ -112,10 +115,14 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 2p
 .count.pop { animation: countpop 0.5s cubic-bezier(.2, 1.4, .4, 1); }
 .count.go { color: #fff6c2; text-shadow: 0 0 40px rgba(255, 210, 90, 0.95), 0 0 110px rgba(255, 140, 60, 0.55), 0 10px 40px rgba(0, 0, 0, 0.6); }
 @keyframes countpop { from { transform: translate(-50%, -50%) scale(1.7); } to { transform: translate(-50%, -50%) scale(1); } }
-.banner { position: fixed; left: 0; right: 0; top: 64%; z-index: 6; text-align: center; pointer-events: none; opacity: 0; transform: translateY(12px); transition: opacity 0.35s, transform 0.45s; }
-.banner.on { opacity: 1; transform: none; }
-.banner b { display: block; font-size: clamp(36px, 5.4vh, 64px); font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; text-shadow: 0 6px 40px rgba(0, 0, 0, 0.7); }
-.banner span { display: block; margin-top: 8px; font-size: clamp(15px, 2vh, 22px); font-weight: 700; color: #d7deee; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.8); }
+.banner { position:fixed; top:14px; left:50%; transform:translate(-50%,-8px); z-index:6;
+  min-width:min(52vw,730px); max-width:65vw; padding:9px 22px; border-radius:14px; text-align:center;
+  background:#0b0f21fa; border:1px solid #dde6ff42; box-shadow:0 7px 30px #02040e9c;
+  pointer-events:none; opacity:0; transition:opacity .24s,transform .24s; }
+.banner.on { opacity:1; transform:translate(-50%,0); }
+.banner b, .banner span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.banner b { font-size:clamp(16px,2.5vh,24px); font-weight:850; }
+.banner span { margin-top:3px; font-size:clamp(12px,1.65vh,16px); color:#c2cae4; }
 .hold { position: fixed; z-index: 7; left: 50%; top: 58%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 16px 26px; border-radius: 20px; background: rgba(8, 10, 22, 0.9); border: 1.5px solid var(--gold); box-shadow: 0 0 40px rgba(255, 210, 58, 0.25);
   animation: holdglow 1.2s ease-in-out infinite alternate; }
@@ -128,7 +135,7 @@ kbd { font-family: var(--sans); font-size: 0.86em; font-weight: 700; padding: 2p
 .over { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(1500px, 94vw); }
 .ov-title { margin: 0; font-size: clamp(30px, 4.2vh, 46px); font-weight: 900; letter-spacing: -0.03em; text-align: center; }
 .ranks { display: flex; justify-content: center; gap: 18px; width: 100%; margin-top: 8px; }
-.rk { position: relative; flex: 1 1 0; max-width: 340px; padding: 18px 18px 16px; border-radius: 24px;
+.rk { --c:#9baed3; position: relative; flex: 1 1 0; max-width: 340px; padding: 18px 18px 16px; border-radius: 24px;
   background: linear-gradient(170deg, color-mix(in srgb, var(--c) 30%, rgba(8, 10, 22, 0.94)), rgba(8, 10, 22, 0.94) 62%);
   border: 1.5px solid color-mix(in srgb, var(--c) 70%, transparent); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
   display: flex; flex-direction: column; align-items: center; gap: 6px; animation: rkin 0.6s cubic-bezier(.2, 1.3, .4, 1) both; }
@@ -278,3 +285,39 @@ body[data-phase="playing"] #pcg-sound {
 .pc-badge { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
 .pc-badge.long { font-size: 13px; line-height: 1.2; white-space: normal; word-break: break-all; padding: 2px; text-align: center; }
 .rk-badge { max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.roster.dense { gap:clamp(2px,.38vw,7px); }
+.roster.dense .pc, .roster.dense .pc.empty { grid-template-columns:minmax(0,1fr) minmax(0,1fr); min-height:0; padding:4px; gap:3px; border-radius:10px; }
+.roster.dense .pc .pc-badge { width:100%; height:clamp(27px,4vh,44px); grid-row:1/span 2; font-size:min(1.25vw,2vh); border-radius:7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.roster.dense .pc-mode, .roster.dense .pc .pc-arrows, .roster.dense .pc.empty .pc-sub { display:none; }
+.roster.dense .pc .pc-state, .roster.dense .pc .pc-diff { grid-column:2; display:flex; justify-content:center; font-size:min(.9vw,1.5vh); white-space:nowrap; }
+.roster.dense .pc .pc-state { grid-row:2; }
+.roster.dense .pc .pc-chip { padding:1px 3px; font-size:inherit; overflow:hidden; text-overflow:ellipsis; }
+.ranks.dense { grid-template-columns:repeat(var(--cols),minmax(0,1fr)); grid-template-rows:repeat(10,minmax(0,1fr)); gap:.5vh .7vw; }
+.ranks.dense .rk { height:6vh; grid-template-columns:46% 14% 40%; padding:0 .7vw; gap:0; border-radius:9px; }
+.ranks.dense .rk-top { min-width:0; gap:.5vw; }
+.ranks.dense .rk-badge { max-width:65%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:min(1.25vw,2.2vh); }
+.ranks.dense .rk-rank { font-size:min(1.25vw,2.2vh); }
+.ranks.dense .rk-score, .ranks.dense .rk-grade { font-size:min(1.6vw,2.65vh); }
+.ranks.dense .rk-tags { display:none; }
+/* Keep the host button off the title, player list and final ranks. */
+body:has(#select:not(.hidden)) #pcgHostControls.center.slim {
+  top: .9vh; transform:translateX(-50%);
+}
+body:has(#over:not(.hidden)) #pcgHostControls.center.slim {
+  top: auto; bottom:1.2vh; transform:translateX(-50%);
+}
+body:has(#pcgHostControls.center:not([hidden])) #over .over { padding-bottom:9vh; }
+body:has(#pcgHostControls.center:not([hidden])) #over .ov-hint { display:none; }
+@media(max-height:740px) {
+  #select:has(.dense) { padding:12px 20px; gap:8px; }
+  #select:has(.dense) .picker, #select:has(.dense) .dp-root { min-height:0; }
+  #select:has(.dense) .dp-stage { min-height:86px; }
+  #select:has(.dense) .dp-info { padding-bottom:6px; }
+}
+
+/* 이름 칸은 글자에 맞춰 넓혀 직접 적은 이름이 잘리지 않게 합니다. */
+.roster:not(.dense) .pc:not(.empty) .pc-badge { width:auto; min-width:46px; max-width:92px; padding:0 6px; }
+.roster:not(.dense) .pc:not(.empty) { grid-template-columns:auto minmax(0,1fr) auto; }
+.roster.dense .pc .pc-badge { display:block; line-height:clamp(27px,4vh,44px); text-align:center; padding:0 3px; }
+.roster.dense .pc-badge.long { white-space:nowrap; font-size:min(1vw,1.7vh); }

@@ -124,24 +124,48 @@ function skirtTex() {
   return t;
 }
 
-// 스피커 앞 그릴(구멍 뚫린 철망)과 작은 로고 판
+// Two panels share one texture. The tall top cabinet has a horn above a
+// single driver. The broader subwoofer has two drivers behind its grille.
 function grilleTex() {
-  return canvasTex(512, 280, (g, w, h) => {
-    g.fillStyle = '#62646c';
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = '#060607';
-    for (let y = 7, row = 0; y < h - 4; y += 9, row++) for (let x = 7 + (row % 2) * 4.5; x < w - 4; x += 9) { g.beginPath(); g.arc(x, y, 3.3, 0, Math.PI * 2); g.fill(); }
-    // 테두리 띠
-    g.strokeStyle = '#3c3e45';
-    g.lineWidth = 6;
-    g.strokeRect(3, 3, w - 6, h - 6);
-    // 로고 판
-    g.fillStyle = '#121216';
-    g.fillRect(w - 118, h - 40, 100, 24);
-    g.fillStyle = '#d8dae0';
-    g.font = 'bold 15px Arial, sans-serif';
-    g.textBaseline = 'middle';
-    g.fillText('RHYTHM·PA', w - 112, h - 27.5);
+  return canvasTex(1024, 512, (g) => {
+    function driver(x, y, r) {
+      const cone = g.createRadialGradient(x, y, 0, x, y, r);
+      for (const [t, c] of [[0, '#535865'], [.29, '#282b35'], [.36, '#10111b'],
+        [.73, '#353a44'], [.81, '#161922'], [.88, '#555a65'], [.96, '#171924'], [1, '#707788']])
+        cone.addColorStop(t, c);
+      g.fillStyle = cone;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    for (const tall of [false, true]) {
+      const h = tall ? 800 : 260;
+      g.save();
+      g.translate(tall ? 512 : 0, 0);
+      g.scale(1, 512 / h);
+      g.fillStyle = '#505867';
+      g.fillRect(0, 0, 512, h);
+      if (tall) {
+        driver(256, 506, 214);
+        const horn = g.createRadialGradient(256, 144, 28, 256, 144, 207);
+        horn.addColorStop(0, '#08090c'); horn.addColorStop(1, '#333845');
+        g.fillStyle = horn;
+        g.beginPath(); g.roundRect(38, 33, 436, 215, 32); g.fill();
+        g.strokeStyle = '#858996'; g.lineWidth = 4; g.stroke();
+      } else {
+        driver(133, 122, 108);
+        driver(379, 122, 108);
+      }
+      g.fillStyle = 'rgba(5,6,9,.72)';
+      for (let y = 7, row = 0; y < h - 4; y += 9, row++) for (let x = 7 + (row % 2) * 4.5; x < 508; x += 9) {
+        g.beginPath(); g.arc(x, y, 3.3, 0, Math.PI * 2); g.fill();
+      }
+      g.strokeStyle = '#727986';
+      g.lineWidth = 6;
+      g.strokeRect(3, 3, 506, h - 6);
+      g.fillStyle = '#121216'; g.fillRect(196, h - 39, 120, 30);
+      g.fillStyle = '#d8dae0'; g.font = 'bold 17px Arial, sans-serif';
+      g.textAlign = 'center'; g.fillText('RHYTHM·PA', 256, h - 18);
+      g.restore();
+    }
   });
 }
 
@@ -314,26 +338,41 @@ export function createVenue(scene, opt) {
 
   // 정적인 칠한 것들을 모읍니다(한 번에 그림)
   const P = [];
+  const blobs = [];
+  // A pleated backcloth closes the sightline past the LED wall. Otherwise
+  // the luminous floor beyond the set forms a bright rectangle at the wing.
+  const cloth = new THREE.PlaneGeometry(68, 16, 680, 1);
+  const verts = cloth.attributes.position;
+  for (let i = 0; i < verts.count; i++) {
+    const x = verts.getX(i);
+    verts.setZ(i, .105 * Math.sin(x * 11) + .046 * Math.cos(x * 5.2));
+  }
+  cloth.computeVertexNormals();
+  P.push(part(cloth, '#14141d', 0, 8, -10.35));
   // 무대 양쪽의 수직 조명탑. 조명과 트러스를 재질별로 묶어 그립니다.
   const tower = [], lampSets = [], brass = [];
   for (const side of [-1, 1]) {
     const LEDs = [], strobes = [];
     for (const [x, h, z] of [[10.65, 9.2, -5.1], [9.46, 6.49, -5.65]]) {
       const xx = x * side;
-      P.push(part(new RoundedBoxGeometry(.96, .32, 1.06, 2, .06), '#26262b', xx, .78, z));
+      P.push(part(new RoundedBoxGeometry(.96, .32, 1.06, 2, .06), '#26262b', xx, .761, z));
+      blobs.push([xx, z, 1.67, 1.76, 0, .604]);
+      P.push(part(new RoundedBoxGeometry(.73, .1, .61, 1, .023), '#30343e', xx, .79 + h, z));
+      P.push(part(new THREE.BoxGeometry(.098, h - .18, .084), '#191922', xx - side * .315, .84 + h / 2, z + .315));
       for (const dx of [-.29, .29]) for (const dz of [-.21, .21])
         tower.push(part(new THREE.CylinderGeometry(.031, .031, h, 8), '#c4c8d4', xx+dx, .77+h/2, z+dz));
       for (let i=0; i < h-.45; i++) {
         tower.push(part(new THREE.CylinderGeometry(.016,.016,1.15,6), '#a7aaba', xx, 1.19+i, z+.19, 0,0, i%2 ? .525:-.525));
         tower.push(part(new THREE.CylinderGeometry(.021,.021,.59,6), '#a0a1ae', xx, .73+i, z+.19, 0,0, Math.PI/2));
-        const y = 1.22+i;
+        const y = 1.4+i;
+        P.push(part(new THREE.BoxGeometry(.68, .12, .16), '#343748', xx, y, z + .244));
         P.push(part(new RoundedBoxGeometry(.48, .49, .32, 1, .04), '#171925', xx, y, z+.31));
         brass.push(part(new THREE.TorusGeometry(.194,.024,6,24), '#84888d', xx, y, z+.48));
         for (let b=0; b<7; b++) {
           const a = b*Math.PI/3;
           strobes.push(part(new THREE.SphereGeometry(.046,9,6), '#fff9ee', xx+(b ? .109*Math.cos(a) : 0), y+(b ? .109*Math.sin(a) : 0), z+.49, 0,0,0,1,1,.54));
         }
-        LEDs.push(part(new THREE.BoxGeometry(.043, .86, .061), '#ffffff', xx-side*.315, y, z+.38));
+        LEDs.push(part(new THREE.BoxGeometry(.043, .86, .061), '#ffffff', xx-side*.315, y, z+.385));
       }
     }
     const strips = new THREE.MeshBasicMaterial(), lenses = new THREE.MeshBasicMaterial();
@@ -353,14 +392,15 @@ export function createVenue(scene, opt) {
   // 무대 단 몸체(둥근 모서리)와 옆면 가림막
   P.push(part(new RoundedBoxGeometry(34.04, 0.6, 7, 3, 0.03), '#1a1b21', 0, 0.3, -6.2));
   // 앞 모서리 LED 알루미늄 채널(빛줄 둘레 틀)
-  P.push(part(new RoundedBoxGeometry(34.1, 0.05, 0.11, 2, 0.012), '#5d626e', 0, 0.6, -2.69));
+  for (const side of [-1, 1])
+    P.push(part(new RoundedBoxGeometry(15.79, .05, .11, 2, .012), '#5d626e', side * 9.155, .6, -2.69));
   // 계단(가운데 앞): 디딤판 3개, 앞 끝 노란 미끄럼 방지 띠, 옆판
   for (let k = 0; k < 3; k++) {
-    const y = 0.1 + k * 0.2, z = -1.55 - k * 0.38;
-    P.push(part(new RoundedBoxGeometry(2.4, 0.2 * (k + 1), 0.4, 2, 0.015), '#25262c', 0, (0.2 * (k + 1)) / 2, z));
-    P.push(part(new THREE.BoxGeometry(2.38, 0.012, 0.05), '#c9a531', 0, 0.2 * (k + 1) + 0.006, z + 0.17));
+    const z = -1.575 - k * .45;
+    P.push(part(new RoundedBoxGeometry(2.4, .2 * (k + 1), .46, 2, .015), '#25262c', 0, .1 * (k + 1), z));
+    P.push(part(new THREE.BoxGeometry(2.38, .012, .05), '#c9a531', 0, .2 * (k + 1) + .006, z + .19));
   }
-  for (const sx of [-1, 1]) P.push(part(new RoundedBoxGeometry(0.06, 0.66, 1.25, 2, 0.02), '#24262e', sx * 1.23, 0.33, -1.95));
+  for (const sx of [-1, 1]) P.push(part(new RoundedBoxGeometry(.06, .66, 1.36, 2, .02), '#24262e', sx * 1.23, .33, -2.025));
   // 계단 손잡이(양쪽): 둥글게 꺾인 알루미늄 관 하나와 바닥 받침판, 가운데 무릎 높이 가로대
   const rails = [];
   {
@@ -372,8 +412,8 @@ export function createVenue(scene, opt) {
     };
     for (const sx of [-1, 1]) {
       const X = sx * 1.32;
-      const p0 = new THREE.Vector3(X, 0.02, -1.42), p1 = new THREE.Vector3(X, 0.98, -1.42);
-      const p2 = new THREE.Vector3(X, 1.58, -2.45), p3 = new THREE.Vector3(X, 0.02, -2.45); // 계단 옆(무대 단 앞)이라 바닥까지 내립니다
+      const p0 = new THREE.Vector3(X, .016, -1.42), p1 = new THREE.Vector3(X, .98, -1.42);
+      const p2 = new THREE.Vector3(X, 1.58, -2.45), p3 = new THREE.Vector3(X, .016, -2.45);
       const [a1, c1, b1] = bend(p0, p1, p2);
       const [a2, c2, b2] = bend(p1, p2, p3);
       const path = new THREE.CurvePath();
@@ -402,6 +442,7 @@ export function createVenue(scene, opt) {
   const wedgeSlope = Math.atan2(0.38 - 0.13, 0.12 + 0.28);
   for (const x of [-9, -3, 3, 9]) {
     P.push(part(wedgeGeo, '#26272d', x, 0.62, -3.45, 0, 0, 0));
+    blobs.push([x, -3.45, 1.2, 1, 0, .604]);
     // 뒤판(관객 쪽)의 손잡이 홈·단자판·로고·테이프는 아틀라스 그림(wedgeRearTex)으로. 고무발 4개와 옆 손잡이 홈만 모형.
     for (const fx of [-0.3, 0.3]) for (const fz of [-0.22, 0.22]) P.push(part(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 10), '#07070a', x + fx, 0.61, -3.45 + fz));
     for (const sx of [-1, 1]) P.push(part(new RoundedBoxGeometry(0.012, 0.05, 0.16, 1, 0.005), '#08080a', x + sx * 0.355, 0.62 + 0.2, -3.45 + 0.1));
@@ -445,18 +486,19 @@ export function createVenue(scene, opt) {
   for (const sx of [-1, 1]) {
     const x = sx * 11.2, z = -1.55;
     const yaw = -sx * 0.18;
-    const cab = (w, h, d, y, col, frontY) => {
+    const cab = (w, h, d, y, col) => {
       const parts = [];
       parts.push(part(new RoundedBoxGeometry(w, h, d, 3, 0.025), col, 0, y + h / 2, 0));
       // 금속 모서리 덮개 8개
-      for (const cx of [-1, 1]) for (const cy of [0, 1]) for (const cz of [-1, 1]) parts.push(part(new RoundedBoxGeometry(0.07, 0.07, 0.07, 1, 0.012), '#4a4d55', cx * (w / 2 - 0.022), y + 0.022 + cy * (h - 0.044), cz * (d / 2 - 0.022)));
+      for (const cx of [-1, 1]) for (const cy of [0, 1]) for (const cz of [-1, 1]) parts.push(part(new RoundedBoxGeometry(.07, .07, .07, 1, .012), '#686b74', cx * (w / 2 - .022), y + .035 + cy * (h - .07), cz * (d / 2 - .022)));
+      if (y > 0) for (const cx of [-1, 1]) for (const cz of [-1, 1])
+        parts.push(part(new THREE.CylinderGeometry(.04, .04, .01, 8), '#0d0d14', cx * (w / 2 - .09), y - .005, cz * (d / 2 - .09)));
       // 옆 손잡이
       for (const cx of [-1, 1]) parts.push(part(new RoundedBoxGeometry(0.02, 0.07, 0.2, 1, 0.006), '#0a0a0c', cx * (w / 2 + 0.005), y + h * 0.62, 0));
       for (const g of parts) { g.rotateY(yaw); g.translate(x, 0, z); P.push(g); }
       const gr = part(new THREE.PlaneGeometry(w - 0.08, h - 0.08), '#ffffff', 0, y + h / 2, d / 2 + 0.003);
       gr.rotateY(yaw); gr.translate(x, 0, z);
       grilles.push(gr);
-      return frontY;
     };
     cab(1.15, 0.62, 0.8, 0, '#2a2b31');
     cab(1.15, 0.62, 0.8, 0.63, '#2a2b31');
@@ -464,7 +506,7 @@ export function createVenue(scene, opt) {
   }
 
   // ---------------- LED 벽 틀(둥근 모서리, 볼트 줄) ----------------
-  for (const [w, h, x, y] of [[37, 0.5, 0, 12.95], [37, 0.5, 0, 0.25], [0.5, 13, -18.5, 6.6], [0.5, 13, 18.5, 6.6]]) {
+  for (const [w, h, x, y] of [[37, 0.5, 0, 12.95], [37, 0.5, 0, 0.25], [0.5, 13, -18.2, 6.6], [0.5, 13, 18.2, 6.6]]) {
     P.push(part(new RoundedBoxGeometry(w, h, 0.6, 3, 0.06), '#1d1e25', x, y, -9.45));
     const n = Math.round(Math.max(w, h) / 1.2);
     for (let k = 0; k <= n; k++) {
@@ -484,8 +526,14 @@ export function createVenue(scene, opt) {
   const painted = add(new THREE.Mesh(mottle(merge(P), 0.06, 3.1, 7), paint));
   painted.name = 'venue-painted';
   const grilleMat = new THREE.MeshStandardMaterial({ map: grilleTex(), roughness: 0.55, metalness: 0.35 });
-  const gList = grilles.filter(Boolean);
-  const grilleMesh = add(new THREE.Mesh(merge(gList), grilleMat));
+  for (const g of grilles) {
+    g.computeBoundingBox();
+    const size = g.boundingBox.getSize(V1);
+    const panel = size.y > size.x ? 1 : 0;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) + panel) / 2);
+  }
+  const grilleMesh = add(new THREE.Mesh(merge(grilles), grilleMat));
   grilleMesh.name = 'venue-grilles';
   const rearMesh = add(new THREE.Mesh(merge(rears), new THREE.MeshStandardMaterial({ map: wedgeRearTex(), roughness: 0.72, metalness: 0.2 })));
   rearMesh.name = 'venue-wedge-rear';
@@ -516,7 +564,7 @@ export function createVenue(scene, opt) {
   const plates = [];
   for (const sx of [-1, 1]) {
     const tx = sx * towerX;
-    for (const [cx, cz] of corners) rods.push({ a: new THREE.Vector3(tx + cx, 0.12, trussZ + cz), b: new THREE.Vector3(tx + cx, trussY + half, trussZ + cz), r: 0.045 });
+    for (const [cx, cz] of corners) rods.push({ a: new THREE.Vector3(tx + cx, .03, trussZ + cz), b: new THREE.Vector3(tx + cx, trussY + half, trussZ + cz), r: .045 });
     for (let y = 0.12; y < trussY - 0.4; y += seg) {
       const y2 = y + seg;
       for (const [c1, c2] of [[0, 1], [2, 3], [0, 2], [1, 3]]) {
@@ -562,14 +610,13 @@ export function createVenue(scene, opt) {
   heads.forEach((h, i) => { h.base.updateWorldMatrix(true, false); bodyIM.setMatrixAt(i, h.base.matrixWorld); });
 
   // ---------------- 바닥 그림자 ----------------
-  const blobs = [];
   for (const sx of [-1, 1]) {
     blobs.push([sx * 11.2, -1.55, 2.0, 1.5, -sx * 0.18]);
     blobs.push([sx * towerX, trussZ, 1.6, 1.6, 0]);
   }
   blobs.push([0, -1.95, 3.0, 1.6, 0]);
   const blobIM = add(new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }), blobs.length));
-  blobs.forEach(([x, z, w, dd, yaw], i) => blobIM.setMatrixAt(i, M.compose(V1.set(x, 0.004, z), Q.setFromAxisAngle(yAxis, yaw), S1.set(w, 1, dd))));
+  blobs.forEach(([x, z, w, dd, yaw, y = .004], i) => blobIM.setMatrixAt(i, M.compose(V1.set(x, y, z), Q.setFromAxisAngle(yAxis, yaw), S1.set(w, 1, dd))));
   blobIM.renderOrder = -1;
   // 무대 단 앞 바닥에 지는 그늘 띠, 무대 위 LED 벽 아래 그늘 띠
   const stripMat = new THREE.MeshBasicMaterial({ map: stripTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });

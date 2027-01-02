@@ -1,4 +1,4 @@
-// 배스 낚시 큰 화면(1인칭 · 늘 열린 호수). 폰 1~10대가 같은 물에서 동시에, 동작으로 낚시합니다.
+// 배스 낚시 큰 화면(1인칭 · 늘 열린 호수). 폰 1~30대가 같은 물에서 동시에, 동작으로 낚시합니다.
 // 대기실·시간 제한 없이 QR 을 찍으면 바로 자리가 생기고, 나가면 15초 뒤 자리가 비워집니다.
 // 서버는 방과 이벤트만 중계하고 판정은 모두 여기서 합니다.
 import { createGuide, rarityLabel } from './guide.js';
@@ -17,6 +17,13 @@ import { t as T, lang, mountSwitcher, onLangChange } from '/common/i18n.js'; // 
 
 const MAX_ANGLERS = 30;
 const SLOT_INFO = Object.fromEntries(Array.from({ length: MAX_ANGLERS }, (_, i) => [i + 1, { name: `${i + 1}P`, color: SLOT_COLORS[i + 1] }]));
+// 진한 파랑·보라 자리에서도 자리 번호와 이름을 읽을 수 있게 대비가 높은 쪽을 씁니다.
+const badgeInk = new Map(Object.values(SLOT_COLORS).map(hex => {
+  const channels = hex.slice(1).match(/../g).map(s => parseInt(s, 16) / 255)
+    .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  return [hex, luminance > 0.2 ? '#071219' : '#fff'];
+}));
 // 꽝: 가까이(이 거리 안) 던진 찌를 감아 올리면 가끔 물건이 딸려 옵니다.
 const JUNK_NEAR = 9;
 const JUNK_CHANCE = 0.18;
@@ -169,6 +176,7 @@ function newAngler(info) {
     // 최고 기록판에서 이 자리를 한 줄로 묶는 값(같은 사람이 판을 다 채우지 않게). 자리를 새로 받으면 바뀝니다.
     lbId: `${Date.now().toString(36)}-${info.slot}-${Math.random().toString(36).slice(2, 8)}`,
     pose: null, tilt: 0, aimYaw: 0, aimAt: -1e9, calibrated: false, e0: 25,
+    guideYaw: 0, guideElev: 0, aimMovedAt: -1e9,
     rod: { elev: 24, yaw: 0, kickAt: -1e9, followAt: -1e9 },
     lure: { slot: info.slot, x: 0, z: 0, active: false, land: 0, twitch: 0, landAt: -99, twitchAt: -99, moving: false, fishId: null },
     cast: null, nibAt: -1e9, nibFish: null, biteAt: 0, biteFish: null,
@@ -201,13 +209,7 @@ function syncRoster() {
       game.players.set(slot, a);
       toast(a, T('{name} 합류 · 휙 던져요', { name: p.name }), 'join', 2600);
     }
-    if (p.name && p.name !== a.name) {
-      a.name = p.name;
-      const badge = chipEls.get(slot)?.querySelector('.badge');
-      if (badge) badge.textContent = a.name;
-      const label = labelEls.get(slot);
-      if (label) label.textContent = a.name;
-    }
+    if (p.name) a.name = p.name;
     a.color = SLOT_COLORS[slot] || p.color;
     a.connected = p.connected !== false;
   }
@@ -308,6 +310,12 @@ function onPose(slot, d) {
   if (elev > -25 && elev < 62) {
     a.aimYaw = clamp(yaw, -AIM_MAX, AIM_MAX);
     a.aimAt = now;
+    // 여럿이 쉴 때 자이로의 잔떨림만으로 조준선이 다시 켜지지 않게 합니다.
+    if (Math.abs(a.aimYaw - a.guideYaw) > 1.6 || Math.abs(elev - a.guideElev) > 2.5 || a.aimMovedAt < 0) {
+      a.guideYaw = a.aimYaw;
+      a.guideElev = elev;
+      a.aimMovedAt = now;
+    }
   }
 }
 
@@ -660,7 +668,7 @@ function landFish(a) {
   a.landed = { t0: performance.now(), fish, from: [fish.x, fish.y, fish.z], dropped: false };
   setState(a, 'landed');
   view.splash(fish.x, fish.z, 22, 0.8);
-  sfx.catchFish(info.weight, record && info.weight >= 1);
+  sfx.catchFish();
   sendTo(a, 'result', {
     text: `${info.name} ${formatKg(info.weight)}kg!`, fish: info.name, weight: info.weight, species: info.species, length: info.length, kind: 'catch',
     best: pb, record, total: +a.total.toFixed(2), count: a.count
@@ -1204,7 +1212,9 @@ function renderData(a, now, dt) {
     lu.mode = 'tip';
     const nt = nominalTip(a);
     const live = a.pose && now - a.aimAt < 1500;
-    d.aim.on = true;
+    const moving = live && now - a.aimMovedAt < 2400;
+    d.aim.on = game.players.size <= 4 || moving;
+    d.aim.opacity = moving ? (view.crowd ? .7 : .94) : (game.players.size === 1 ? .65 : .32);
     d.aim.yaw = live ? a.aimYaw : clamp(a.rod.yaw, -AIM_MAX, AIM_MAX);
     if (view.crowd) d.aim.yaw = laneAim(d.aim.yaw, 16);
     d.aim.x = nt[0];
@@ -1322,7 +1332,7 @@ function ensureChip(a) {
   if (c) return c;
   c = document.createElement('div');
   c.className = 'chip';
-  c.innerHTML = '<div class="toast"></div><div class="cb"><span class="badge"></span><span class="tp"></span><span class="st"></span></div>' +
+  c.innerHTML = '<div class="toast"></div><div class="cb"><span class="badge"></span><span class="nick"></span><span class="tp"></span><span class="st"></span></div>' +
     '<div class="fight"><div class="tbar"><i></i><em></em></div><b class="dist">0.0m</b></div>';
   c.querySelector('.badge').textContent = a.name;
   c.querySelector('.st').dataset.away = T('끊김'); // CSS ::after 가 읽는 '연결 끊김' 글자(언어를 바꾸면 새로 고침)
@@ -1364,16 +1374,26 @@ function updateHud(now) {
   const list = anglers();
   const fr = laneFracs(list.length);
   const many = view.crowd;
+  const compact = list.length >= 6;
   document.body.classList.toggle('crowd', many);
+  document.body.classList.toggle('packed', !many && compact);
+  const first = view.laneOf(list[0]?.slot), second = view.laneOf(list[1]?.slot);
+  const spacing = first && second ? (second.ndc - first.ndc) / 2 : 0.6;
+  // 11명부터 두 줄로 엇갈려 놓습니다. 입질·파이팅 중에도 옆 자리까지 늘어나지 않습니다.
+  const laneSize = Math.floor(spacing * W / UI * (many ? 2 : 1)) - (compact ? 6 : 23);
+  $('chips').style.setProperty('--lane', `${Math.max(44, laneSize)}px`);
   list.forEach((a, i) => {
     const c = ensureChip(a);
     const lane = view.laneOf(a.slot);
     const xFrac = lane ? (lane.ndc + 1) / 2 : fr[i];
     const st = c.querySelector('.st');
     const badge = c.querySelector('.badge');
-    if (badge.textContent !== a.name) badge.textContent = a.name;
-    const label = labelEls.get(a.slot);
-    if (label && label.textContent !== a.name) label.textContent = a.name;
+    const id = SLOT_INFO[a.slot].name;
+    const printed = compact ? id : a.name;
+    const nick = c.querySelector('.nick');
+    const nickname = compact && a.name !== id ? a.name : '';
+    if (badge.textContent !== printed) badge.textContent = printed;
+    if (nick.textContent !== nickname) nick.textContent = nickname;
     let text = T(a.state === 'landed' && a.landed && a.landed.junk ? '꽝!' : STATE_TEXT[a.state] || '');
     let cls = `chip s-${a.state}`;
     if (a.state === 'wait') {
@@ -1399,9 +1419,10 @@ function updateHud(now) {
     if (tp.textContent !== tt) tp.textContent = tt;
     if (a.tutInfo) cls += ' tut';
     if (st.textContent !== text) st.textContent = text;
-    if (many) cls += i % 2 ? ' low' : '';
+    if (many && (list.length - i) % 2) cls += ' low';
     if (c.className !== cls) c.className = cls;
     c.style.setProperty('--c', a.color);
+    c.style.setProperty('--ink', badgeInk.get(a.color));
     c.style.left = `${((xFrac * W) / UI).toFixed(1)}px`;
     const t = c.querySelector('.toast');
     const on = a.toast && now < a.toast.until;
@@ -1411,12 +1432,14 @@ function updateHud(now) {
     } else if (t.classList.contains('on')) t.className = 'toast';
     // 릴 옆 이름표
     const l = ensureLabel(a);
+    if (l.textContent !== printed) l.textContent = printed;
     const rp = view.reelOf(a.slot);
     if (rp) {
       const p = view.project(rp[0], rp[1], rp[2]);
       const side = lane && lane.ndc < -0.05 ? -1 : 1;
       l.style.transform = `translate(${((p.x + side * 34) / UI).toFixed(0)}px, ${((p.y - 6) / UI).toFixed(0)}px) translate(-50%, -50%)`;
       l.style.setProperty('--c', a.color);
+      l.style.setProperty('--ink', badgeInk.get(a.color));
       l.classList.toggle('on', p.on && p.y < window.innerHeight - 4);
     }
   });
@@ -1429,26 +1452,28 @@ function renderBoard() {
   const rows = $('rows');
   rows.innerHTML = '';
   const list = anglers().sort((x, y) => y.total - x.total || y.count - x.count || (y.best ? y.best.weight : 0) - (x.best ? x.best.weight : 0));
-  // 11명부터는 위 5명만 크게, 나머지는 이름·합계만 작게 3열로.
-  const many = list.length > 10;
+  // 6명부터는 맨 왼쪽 낚싯대를 가리지 않게 상위 3명 아래는 3열로 나눕니다.
+  const many = list.length >= 6;
   $('board').classList.toggle('many', many);
   if (many && $('records').open) $('records').open = false;
   const rest = document.createElement('div');
   rest.className = 'rest';
   for (const [i, a] of list.entries()) {
-    if (many && i >= 5) {
+    const name = many && a.name !== SLOT_INFO[a.slot].name ? `${a.slot} · ${a.name}` : a.name;
+    if (many && i >= 3) {
       const m = document.createElement('div');
       m.className = `mini${!a.bot && !a.connected ? ' away' : ''}`;
       m.style.setProperty('--c', a.color);
-      m.innerHTML = `<span>${esc(a.name)}</span><b>${formatKg(a.total)}</b>`;
+      m.innerHTML = `<span>${esc(name)}</span><b>${formatKg(a.total)}</b>`;
       rest.appendChild(m);
       continue;
     }
     const r = document.createElement('div');
     r.className = `row${!a.bot && !a.connected ? ' away' : ''}`;
     r.style.setProperty('--c', a.color);
+    r.style.setProperty('--ink', badgeInk.get(a.color));
     const best = a.best ? `${formatKg(a.best.weight)}<small>kg</small>` : '-';
-    r.innerHTML = `<span class="badge">${esc(a.name)}</span><span class="n"><b>${a.count}</b><small>마리</small></span>` +
+    r.innerHTML = `<span class="badge">${esc(name)}</span><span class="n"><b>${a.count}</b><small>마리</small></span>` +
       `<span class="kg"><b>${formatKg(a.total)}</b><small>kg</small></span><span class="bst"><b>${best}</b><small>최대</small></span>`;
     rows.appendChild(r);
   }
@@ -1492,13 +1517,15 @@ function showNextCard(now) {
   cardTimer = now + 3800;
   const el = $('catch');
   el.style.setProperty('--c', c.color);
+  el.style.setProperty('--ink', badgeInk.get(c.color));
+  el.classList.toggle('record', c.record);
   $('catchWho').textContent = c.name;
   $('catchName').textContent = T(c.info.name);
   rarityLabel($('catchRarity'), c.info.rarity);
   $('catchEn').textContent = c.info.en;
   $('catchEn').classList.toggle('hidden', lang() === 'en'); // 영어 화면에서는 이름이 겹치므로 영문 이름 줄을 감춥니다
   $('catchKg').innerHTML = `${formatKg(c.info.weight)}<small>kg</small>`;
-  $('catchLen').textContent = `${Math.round(c.info.length * 100)}cm`;
+  $('catchLen').textContent = `${Math.round(c.info.length * 100)} cm`;
   $('catchBadge').classList.toggle('hidden', !c.record);
   el.classList.remove('on');
   void el.offsetWidth;

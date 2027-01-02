@@ -114,3 +114,184 @@ test('폰·화면이 보내는 이벤트가 서버 GAMES.smoke 목록에 다 있
   for (const e of sentBy(phone)) assert.ok([...list('fromController'), ...common].includes(e), `폰 ${e}`);
   for (const e of sentBy(screen)) assert.ok([...list('fromDisplay'), 'msg', 'msg_v', 'clip'].includes(e), `화면 ${e}`);
 });
+
+import { loungeLayout, loungeZoom, nextSeat, W, H } from '../public/smoke/framing.mjs';
+test('1~20인, 가로·세로 화면에서 인원이 늘면 손의 화면 크기가 작아진다',()=>{
+  for(const aspect of [9/16,4/3,16/9,21/9]){
+    let last=Infinity;
+    for(let n=1;n<=20;n++){
+      const seats=loungeLayout(n,aspect),zoom=loungeZoom(n);
+      const width=Math.min(W,H*aspect)/zoom;
+      assert.equal(seats.length,n);
+      assert.ok(seats[0].height*zoom < last);
+      last=seats[0].height*zoom;
+      for(const s of seats){
+        assert.ok(Math.abs(s.x-W/2)+s.width/2<=width/2);
+        assert.ok(s.y-s.height>H-Math.min(H,W/aspect)/zoom);
+      }
+    }
+  }
+});
+
+test('손과 손톱에 같은 손가락 굽힘 동작 및 음영 데이터가 들어 있다', () => {
+  const bytes = readFileSync(new URL('../public/smoke/hand.glb', import.meta.url));
+  assert.equal(bytes.toString('ascii', 0, 4), 'glTF');
+  const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+  const parts = gltf.nodes.filter(n => n.name === 'hand' || n.name.startsWith('nail'));
+  assert.equal(parts.length, 3);
+  for (const node of parts) {
+    const mesh = gltf.meshes[node.mesh];
+    const index = mesh.extras.targetNames.indexOf('release');
+    assert.ok(index >= 0, node.name);
+    for (const primitive of mesh.primitives) {
+      const count = gltf.accessors[primitive.attributes.POSITION].count;
+      assert.equal(gltf.accessors[primitive.attributes.COLOR_0].count, count);
+      const flex = gltf.accessors[primitive.targets[index].POSITION];
+      assert.equal(flex.count, count);
+      assert.ok(flex.min[2] < -.02, '손을 놓을 때 손끝이 2cm 이상 굽혀져야 함');
+    }
+  }
+});
+
+import { trayPose } from '../public/play/smoke/landing.mjs';
+import { createLoungeMic } from '../public/play/smoke/microphone.mjs';
+
+test('담배를 일찍 꺼도 굵기를 유지하고 재떨이 안쪽에 끝이 닿는다',()=>{
+  for(const aspect of [.42, 390/844, 3/4, 16/9]) {
+    for(let len=1.61;len<=6.82;len+=.1){
+      const p=trayPose(len,.25,aspect);
+      const x=p.x-Math.sin(p.angle)*Math.cos(p.pitch)*len;
+      const y=p.y+Math.cos(p.angle)*Math.cos(p.pitch)*len;
+      const z=p.z+Math.sin(p.pitch)*len;
+      assert.ok(Math.hypot(x,y-p.trayY)<1.5);
+      assert.ok(Math.abs(z-.25+.74)<1e-6);
+      assert.ok(Math.max(Math.abs(x),Math.abs(p.x))+.25<5*aspect);
+      assert.ok(Math.max(Math.abs(y),Math.abs(p.y))+.25<5);
+    }
+  }
+});
+
+test('마이크 요청 중 취소하면 늦게 도착한 음성 트랙을 즉시 닫고 새 세션은 유지한다',async()=>{
+  const requests=[],states=[];
+  let stopped=0,disconnected=0;
+  const source=()=>{
+    const track={stop(){stopped++},addEventListener(){}};
+    return {getAudioTracks:()=>[track],getTracks:()=>[track]};
+  };
+  const node=()=>({gain:{},connect(other){return other},disconnect(){disconnected++}});
+  const session={type:'playback'};
+  const mic=createLoungeMic({
+    audio:()=>({sampleRate:48000,createMediaStreamSource:node,createGain:node,createAnalyser:node}),
+    capture:()=>new Promise(resolve=>requests.push(resolve)),
+    session, quiet:()=>true,state:s=>states.push(s),sample:()=>{}
+  });
+  const pending=mic.start(); mic.stop();
+  assert.equal(session.type,'playback');
+  const next=mic.start();
+  try {
+    requests[1](source());await next;
+    requests[0](source());await pending;
+    assert.equal(stopped,1);
+    assert.equal(states.at(-1),'on');
+    assert.equal(session.type,'play-and-record');
+  } finally {mic.stop();}
+  assert.equal(stopped,2);
+  assert.equal(disconnected,3);
+  assert.equal(session.type,'playback');
+  mic.stop();
+  assert.equal(stopped,2);
+});
+
+test('오디오 초기화 실패도 트랙을 남기지 않고 버튼 조작으로 돌아간다',async()=>{
+  const state=[];
+  let stopped=false;
+  const mic=createLoungeMic({
+    audio:()=>({createMediaStreamSource:()=>{throw Error('source failed')}}),
+    capture:async()=>({getAudioTracks:()=>[{}],getTracks:()=>[{stop(){stopped=true}}]}),
+    sample:()=>{},state:s=>state.push(s),quiet:()=>false
+  });
+  await mic.start();
+  assert.equal(stopped,true);
+  assert.deepEqual(state,['asking','denied']);
+});
+
+import { Group, PerspectiveCamera, Vector3 } from 'three';
+import { createPasses } from '../public/smoke/passing.mjs';
+
+test('라이터가 2~20인 좌석 사이를 통과하고 도착한 순간 한 번만 전달된다', () => {
+  const edge = new Vector3();
+  for (const aspect of [9/16, 4/3, 16/9, 21/9]) {
+    const camera = new PerspectiveCamera(46, aspect, .012, 64);
+    for (const n of [2,4,8,14,20]) {
+      const seats = loungeLayout(n,aspect);
+      const vh = Math.min(H, W/aspect) / loungeZoom(n);
+      const hands = new Map(seats.map((seat,i)=>{
+        const metres = .302/seat.height;
+        const root = new Group();
+        root.position.set((seat.x - W/2)*metres, (H-vh/2-seat.y)*metres+.092,
+          -vh*metres/(2*Math.tan(23*Math.PI/180)));
+        return [i,{id:i,root}];
+      }));
+      let landed = 0;
+      const passes = createPasses(new Group(), camera, hands);
+      for (let i=0;i<n;i++) {
+        const next = (i+1)%n;
+        assert.equal(passes.fly(i,next,()=>landed++),true);
+        assert.equal(passes.fly(i,next,()=>landed++),false);
+      }
+      assert.equal(passes.root.children.length,n);
+      let highest = -Infinity;
+      for (let frame=0;frame<40;frame++) {
+        passes.update(1/60);
+        highest = Math.max(highest, passes.root.children[0].position.y);
+        for(const model of passes.root.children){
+          for(const k of [-1,1]){
+            edge.copy(model.position);
+            edge.x+=.022*k;
+            edge.y+=.032*k;
+            edge.project(camera);
+            assert.ok(Math.abs(edge.x)<=1 && Math.abs(edge.y)<=1 && edge.z<1,
+              `aspect ${aspect} n=${n} frame ${frame} edge=${edge.toArray()}`);
+          }
+        }
+      }
+      assert.equal(landed,0);
+      assert.ok(highest>hands.get(0).root.position.y+.12);
+      passes.update(1/60);
+      passes.update(1);
+      assert.equal(landed,n);
+      assert.equal(passes.root.children.length,0);
+    }
+  }
+});
+
+test('라이터가 움직이는 중 같은 번호에 새 사람이 오면 이전 요청을 받지 않는다',()=>{
+  const hand = id => ({id,root:new Group()});
+  const hands = new Map([[1,hand(1)],[2,hand(2)]]);
+  const passes = createPasses(new Group(), new PerspectiveCamera(), hands);
+  assert.equal(passes.fly(1,1),false);
+  assert.equal(passes.fly(1,3),false);
+  passes.fly(1,2,()=>assert.fail('다른 참가자에게 전달'));
+  passes.update(.31);
+  hands.set(2,hand(2));
+  passes.update(.4);
+  assert.equal(passes.root.children.length,0);
+});
+
+
+test('앞줄 옆자리부터 뒷줄로 이어지고 빈 자리는 건너뛴다',()=>{
+  const list = loungeLayout(20,16/9).map(seat=>({seat,connected:true}));
+  assert.equal(nextSeat([list[0]],list[0]),null);
+  assert.equal(nextSeat(list,list[0]),list[3]);
+  list[3].connected=false;
+  assert.equal(nextSeat(list,list[0]),list[6]);
+  assert.equal(nextSeat(list,list[3]),null);
+  let p=list[0];
+  const seen = new Set();
+  for (let i=0;i<19;i++) {
+    assert.ok(p.connected && !seen.has(p));
+    seen.add(p);
+    p=nextSeat(list,p);
+  }
+  assert.equal(p,list[0]);
+});

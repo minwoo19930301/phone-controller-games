@@ -9,10 +9,18 @@
 import { bpmAt, chordAt } from '/common/music/songs.js';
 
 export const INSTRUMENTS = {
+  viola: { key: 'viola', label: '비올라', part: 'harmony', synth: 'viola', kind: 'bow', role: '중저음', how: '활을 길게 그어요', strings: ['C','G','D','A'], open: [48,55,62,69] },
+  trombone: { key: 'trombone', label: '트롬본', part: 'bass', synth: 'trombone', kind: 'wind', role: '저음', how: '불며 슬라이드 이동', mic: true },
+  timpani: { key: 'timpani', label: '팀파니', part: 'drums', synth: 'timpani', kind: 'strike', role: '리듬', how: '아래로 톡', motion: true },
+  piccolo: { key: 'piccolo', label: '피콜로', part: 'melody', synth: 'piccolo', kind: 'wind', woodwind: true, role: '높은 선율', how: '살짝 불며 키 누르기', mic: true },
+  clarinet: { key: 'clarinet', label: '클라리넷', part: 'harmony', synth: 'clarinet', kind: 'wind', woodwind: true, role: '화음', how: '살짝 불며 키 누르기', mic: true },
+  oboe: { key: 'oboe', label: '오보에', part: 'melody', synth: 'oboe', kind: 'wind', woodwind: true, role: '선율', how: '살짝 불며 키 누르기', mic: true },
+  marimba: { key: 'marimba', label: '마림바', part: 'chords', synth: 'marimba', kind: 'keys', role: '화음', how: '음판을 톡톡 쳐요' },
+  celesta: { key: 'celesta', label: '첼레스타', part: 'harmony', synth: 'celesta', kind: 'keys', role: '맑은 화음', how: '건반을 눌러요' },
   conductor: { key: 'conductor', label: '지휘자', part: null, synth: null, kind: 'baton', role: '빠르기·셈여림', how: '박자를 저어요', motion: true },
   cello: { key: 'cello', label: '첼로', part: 'harmony', synth: 'cello', kind: 'bow', role: '중저음', how: '활을 길게 그어요', strings: ['C','G','D','A'], open: [36,43,50,57] },
   bass: { key: 'bass', label: '더블베이스', part: 'bass', synth: 'bass', kind: 'bow', role: '저음', how: '박자에 맞춰 그어요', strings: ['E','A','D','G'], open: [28,33,38,43] },
-  flute: { key: 'flute', label: '플루트', part: 'melody', synth: 'flute', kind: 'wind', role: '높은 선율', how: '살짝 불며 키 누르기', mic: true },
+  flute: { key: 'flute', label: '플루트', part: 'melody', synth: 'flute', kind: 'wind', woodwind: true, role: '높은 선율', how: '살짝 불며 키 누르기', mic: true },
   glock: { key: 'glock', label: '글로켄슈필', part: 'chords', synth: 'glock', kind: 'keys', role: '맑은 화음', how: '음판을 톡톡 쳐요' },
   violin: { key: 'violin', label: '바이올린', part: 'melody', synth: 'violin', kind: 'bow', role: '선율', how: '화면을 문질러요', strings: ['G','D','A','E'], open: [55,62,69,76] },
   piano: { key: 'piano', label: '피아노', part: 'melody', synth: 'piano', kind: 'keys', role: '선율', how: '건반을 눌러요' },
@@ -24,9 +32,23 @@ export const INSTRUMENTS = {
   drum: { key: 'drum', label: '드럼', part: 'drums', synth: 'drums', kind: 'strike', role: '리듬', how: '아래로 톡', motion: true },
   castanets: { key: 'castanets', label: '캐스터네츠', part: 'perc', synth: 'castanets', kind: 'tap', role: '장단', how: '손목을 탁!', motion: true },
 };
-export const INST_ORDER = ['conductor', 'violin', 'cello', 'bass', 'piano', 'organ', 'harp', 'glock', 'voice', 'flute', 'trumpet', 'horn', 'drum', 'castanets'];
+export const INST_ORDER = [
+  'conductor', 'voice', 'violin', 'viola', 'cello', 'bass', 'harp',
+  'flute', 'piccolo', 'clarinet', 'oboe', 'trumpet', 'horn', 'trombone',
+  'piano', 'organ', 'celesta', 'glock', 'marimba', 'timpani', 'drum', 'castanets',
+];
+// Display order and family filters share one source. Tuned bars use the
+// keyboard controls but belong with percussion in the instrument picker.
+export function instrumentFamily(inst) {
+  const kind = INSTRUMENTS[inst]?.kind;
+  if (kind === 'bow' || kind === 'harp') return 'strings';
+  if (kind === 'wind') return 'winds';
+  if (kind === 'keys' && !['glock', 'marimba'].includes(inst)) return 'keys';
+  if (kind === 'baton' || kind === 'voice') return 'leads';
+  return 'percussion';
+}
 /** 한 방에 들어올 수 있는 사람 수(server.js GAMES.orchestra.max 와 같게) */
-export const MAX_PLAYERS = 10;
+export const MAX_PLAYERS = 50;
 export const SUSTAIN_KINDS = ['wind', 'bow', 'voice'];
 export const isSustain = (inst) => INSTRUMENTS[inst] && SUSTAIN_KINDS.includes(INSTRUMENTS[inst].kind);
 
@@ -96,6 +118,14 @@ export function valveLabel(mask) {
 }
 // 연습(곡 없음)일 때 밸브 → 음: 트럼펫 둘째 배음 줄(G4 개방)
 export const FREE_VALVE_NOTE = { 0: 67, 2: 66, 1: 65, 3: 64, 6: 63, 5: 62, 7: 61, 4: 64 };
+
+// B♭ 테너 트롬본. 맞는 배음에서 반음씩 낮추는 슬라이드 7단(첫 포지션은 0).
+const PARTIALS = [46, 53, 58, 62, 65, 68, 70, 72];
+export function slideFor(m) {
+  const note = fold(Math.round(m), 40, 72);
+  return PARTIALS.find(x => x >= note) - note;
+}
+export const slidePitch = (pos, target) => target + slideFor(target) - pos;
 
 // 플루트용 세 키. 아래에서부터 한 개씩 손을 떼며 올라가는 간이 운지.
 export const FLUTE_NOTES = [84, 83, 81, 79, 77, 76, 74, 72];
@@ -191,15 +221,17 @@ function pitchedNotes(song, inst, diff) {
   for (const n of src) { const k = Math.round(n.b * 1000); const p = byB.get(k); if (!p || n.m > p.m) byB.set(k, n); }
   src = [...byB.values()].sort((a, b) => a.b - b.b);
   // 악기 음역에 맞춥니다
-  const range = { cello: [36, 72], bass: [28, 55], flute: [60, 96], glock: [79, 103], trumpet: [54, 84], horn: [45, 74], violin: [55, 93], voice: [48, 84], piano: [36, 96], organ: [48, 84] }[inst] || [36, 96];
+  const range = {
+    viola: [48, 81], trombone: [40, 72], piccolo: [74, 103], clarinet: [50, 89], oboe: [58, 91], marimba: [45, 84], celesta: [60, 96],
+    cello: [36, 72], bass: [28, 55], flute: [60, 96], glock: [79, 103], trumpet: [54, 84], horn: [45, 74], violin: [55, 93], voice: [48, 84], piano: [36, 96], organ: [48, 84] }[inst] || [36, 96];
   const med = median(src.map((n) => n.m));
-  let shift = ({ cello: -12, bass: -12, flute: 12, glock: 24 })[inst] || 0;
+  let shift = ({ piccolo: 24, celesta: 12, marimba: -12, cello: -12, bass: -12, flute: 12, glock: 24 })[inst] || 0;
   while (med + shift > range[1] - 4) shift -= 12;
   while (med + shift < range[0] + 4) shift += 12;
   src = src.map((n) => ({ ...n, m: fold(n.m + shift, range[0], range[1]) }));
   const notes = diff === 'hard' && inst !== 'piano' ? thin(src, song, 'hard', { grid: false }) : thin(src, song, diff);
   for (const n of notes) {
-    if (I.kind === 'wind') n.valves = inst === 'flute' ? fluteKeys(n.m) : valvesFor(n.m);
+    if (I.kind === 'wind') n.valves = inst === 'trombone' ? slideFor(n.m) : I.woodwind ? fluteKeys(n.m) : valvesFor(n.m);
     if (I.kind === 'bow') n.str = stringFor(n.m, inst);
   }
   // 피아노 어려움: 마디 첫 박의 긴 음에 화음 한 음을 더합니다(두 건반 같이 누르기)
@@ -361,7 +393,11 @@ export function buildPart(song, inst, diff = 'easy') {
   if (!song || !I) return { inst, diff, notes: [], lo: 60, hi: 72, sustain: false };
   let notes;
   if (I.kind === 'baton') notes = batonNotes(song, diff);
-  else if (I.kind === 'strike') notes = drumNotes(song, diff);
+  else if (I.kind === 'strike') {
+    notes = drumNotes(song, diff);
+    // 팀파니는 현재 화음의 근음에 조율합니다.
+    if (inst === 'timpani') for (const n of notes) n.m = 36 + (chordAt(song, n.b)?.root ?? keyChord(song.key).root) % 12;
+  }
   else if (I.kind === 'tap') notes = castanetNotes(song, diff);
   else if (I.kind === 'harp') notes = harpNotes(song, diff);
   else notes = pitchedNotes(song, inst, diff);
@@ -388,7 +424,9 @@ export function targetAt(part, beat) {
   const n = ns[k];
   let m = n.m;
   for (const f of n.fill) if (n.b + f[0] <= beat + 0.06) m = f[2];
-  const next = ns.slice(k + 1).find((x) => !x.chord) || null;
+  let nextIndex = k + 1;
+  while (ns[nextIndex]?.chord) nextIndex++;
+  const next = ns[nextIndex] || null;
   const rest = beat > n.b + n.d + 0.05;
   return { m: rest && next ? next.m : m, note: n, rest, next };
 }
@@ -414,6 +452,14 @@ export function chartStats(song, diff, inst = 'piano') {
 const S = (inner) => `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 const SOFT = 'fill="currentColor" fill-opacity=".18" stroke="none"';
 export const ICONS = {
+  viola: S('<g transform="rotate(26 32 32)"><path d="M32 6v37M27 10h10m-10 5h10M31 22C13 22 23 32 23 35S14 42 19 51Q31 61 45 51C50 42 41 39 41 35S51 22 33 22Z M26 36l-2 6m15-6-2 6m-8 7h6"/></g><path d="M9 19 54 50"/>'),
+  trombone: S('<g transform="rotate(-24 32 32)"><path d="M5 27h46a5 5 0 0 1 0 10H9a8 8 0 0 0 0 16h12q7 0 14 6V43q-7 6-14 6H9M19 27v10M28 27v10M5 24v6"/></g>'),
+  timpani: S('<ellipse cx="32" cy="30" rx="23" ry="6"/><path d="M9 30a23 19 0 0 0 46 0M20 47l-3 9m27-9 3 9M20 9l14 20M45 9 30 29"/><circle cx="20" cy="9" r="4"/><circle cx="45" cy="9" r="4"/>'),
+  piccolo: S('<g transform="rotate(-42 32 32)"><rect x="8" y="28" width="48" height="9" rx="3"/><path d="M12 27v10m8-10v10m29-10v10M26 28h18" stroke-width="4"/><circle cx="30" cy="33" r="2"/><circle cx="38" cy="33" r="2"/></g>'),
+  clarinet: S('<g transform="rotate(32 32 32)"><path d="M32 3v7l-4 6v29l-4 12h16l-4-12V16l-4-6M26 18h12M25 43h14M36 25h5v13h-5M31 24h2m-2 6h2m-2 6h2"/></g>'),
+  oboe: S('<g transform="rotate(-30 32 32)"><path d="M32 4v13m-4 0h8v30l2 11H26l2-11ZM36 23h5v16h-5m-9 7h10m-11-5h-4V27h5m4 0h2m-2 6h2m-2 6h2"/></g>'),
+  marimba: S('<path d="M6 29h52M9 32v24m46-24v24M17 33v17m8-17v14m8-14v11m8-11v8m7-8v5M20 8l16 16M45 8 29 24"/><path stroke-width="5" d="M10 25h5m5 0h5m5 0h5m5 0h5m5 0h5"/>'),
+  celesta: S('<path d="M9 36V15h46v21M6 36h52v7H6ZM13 43v13m38-13v13M23 36v7m9-7v7m9-7v7M32 19v12m-6-6h12m-10-4 8 8m-8 0 8-8"/>'),
   cello: S(`<path d="M28 19C12 16 14 29 20 32Q9 40 15 48Q28 58 41 48Q47 40 36 32C42 29 44 16 28 19Z" ${SOFT}/><path d="M28 19C12 16 14 29 20 32Q9 40 15 48Q28 58 41 48Q47 40 36 32C42 29 44 16 28 19ZM28 6V31M24 9h8m-8 36h8M28 53v7M21 35l-1 5m15-5 1 5M47 11l9 41"/>`),
   bass: S(`<path d="M31 14C22 24 14 24 20 33C5 47 20 54 31 54S57 47 42 33C48 24 40 24 31 14Z" ${SOFT}/><path d="M31 14C22 24 14 24 20 33C5 47 20 54 31 54S57 47 42 33C48 24 40 24 31 14ZM31 5V47M26 6h10m-10 5h10m-10 34h10M31 54v6m-8-25-2 6m18-6 2 6"/>`),
   flute: S(`<g transform="rotate(-38 32 32)"><rect x="3" y="28" width="58" height="9" rx="3" ${SOFT}/><rect x="3" y="28" width="58" height="9" rx="3"/><path d="M15 29v6m38-6v6"/><ellipse cx="9" cy="29" rx="4" ry="3"/><circle cx="25" cy="28" r="3"/><circle cx="35" cy="28" r="3"/><circle cx="45" cy="28" r="3"/></g>`),

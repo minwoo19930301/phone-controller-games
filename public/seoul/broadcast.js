@@ -1,4 +1,4 @@
-import {seatName,shortName} from './names.mjs'
+import {seatCode,seatLabel,shortName} from './names.mjs'
 import * as T from 'three'
 import {hoodNames} from './hoods.js'
 import {heightOf} from './animal-motion.js'
@@ -6,7 +6,7 @@ import {SKILLS} from './powers.mjs'
 import {colors,$,gear,icon} from './shell.js'
 import {carFor,healthPercent,healthColor,name,tint,floorLabel} from './hud.js'
 import {placeBalloons} from './balloons.mjs'
-import {nextFeeds,feedSize} from './feeds.mjs'
+import {broadcastBatch,feedSize} from './feeds.mjs'
 import {viewport} from './viewport.js'
 import {clamp,wrap,vehicleSpec} from './drive.mjs'
 import {ceilingY} from './levels.mjs'
@@ -18,7 +18,7 @@ const v=new T.Vector3()
 // With one subject, follow from above and behind instead of framing empty map.
 function crane(){
  let x,y,z,distance,yaw,elevation,previous
- return function frame(camera,group,dt,cut){
+ return function frame(camera,group,dt,cut,tracking){
   const {width,height}=viewport,aspect=width/height
   const single=group.length===1,hero=group[0]
   const loX=Math.min(...group.map(p=>p.x)),hiX=Math.max(...group.map(p=>p.x))
@@ -28,7 +28,7 @@ function crane(){
   const alpha=transition?1:1-Math.exp(-dt*(single?6:2.9))
   if(transition)yaw=aim
   yaw+=wrap(aim-yaw)*alpha
-  const lead=single?(hero.car?4:1.4):0
+  const lead=single?(hero.car?4:tracking?1.1:1.4):0
   const tx=(loX+hiX)*.5+sin(yaw)*lead,tz=(loZ+hiZ)*.5-cos(yaw)*lead
   x=transition?tx:x+(tx-x)*alpha
   z=transition?tz:z+(tz-z)*alpha
@@ -40,12 +40,13 @@ function crane(){
   elevation=transition?lift:elevation+(lift-elevation)*alpha
   previous=single
   const fov=single?49:43,half=tan(fov*PI/360)
-  let desired=single?(hero.car?17:10.3):15
+  let desired=single?(hero.car?17:tracking?8.5:10.3):15
   for(const p of group){
    const lateral=(p.x-x)*cos(yaw)+(p.z-z)*sin(yaw)
    const depth=(p.x-x)*sin(yaw)-(p.z-z)*cos(yaw)
    const dy=(p.y||0)-y
-   const spanX=aspect>=1?.51:.43,spanY=aspect<1?.56:height<510?.22:.35
+   const spanX=aspect>=1?.51:.43
+   const spanY=aspect<1?.56:tracking&&!hero.car?(height<510?.37:.52):height<510?.22:.35
    desired=Math.max(desired,Math.max(
     (Math.abs(lateral)+1.7)/(half*aspect*spanX),
     (Math.abs(depth)*sin(elevation)+Math.abs(dy)*cos(elevation)+1.1)/(half*spanY))-depth*cos(elevation)+dy*sin(elevation))
@@ -96,7 +97,7 @@ function newBubble(slot,select){
  const tint=colors[slot-1]
  line.setAttribute('stroke',tint)
  $('wires').append(line)
- button.className='pov';pin.className='anchor'
+ button.className='pov waiting';pin.className='anchor'
  button.id='pov'+slot;button.dataset.slot=slot
  button.style.setProperty('--tint',tint);pin.style.setProperty('--tint',tint)
  button.innerHTML='<i></i><b></b><span class="aim"></span><span class="action"></span><strong></strong><span class="meter"></span><span class="motor" hidden>'+icon('car')+'<span></span></span>'
@@ -106,7 +107,7 @@ function newBubble(slot,select){
  return {line,pin,button,tail:button.querySelector('i'),name:button.querySelector('b'),action:button.querySelector('.action'),hp:button.querySelector('strong'),
   motor:button.querySelector('.motor'),power:button.querySelector('.motor span'),meter:button.querySelector('.meter')}
 }
-function decorate(entry,b,p,anchor,selected,data){
+function decorate(entry,b,p,anchor,selected,data,crowded){
  const {button,pin,line,tail}=entry
  const {x,y,width:w,height:h}=b
  if(entry.box!==b){
@@ -115,8 +116,13 @@ function decorate(entry,b,p,anchor,selected,data){
  }
  button.classList.toggle('small',w<174)
  button.classList.toggle('mini',w<115)
- button.setAttribute('aria-pressed',String(selected))
- button.title=selected?'전체 중계로 돌아가기':(p.bot?p.slot+'P':seatName(p.slot))+' 따라가기'
+ button.classList.toggle('tiny',w<79)
+ if(entry.selected!==selected){
+  entry.selected=selected
+  button.setAttribute('aria-pressed',String(selected))
+ }
+ const title=seatLabel(p)+(selected?' · 전체 중계로 돌아가기':' 따라가기')
+ if(button.title!==title){button.title=title;button.setAttribute('aria-label',title)}
  const car=carFor(p,data)
  const who=name(p),color=tint(p)
  if(entry.color!==color){
@@ -126,20 +132,53 @@ function decorate(entry,b,p,anchor,selected,data){
  }
  label(pin,p.team?p.team+p.slot:p.bot?p.slot+'P':shortName(p.slot))
  const detail=p.level&&p.level!=='street'?floorLabel(p):hoodNames[p.avatar??(p.slot-1)]
- label(entry.name,car&&w<174||w<116?who:who+'  '+detail)
+ const short=w<40?String(p.slot):seatCode(p)
+ label(entry.name,crowded&&w<115?short:car&&w<174||w<116?who:who+'  '+detail)
  label(entry.hp,p.hp+' HP')
- button.style.setProperty('--health',healthColor(p.hp))
+ if(entry.hpValue!==p.hp){
+  if(p.hp<entry.hpValue)entry.hurtUntil=data.time+.7
+  entry.hpValue=p.hp
+  button.style.setProperty('--health',healthColor(p.hp))
+  entry.meter.style.width=healthPercent(p.hp)*.88+'%'
+ }
+ const hurt=entry.hurtUntil>data.time
+ if(entry.hurt!==hurt){
+  entry.hurt=hurt
+  pin.classList.toggle('under-fire',hurt)
+  button.classList.toggle('under-fire',hurt)
+ }
  entry.motor.hidden=!car
  if(car){
   const hp=Math.ceil(car.hp??100)
   label(entry.power,hp+' HP')
   entry.motor.style.color=healthColor(hp,true)
  }
- label(entry.action,activity(p,data,entry))
- entry.meter.style.width=healthPercent(p.hp)*.88+'%'
+ if(!crowded||w>=115||selected){
+  const status=activity(p,data,entry)
+  if(!crowded||w>=115)label(entry.action,status)
+  if(selected){
+   const card=$('tracked')
+   if(card.dataset.slot!==String(p.slot))card.dataset.slot=p.slot
+   card.style.setProperty('--seat',color)
+   label($('trackName'),seatLabel(p,9))
+   const item=gear[p.gear]?.[0]
+   label($('trackDetail'),[detail,item&&item!==status?item:'',status].filter(Boolean).join(' · '))
+   label($('trackKO'),p.kills+' KO')
+   label($('trackHP'),p.hp+' HP')
+   $('trackHP').style.color=healthColor(p.hp)
+  }
+ }
  const u=clamp(anchor.x,20,viewport.width-20)
  const below=y>anchor.base+18&&Math.abs(x+w*.5-u)<w*.84
  const v=clamp(below?anchor.base+14:anchor.y,76,viewport.height-35)
+ pin.style.transform='translate('+Math.round(u)+'px,'+Math.round(v)+'px)'
+ pin.hidden=!anchor.inside
+ // In a large room, reveal the name and leader line only on demand.
+ // The other players keep their exact map positions as compact markers.
+ const show=anchor.inside&&(!crowded||selected||button.matches(':hover,:focus-visible'))
+ pin.classList.toggle('tracking',show)
+ line.style.display=show?'':'none'
+ if(!show){tail.hidden=true;return}
  // Choose the closest facing edge, including when a player runs past the
  // corner of a speech bubble between two layout updates.
  const dx=u-(x+w/2),dy=v-(y+h/2),side=Math.abs(dx)*h>Math.abs(dy)*w
@@ -148,12 +187,8 @@ function decorate(entry,b,p,anchor,selected,data){
  const tx=x+ox,ty=y+oy
  const angle=Math.atan2(v-ty,u-tx)
  tail.style.left=(ox/w*100)+'%';tail.style.top=(oy/h*100)+'%';tail.style.transform='rotate('+angle+'rad)'
- pin.style.transform='translate('+Math.round(u)+'px,'+Math.round(v)+'px)'
- const show=anchor.inside
- pin.hidden=!show
- tail.hidden=!show||Math.hypot(v-ty,u-tx)<22
- line.style.display=show?'':'none'
- if(show)line.setAttribute('d','M'+tx.toFixed(1)+' '+ty.toFixed(1)+' L'+u.toFixed(1)+' '+v.toFixed(1))
+ tail.hidden=Math.hypot(v-ty,u-tx)<22
+ line.setAttribute('d','M'+tx.toFixed(1)+' '+ty.toFixed(1)+' L'+u.toFixed(1)+' '+v.toFixed(1))
 }
 
 // Store the small views in GPU textures. The shared map and people are animated
@@ -209,7 +244,9 @@ function compositor(renderer){
 export function createBroadcast(renderer){
  const frame=crane(),entries=new Map(),screen=compositor(renderer)
  let layout=[],round,selected=0,includeAI=false,cursor=0,key='',lastLayout=-1,wasSelected=0
+ let feedFrame=0
  const select=slot=>{if(layout.length>1)selected=selected===slot?0:slot}
+ $('trackBack').onclick=()=>{selected=0}
  $('extras').onclick=()=>{
   includeAI=!includeAI
   $('extras').setAttribute('aria-pressed',String(includeAI))
@@ -222,7 +259,8 @@ export function createBroadcast(renderer){
  }
  function clear(){
   for(const slot of entries.keys())release(slot)
-  cursor=selected=wasSelected=0;layout=[];key='';round=undefined
+  cursor=selected=wasSelected=feedFrame=0;layout=[];key='';round=undefined
+  $('tracked').hidden=true
  }
  function prepare(data,people,camera,dt,t){
   const cut=round!==data.round||key===''
@@ -235,18 +273,26 @@ export function createBroadcast(renderer){
   // Everyone can be waiting for a return at once. Keep framing their last
   // locations while the first-person feeds are offline.
   const group=selected?[people.get(selected)]:subjects.length?subjects:data.players
-  const pose=frame(camera,group,dt,cut||selected!==wasSelected)
+  const pose=frame(camera,group,dt,cut||selected!==wasSelected,!!selected)
   const scales=new Map()
   // In a distant group shot the figures double as animated map markers.
   // Cap their size by neighbour separation so two nearby runners stay distinct.
   for(const p of subjects){
    let scale=pose.scale
-   for(const q of subjects)if(q!==p)scale=Math.min(scale,Math.max(1,Math.hypot(p.x-q.x,p.z-q.z)*.84))
+   if(scale>1){
+    let nearest=Infinity
+    for(const q of subjects)if(q!==p){
+     const dx=p.x-q.x,dz=p.z-q.z
+     nearest=Math.min(nearest,dx*dx+dz*dz)
+    }
+    scale=Math.min(scale,Math.max(1,Math.sqrt(nearest)*.84))
+   }
    scales.set(p.slot,p.car?clamp(scale*.55,1,10):scale)
   }
   pose.scales=scales
+  const changed=wasSelected!==selected
   wasSelected=selected
-  const {width,height}=viewport,anchors=[]
+  const {width,height}=viewport,anchors=new Map()
   const visible=new Set(subjects.map(p=>p.slot))
   for(const slot of entries.keys())if(!visible.has(slot))release(slot)
   for(const p of subjects){
@@ -254,12 +300,21 @@ export function createBroadcast(renderer){
    const scale=scales.get(p.slot)
    const base=(1-v.set(p.x,p.y||0,p.z).project(camera).y)*height/2
    v.set(p.x,(p.y||0)+(p.car?1.75:heightOf(p)+.21)*scale,p.z).project(camera)
-   anchors.push({slot:p.slot,base,x:(v.x+1)*width/2,y:(1-v.y)*height/2-11,
+   anchors.set(p.slot,{slot:p.slot,base,x:(v.x+1)*width/2,y:(1-v.y)*height/2-11,
     inside:!selected||selected===p.slot||Math.abs(v.x)<.49&&Math.abs(v.y)<.43&&Math.abs(v.z)<1})
   }
   const signature=[width,height,...visible].join('/')
   if(signature!==key||!selected&&t-lastLayout>.35){
-   layout=placeBalloons({width,height,players:anchors,previous:layout})
+   layout=placeBalloons({width,height,players:[...anchors.values()],previous:layout})
+   if(signature!==key){
+    const bottom=layout.find(b=>b.edge==='bottom')
+    $('tracked').style.bottom=(bottom?height-bottom.y+9:48)+'px'
+   }
+   if(signature!==key&&subjects.length>14){
+    const row=layout.find(b=>b.edge==='top'),side=layout.find(b=>b.edge==='left')
+    $('hud').style.setProperty('--pov-top',(row?row.y+row.height:106)+7+'px')
+    $('hud').style.setProperty('--pov-left',(side?side.x+side.width:0)+9+'px')
+   }
    if(subjects.length===1&&width>760){
     const b=layout[0]
     b.x=width-b.width-Math.round(width*.035)
@@ -267,9 +322,18 @@ export function createBroadcast(renderer){
    }
    key=signature;lastLayout=t
   }
+  const crowded=subjects.length>14
+  $('air').classList.toggle('crowded',crowded)
+  if(changed){
+   $('tracked').hidden=!selected
+   if(selected){
+    cursor=layout.findIndex(b=>b.slot===selected)
+    feedFrame=0
+   }
+  }
   for(const b of layout){
    const p=people.get(b.slot),entry=entries.get(b.slot)
-   decorate(entry,b,p,anchors.find(a=>a.slot===p.slot),selected===p.slot,data)
+   decorate(entry,b,p,anchors.get(p.slot),selected===p.slot,data,crowded)
   }
   $('air').classList.toggle('single',subjects.length===1)
   return {...pose,visible}
@@ -277,14 +341,19 @@ export function createBroadcast(renderer){
  function composite(draw,safe,cells){
   const boxes=cells||layout,grid=!!cells
   if(!boxes.length)return
-  if(grid)for(const b of boxes)if(!entries.has(b.slot))entries.set(b.slot,{})
-  const batch=nextFeeds(boxes,cursor,grid,safe)
-  cursor=(cursor+batch.length)%boxes.length
+  if(grid){
+   const seats=new Set(boxes.map(b=>b.slot))
+   for(const slot of entries.keys())if(!seats.has(slot))release(slot)
+   for(const slot of seats)if(!entries.has(slot))entries.set(slot,{})
+  }
+  const pass=broadcastBatch(boxes,cursor,grid,safe,selected,feedFrame++)
+  cursor=pass.cursor
   try{
-   for(const box of batch){
+   for(const box of pass.batch){
     const entry=entries.get(box.slot)
     renderer.setRenderTarget(screen.target(box,entry,boxes.length,grid,safe))
     draw(box,grid?undefined:entry)
+    entry.button?.classList.remove('waiting')
    }
   }finally{
    renderer.setRenderTarget(null)

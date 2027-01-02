@@ -1,5 +1,5 @@
 // 틀린 그림 찾기 큰 화면: 최대 50명이 폰으로 자기 색 레이저 점을 움직여 두 사진(A 원본, B 바뀐 것)의 다른 곳을 찾습니다.
-// 폰 → 화면: aim(volatile, 0~1023 정수 두 개) · mark(누른 순간의 좌표) · name · calibrate · start_game.
+// 폰 → 화면: aim(volatile, 0~1023 정수 두 개) · mark(누른 순간의 좌표) · name · calibrate · start_game. 조준·누르기에 현재 장면의 turn을 붙입니다.
 // 화면 → 폰: game_state(장면·남은 시간·찾은 수) · fb(그 폰의 하트·점수·판정) · cue(짧은 알림) · result.
 // 판정은 전부 여기서 합니다(logic.mjs). 서버는 중계만 합니다.
 // 시험 주소: ?bots=N&autostart  (N 대의 가짜 폰이 돌아다니며 가끔 찾고, 가끔 틀립니다)  &fast=4 (시간 4배)  &scenes=3 &time=60 &difficulty=easy &scene=beach
@@ -8,6 +8,7 @@ import { createSettings, fields, DIFF_LABEL } from '/common/settings.js';
 import { t as tr, lang, mountSwitcher } from '/common/i18n.js';
 import './i18n.js';
 import { sfx, audio } from './sfx.js';
+import { drawPictures, pictureLayout } from './gallery.mjs';
 import * as L from './logic.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -47,7 +48,15 @@ let hadRoom = false;
 let manifest = null;
 const effects = []; // 하트 깨짐·펄스·떠오르는 글자
 const foundMarks = []; // 이번 장면에서 찾은 곳 { idx, slot, at }
-const imgCache = new Map();
+let upcoming = null;
+const displayId = Date.now().toString(36);
+let turnNumber = 0;
+let starting = false;
+let historyIds = [];
+try {
+  const ids = JSON.parse(localStorage.getItem('pcg-spot-seen'));
+  if (Array.isArray(ids)) historyIds = ids;
+} catch {}
 
 // ---------- 설정 ----------
 const settings = createSettings({
@@ -55,7 +64,8 @@ const settings = createSettings({
   fields: [
     fields.difficulty({ default: 'hard', hints: { easy: '힌트가 떠요 · 넉넉하게', normal: '힌트 없이 · 조금 넉넉하게', hard: '힌트 없이 · 정확하게' } }),
     fields.choice('time', '제한 시간', [{ value: '60', label: '60초' }, { value: '90', label: '90초' }, { value: '120', label: '120초' }], { default: '90', hotkey: 't' }),
-    fields.choice('rounds', '장면 수', [{ value: '3', label: '3장면' }, { value: '5', label: '5장면' }, { value: '8', label: '8장면' }], { default: '5', hotkey: 'r' })
+    fields.choice('rounds', '장면 수', [{ value: '3', label: '3장면' }, { value: '5', label: '5장면' }, { value: '8', label: '8장면' }], { default: '5', hotkey: 'r' }),
+    fields.choice('collection', '그림 종류', [{ value: 'all', label: '전체' }, { value: 'photo', label: '사진 12장' }, { value: 'art', label: '명화 100점' }], { hotkey: 'c' })
   ],
   onChange: () => { renderLobby(); pushState(true); }
 });
@@ -121,16 +131,22 @@ socket.on('name', (d) => {
   renderLobby();
 });
 socket.on('calibrate', (d) => { const e = d && roster.get(d.slot); if (e) { e.calibrated = true; renderLobby(); } });
-socket.on('aim', (d) => {
+function pointerOwner(d) {
   const e = d && roster.get(d.slot);
-  if (!e || e.bot) return;
+  if (!e?.connected || e.bot || !game.round || d.turn !== game.round.turn) return;
+  if (![d.x, d.y].every(v => Number.isInteger(v) && v >= 0 && v <= L.QMAX)) return;
+  return e;
+}
+socket.on('aim', (d) => {
+  const e = pointerOwner(d);
+  if (!e) return;
   e.tx = L.dequant(d.x);
   e.ty = L.dequant(d.y);
   e.lastAim = performance.now();
 });
 socket.on('mark', (d) => {
-  const e = d && roster.get(d.slot);
-  if (!e || e.bot) return;
+  const e = pointerOwner(d);
+  if (!e || game.sub !== 'round') return;
   const x = L.dequant(d.x), y = L.dequant(d.y);
   e.tx = x; e.ty = y; e.x = x; e.y = y; // 누른 자리에 점을 맞춤
   handleMark(d.slot, x, y);
@@ -187,29 +203,30 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 // ---------- 장면 준비 ----------
 async function loadManifest() {
-  if (manifest) return manifest;
-  try { manifest = await fetch('/spot/scenes/manifest.json').then((r) => r.json()); } catch (e) { manifest = { scenes: [] }; }
-  return manifest;
+  if (manifest?.scenes?.length) return manifest;
+  try { manifest = await fetch('/spot/scenes/manifest.json').then((r) => r.json()); } catch (e) { return { scenes: [] }; }
+  return manifest?.scenes?.length ? manifest : { scenes: [] };
 }
 function loadImg(src) {
-  if (imgCache.has(src)) return imgCache.get(src);
-  const p = new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
-  imgCache.set(src, p);
-  return p;
+  return new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
 }
-const sceneSrc = (s, k) => `/spot/scenes/${s.id}/${k}.jpg`;
-async function preload(scene) { await Promise.all([loadImg(sceneSrc(scene, 'a')), loadImg(sceneSrc(scene, 'b'))]); }
+const sceneSrc = (s, k) => s.gallery ? `/spot/scenes/gallery/${s.id}.jpg` : `/spot/scenes/${s.id}/${k}.jpg`;
+const preload = scene => Promise.all((scene.gallery ? ['a'] : ['a', 'b']).map(k => loadImg(sceneSrc(scene, k))));
 
 // ---------- 시작·진행 ----------
 async function startGame() {
-  if (game.phase === 'playing') return;
+  if (starting || game.phase === 'playing') return;
   audio();
   if (!present().length) { toast(tr('폰을 먼저 연결해 주세요. QR을 찍고 들어오면 자리가 생겨요.')); return; }
+  starting = true;
   const m = await loadManifest();
+  starting = false;
+  if (!present().length) return;
   if (!m.scenes.length) { toast(tr('사진을 불러오지 못했어요')); return; }
   settings.lock(true);
   const want = num(params.get('scenes'), num(settings.get('rounds'), 5));
-  game.scenes = L.pickScenes(m.scenes, want);
+  game.scenes = L.nextScenes(m.scenes, want, settings.get('collection'), historyIds);
+  upcoming = null;
   const force = m.scenes.find((x) => x.id === params.get('scene')); // 시험용: ?scene=beach 로 첫 장면을 정함
   if (force) game.scenes = [force, ...game.scenes.filter((x) => x.id !== force.id)].slice(0, Math.max(1, want));
   game.level = diffNow();
@@ -239,23 +256,33 @@ async function nextScene() {
   foundMarks.length = 0;
   effects.length = 0;
   game.hint = null;
-  await preload(scene);
-  if (game.phase !== 'playing') return;
-  $('imgA').src = sceneSrc(scene, 'a');
-  $('imgB').src = sceneSrc(scene, 'b');
+  const scenes = game.scenes;
+  const pictures = await (upcoming || preload(scene));
+  if (game.phase !== 'playing' || game.scenes !== scenes) return;
+  // 다음 장면만 미리 불러옵니다. 112장 전체의 디코딩된 이미지를 계속 들고 있지 않습니다.
+  const next = scenes[game.idx + 1];
+  upcoming = next ? preload(next) : null;
+  if (pictures.includes(null)) {
+    toast(tr('사진을 불러오지 못했어요'));
+    return nextScene();
+  }
+  drawPictures($('imgA'), $('imgB'), scene, ...pictures);
+  historyIds = [...historyIds.filter(id => id !== scene.id), scene.id].slice(-manifest.scenes.length);
+  try { localStorage.setItem('pcg-spot-seen', JSON.stringify(historyIds)); } catch {}
   $('bg').style.setProperty('--bgimg', `url(${sceneSrc(scene, 'a')})`);
   $('hScene').textContent = tr('장면 {n} / {m}', { n: game.idx + 1, m: game.scenes.length });
-  $('hTitle').textContent = lang() === 'ko' ? scene.title : (scene.titleEn || scene.title);
+  const title = ({ ko: scene.title, ja: scene.titleJa, zh: scene.titleZh })[lang()] || scene.titleEn || scene.title;
+  $('hTitle').textContent = title;
   game.round = L.createRound(scene, { durationMs: game.roundMs, level: game.level, startAt: simNow + INTRO_MS });
+  game.round.turn = displayId + '-' + ++turnNumber;
   for (const e of present()) { L.ensurePlayer(game.round, e.slot); e.hearts = L.HEARTS; flagCache.delete(e.slot); }
   game.subAt = simNow;
   game.subLen = INTRO_MS;
   game.lastFindAt = game.round.startAt;
-  game.introText = `${lang() === 'ko' ? scene.title : (scene.titleEn || scene.title)} · ${tr('차이 {n}개', { n: scene.diffs.length })}`;
+  game.introText = `${title} · ${tr('차이 {n}개', { n: scene.diffs.length })}`;
   showBanner(tr('장면 {n} / {m}', { n: game.idx + 1, m: game.scenes.length }), game.introText);
   sfx.start();
   send('cue', { text: '장면 {n} / {m}', n: game.idx + 1, m: game.scenes.length });
-  for (const e of present()) sendStat(e.slot, 'st');
   pushState(true);
   layout();
 }
@@ -285,7 +312,10 @@ function endRound(reason) {
 }
 function finish() {
   game.sub = null;
-  setTimeout(showResults, FINAL_PAUSE_MS);
+  const scenes = game.scenes;
+  setTimeout(() => {
+    if (game.phase === 'playing' && game.scenes === scenes && game.sub === null) showResults();
+  }, FINAL_PAUSE_MS);
 }
 function ranking() {
   const list = [];
@@ -345,10 +375,10 @@ function backToLobby(why) {
 // ---------- 누르기 ----------
 function handleMark(slot, x, y) {
   const r = game.round;
-  if (game.phase !== 'playing' || !r) return;
-  const res = L.mark(r, slot, x, y, simNow);
+  if (game.phase !== 'playing' || game.sub !== 'round' || !r) return;
   const e = roster.get(slot);
-  if (!e) return;
+  if (!e?.connected) return;
+  const res = L.mark(r, slot, x, y, simNow);
   const p = res.p;
   if (res.kind === 'hit') {
     foundMarks.push({ idx: res.idx, slot, at: simNow });
@@ -366,8 +396,11 @@ function handleMark(slot, x, y) {
     sendStat(slot, p.dead ? 'dead' : 'miss');
     if (L.checkEnd(r, simNow, present().map((q) => q.slot))) endRound(r.reason);
   } else if (res.kind === 'dup') {
-    effects.push({ k: 'dup', slot, at: simNow, x, y });
-    sfx.dup();
+    // 같은 정답에 몰린 입력은 화면에서는 한 번만, 각 폰에는 개별적으로 알립니다.
+    if (!effects.some(f => f.k === 'dup' && f.idx === res.idx && simNow - f.at < 700)) {
+      effects.push({ k: 'dup', idx: res.idx, slot, at: simNow, x, y });
+      sfx.dup();
+    }
     sendStat(slot, 'dup');
   } else if (res.kind === 'dead') sendStat(slot, 'dead');
 }
@@ -375,18 +408,20 @@ function sendStat(slot, k, extra) {
   const e = roster.get(slot);
   if (!e || e.bot) return;
   const r = game.round;
-  const p = r && r.players.get(slot);
-  const t = game.totals.get(slot) || { score: 0, found: 0 };
-  send('fb', { k, h: p ? p.hearts : L.HEARTS, s: t.score + (p ? p.score : 0), f: t.found + (p ? p.found : 0), ...(extra || {}) }, slot);
+  send('fb', { k, turn: r.turn, ...L.playerStats(r, game.totals, slot), ...extra }, slot);
 }
 
 // ---------- 폰으로 상태 ----------
 let lastPush = 0, pushTimer = null;
 function buildState() {
   const r = game.round;
+  // 재접속 시에도 지금의 하트와 누적 점수를 복원합니다. 장면마다 각 폰에 따로 보낼 필요가 없습니다.
+  const stats = {};
+  if (r) for (const e of roster.values()) if (!e.bot) stats[e.slot] = L.playerStats(r, game.totals, e.slot);
+  if (game.phase === 'over') for (const p of game.results) stats[p.slot] = { r: p.rank, s: p.score, f: p.found };
   const top = game.phase === 'playing' ? ranking().slice(0, 3).map((p) => ({ n: (roster.get(p.slot) || {}).name || slotName(p.slot), s: p.score })) : (game.results || []).slice(0, 3).map((p) => ({ n: (roster.get(p.slot) || {}).name || slotName(p.slot), s: p.score }));
   return {
-    phase: game.phase, sub: game.sub, idx: game.idx, n: game.scenes.length,
+    phase: game.phase, sub: game.sub, idx: game.idx, n: game.scenes.length, turn: r?.turn ?? null, stats,
     total: r ? r.diffs.length : 0, found: r ? L.foundCount(r) : 0,
     left: r ? Math.max(0, Math.round(L.remainingMs(r, simNow))) : 0, // 폰이 자기 시계로 줄여 갑니다
     starts: r ? Math.max(0, Math.round(r.startAt - simNow)) : 0,
@@ -406,17 +441,13 @@ function pushState(force) {
 let stageW = 800, stageH = 266, dpr = 1;
 function layout() {
   const sc = game.round ? game.round.aspect : 2 / 3;
-  const hudh = clamp(innerHeight * 0.21, 110, 300); // 참가 QR 을 멀리서도 찍게 위 띠를 키움(16:9 에선 사진 크기 그대로)
-  const boardh = clamp(innerHeight * 0.13, 70, 130);
+  const { hudh, boardh, w, h } = pictureLayout(innerWidth, innerHeight, sc);
   document.documentElement.style.setProperty('--hudh', `${hudh}px`);
   document.documentElement.style.setProperty('--boardh', `${boardh}px`);
-  const availW = innerWidth - 24, availH = innerHeight - hudh - boardh - 12;
-  const w = Math.max(200, Math.min(availW, availH * 2 / sc));
-  const h = w * sc / 2;
   const st = $('stage');
-  st.style.width = `${Math.round(w)}px`;
-  st.style.height = `${Math.round(h)}px`;
-  stageW = Math.round(w); stageH = Math.round(h);
+  st.style.width = `${w}px`;
+  st.style.height = `${h}px`;
+  stageW = w; stageH = h;
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   const cv = $('fx');
   cv.width = Math.round(stageW * dpr);
@@ -671,9 +702,7 @@ function botTick(dt) {
       const open = live ? r.diffs.map((d, i) => i).filter((i) => !r.found[i]) : [];
       if (open.length && Math.random() < e.skill) {
         const i = open[Math.floor(Math.random() * open.length)];
-        const d = r.diffs[i];
-        const pic = Math.random() < 0.5 ? 0 : 1;
-        e.seek = { x: (pic * 0.5 + d.x * 0.5) + (Math.random() - 0.5) * d.r * 0.4, y: d.y + (Math.random() - 0.5) * d.r * 0.3, press: true };
+        e.seek = { ...L.botAim(r.diffs[i], r.aspect), press: true };
       } else {
         e.seek = { x: Math.random(), y: Math.random(), press: Math.random() < 0.06 };
       }

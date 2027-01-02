@@ -2,9 +2,11 @@
 // 담배 상태는 폰이 주인이고 큰 화면에는 바뀐 것만 알립니다. 마이크 소리는 여기서만 분석하고 보내거나 저장하지 않습니다.
 // 시험: ?demo=1 (방·센서·마이크 없이 단계를 차례로 보여 줌, window.__smokePhone.step(이름))
 import { createStage, CIG } from './stage.js';
+import { trayPose } from './landing.mjs';
 import { snd, unlock, quietUntil } from './sound.js';
 import { newCig, light, tick, tap, exhale, stub, BURN } from '/smoke/burn.mjs';
-import { createBlowDetector, BLOW } from '/smoke/blow.mjs';
+import { BLOW } from '/smoke/blow.mjs';
+import { createLoungeMic } from './microphone.mjs';
 import { requestMotionPermission } from '/common/motion.js';
 import { t, lang, mountSwitcher } from '/common/i18n.js';
 
@@ -19,7 +21,14 @@ const FLICK_ACC = 13;     // m/s² (중력 제외) 이보다 세게 톡 치면 �
 if (['en', 'ja', 'zh'].includes(lang())) document.body.classList.add('notranslate');
 mountSwitcher($('langBox'), { reload: true, compact: true });
 $('room').textContent = ROOM ? t('방 {code}', { code: ROOM }) : '';
-const stage = createStage($('cv'));
+let stage, graphicsPaused = false;
+$('retryGraphics').onclick = () => location.reload();
+function showGraphicsError() {
+  graphicsPaused = true;
+  $('graphicsError').classList.remove('hidden');
+}
+try { stage = createStage($('cv')); }
+catch (error) { showGraphicsError(); console.error(error); }
 
 // ---------- 상태 ----------
 let mode = 'gate';          // gate → pack → lighter → smoke → done
@@ -41,12 +50,13 @@ function send(event, data = {}, volatile = false) {
   if (!socket.connected || !me) return;
   (volatile ? socket.volatile : socket).emit('c2d', { event, data });
 }
-const snapshot = () => ({ has, len: +cig.len.toFixed(3), ash: +cig.ash.toFixed(3), lit: cig.lit, charge: +cig.charge.toFixed(2) });
+const wristRoll = () => Math.max(-45, Math.min(45, tilt.gamma || 0)) / 45;
+const snapshot = () => ({ roll: +wristRoll().toFixed(2), has, len: +cig.len.toFixed(3), ash: +cig.ash.toFixed(3), lit: cig.lit, charge: +cig.charge.toFixed(2) });
 const sync = () => send('msg', { type: 'state', ...snapshot() });
 function message(title, body) { $('msgT').textContent = title; $('msgB').textContent = body || ''; $('msg').classList.remove('hidden'); }
 const join = () => socket.emit('join', { role: 'controller', room: ROOM, token });
 socket.on('connect', () => { toast(''); join(); });
-socket.on('disconnect', () => { if (me) toast('서버 연결이 끊겼어요. 다시 잇는 중…', 60000); });
+socket.on('disconnect', () => { if (me && !ended) toast('서버 연결이 끊겼어요. 다시 잇는 중…', 60000); });
 socket.on('assigned', (p) => {
   if (!p || p.game !== 'smoke') { const g = p && p.game; location.replace(`${!g || g === 'baseball' ? '/play/' : `/play/${g}/`}?room=${encodeURIComponent((p && p.code) || ROOM)}`); return; }
   me = p; noRoom = 0;
@@ -58,10 +68,24 @@ socket.on('players', (d) => { const mine = me && (d.players || []).find((x) => x
 socket.on('display_status', ({ connected } = {}) => { if (connected) { toast(''); setTimeout(sync, 500); } else toast('큰 화면이 꺼져 있어요. 다시 열리면 이어서 해요.', 60000); });
 socket.on('no_room', () => {
   if (noRoom++ < 15) { message(t('방에 다시 연결하는 중'), ''); setTimeout(() => socket.connected && join(), 2000); return; }
+  leaveRoom();
   message(t('방을 찾을 수 없어요'), t('큰 화면의 QR을 다시 찍어 주세요.'));
 });
-socket.on('room_full', () => message(t('20명이 꽉 찼어요'), t('빈자리가 생기면 다시 찍어 주세요.')));
-socket.on('replaced', () => message(t('다른 탭에서 열었어요'), t('마지막으로 연 화면에서 조작해요.')));
+socket.on('room_full', () => { leaveRoom(); message(t('20명이 꽉 찼어요'), t('빈자리가 생기면 다시 찍어 주세요.')); });
+function leaveRoom() {
+  ended = true;
+  pauseInput();
+  removeEventListener('deviceorientation', onOrientation);
+  removeEventListener('devicemotion', onMotion);
+  $('graphicsError').classList.add('hidden');
+  socket.disconnect();
+}
+socket.on('replaced', () => {
+  leaveRoom();
+  message(t('다른 탭에서 열었어요'), t('마지막으로 연 화면에서 조작해요.'));
+});
+socket.on('room_closed',leaveRoom);
+socket.on('room_expired',leaveRoom);
 socket.on('room_closed', () => message(t('방이 닫혔어요'), t('큰 화면의 새 QR을 찍어 주세요.')));
 socket.on('game_state', (g) => { crowd = (g && g.count) || 0; });
 socket.on('cue', (c) => {
@@ -90,14 +114,18 @@ function ui() {
     else if (L.openT < 0.5) { hint = '뚜껑을 위로 튕겨요'; btn = '뚜껑을 위로 튕겨요'; }
     else if (!L.on) { hint = '롤러를 굴려 불꽃을 내요'; btn = '롤러를 굴려 불꽃을 내요'; }
     else hint = '불꽃을 담배 끝에 대 주세요';
-  } else if (mode === 'smoke') { hint = micState === 'denied' ? '마이크 없이 버튼으로 불어요' : '폰을 입에 대고 후 불어요'; sub = '길게 눌러 한 모금'; }
+  } else if (mode === 'smoke') { hint = !micEnabled || micState === 'denied' ? '마이크 없이 버튼으로 불어요' : '폰을 입에 대고 후 불어요'; sub = '길게 눌러 한 모금'; }
   else if (mode === 'done') { hint = '잘 쉬었나요?'; sub = '꽁초는 재떨이에 뒀어요'; btn = '한 대 더'; }
   const alone = !DEMO && crowd < 2; // 혼자면 라이터를 건넬 사람이 없어요
-  const k = [mode, hint, sub, btn, alone].join('|');
+  const k = [mode, hint, sub, btn, alone, micState, micEnabled].join('|');
   if (k === uiKey) return; uiKey = k;
   $('hint').textContent = hint ? t(hint) : '';
   if (sub) { const s = document.createElement('small'); s.textContent = t(sub); $('hint').append(s); }
   $('primary').classList.toggle('hidden', !btn); if (btn) $('primary').textContent = t(btn);
+  const live = micEnabled && (micState === 'asking' || micState === 'on');
+  $('btnMic').classList.toggle('hidden', mode !== 'smoke' || DEMO);
+  $('btnMic').setAttribute('aria-pressed', String(live));
+  $('btnMic').setAttribute('aria-label', t(live?'마이크 끄기':'마이크 켜기'));
   $('bar').classList.toggle('hidden', mode !== 'smoke');
   if (mode === 'smoke') $('btnPass').classList.toggle('hidden', alone);
 }
@@ -135,38 +163,39 @@ function tapAsh() {
 }
 function stubOut() {
   if (mode !== 'smoke' && !(mode === 'lighter' && (cig.lit || cig.out))) return; // 라이터를 닫기 전에 다 타도 마무리
-  endBlow(); drawing = false; send('inhale', { on: 0 });
+  mic.stop(); holdDraw = false; holdBlow = 0; endBlow(); drawing = false; send('inhale', { on: 0 });
   L.on = false; L.openT = L.open = 0; stub(cig); has = false; mode = 'done'; stubT = 0; snd.stub(); send('stub'); sync();
 }
 
 // ---------- 마이크 ----------
-async function startMic() {
-  if (micState !== 'off' || DEMO) return;
-  micState = 'asking';
-  try {
-    const ctx = unlock();
-    if (navigator.audioSession) { try { navigator.audioSession.type = 'play-and-record'; } catch (e) {} }
-    // 잡음 제거를 켜면 바람 소리(후)가 지워지므로 모두 끕니다.
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
-    const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), mute = ctx.createGain();
-    an.fftSize = BLOW.frame; mute.gain.value = 0; src.connect(an); an.connect(mute).connect(ctx.destination);
-    const det = createBlowDetector(ctx.sampleRate), buf = new Float32Array(an.fftSize);
-    let last = performance.now();
-    micState = 'on';
-    const timer = setInterval(() => {
-      const now = performance.now(), dt = Math.min(100, now - last); last = now;
-      // 화면 잠금 뒤 소리 장치가 멈춰 있으면 같은 파형만 되풀이되므로 보지 않습니다
-      if (document.hidden || ctx.state !== 'running' || now < quietUntil) { det.reset(); micLv = 0; return; }
-      an.getFloatTimeDomainData(buf);
-      const o = det.push(buf, dt);
-      if (o.end) micEnd = { at: now, puff: o.end.puff };
-      micLv = o.on ? Math.max(0.08, o.level) : 0;
-    }, 33);
-    // 전화·화면 잠금으로 마이크가 끊기면 다시 엽니다(숨은 동안이면 돌아왔을 때)
-    stream.getAudioTracks()[0].addEventListener('ended', () => { clearInterval(timer); micLv = 0; micState = 'off'; if (!document.hidden && mode === 'smoke') startMic(); }, { once: true });
-    addEventListener('pagehide', () => stream.getTracks().forEach((tr) => tr.stop()));
-  } catch (e) { micState = 'denied'; } // 안내 글이 '마이크 없이 버튼으로'로 바뀝니다
+let ended = false;
+let micEnabled = $('allowMic').checked;
+const mic = createLoungeMic({
+  audio: unlock,
+  capture: opts => navigator.mediaDevices.getUserMedia(opts),
+  session: navigator.audioSession,
+  quiet: now => document.hidden || now < quietUntil,
+  state: value => { micState = value; },
+  sample(level,end) {
+    micLv = level;
+    if (end) micEnd = end;
+    else if (micEnd && performance.now()-micEnd.at>400) micEnd = null;
+  }
+});
+function startMic() {
+  if (micEnabled && micState === 'off' && !DEMO && !ended && !graphicsPaused && !document.hidden && mode==='smoke') mic.start();
 }
+$('allowMic').addEventListener('change', e => { micEnabled=e.target.checked; });
+$('btnMic').addEventListener('click', () => {
+  if (micState === 'on' || micState === 'asking') {
+    micEnabled = false; mic.stop();
+  } else {
+    micEnabled = true; micState = 'off'; startMic();
+  }
+  $('allowMic').checked = micEnabled;
+});
+addEventListener('pagehide',()=>mic.stop());
+addEventListener('pageshow',startMic);
 
 // ---------- 내뿜기 ----------
 function endBlow() {
@@ -237,7 +266,11 @@ const up = (e) => {
   if (ptr.what === 'lid' && e.clientY - ptr.y0 < -20) openLid();
   ptr = null;
 };
-cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('pointerup', up);
+for (const ev of ['pointercancel','lostpointercapture']) cv.addEventListener(ev,e=>{
+  if (ptr?.id !== e.pointerId) return;
+  holdDraw = false; pull = 0; ptr = null;
+});
 $('primary').addEventListener('click', () => { unlock(); shortAlt(); });
 // 입에 대고 불 때 아래 버튼이 입술·턱에 눌릴 수 있어요. 불거나 빤 직후 1초는 건네기를 무시하고, 끄기는 길게 눌러야 해요.
 let busyAt = -1e4, stubTimer = 0;
@@ -263,7 +296,7 @@ $('btnPass').addEventListener('click', () => { if (!atLips()) send('lighter', { 
 let flickAt = 0;
 function onOrientation(e) {
   if (typeof e.beta !== 'number') return;
-  tilt = { beta: e.beta, gamma: e.gamma }; // 담배 굴림과 금속 반사에만 씁니다
+  tilt = { beta: e.beta, gamma: e.gamma }; // 폰의 금속 반사와 큰 화면의 손목 회전
 }
 function onMotion(e) {
   const a = e.acceleration; if (!a || a.x == null) return;
@@ -278,7 +311,7 @@ function onMotion(e) {
 
 // ---------- 들어가기 ----------
 $('btnEnter').addEventListener('click', async () => {
-  if (mode !== 'gate') return;
+  if (mode !== 'gate' || graphicsPaused) return;
   unlock(); try { localStorage.setItem('pcg-smoke-adult', '1'); } catch (e) {}
   if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
   $('gate').classList.add('hidden'); toPack();
@@ -286,16 +319,32 @@ $('btnEnter').addEventListener('click', async () => {
     if (!ROOM) { message(t('방 코드가 없어요'), t('큰 화면의 QR을 찍어 주세요.')); return; }
     message(t('들어가는 중…'), ''); socket.connect();
   }
-  if (await requestMotionPermission() === 'granted') { addEventListener('deviceorientation', onOrientation); addEventListener('devicemotion', onMotion); }
+  if (await requestMotionPermission() === 'granted' && !ended) { addEventListener('deviceorientation', onOrientation); addEventListener('devicemotion', onMotion); }
 });
 try { if (localStorage.getItem('pcg-smoke-adult') === '1') $('btnEnter').textContent = '들어가기'; } catch (e) {} // 한 번 확인한 폰은 짧게
-document.addEventListener('visibilitychange', () => { 
-  if (document.hidden) { // 숨은 동안엔 루프가 멈추므로 여기서 바로 마무리
-    holdDraw = false; holdBlow = 0; endBlow();
-    if (drawing) { drawing = false; send('inhale', { on: 0 }); }
-    return;
-  }
-  if (mode === 'gate') return;
+function pauseInput() {
+  mic.stop(); ptr = null; clearTimeout(stubTimer); stubTimer = 0;
+  $('btnStub').classList.remove('on'); $('btnBlow').classList.remove('on');
+  holdDraw = false; holdBlow = 0; pull = 0; endBlow();
+  if (drawing) { drawing = false; send('inhale', { on: 0 }); }
+}
+cv.addEventListener('webglcontextlost', event => {
+  event.preventDefault();
+  if (ended) return;
+  pauseInput();
+  showGraphicsError();
+});
+cv.addEventListener('webglcontextrestored', () => {
+  if (ended || !stage) return;
+  try { stage.restore(); }
+  catch (error) { console.error(error); return; }
+  graphicsPaused = false;
+  $('graphicsError').classList.add('hidden');
+  startMic();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { pauseInput(); return; }
+  if (mode === 'gate' || ended) return;
   if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
   unlock(); if (mode === 'smoke') startMic(); // 꺼져 있을 때만 다시 엽니다
 });
@@ -305,7 +354,9 @@ const bornAt = performance.now();
 let last = bornAt, zeroM = -1, wisp = 0, stateAt = 0;
 const lerp = (a, b, k) => a + (b - a) * k;
 function frame(now) {
+  if (ended) return;
   requestAnimationFrame(frame);
+  if (graphicsPaused || document.hidden || mode === 'gate') return;
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const tm = now / 1000, k = 1 - Math.exp(-dt * 10);
   if (mode === 'smoke') smokeStep(now, dt);
@@ -314,18 +365,28 @@ function frame(now) {
     const ev = tick(cig, dt, drawing);
     if (ev.fell) { stage.dropAsh(ev.fell); snd.ash(); send('ash', { len: +cig.len.toFixed(3) }); sync(); }
     if (ev.died) { toast('다 탔어요'); stubOut(); }
-    if (now - poseAt > 250) { poseAt = now; send('pose', snapshot(), true); }
     if (now - stateAt > 3000) { stateAt = now; sync(); }
   } else cig.heat *= Math.exp(-dt * 3);
 
+  if (has && now - poseAt > 250) { poseAt = now; send('pose', snapshot(), true); }
+
   // 담배 자리
   const c = stage.cig;
-  const roll = Math.max(-45, Math.min(45, tilt.gamma || 0)) / 45;
+  const roll = wristRoll();
   stage.roll.rotation.y = lerp(stage.roll.rotation.y, roll * 2.2 + Math.sin(tm * 0.5) * 0.08, k);
-  let tx = 0, ty = -3.75, tr = 0, tz = -0.09;
+  let tx = 0, ty = -3.75, tr = 0, tz = -0.09, depth = 0, trayY = -.3;
   if (mode === 'pack') { tx = 0; ty = 1.15 + pull + packY; tr = Math.PI; tz = 0; }
   else if (mode === 'lighter') { tx = 1.12; ty = -3.9; }
-  else if (mode === 'done') { tr = 1.12; tz = 0; const half = (CIG.FILTER + cig.len * CIG.PAPER) / 2; tx = 0.15 + Math.sin(tr) * half * 0.85; ty = -0.75 - Math.cos(tr) * half * 0.85; }
+  else if (mode === 'done') {
+    const length = CIG.FILTER + cig.len*CIG.PAPER + .09 + Math.max(.06,cig.ash*CIG.PAPER);
+    const pose = trayPose(length, CIG.R, innerWidth/innerHeight);
+    tx = pose.x; ty = pose.y; depth = pose.z;
+    tr = pose.angle; tz = pose.pitch; trayY = pose.trayY;
+    // Offset the target, so repeated frames don't accumulate vertical drift.
+    if (stubT < .7) {
+      tx += Math.sin(stubT * 34) * .13;
+      ty -= Math.sin(stubT / .7 * Math.PI) * .22;
+    } }
   else { tx = roll * 0.22; tr = -roll * 0.05; ty -= Math.max(0, 760 - innerHeight) / 400; } // 낮은 화면에서는 불씨가 안내 글에 가리지 않게 조금 내립니다
   if (anim) {
     anim.t += dt / 0.75;
@@ -333,8 +394,9 @@ function frame(now) {
     c.position.set(lerp(anim.from.x, tx, s), lerp(anim.from.y, ty, s) + Math.sin(u * Math.PI) * 0.7, Math.sin(u * Math.PI) * 1.2);
     c.rotation.z = lerp(anim.from.r, tr, s);
     if (u >= 1) anim = null;
-  } else { c.position.set(lerp(c.position.x, tx, mode === 'pack' ? 1 : k), lerp(c.position.y, ty, mode === 'pack' ? 1 : k), 0); c.rotation.z = lerp(c.rotation.z, tr, mode === 'pack' ? 1 : k); }
-  c.rotation.x = tz;
+  } else { c.position.set(lerp(c.position.x, tx, mode === 'pack' ? 1 : k), lerp(c.position.y, ty, mode === 'pack' ? 1 : k), lerp(c.position.z,depth,k)); c.rotation.z = lerp(c.rotation.z, tr, mode === 'pack' ? 1 : k); }
+  c.rotation.order = 'ZXY';
+  c.rotation.x = lerp(c.rotation.x,tz,k);
   c.visible = mode !== 'gate';
   stage.setCig({ len: mode === 'pack' ? 0.74 : cig.len, ash: cig.ash, lit: cig.lit, heat: cig.heat, t: tm });
 
@@ -363,12 +425,12 @@ function frame(now) {
 
   // 재떨이
   stage.tray.visible = mode === 'done';
-  stage.tray.position.set(0, -0.3, -0.6);
-  if (mode === 'done') { stubT += dt; if (stubT < 0.7) { c.position.x += Math.sin(stubT * 34) * 0.12 * (0.7 - stubT); c.position.y -= Math.sin(Math.min(1, stubT / 0.7) * Math.PI) * 0.35; } }
+  stage.tray.position.set(0, trayY, -0.6);
+  if (mode === 'done') stubT += dt;
 
   // 연기
   wisp += dt * (cig.lit ? 9 : mode === 'done' && stubT < 4 ? 5 : 0);
-  while (wisp >= 1) { wisp--; const x = mode === 'done' ? c.position.x - 1 : stage.tip.x, y = mode === 'done' ? c.position.y + 0.7 : stage.tip.y + cig.ash * CIG.PAPER + 0.1; stage.puff(x, y, { vy: 1.1, size: 0.14, grow: 0.34, alpha: 0.5, life: 2.6 }); }
+  while (wisp >= 1) { wisp--; const x = stage.tip.x, y = stage.tip.y + (mode === 'done' ? 0 : cig.ash * CIG.PAPER + .1); stage.puff(x, y, { vy: 1.1, size: 0.14, grow: 0.34, alpha: 0.5, life: 2.6 }); }
 
   // 반사: 지금 잡고 있는 각도를 천천히 기준으로 삼아 그보다 기운 만큼
   betaBase = betaBase == null ? tilt.beta : lerp(betaBase, tilt.beta, 1 - Math.exp(-dt * 0.4));

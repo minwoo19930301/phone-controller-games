@@ -1,4 +1,4 @@
-// 리듬 스텝 큰 화면: DDR·펌프처럼 화살표 노트에 맞춰 밟는(누르는) 리듬 게임. 1~14명.
+// 리듬 스텝 큰 화면: DDR·펌프처럼 화살표 노트에 맞춰 밟는(누르는) 리듬 게임. 1~40명.
 // 사람마다 폰에서 입력을 고릅니다: 패드(폰 화면의 큰 화살표를 누름) 또는 모션(폰을 들고 위·아래·왼쪽·오른쪽으로 휙).
 // 노래는 큰 화면이 전용 음원으로 재생하고, 판정은 오디오 시계로 합니다.
 //   폰이 누른 실제 순간 = 도착 시각 − 폰이 잰 이벤트 지연(ago) − 폰 왕복/2 − 화면 왕복/2  (다른 종목과 같은 지연 보정)
@@ -7,6 +7,7 @@
 // 시험: ?bots=N, ?keys(키보드 1P), ?autostart(봇만 있을 때), ?song=<id>, ?difficulty=, ?input=  / window.__rhythm
 import { createStage } from './stage.js';
 import { createHighways, newFx } from './highway.js';
+import { contrastInk, PRESS_SECONDS } from './scoreboard.mjs';
 import { notesForLateJoin, nextBarTime, rankFinishers } from './late-join.mjs';
 import { createJudge } from './judge.js';
 import { SONGS, getSong } from './album.mjs';
@@ -24,7 +25,7 @@ const params = new URLSearchParams(location.search);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const num = (v, d) => (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : d);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const MAX_SLOTS = 14; // 서버 GAMES.rhythm.max 와 같게
+const MAX_SLOTS = 40; // 서버 GAMES.rhythm.max 와 같게
 const BOTS = clamp(parseInt(params.get('bots'), 10) || 0, 0, MAX_SLOTS);
 const KEYS = params.has('keys');
 const AUTOSTART = params.has('autostart');
@@ -149,7 +150,7 @@ const settings = createSettings({
     ], { perPlayer: true, default: 'pad' })
   ],
   onChange: () => {
-    renderRoster(); pushState(); sendPickerSoon();
+    queueRoster(); pushStateSoon(); sendPickerSoon();
   }
 });
 settings.attach(socket);
@@ -201,19 +202,19 @@ socket.on('players', (p) => {
     }
     if (changed) {
       game.players.sort((a, b) => a.slot - b.slot);
-      stage.setPlayers(game.players.map((x) => x.color));
+
       highways.layout(game.players);
       // 폰이 이름을 보내는 데 잠깐 걸립니다.
       setTimeout(() => banner(t('{name} 합류', { name: joined.map((P) => P.name).join(', ') }), '다음 마디부터 같이 해요', 2500), 900);
     }
   }
-  renderRoster();
-  pushState();
+  queueRoster();
+  pushStateSoon();
   sendPickerSoon();
 });
 socket.on('ready_state', (st) => {
   readySet = new Set(st && Array.isArray(st.ready) ? st.ready : []);
-  renderRoster();
+  queueRoster();
 });
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
 socket.on('start_game', () => {
@@ -226,13 +227,13 @@ socket.on('nav', (d) => onNav(d));
 socket.on('pick', (d) => onPhonePick(d));
 socket.on('calibrate', (d) => {
   const P = roster.get(Number(d?.slot));
-  if (P) { P.motionOk = d.motion === true; renderRoster(); }
+  if (P) { P.motionOk = d.motion === true; queueRoster(); }
 });
 const tutState = {};
 socket.on('tutorial', (d) => {
   if (!d || d.slot == null) return;
   tutState[d.slot] = d.done ? null : d;
-  renderRoster();
+  queueRoster();
   pushStateSoon(); // 다른 폰의 '누가 아직' 줄에 '연습 중' 을 보여 줍니다
 });
 
@@ -338,16 +339,16 @@ function songMeta(s) {
 const songSub = (s) => (lang() === 'ko' ? `${s.en} · ${s.composer}` : songComposer(s));
 // 폰에 지금 가운데 CD 와, 그 사람 설정으로 본 난이도별 별·노트 수를 알려 줍니다
 function sendPicker() {
-  if (!picker) return;
+  if (!picker || game.phase !== 'select') return;
   const s = picker.song;
   if (!s) return;
-  const info = {};
-  for (const P of phones()) {
-    const c = cfgOf(P);
-    info[P.slot] = {};
-    for (const d of ['easy', 'normal', 'hard']) info[P.slot][d] = chartInfo(s, d, { input: c.input });
+  // One chart per difficulty and input. Send each count once, not per player.
+  const levels = {};
+  for (const input of ['pad','motion']) {
+    levels[input] = {};
+    for (const d of ['easy','normal','hard']) levels[input][d] = chartInfo(s, d, { input });
   }
-  send('picker', { song: songMeta(s), index: picker.index, total: picker.songs.length, chosen: game.chosen ? game.chosen.id : null, chosenBy: game.chosenBy, info });
+  send('picker', { song: songMeta(s), index: picker.index, total: picker.songs.length, chosen: game.chosen ? game.chosen.id : null, chosenBy: game.chosenBy, levels });
 }
 let pickerTimer = null;
 function sendPickerSoon() { clearTimeout(pickerTimer); pickerTimer = setTimeout(sendPicker, 90); }
@@ -356,7 +357,7 @@ let driverTimer = null;
 function showDriver(slot) {
   const P = roster.get(slot);
   if (!P) return;
-  picker.setDriver({ label: P.name, color: P.color, text: '고르는 중' });
+  picker.setDriver({ label: P.name, color: '#c4ddff', text: '고르는 중' });
   clearTimeout(driverTimer);
   driverTimer = setTimeout(() => picker.setDriver(null), DRIVER_MS);
 }
@@ -390,7 +391,7 @@ function renderPicked() {
   const el = $('picked');
   if (!game.chosen) { el.classList.add('hidden'); return; }
   const P = game.chosenBy ? roster.get(game.chosenBy) : null;
-  el.style.setProperty('--pc', P ? P.color : '#7fd4ff');
+  el.style.setProperty('--pc', '#7fd4ff');
   el.innerHTML = P ? t('{p}이 곡으로 정했어요 ✓', { p: `<b>${esc(P.name)}</b>` }) : t('이 곡으로 정했어요 ✓');
   el.classList.remove('hidden');
 }
@@ -410,6 +411,16 @@ function starsHtml(k) {
   k = clamp(k | 0, 1, 10);
   return `<span class="stars">★${k}</span>`;
 }
+// Joining, naming and changing input can arrive in a single burst. Keep the
+// model synchronous, and rebuild the visible roster at most once per frame.
+let rosterFrame = 0;
+function queueRoster() {
+  if (game.phase !== 'select' || rosterFrame) return;
+  rosterFrame = requestAnimationFrame(() => {
+    rosterFrame = 0;
+    if (game.phase === 'select') renderRoster();
+  });
+}
 function renderRoster() {
   const box = $('roster');
   const song = picker ? picker.song : null;
@@ -417,14 +428,14 @@ function renderRoster() {
   let top = 0;
   for (const P of roster.values()) if (P.present && P.slot > top) top = P.slot;
   const shown = clamp(top >= 4 ? top + 1 : 4, 4, MAX_SLOTS);
-  box.style.setProperty('--cols', String(Math.min(shown, 7)));
+  box.style.setProperty('--cols', String(shown > 14 ? 10 : Math.min(shown, 7)));
   box.classList.toggle('many', shown >= 5);
+  box.classList.toggle('dense', shown > 14);
   box.classList.toggle('rows2', shown > 7);
   for (let s = 1; s <= shown; s++) {
     const P = roster.get(s);
-    const c = SLOT_INFO[s].color;
     if (!P || !P.present) {
-      html += `<div class="pc empty" style="--c:${c}"><div class="pc-badge">${s}P</div><div class="pc-sub">${t('빈 자리')}</div></div>`;
+      html += `<div class="pc empty"><div class="pc-badge">${s}P</div><div class="pc-sub">${t('빈 자리')}</div></div>`;
       continue;
     }
     const cfg = cfgOf(P);
@@ -442,10 +453,10 @@ function renderRoster() {
     const lanes = cfg.lanes;
     const arrows = LANE_SPEC[lanes].map((g, i) => `<i data-l="${i}" style="color:${g.color}">${g.glyph}</i>`).join('');
     const sub = cfg.input === 'motion' && P.motionOk ? t('동작 센서 연결됨') : '';
-    html += `<div class="pc${ready ? ' ready' : ''}${P.connected ? '' : ' away'}" data-slot="${s}" style="--c:${P.color}">` +
-      `<div class="pc-badge${P.name.length > 3 ? ' long' : ''}">${P.name}</div>` +
+    html += `<div class="pc${ready ? ' ready' : ''}${P.connected ? '' : ' away'}" data-slot="${s}" style="--press:${P.color};--ink:${contrastInk(P.color)}">` +
+      `<div class="pc-badge${P.name.length > 3 ? ' long' : ''}">${esc(P.name)}</div>` +
       `<div class="pc-mode">${MODE_SVG[cfg.input]}${modeTxt}</div>` +
-      `<div class="pc-diff">${ci ? t('{d} {stars} · 노트 {n}', { d: DIFF_LABEL[cfg.diff] || '보통', stars: starsHtml(ci.stars), n: ci.count }) : t(DIFF_LABEL[cfg.diff] || '보통')}</div>` +
+      `<div class="pc-diff">${ci && shown <= 14 ? t('{d} {stars} · 노트 {n}', { d: DIFF_LABEL[cfg.diff] || '보통', stars: starsHtml(ci.stars), n: ci.count }) : t(DIFF_LABEL[cfg.diff] || '보통')}</div>` +
       `<div class="pc-sub">${esc(sub)}</div>` +
       `<div class="pc-state">${chip}<div class="pc-arrows">${arrows}</div></div></div>`;
   }
@@ -453,10 +464,15 @@ function renderRoster() {
 }
 // 대기실에서 폰을 눌러 보면(또는 휙 움직이면) 카드의 화살표가 켜집니다. 시작 전에 잘 되는지 확인용.
 function flashCard(slot, lane) {
-  const el = document.querySelector(`.pc[data-slot="${slot}"] .pc-arrows i[data-l="${lane}"]`);
-  if (!el) return;
-  el.classList.add('on');
-  setTimeout(() => el.classList.remove('on'), 160);
+  const card = document.querySelector(`.pc[data-slot="${slot}"]`);
+  const key = card?.querySelector(`.pc-arrows i[data-l="${lane}"]`);
+  if (!key) return;
+  card.classList.add('pressed');
+  key.classList.add('on');
+  clearTimeout(card.pressTimer);
+  clearTimeout(key.pressTimer);
+  card.pressTimer = setTimeout(() => card.classList.remove('pressed'), PRESS_SECONDS*1000);
+  key.pressTimer = setTimeout(() => key.classList.remove('on'), PRESS_SECONDS*1000);
 }
 
 function renderFoot() {
@@ -471,6 +487,7 @@ mountSwitcher($('langBox'), { reload: true, compact: true });
 // 폰에 알리기
 // ================================================================
 function pushState() {
+  clearTimeout(stateTimer); stateTimer = null;
   document.body.dataset.phase = game.phase;
   const players = {};
   for (const P of presentList()) {
@@ -494,7 +511,10 @@ function pushState() {
 }
 
 let stateTimer = null;
-function pushStateSoon() { clearTimeout(stateTimer); stateTimer = setTimeout(() => { if (game.phase !== 'playing') pushState(); }, 120); }
+function pushStateSoon() {
+  // Bound the delay even while players keep joining or changing settings.
+  if (!stateTimer) stateTimer = setTimeout(pushState, 50);
+}
 
 // ================================================================
 // 경기
@@ -544,7 +564,7 @@ function startGame() {
   settings.lock(true);
   board.hide(true);
   stage.setHue(song.cover ? song.cover.hue : 200);
-  stage.setPlayers(game.players.map((p) => p.color));
+  stage.setPlayers(['#6c80ff', '#64ddee']);
   stage.setMood('play');
   highways.layout(game.players);
   showScreen('play');
@@ -603,6 +623,7 @@ function countdown() {
 
 let bannerTimer = null;
 function banner(title, sub, ms = 2400) {
+  if (game.phase !== 'playing') return;
   const b = $('banner');
   b.querySelector('b').textContent = title;
   b.querySelector('span').textContent = sub || '';
@@ -622,12 +643,11 @@ function applyStep(p, lane, songT) {
 }
 function onJudged(p, ev) {
   highways.judged(p, ev, performance.now() / 1000);
-  if (ev.kind === 'judge' && ev.j !== 'miss') p.fx.comboPop = 1;
   if (!p.bot && !p.keys) {
     const st = p.judge.st;
     send('judge', { t: ev.note.t, j: ev.j, lane: ev.lane, c: st.combo, s: p.judge.score, l: Math.round(st.life * 100), early: ev.early ? 1 : 0, wrong: ev.wrongLane ? 1 : 0 }, p.slot);
   }
-  if (ev.j === 'perfect' && p.judge.st.combo > 0 && p.judge.st.combo % 25 === 0) stage.flash(p.color, 0.6);
+  if (ev.j === 'perfect' && p.judge.st.combo > 0 && p.judge.st.combo % 25 === 0) stage.flash("#fff4dc", 0.42);
   if (ev.kind === 'judge') {
     const n = game.players.length;
     const idx = Math.max(0, game.players.indexOf(p));
@@ -710,7 +730,7 @@ function finishGame() {
   board.hide(false);
   stage.setMood('select');
   const best = rows[0];
-  if (best) stage.flash(best.p.color, 1);
+  if (best) stage.flash('#ffedc1', .62);
   sounds.result({ failedAll: rows.every((r) => r.s.failed), bestFull: rows.some((r) => r.s.fullCombo || r.s.perfectAll) });
   renderResults();
   showScreen('over');
@@ -729,6 +749,8 @@ function renderResults() {
   $('ovTitle').textContent = song ? songTitle(song) : t('결과');
   $('ovEyebrow').textContent = 'RESULT';
   const GC = { S: '#ffd23a', A: '#5ef0a0', B: '#7fd4ff', C: '#c9a6ff' };
+  $('ranks').classList.toggle('dense', game.results.length > 14);
+  $('ranks').style.setProperty('--cols', Math.ceil(game.results.length/10));
   $('ranks').classList.toggle('crowded', game.results.length > 8);
   $('ranks').classList.toggle('many', game.results.length >= 5);
   $('ranks').innerHTML = game.results.map((r, i) => {
@@ -739,8 +761,8 @@ function renderResults() {
     else if (s.fullCombo) tags.push('<span class="fc">FULL COMBO</span>');
     if (s.failed) tags.push(`<span class="fail">${t('클리어 실패')}</span>`);
     tags.push(`<span class="mode">${t('{mode} · {diff}', { mode: p.input === 'motion' ? '모션' : '패드', diff: DIFF_LABEL[p.diff] })}</span>`);
-    return `<div class="rk${r.rank === 1 && game.results.length > 1 ? ' first' : ''}" style="--c:${p.color};--gc:${GC[s.grade]};animation-delay:${i * 0.12}s">` +
-      `<div class="rk-top"><div class="rk-rank">${p.late ? '–' : t('{n}<small>위</small>', { n: r.rank })}</div><div class="rk-badge">${p.name}</div></div>` +
+    return `<div class="rk${r.rank === 1 && game.results.length > 1 ? ' first' : ''}" style="--gc:${GC[s.grade]};animation-delay:${i * Math.min(.12, 1.3/game.results.length)}s">` +
+      `<div class="rk-top"><div class="rk-rank">${p.late ? '–' : t('{n}<small>위</small>', { n: r.rank })}</div><div class="rk-badge">${esc(p.name)}</div></div>` +
       `<div class="rk-grade">${s.grade}</div>` +
       `<div class="rk-tags">${tags.join('')}</div>` +
       `<div class="rk-score">${s.score.toLocaleString('en-US')}</div>` +
@@ -786,7 +808,11 @@ function showScreen(which) {
   $('lanes').classList.toggle('hidden', which !== 'play');
   $('songbar').classList.toggle('hidden', which !== 'play');
   $('join').classList.toggle('hidden', !play);
-  if (which !== 'play') highways.clear();
+  if (which !== 'play') {
+    clearTimeout(bannerTimer);
+    $('banner').classList.remove('on');
+    highways.clear();
+  }
 }
 
 // ================================================================

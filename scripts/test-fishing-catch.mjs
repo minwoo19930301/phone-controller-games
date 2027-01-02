@@ -54,9 +54,9 @@ test('the big screen, the rig pool and the server all allow 30 anglers', () => {
   assert.match(server, /fishing: \{[^}]*max: 30,/);
 });
 
-const { crowdLayout, laneAim, SLOT_COLORS, SEAT_GAP, MAX_SEATS } = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
+const { lakeView, crowdLayout, laneAim, SLOT_COLORS, SEAT_GAP, MAX_SEATS } = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
 
-test('up to 10 the view is unchanged; up to 30 seats stay apart and on screen', () => {
+test('free aiming through 10 players, distinct assigned lanes from 11 through 30', () => {
   assert.equal(crowdLayout(10), null);
   for (const n of [11, 20, 30]) {
     const c = crowdLayout(n);
@@ -69,4 +69,18 @@ test('up to 10 the view is unchanged; up to 30 seats stay apart and on screen', 
   // a cast at any aim stays inside its own lane, so neighbouring lines never cross
   for (const d of [4, 15, 30]) assert.ok(Math.abs(Math.tan(laneAim(35, d) * Math.PI / 180) * d) < SEAT_GAP / 2);
   assert.equal(new Set(Object.values(SLOT_COLORS)).size, MAX_SEATS);
+});
+
+test('the lake starts close and the projected rig size falls with each occupied seat', () => {
+  for (const aspect of [9/16, 4/3, 16/9, 21/9]) {
+    let previous = lakeView(1, aspect);
+    assert.deepEqual(previous, lakeView(0, aspect));
+    assert.ok(previous.back < 0 && previous.depth > 0);
+    for (let n = 2; n <= MAX_SEATS; n++) {
+      const next = lakeView(n, aspect);
+      assert.ok(next.depth > previous.depth && next.back > previous.back, n + ' seats');
+      assert.equal(Boolean(next.xs), n >= 11);
+      previous = next;
+    }
+  }
 });

@@ -40,7 +40,11 @@ function studio(renderer) {
   panel(14, 2.5, 0, -10, 2, 1.2, 0.65, 0.3); // 탁자 반사
   panel(1.0, 12, -10, 0, -5, 3, 2.4, 1.8);
   const pm = new THREE.PMREMGenerator(renderer);
-  return pm.fromScene(sc, 0.008).texture;
+  try { return pm.fromScene(sc, 0.008); }
+  finally {
+    sc.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+    pm.dispose();
+  }
 }
 
 // 둥근 사각 단면을 위아래로 뽑은 몸통. 그룹: 0 다이아 커팅, 1 매끈한 금, 2 옻칠
@@ -107,8 +111,41 @@ function plate(inset = BEV) {
   const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); return g;
 }
 
+// The room only shows the closed case. Share the phone outline, diamond
+// cuts and lacquer, with the hall's own reflections and no interior parts.
+export function closedLighter(envMap) {
+  const body = new THREE.Group();
+  const mat = (color, metalness, roughness, extra = {}) =>
+    new THREE.MeshStandardMaterial({ color, metalness, roughness, envMap, envMapIntensity:1.3, ...extra });
+  const gold = mat(0xffdc94,1,.19);
+  const finish = [
+    mat(0xedc676,.94,.27,{ normalMap:diamondNormal(), normalScale:new THREE.Vector2(.55,.55) }),
+    gold,
+    mat(0x600e13,.14,.22)
+  ];
+  const place = (geometry, material, y) => {
+    const part = new THREE.Mesh(geometry, material);
+    part.position.y = y;
+    body.add(part);
+    return part;
+  };
+  const seam = .029;
+  const top = (BH + LH + seam)/2;
+  place(prism(BH), finish, BH/2 - top);
+  place(prism(LH), finish, top - LH/2);
+  place(plate(), gold, top-.004);
+  place(plate(), gold, .004-top).rotation.x = Math.PI;
+  place(new THREE.BoxGeometry(BW-.14,seam+.04,BD-.04), mat(0x301909,.22,.45), top-LH-seam/2);
+  const pin = place(new THREE.CylinderGeometry(.052,.052,.61,16),gold,top-LH);
+  pin.position.x = -BW/2-.012;
+  pin.rotation.x = Math.PI/2;
+  body.scale.setScalar(.058/(2*top));
+  return body;
+}
+
 export function createLighter(renderer) {
-  const env = studio(renderer);
+  let reflection = studio(renderer);
+  const env = reflection.texture;
   const metal = (o) => new THREE.MeshPhysicalMaterial({ color: 0xf8d794, metalness: 1, roughness: 0.15, envMap: env, envMapIntensity: 1.45, ...o });
   const gold = metal({});
   const nMap = diamondNormal(); nMap.repeat.set(1.05, 1.05);
@@ -156,6 +193,11 @@ export function createLighter(renderer) {
   const local = { flame: new THREE.Vector3(NX, BH / 2 + 0.3, 0), roller: new THREE.Vector3(RX, BH / 2 + RY, 0.2) };
   return {
     group, lid, inner, roller,
+    restore() {
+      reflection.dispose();
+      reflection = studio(renderer);
+      for (const mat of [gold, cut, lacquer, deck, knurl]) mat.envMap = reflection.texture;
+    },
     /** 기울기(gx, gy −1~1)에 따라 몸이 조금 돌고 반사 띠가 지나갑니다 */
     pose(gx, gy, t) {
       const idle = Math.sin(t * 0.6) * 0.035;

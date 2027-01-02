@@ -128,25 +128,58 @@ export function stagePortrait(h) {
   return expression;
 }
 
+// Joint angles in degrees. Longer fingers bend more over the string so
+// all four fingertips can land on the same line without curling under it.
+const stringLift = [[38, 90, 55], [41, 93, 55], [50, 93, 55], [56, 78, 51]];
+const stringPress = [[50, 87, 43], [59, 90, 43], [68, 84, 39], [76, 70, 29]];
+// The transverse keys sit just above the tube. Let the fingers fall onto
+// the pads from above while both thumbs continue supporting the tube.
+const fluteLift = [[35,73,53], [39,85,50], [45,85,41], [57,61,38]];
+const flutePress = [[43,81,44], [53,81,53], [59,81,41], [73,55,35]];
+const transverse = m => m.instrument === 'flute' || m.instrument === 'piccolo';
+const hornTravel = [.42, .24, .17, 0];
+const pistonTravel = [.75, .65, .47];
+
 // The shared rig accepts angles for the three joints of each finger. Keep
 // one pose per hand and update it before IK rather than solving twice per frame.
-function articulate(m, side, strength, phase) {
+function articulate(m, side, strength) {
+  const X = m.extra;
+  const grip = X.stroke || m.kind === 'flute', touch = m.touch[side];
   let hand = m.p.hands[side];
-  const strings = m.kind === 'violin' || m.kind === 'viola' || m.kind === 'cello' || m.kind === 'bass';
   if (!hand?.f) {
     hand = {
       f: Array.from({ length: 4 }, () => [0, 0, 0]),
-      spread: strings ? .25 : .55,
-      thumb: strings ? [30, 35, 45, 35] : [26, 10, 12, 14],
+      spread: m.instrument === 'piccolo' ? -.55 : grip ? .19 : .38,
+      // A pianist's thumb rests beside the index finger. Transverse
+      // flute thumbs support the tube from below without making a fist.
+      thumb: m.kind === 'piano' ? [-6, -16, 5, 6]
+        : transverse(m) ? [15, -4, 12, 12]
+        : grip ? [30, 35, 45, 35] : [24, 17, 22, 17],
     };
     m.p.setHand(side, hand);
   }
   for (let i = 0; i < 4; i++) {
+    let press;
+    if (X.stroke) press = X.stroke.note.finger === i ? Math.min(1, strength * 4) : 0;
+    else if (X.valves) press = i < 3 ? -X.valves[i].position.y / .014 * pistonTravel[i] : 0;
+    else if (X.horn) {
+      const key = m.kind === 'flute' && side === 'L' ? 2 - i : i;
+      press = i < 3 && (X.mask & (1 << key)) ? Math.min(1, strength * 2.5) : 0;
+      if (m.kind === 'horn') press *= hornTravel[i];
+    } else if (m.kind === 'harp') {
+      const t = touch.age;
+      press = t < .34 ? Math.sin(Math.PI * t / .34) * (touch.finger === i ? 1 : .48) : 0;
+    } else press = touch.finger === i ? touch.press : 0;
     const joint = hand.f[i];
-    const press = strength * Math.max(0, Math.cos(phase - i * 1.65)) ** 3;
-    joint[0] = (strings ? 48 : 11) + i*2 + press*16;
-    joint[1] = (strings ? 65 : 22) + i*3 + press*20;
-    joint[2] = (strings ? 34 : 12) + i*2 + press*9;
+    if (X.stroke || transverse(m)) {
+      const lift = X.stroke ? stringLift[i] : fluteLift[i];
+      const stop = X.stroke ? stringPress[i] : flutePress[i];
+      for (let j = 0; j < 3; j++) joint[j] = lift[j] + (stop[j] - lift[j]) * press;
+      continue;
+    }
+    joint[0] = (grip ? 46 : 10) + i*2 + press*15;
+    joint[1] = (grip ? 60 : 20) + i*3 + press*19;
+    joint[2] = (grip ? 31 : 12) + i*2 + press*9;
   }
 }
 
@@ -160,24 +193,33 @@ export function perform(m, time, beat, strength, hit) {
   if (face) {
     face.x = Math.tanh(3 * phrase) * .65 + .16 * Math.sin(phase);
     face.y = .22 * phrase + a * (.5 + .25 * Math.cos(phase));
-    face.z = voice ? m.sing * (.55 + .4 * Math.sin(phase * 1.5)) : 0;
+    face.z = voice ? m.sing * (.55 + .4 * Math.sin(phase * 1.5)) : m.extra.horn ? .42 * a : 0;
   }
   if (conductor) return;
   // Bow, mouthpiece and head are under the same pivot. A small forward
   // downbeat keeps them together, without moving the seated player's feet.
   if (m.sw && m.kind !== 'kit' && m.kind !== 'glock' && m.kind !== 'timpani') {
     m.sw.rotation.x = m.swayK * (.006 * phrase + a * (.022 * Math.cos(phase - m.phase*.84) + .014 * hit));
+    // Follow the hands from the hips when reaching for bass strings or the
+    // ends of the manual. The arm IK then has room to keep a bent elbow.
+    if (m.kind === 'harp') m.sw.rotation.x += .94 * Math.max(0, m.touch.L.reach || 0);
+    if (m.kind === 'piano') {
+      const right = Math.max(0, -(m.touch.R.x || 0) - .21);
+      const left = Math.max(0, (m.touch.L.x || 0) - .21);
+      m.sw.rotation.x += .46 * Math.max(right, left);
+      m.sw.rotation.z += .36 * (right - left);
+    }
   }
-  if (m.p.tier !== 'hero') return;
+  if (m.p.tier !== 'hero' && !transverse(m)) return;
   switch (m.kind) {
     case 'piano': case 'harp': case 'flute':
-      articulate(m, 'L', a, phase);
-      articulate(m, 'R', a, phase + 2.3);
+      articulate(m, 'L', a);
+      articulate(m, 'R', a);
       break;
-    case 'trumpet': articulate(m, 'R', a, phase); break;
-    case 'horn': articulate(m, 'L', a, phase); break;
+    case 'trumpet': articulate(m, 'R', a); break;
+    case 'horn': articulate(m, 'L', a); break;
     case 'violin': case 'viola': case 'cello': case 'bass':
-      articulate(m, 'L', a, phase * 1.5);
+      articulate(m, 'L', a);
       break;
   }
 }

@@ -158,7 +158,7 @@ test('되돌리기와 재접속 뒤에 늦게 도착한 모델을 표시하지 �
 
 test('중계와 분할 화면은 첫 프레임과 복구 직후에도 작은 화면을 차례로 그린다',async()=>{
  const {nextFeeds,feedSize}=await import('../public/seoul/feeds.mjs')
- for(const grid of [false,true])for(const safe of [true,false])for(let count=1;count<=14;count++){
+ for(const grid of [false,true])for(const safe of [true,false])for(let count=1;count<=50;count++){
   const boxes=Array.from({length:count},(_,slot)=>({slot,width:1440,height:870}))
   let cursor=0
   const seen=new Set()

@@ -4,12 +4,16 @@ import {colors,$} from './shell.js'
 import {hoodNames} from './hoods.js'
 
 export const opening={x:19.65,z:87.6,a:Math.PI}
+// The east side of the approach has a lamp and a concrete slab in the
+// middle of a five-row group. Use the open western carriageway for it.
+const assembly={x:-21,z:104,spacing:1.58,depth:4.35}
 const pose=(slot,avatar)=>({...opening,slot,avatar,face:opening.a,speed:0,alive:true})
 
 // The phone shows a single private choice. Only confirmed seats reach the
 // display. They use the same meshes and idle animations as the match.
 export function lobbyStage(){
  const rail=$('lineup'),point=new Vector3()
+ let rows=1,columns=1
  const scene={players:[],cars:[],time:0,round:-1}
  let signature=''
  function preview(slot,avatar){
@@ -24,20 +28,25 @@ export function lobbyStage(){
   $('lobby').classList.toggle('assembled',!!list.length)
   rail.replaceChildren()
   const n=list.length,front=n>5?Math.floor(n/2):n
+  const large=n>14
+  rows=large?Math.ceil(n/10):n>5?2:1
+  columns=Math.ceil(n/rows)
+  rail.classList.toggle('large',large)
   scene.players=list.map(({slot,avatar},index)=>{
-   const player=pose(slot,avatar),back=index>=front
+   const player=pose(slot,avatar),row=Math.floor(index/columns),back=large?row>0:index>=front
    const col=back?index-front:index,len=back?n-front:front
-   const x=(col-(len-1)/2)*(back?1.29:1.09)+(front*2===n?(back?.3:-.25):0)
-   player.x+=x
-   player.z-=back?2.06:.045*x*x
-   player.face=player.a=Math.PI+Math.atan2(x,8)
-   player.back=back
+   const count=Math.min(columns,n-row*columns)
+   const x=large?(index%columns-(count-1)/2)*assembly.spacing:(col-(len-1)/2)*(back?1.29:1.09)+(front*2===n?(back?.3:-.25):0)
+   player.x=(large?assembly:opening).x+x
+   player.z=large?assembly.z-row*assembly.depth:opening.z-(back?2.06:.045*x*x)
+   player.face=player.a=Math.PI+Math.atan2(x,large?16:8)
+   player.back=!large&&back
    const badge=document.createElement('span'),id=document.createElement('b')
    badge.style.setProperty('--p',colors[slot-1])
-   badge.classList.toggle('back',back)
+   badge.classList.toggle('back',player.back)
    badge.dataset.slot=slot
    id.textContent=shortName(slot)
-   badge.append(id,hoodNames[avatar])
+   badge.append(id,large?'':hoodNames[avatar])
    rail.append(badge)
    return player
   })
@@ -57,6 +66,16 @@ export function lobbyStage(){
    camera.lookAt(opening.x,1.08,opening.z)
    xOffset=-.34
    yOffset=-.075
+  }else if(n>14){
+   const middle=assembly.z-(rows-1)*assembly.depth/2
+   // Longer lens keeps rows close in scale and leaves a clear strip for
+   // the seat number at the feet, above the next player's hood.
+   const distance=Math.max(43+rows*2.2,columns*assembly.spacing/((tall?.89:.50)*aspect*.39)+5)
+   camera.fov=18
+   camera.position.set(assembly.x,1+distance*.72,middle+distance)
+   camera.lookAt(assembly.x,1,middle)
+   xOffset=tall?0:-.36
+   yOffset=tall?.28:-.30
   }else{
    const two=n>5,columns=two?Math.ceil(n/2):n
    const width=columns*1.12+(two?.38:0)

@@ -61,6 +61,11 @@ const canStaff = (S, w, r) => r.open && r.queue.length > 0 && r.rack.length > 0 
 // 그중 줄이 가장 긴 곳(같으면 낮은 번호)
 const servableFor = (S, w) => S.registers.filter((r) => canStaff(S, w, r)).sort((a, b) => b.queue.length - a.queue.length)[0] || null;
 const windowCar = (S) => S.drive.cars.find((c) => c.stop === 0 && (c.state === 'wait' || c.state === 'drive'));
+// 다른 일꾼이 이미 나르는 양도 셉니다. 특히 점심 때 같은 주문 한 건을 보고
+// 배달원 전원이 드라이브 스루로 가고 두 계산대가 모두 비는 일을 줄입니다.
+const inbound = (S, w, target) => S.workers.reduce((n, other) =>
+  other !== w && other.task?.target === target && other.task.type === 'deliver' && other.carry.kind === 'burger'
+    ? n + other.carry.owners.length : n, 0);
 
 function targetPoint(S, task) {
   if (task.type === 'buy') { const p = S.pads.find((x) => x.id === task.target); return p ? [p.x, p.z] : null; }
@@ -79,14 +84,14 @@ function candidates(S, w, opts) {
   const openG = S.grills.filter((g) => g.open);
   const openR = S.registers.filter((r) => r.open);
   const car = S.drive.open ? windowCar(S) : null;
-  const hatchShort = car && car.order - car.got > S.drive.shelf.length && S.drive.shelf.length < S.drive.shelfCap;
+  const hatchShort = car && car.order - car.got > S.drive.shelf.length + inbound(S, w, 'DT') && S.drive.shelf.length < S.drive.shelfCap;
   if (kind === 'burger') {
     let target = null;
     if (hatchShort) target = 'DT';
     else {
       let best = null, bv = Infinity;
       for (const r of openR) {
-        const v = r.rack.length - waitingOrders(S, r) + (r.rack.length >= r.rackCap ? 100 : 0);
+        const v = r.rack.length + inbound(S, w, r.id) - waitingOrders(S, r) + (r.rack.length >= r.rackCap ? 100 : 0);
         if (v < bv) { bv = v; best = r; }
       }
       target = best ? best.id : 'R1';
@@ -133,7 +138,9 @@ function candidates(S, w, opts) {
     for (const r of openR) {
       if (!canStaff(S, w, r)) continue;
       if (out.some((c) => c.type === 'staff' && c.target === r.id)) continue; // 위에서 이미 넣었음(같은 일 둘이면 첫 것만 쓰임)
-      out.push({ type: 'staff', target: r.id, need: 4 + r.queue.length });
+      // 마감 후 이미 필요한 버거가 쌓여 있으면 다시 굽기보다 남은 줄을 먼저 처리합니다.
+      const closing = S.phase === 'closing' && r.rack.length >= waitingOrders(S, r);
+      out.push({ type: 'staff', target: r.id, need: (closing ? 24 : 4) + r.queue.length });
     }
   }
   if (opts.cash) {

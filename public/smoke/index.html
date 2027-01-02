@@ -16,6 +16,14 @@
 </head>
 <body>
 <canvas id="cv"></canvas>
+<section id="arrival" role="status" aria-live="polite">
+  <svg viewBox="0 0 100 80" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+    <path d="M50 0v21m-6 0h12l22 23c-6 10-50 10-56 0z"/>
+    <ellipse cx="50" cy="44" rx="27" ry="5"/><path d="M31 55l-8 14m27-12v20m19-22 8 14"/>
+  </svg>
+  <p>라운지에 불을 켜고 있어요</p>
+  <button type="button" class="hidden">다시 시도</button>
+</section>
 <header class="title">
   <h1>가상 흡연실</h1>
   <p id="zero">진짜 담배 0개비</p>

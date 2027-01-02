@@ -26,6 +26,185 @@ function boxAt(x0, x1, y0, y1, z0, z1, r = 0.015, seg = 2) {
 }
 const cyl = (r0, r1, h, s = 16) => new THREE.CylinderGeometry(r0, r1, h, s);
 
+// 영업 실적 보상. 기존 설비 뒤와 계산대 위만 써서 일꾼의 동선을 막지 않습니다.
+export function buildEquipment(MAT, low = false) {
+  const base = new Builder(), fryer = new Builder(), soda = new Builder(), pager = new Builder(), packer = new Builder();
+  const basket = new Builder(), stream = new Builder(), box = new Builder(), press = new Builder();
+  const rand = rng(317);
+  const oil = MAT.gloss.clone(), carton = MAT.paper.clone(), potato = MAT.paint.clone();
+  const simmer = { value: 0 }, seconds = { value: 0 };
+  if (!low) {
+    // 가볍고 거친 종이와 감자 표면. 작은 반복 무늬 한 장을 공유합니다.
+    const noise = rng(126), bytes = new Uint8Array(128 * 128);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = 184 + 71 * noise();
+    const grain = new THREE.DataTexture(bytes, 128, 128, THREE.RedFormat);
+    grain.generateMipmaps = true;
+    grain.needsUpdate = true;
+    grain.minFilter = THREE.LinearMipmapLinearFilter;
+    grain.magFilter = THREE.LinearFilter;
+    for (const material of [carton, potato]) {
+      material.bumpMap = grain;
+      material.bumpScale = material === carton ? .045 : .085;
+      material.onBeforeCompile = sh => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `
+          #include <color_fragment>
+          diffuseColor.rgb *= texture2D(bumpMap, vBumpMapUv).r;
+        `);
+      };
+    }
+    // 기름 표면의 잔물결과 튀기는 동안 올라오는 작은 기포.
+    oil.onBeforeCompile = sh => {
+      sh.uniforms.fryTime = seconds;
+      sh.uniforms.fryHeat = simmer;
+      sh.vertexShader = 'varying vec2 oilPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\noilPos = position.xz;');
+      sh.fragmentShader = 'uniform float fryTime, fryHeat; varying vec2 oilPos;\n' +
+        sh.fragmentShader.replace('#include <normal_fragment_maps>', `
+          #include <normal_fragment_maps>
+          vec2 pt = oilPos * 35.;
+          float seed = fract(sin(dot(floor(pt), vec2(73.9, 59.2))) * 137.91);
+          float phase = fract(fryTime * (.68 + seed * 1.53) + seed);
+          vec2 d = fract(pt) - .5 + .15 * sin(vec2(5.9, 16.4) * seed + 1.);
+          float r = length(d);
+          float ring = 1. - smoothstep(.015, .094, abs(r - .29 * phase));
+          float bubbles = ring * (1. - phase) * fryHeat * smoothstep(.08,.45,seed);
+          vec2 wave = sin(pt + sin(pt.yx * 2.4 + fryTime)) * (.04 + fryHeat * .1);
+          normal = normalize(normal + vec3(wave + d * bubbles, 0.));
+          diffuseColor.rgb += vec3(1.,.67,.28) * bubbles;
+        `);
+    };
+  }
+  for (const [x, model] of [[-1.73, base], [-.97, fryer]]) {
+    model.add('steel', boxAt(x - .38, x + .38, .06, .95, -6.4, -5.62, .04), '#c8d0d5');
+    model.add('paint', boxAt(x - .38, x + .38, .56, .88, -5.64, -5.59), '#1f4945');
+    model.add('steel', boxAt(x - .34, x + .34, .95, 1.02, -6.32, -5.7), '#e5e6de');
+    model.add('oil', boxAt(x - .3, x + .3, 1.015, 1.065, -6.28, -5.74), '#99541d');
+    // 기름받이 테두리, 바구니가 오르내리는 뒤쪽 레일과 구동부.
+    for (const sign of [-1, 1]) {
+      const rx = x + .19 * sign;
+      model.add('steel', place(RB(.05, .085, .61), x + .32 * sign, 1.045, -6.01), '#e2dfd5');
+      model.add('steel', place(RB(.64, .085, .04), x, 1.045, -6.01 + .29 * sign), '#e2dfd5');
+      model.add('steel', place(cyl(.024, .024, .49, 10), rx, 1.28, -6.345), '#f5f9f8');
+      model.add('paint', place(cyl(.045, .045, .04), x + .246 * sign, .717, -5.567, PI/2), '#273432');
+      model.add('paint', place(RB(.013, .035, .009), x + .246 * sign, .734, -5.545, 0, 0, -.3 * sign), '#ffb940');
+    }
+    model.add('steel', boxAt(x - .254, x + .254, 1.5, 1.565, -6.404, -6.293), '#adbabe');
+    model.add('paint', boxAt(x - .13, x + .13, .675, .765, -5.61, -5.58), '#122728');
+    for (let i = 0; i < 8; i++) {
+      model.add('emis', boxAt(x - .11 + i * .028, x - .09 + i * .028, .70, .74, -5.583, -5.573), i < 6 ? '#90ffd8' : '#ffbe46');
+    }
+    for (let k = 0; k < 4; k++) {
+      model.add('paint', boxAt(x - .24, x + .24, .2 + .065 * k, .23 + .065 * k, -5.63, -5.61), '#42565d');
+    }
+  }
+  // 철망과 감자를 함께 올려 기름을 빼고, 다음 조리를 시작할 때 다시 내립니다.
+  for (const sign of [-1, 1]) {
+    basket.add('steel', place(RB(.075, .066, .148), .19 * sign, .105, -.30), '#a7bac3');
+    basket.add('steel', place(cyl(.011, .011, .57, 6), 0, -.02, sign * .254, 0, 0, PI / 2), '#cfd5d7');
+    basket.add('steel', place(cyl(.011, .011, .53, 6), sign * .28, -.02, 0, PI / 2), '#cfd5d7');
+    basket.add('steel', place(cyl(.012, .012, .57, 6), 0, .12, sign * .254, 0, 0, PI / 2), '#d4e0e1');
+    basket.add('steel', place(cyl(.012, .012, .53, 6), sign * .28, .12, 0, PI / 2), '#d4e0e1');
+    for (let i = -4; i <= 4; ++i) {
+      basket.add('steel', place(cyl(.006, .006, .15, 5), i * .065, .05, sign * .25), '#c9d3d8');
+      basket.add('steel', place(cyl(.006, .006, .15, 5), sign * .28, .05, i * .061), '#c9d3d8');
+    }
+  }
+  for (let i = -4; i <= 4; ++i) basket.add('steel', place(cyl(.006, .006, .55, 5), i * .065, -.023, 0, PI / 2), '#d6dee8');
+  basket.add('paint', boxAt(-.055, .055, .075, .15, .245, .64, .031), '#ce382b');
+  for (let i = 0; i < 26; ++i) {
+    const fry = RB(.052, .049, .22 + rand() * .045, .01, 1);
+    basket.add('potato', place(fry, (i % 5 - 2) * .081, .012 + rand() * .082, (Math.floor(i / 5) - 2) * .053,
+      rand() * .34, rand() * 2, rand() * .26), i % 2 ? '#eda32a' : '#ffd86d', { vary: .15, scale: .032 });
+  }
+  // 시럽 탱크 세 개와 금속 배관.
+  for (const [i, color] of ['#ce3924', '#e9a225', '#148981'].entries()) {
+    const x = 4.53 + i * .32;
+    soda.add('steel', place(cyl(.15, .15, .47), x, 2.13, -6.12), '#d7dfe2');
+    soda.add('paint', place(cyl(.154, .154, .32), x, 2.13, -6.12), color);
+    soda.add('paint', place(cyl(.085, .085, .07), x, 2.39, -6.12), '#283439');
+  }
+  soda.add('emis', boxAt(4.4, 5.3, 1.91, 1.96, -5.94, -5.84), '#87ffdd');
+  for (let k = 0; k < 4; ++k) {
+    stream.add('gloss', place(cyl(.014, .022, .145, 8), 4.5 + .24 * k, -.072, -5.775), '#8b4821');
+  }
+  // 충전 독에 꽂힌 대기 호출기.
+  pager.add('paint', boxAt(4.6, 5.08, 1, 1.09, -4.91, -4.43, .04), '#193333');
+  for (let k = 0; k < 5; k++) {
+    const y = 1.13 + k * .077;
+    pager.add('paint', place(cyl(.22, .22, .06), 4.84, y, -4.67), '#1f3339');
+    pager.add('emis', place(cyl(.215, .215, .017), 4.84, y + .038, -4.67), k < 4 ? '#ff473a' : '#78ffc2');
+  }
+  // 자동 포장기와 롤러 위의 테이크아웃 상자.
+  packer.add('paint', boxAt(4.56, 5.45, 1, 1.11, -1.63, -.5), '#214743');
+  for (let k = 0; k < 9; k++) packer.add('steel', place(cyl(.055, .055, .78), 5, 1.13, -1.54 + k * .12, 0, 0, PI / 2), '#c6cdda');
+  for (const x of [4.62, 5.38]) packer.add('paint', boxAt(x - .06, x + .06, 1.11, 1.72, -1.53, -1.19), '#348d86');
+  packer.add('paint', boxAt(4.56, 5.44, 1.6, 1.82, -1.57, -1.15, .045), '#348d86');
+  packer.add('paint', boxAt(4.79, 5.21, 1.66, 1.72, -1.16, -1.14), '#193734');
+  for (let i = 0; i < 9; ++i) {
+    packer.add('emis', boxAt(4.82 + i * .041, 4.85 + i * .041, 1.674, 1.707, -1.145, -1.135), i < 7 ? '#84ffc6' : '#ffe19c');
+  }
+  for (const x of [4.67, 5.33]) {
+    packer.add('paint', place(cyl(.028, .028, .013), x, 1.69, -1.145, PI / 2), '#193734');
+    packer.add('emis', place(cyl(.014, .014, .014), x, 1.69, -1.138, PI / 2), x < 5 ? '#80ffc0' : '#ff7254');
+  }
+  press.add('steel', boxAt(4.7, 5.3, 1.565, 1.6, -1.567, -1.16, .012), '#d4dce3');
+  for (const x of [4.83, 5.17]) press.add('steel', place(cyl(.037, .037, .15), x, 1.666, -1.33), '#d8e0e3');
+  // 상자 뚜껑에서 앞으로 접히는 봉인 띠와 매장 마크.
+  box.add('carton', boxAt(-.26, .26, 0, .21, -.22, .22, .018), '#cf3927');
+  box.add('carton', boxAt(-.28, .28, .18, .28, -.23, .23, .021), '#ffcc63');
+  box.add('carton', boxAt(-.044, .044, .28, .287, -.227, .237), '#fff3d8');
+  box.add('carton', boxAt(-.044, .044, .083, .286, .228, .237), '#fff3d8');
+  for (let i = 0; i < 12; ++i) {
+    const x = -.24 + i * .04, y = i % 2 === 0 ? .026 : .066;
+    box.add('carton', boxAt(x, x + .04, y, y + .04, .214, .222, 0, 1), '#ffb450');
+  }
+  box.add('carton', place(cyl(.104, .104, .008, 32), 0, .29, 0), '#fff1c8');
+  box.add('carton', place(cyl(.095, .095, .006, 32), 0, .296, 0), '#144d45');
+  for (const [w, z, depth, color] of [[.106, -.036, .031, '#ffce62'], [.127, 0, .017, '#fff9e1'], [.108, .032, .022, '#ffce62']]) {
+    box.add('carton', place(RB(w, .01, depth, .004, 1), 0, .301, z), color);
+  }
+  const materials = { ...MAT, oil, carton, potato };
+  const make = builder => builder.build(materials, { cast: false });
+  const root = make(base), right = make(fryer), first = make(basket), second = first.clone();
+  const tanks = make(soda), flow = make(stream), dock = make(pager), conveyor = make(packer), parcel = make(box), stamp = make(press);
+  root.add(first, right, tanks, flow, dock, conveyor);
+  right.add(second);
+  conveyor.add(parcel, stamp);
+  first.position.set(-1.73, 1.15, -6.01);
+  second.position.set(-.97, 1.15, -6.01);
+  second.scale.x = -1;
+  flow.position.y = 1.27;
+  const smooth = (x, a, b) => THREE.MathUtils.smoothstep(x, a, b);
+  let packedAt = -10;
+  return {
+    root,
+    sale(time) { packedAt = time; },
+    reset() { packedAt = -10; },
+    update(state, time) {
+      right.visible = !state || !!state.equipment.fryer;
+      tanks.visible = !state || !!state.equipment.soda;
+      dock.visible = !state || !!state.equipment.pager;
+      conveyor.visible = !state || !!state.equipment.packer;
+      const fries = state?.kitchen.fries, drink = state?.kitchen.drink;
+      const u = fries ? fries.remaining ? 1 - fries.remaining / fries.duration : 1 : time % 4 / 4;
+      const depth = smooth(u, 0, .14) * (1 - smooth(u, .74, .94));
+      simmer.value = depth;
+      seconds.value = time;
+      first.position.y = 1.31 - depth * .26;
+      second.position.y = first.position.y;
+      first.rotation.x = second.rotation.x = -.12 * (1 - depth);
+      flow.visible = drink ? drink.remaining > 0 : time % 3 < 2;
+      flow.scale.y = drink ? Math.min(1, drink.remaining * 8) : 1;
+      const v = state ? (time - packedAt) / .8 : time % 1.4;
+      parcel.visible = v >= 0 && v < 1;
+      const seal = v >= 0 && v < .32 ? Math.sin(v * PI / .32) : 0;
+      stamp.position.y = -.12 * seal;
+      parcel.position.set(5, 1.19, -1.4 + smooth(v, .32, .92) * .69);
+      parcel.scale.setScalar(1 - smooth(v, .92, 1));
+      parcel.scale.y *= 1 - .12 * seal;
+    }
+  };
+}
+
 // ================================================================
 // 방
 // ================================================================

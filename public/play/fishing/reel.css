@@ -1,0 +1,272 @@
+/* Tackle surfaces. The reel's bounding box is also its gesture coordinate space. */
+:root {
+  --bg:#0b1c20;
+  --fg:#f3f7ef;
+  --dim:#b2c7c5;
+  --line:rgba(195,225,217,.16);
+  --accent:#ffd697;
+  --inset:inset 0 1px 0 #fff1,inset 0 -1px 0 #0005;
+}
+body {
+  padding-left:max(14px,env(safe-area-inset-left));
+  padding-right:max(14px,env(safe-area-inset-right));
+  background:
+    radial-gradient(ellipse 84% 70% at 50% 62%,#29685d47,transparent 77%),
+    repeating-linear-gradient(133deg,#a0ede604 0 1px,transparent 1px 4px),
+    linear-gradient(#163637 0%,var(--bg) 59%,#08171a);
+}
+body::before {
+  content:'';pointer-events:none;position:fixed;inset:0 0 auto;height:min(46dvh,420px);
+  background:linear-gradient(#091a1c59,#061c21bf 57%,var(--bg)),url(/previews/fishing.jpg) center 12%/cover;
+  mask-image:linear-gradient(black 14%,transparent 100%);opacity:.64;
+}
+header,main,.banner { position:relative;z-index:0; }
+header { gap:8px; }
+.me {
+  max-width:33%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  color:#071719;box-shadow:var(--inset),0 3px 8px #02090c3d;
+  font:800 17px/1.2 "Pretendard Variable",system-ui,sans-serif;padding:7px 12px;
+}
+.room { font-size:13px;color:#def0ee;letter-spacing:.04em;min-width:0; }
+.small,.toggle { background:#0a2125cf;box-shadow:var(--inset);border-width:1px; }
+.small { padding:8px 11px; }
+header .set svg { flex:none; }
+#vStart { gap:11px; }
+.lake {
+  width:min(100%,460px);height:clamp(100px,33dvh,312px);
+  background:linear-gradient(0deg,#00161b40,transparent 38%),url(/previews/fishing.jpg) center/cover;
+  border:1px solid #efffef38;border-radius:26px;box-shadow:0 16px 30px #01080840,inset 0 2px 0 #ffffff16;
+  margin-bottom:min(2vh,16px);
+}
+#vStart h1 {font-size:clamp(23px,6.6vw,31px);}
+#vStart p {max-width:31em;text-wrap:balance;}
+#btnStart {
+  max-width:460px;box-shadow:inset 0 1px #fff9,inset 0 -3px #9853157a,0 10px 16px #00111552;
+  background:linear-gradient(#ffe2a5,#f3b666);color:#162322;
+}
+.status {
+  position:relative;overflow:hidden;border-color:#b2d1ca33;
+  background:linear-gradient(105deg,#153638f0,#071e24aa),url(/previews/fishing.jpg) 50% 27%/cover;
+  box-shadow:var(--inset),0 7px 18px #03111230;
+  padding:14px 18px;margin-top:10px;
+}
+.status::before {content:'';position:absolute;left:0;top:18%;height:64%;width:4px;background:var(--c);border-radius:0 5px 5px 0;}
+.status b { font-size:clamp(22px,6.6vw,29px);letter-spacing:-.035em;line-height:1.2; }
+.status span { color:#d9e8e3;line-height:1.42;font-weight:510;min-height:0; }
+.status.hot { background:linear-gradient(100deg,#923d2d,#532d29); }
+.status.hot::before {background:#ff946b}
+.status span:empty,.castHint:empty,.dialHint:empty,.side:empty { display:none; }
+.stats { margin:9px 0 6px; padding:10px 0; border:1px solid var(--line); border-radius:17px; background:#05191dd9; box-shadow:var(--inset);gap:0; }
+.stats div { padding:0 4px; border:0; border-radius:0; background:none; }
+.stats div+div {border-left:1px solid var(--line)}
+.stats span {color:#a6c2bf; font-size:12px;font-weight:640; margin-bottom:4px;}
+.stats b {letter-spacing:.015em;font-size:clamp(19px,5.7vw,25px)}
+.gauge { width:min(91vw,43dvh,362px); max-height:calc(100% - 64px);filter:drop-shadow(0 15px 12px #020d0e7d); }
+.gauge text { font-size:10.5px; fill:#d5e5df;font-weight:680; }
+.gauge .degree text { font-size:9px;fill:#c6d3c7;font-variant-numeric:tabular-nums; }
+#rodLine {filter:drop-shadow(0 2px 2px #021416);}
+.gauge:has(#rodLine[stroke="var(--c)"]) #zoneBack { stroke-opacity:.96; }
+#castHint {font-size:clamp(14px,3.8vw,17px);margin-top:6px;line-height:1.4;max-width:24em;text-wrap:balance;color:#e1efea;}
+#bob {width:min(73vw,32dvh,277px);max-height:100%;}
+#vPlay:has(#dialWrap:not(.hidden)) .stage { flex:none;min-height:0;gap:0; }
+#vPlay:has(.compact:not(.hidden)) #castHint {margin:0;font-size:14px;}
+#dialWrap:not(.hidden) { flex:1 1 0; min-height:0; min-width:0;gap:6px; }
+#dialWrap .housing { display:grid;place-items:center;width:100%;flex:1 1 auto;min-height:0; }
+#dial { filter:drop-shadow(0 9px 8px #020d0e7d);overflow:visible;transition:none; }
+#dial :is(#spool,#arm) {transform-origin:0 0}
+#dial #rateT { font-variant-numeric:tabular-nums; }
+@supports (container-type:size) {
+  #vPlay .housing { container-type:size; }
+  #vPlay #dial {width:min(100cqw,100cqh,355px);height:auto;}
+  #vPlay .compact #dial { width:min(100cqw,100cqh,280px); }
+}
+.dialHint { font-size:14px;font-weight:620;color:#c2d4d2; }
+#vPlay .tension { padding:9px 8px 0; }
+.tbar { container-type:inline-size; height:22px;border-radius:8px;box-shadow:0 1px #fff2,inset 0 4px 5px #0005;background:#061416; }
+.tbar i {border-radius:7px;background-size:100cqw 100%;}
+.tbar.hot i {background:linear-gradient(90deg,#ffc964,#ff6845 75%,#ff373e);animation:none;}
+.tbar.hot + .trow #tLabel {color:#ffaf90;}
+.side::before,.side::after {font-size:1.35em;line-height:1;}
+.side[data-lean=right]::before,.side[data-lean=right]::after {content:'→';}
+.side[data-lean=left]::before,.side[data-lean=left]::after {content:'←';}
+.tbar::after { content:'';position:absolute;inset:0;background:repeating-linear-gradient(90deg,#041c245c 0 1px,transparent 1px 4%),linear-gradient(#fff4,transparent 27%,#0002); }
+.tbar em {z-index:1;box-shadow:0 0 4px #fff8; }
+.trow {margin-top:5px;align-items:center;}
+.trow b {font-size:26px;color:#ebf6ee;letter-spacing:.015em;}
+.side {margin-top:0;}
+.pads {gap:10px;margin-top:12px;}
+.pads button {font-size:18px;border-color:#b9e1d530;background:linear-gradient(#27494d,#1a3237);box-shadow:var(--inset),0 3px 4px #0004;min-height:50px;padding-block:13px;}
+#btnReel {color:#142224;background:linear-gradient(#ffdf9a,#eeb25d);border-color:#ffe2a789;}
+#btnReel small {color:#472c19;font-size:13px;}
+#btnReel.on,.pads button.on {transform:translateY(2px);box-shadow:inset 0 3px 8px #140b0754;}
+.card { background:#0e282c; }
+.card:not(.bad,.hold) .w {color:#ffe5ac;background:none;font-size:clamp(44px,10dvh,76px);}
+.sheet-card {max-height:100%;overflow:auto;touch-action:pan-y;background:#132c31}
+@media (max-width:380px),(max-height:700px){
+  body {padding-top:calc(env(safe-area-inset-top) + 5px);padding-bottom:calc(env(safe-area-inset-bottom) + 7px)}
+  .small,header .set {font-size:12px;padding:7px 9px;min-height:40px;}
+  header {gap:5px;height:40px;}
+  .me {padding:6px 9px;font-size:15px;}
+  .room {font-size:11px;}
+  .status { margin-top:5px;padding:9px 14px;border-radius:14px; }
+  .status b {font-size:20px;}
+  .status span {font-size:13px}
+  .stats { padding:7px 0; margin:5px 0; }
+  .stats span { font-size:11px;margin-bottom:1px }
+  .stats b {font-size:19px;}
+  #bob {width:min(62vw,25dvh);}
+  #dialWrap:not(.hidden) {gap:3px;}
+  .pads {margin-top:7px;}
+  .pads button {font-size:16px; padding:9px 0;min-height:46px;}
+  .trow b {font-size:22px;}
+  #vPlay .tension {padding:4px 0 0;}
+  .dialHint,#vPlay:has(.compact:not(.hidden)) #castHint {font-size:12px;min-height:0;}
+}
+@media (max-width:360px) {
+  body {padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+  .me {max-width:22%;}
+  .small,header .set {padding-inline:7px;}
+  header .set {gap:3px;}
+  #vStart {gap:8px;}
+  #vStart p {font-size:14px;}
+}
+@media (orientation:landscape) and (max-height:540px){
+  body {padding-bottom:max(6px,env(safe-area-inset-bottom));padding-top:max(3px,env(safe-area-inset-top))}
+  #vStart.on {display:grid;grid-template-columns:40% minmax(0,1fr);grid-auto-rows:min-content;align-content:center;gap:6px 15px;}
+  .lake {grid-column:1;grid-row:1/6;width:100%;height:min(65dvh,300px);margin:0;}
+  #vStart h1 {font-size:clamp(18px,3.3vw,24px);}
+  #vStart p {font-size:13px;}
+  #vStart #langBox,#btnStart {margin-top:0!important;}
+  #btnStart {padding:10px;font-size:17px;border-radius:13px;}
+  #vPlay.on {
+    display:grid;grid-template-columns:48% minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;
+    column-gap:min(3vw,18px);min-height:0;
+  }
+  #vPlay .status,#vPlay .stats,#vPlay .pads {grid-column:1;}
+  #vPlay .pads {grid-row:4;}
+  #vPlay .stage {grid-column:2;grid-row:1/-1;gap:4px;}
+  #vPlay .gauge {height:auto;width:min(86%,42dvw,103dvh);max-height:calc(100% - 45px);}
+  #castHint {font-size:13px;line-height:1.32;margin-top:0}
+  #vPlay:has(#dialWrap:not(.hidden)) .stage {grid-column:1;grid-row:3;min-width:0;min-height:0}
+  #dialWrap {grid-column:2;grid-row:1/-1;}
+  #vPlay #bob {width:100%;flex:1 1 0;min-height:0;}
+  #vPlay .status {padding-block:8px;}
+  .tbar {height:16px;}
+  .trow,.side {margin:0;}
+  .side {min-height:0;font-size:13px;line-height:1.1;}
+  .side i {font-size:16px;}
+  .trow span {font-size:13px;}
+  #vPlay:has(#dialWrap.hidden) {grid-template-rows:1fr 1fr;}
+  #vPlay:has(#dialWrap.hidden) .status {align-self:end;}
+  #vPlay:has(#dialWrap.hidden) .stats {align-self:start;}
+  .card:not(.bad,.hold) .w {font-size:clamp(30px,12dvh,54px);}
+  #vPlay .dialHint {font-size:12px;text-wrap:balance}
+  #note {right:54%;}
+  #btnMotion {padding:5px 14px;min-height:39px;}
+}
+@media (orientation:landscape) and (max-height:355px) {
+  #vPlay .stats {padding:4px 0;}
+  #vPlay .stats div {display:flex;justify-content:center;gap:2px;flex-wrap:wrap;align-items:baseline}
+  #vPlay .stats span {font-size:10px;}
+  #vPlay .status b {font-size:18px;}
+  .pads {margin-top:3px;}
+  #vPlay .stats b {font-size:16px;}
+}
+@media (prefers-reduced-motion:reduce) {
+  #vPlay .tbar.hot i {animation:none}
+  .status,.card {transition:none;}
+}
+
+body:has(#vStart.on)::before,body:has(#vStart.on) .me {display:none;}
+body:has(#pcg-sound) header {padding-right:45px;}
+body #pcg-sound {
+  top:calc(env(safe-area-inset-top) + 13px)!important;
+  right:max(14px,env(safe-area-inset-right))!important;bottom:auto!important;
+  width:38px!important;display:grid!important;place-items:center;font-size:0!important;
+}
+@media (max-height:700px),(max-width:380px) {
+  body #pcg-sound {top:calc(env(safe-area-inset-top) + 6px)!important;}
+}
+@media (max-width:360px) {
+  body #pcg-sound {right:max(10px,env(safe-area-inset-right))!important;}
+}
+@media (orientation:landscape) and (max-height:540px) {
+  body #pcg-sound {top:max(4px,env(safe-area-inset-top))!important;}
+}
+
+/* Practice borrows the live float and reel. Keep the dial's full touch area in view. */
+/* The optional nickname prompt is appended asynchronously at z-index 10050. */
+body .pcgt {z-index:10051;background:radial-gradient(ellipse at 50% 65%,#20403e,transparent 69%),linear-gradient(#102c2f,#08171a);}
+.pcgt .pcgt-top {padding-right:44px;}
+.pcgt .pcgt-eyebrow {letter-spacing:.04em;color:#eed19b;}
+.pcgt .pcgt-skip {padding:8px 14px;border:1px solid #adc8bd61;background:#b2dfd412;font-size:15px;}
+.pcgt .pcgt-card {gap:6px;}
+.pcgt .pcgt-status:has(.pcgt-wait),.pcgt .pcgt-msg:empty,.pcgt .tcue:empty,
+.pcgt .dialHint:not(.warn),.pcgt #btnMotion {display:none;}
+.pcgt .pcgt-body,.pcgt .tcue {text-wrap:balance;}
+.pcgt .pcgt-body {color:var(--dim);}
+.pcgt .pcgt-stage {min-height:0;max-width:420px;}
+.pcgt .treel {height:100%;}
+.pcgt #dialWrap:not(.hidden) {flex:0 1 auto;width:100%;}
+.pcgt #dial {width:min(72vw,38vh,295px);}
+.pcgt #bob {width:min(96%,40vh,300px);}
+.pcgt .tcue:not(.hot,.good) {color:var(--accent);}
+.pcgt .tcue {font-size:16px;}
+.pcgt .pcgt-status {min-height:26px;}
+.pcgt .pcgt-bottom {min-height:34px;}
+@media (max-height:700px){
+  .pcgt .pcgt-card {gap:4px;}
+  .pcgt .pcgt-title {font-size:22px;}
+  .pcgt .pcgt-body,.pcgt .tcue {font-size:14px;}
+  .pcgt .pcgt-num-step {font-size:12px;}
+  .pcgt #dial {width:min(68vw,34vh,250px);}
+  .pcgt .tbar {height:16px;}
+  .pcgt .trow {margin-top:0;}
+  .pcgt .treel {gap:3px;}
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .pcgt .pcgt-stage,.pcgt .treel,.pcgt .tview {display:contents;}
+  .pcgt .pcgt-help {padding:6px 12px;}
+  .pcgt .pcgt-card {
+    grid-template-columns:minmax(0,1fr) minmax(0,46%);
+    grid-template-rows:repeat(7,auto);
+    align-content:stretch;column-gap:14px;
+  }
+  .pcgt .pcgt-card > :not(.pcgt-art),.pcgt .tension,.pcgt .tcue {grid-column:1;}
+  .pcgt #dialWrap,.pcgt #bob {grid-column:2;grid-row:1/-1;justify-self:center;margin:0;}
+  .pcgt #bob {width:100%;}
+  .pcgt #dial {width:min(41vw,calc(100dvh - 130px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),310px);}
+  .pcgt .tcue {text-align:left;}
+  .pcgt .pcgt-status {margin-top:0;}
+  .pcgt .pcgt-card:has(.treel .tcue:not(:empty)) .pcgt-body {display:none;}
+  .pcgt .pcgt-num-step {margin-top:0;}
+  .pcgt .pcgt-bottom {min-height:32px;}
+}
+
+/* One catch report, below the persistent room / sound controls. */
+body:has(.card.caught.on) #vPlay {visibility:hidden;}
+.card.caught {
+  inset:calc(env(safe-area-inset-top) + 64px) max(env(safe-area-inset-right),16px) max(16px,env(safe-area-inset-bottom)) max(env(safe-area-inset-left),16px);
+  height:max-content;max-width:420px;margin:auto;padding:24px 19px 20px;
+  background:radial-gradient(ellipse at 50% 25%,#224847,#102929 64%,#0b2325);
+  border:1px solid #d8e4bd4a;box-shadow:var(--inset),0 20px 70px #0006;
+}
+.card.caught .k {display:flex;align-items:center;justify-content:center;gap:9px;letter-spacing:.05em;line-height:1.4;}
+.card.caught [data-rarity] {margin:0;padding:3px 9px;}
+.card.caught #cardFish {width:min(72vw,33dvh,310px);margin-block:14px;}
+.card.caught .n {font-size:clamp(20px,6vw,28px);letter-spacing:-.03em;text-wrap:balance;}
+.card.caught .w {margin:6px 0 16px;line-height:1.15;}
+.card.caught .w small {margin-left:.1em;color:#e5c489;}
+.card.caught .s {margin:0;padding-top:14px;border-top:1px solid var(--line);font-size:clamp(13px,3.6vw,16px);line-height:1.45;}
+@media (max-height:540px) {
+  .card.caught {
+    display:grid;grid-template-columns:minmax(0,41%) minmax(0,1fr);align-items:center;
+    inset-block:calc(env(safe-area-inset-top) + 49px) max(env(safe-area-inset-bottom),8px);
+    max-width:625px;gap:4px 14px;padding:14px;
+  }
+  .card.caught #cardFish {grid-column:1;grid-row:1/5;width:100%;max-height:46dvh;margin:0;}
+  .card.caught :is(.k,.n,.w,.s) {grid-column:2;margin:0;}
+  .card.caught .n {font-size:clamp(17px,3.5vw,23px);}
+  .card.caught .s {padding-top:6px;font-size:13px;}
+  .card.caught .k {font-size:12px;letter-spacing:.01em;}
+}

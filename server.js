@@ -93,7 +93,7 @@ const GAMES = {
     volatile: ['move']
   },
   seoul: {
-    title: '광화문 배틀로얄', play: '/play/seoul/', max: 14, gate: false,
+    title: '광화문 배틀로얄', play: '/play/seoul/', max: 50, gate: false,
     fromController: [], fromDisplay: [], volatile: []
   },
   kart: {
@@ -123,7 +123,7 @@ const GAMES = {
   rhythm: {
     title: '리듬 스텝',
     play: '/play/rhythm/',
-    max: 14,
+    max: 40,
     fromController: ['step', 'release', 'pose', 'nav', 'pick', 'mode', 'calibrate', 'start_game', 'unready'],
     fromDisplay: ['game_state', 'cue', 'judge', 'result', 'picker'],
     volatile: ['pose']
@@ -131,7 +131,7 @@ const GAMES = {
   orchestra: {
     title: '오케스트라',
     play: '/play/orchestra/',
-    max: 10,
+    max: 50,
     fromController: ['instrument', 'unready', 'play', 'release', 'beat', 'pose', 'level', 'calibrate', 'start_game'],
     fromDisplay: ['game_state', 'cue', 'judge', 'result', 'picker', 'tempo'],
     volatile: ['pose', 'level']
@@ -273,8 +273,15 @@ const PLAYER_SLOTS = {
   13: { slot: 13, name: '13P', color: '#78edbd' },
   14: { slot: 14, name: '14P', color: '#ff77a1' }
 };
-// 15~50번 자리(틀린 그림 찾기가 50명까지). 색은 그 종목이 따로 정하므로 여기선 자리 번호가 비지 않게만 채웁니다.
-for (let s = 15; s <= 50; s++) PLAYER_SLOTS[s] = { slot: s, name: `${s}P`, color: `hsl(${Math.round((s * 137.508) % 360)} 100% 60%)` };
+// Use hex on every seat so renderers can also append an alpha channel.
+for (let slot = 15; slot <= 50; slot++) {
+  const hue = Math.round((slot * 137.508) % 360);
+  const channel = n => {
+    const k = (n + hue / 30) % 12;
+    return Math.round(255 * (.6 - .4 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0');
+  };
+  PLAYER_SLOTS[slot] = { slot, name: slot + 'P', color: '#' + channel(0) + channel(8) + channel(4) };
+}
 
 // ---------- 모두 준비 · 큰 화면 시작 · 방 시간 제한 ----------
 // 시험할 때는 서버 환경 변수로 줄일 수 있습니다. 큰 화면 주소의 ?roomlimit=초 는 운영이 아닐 때만 받습니다.
@@ -519,10 +526,33 @@ function playerList(room) {
   return [...room.slots.values()].sort((a, b) => a.slot - b.slot).map(publicPlayer);
 }
 
+// 대형 방에서 QR을 같이 찍으면 입장과 이름 입력이 연달아 옵니다.
+// 큰 화면은 다음 조작 전에 명단을 알아야 합니다. 폰에는 40ms 동안의
+// 마지막 명단과 준비 상태만 순서대로 보냅니다. 조작·판정은 대기하지 않습니다.
+function sendPhoneRoster(room, event, payload) {
+  const pending = room.pendingRoster;
+  if (pending) {
+    pending[event] = payload;
+    return;
+  }
+  if (room.slots.size < 8 || maxOf(room) < 30) {
+    io.to(`${room.code}:controllers`).emit(event, payload);
+    return;
+  }
+  const batch = room.pendingRoster = { [event]: payload };
+  setTimeout(() => {
+    room.pendingRoster = null;
+    if (room.closed || rooms.get(room.code) !== room) return;
+    const phones = io.to(`${room.code}:controllers`);
+    if (batch.players) phones.emit('players', batch.players);
+    if (batch.ready_state) phones.emit('ready_state', batch.ready_state);
+  }, 40);
+}
+
 function broadcastPlayers(room) {
   const payload = { players: playerList(room), max: maxOf(room) };
   io.to(`${room.code}:display`).emit('players', payload);
-  io.to(`${room.code}:controllers`).emit('players', payload);
+  sendPhoneRoster(room, 'players', payload);
   // 명단이 바뀌면 준비 현황만 갱신합니다.
   if (room.ready) {
     // 자리가 완전히 빠진 사람만 준비 목록에서 지웁니다. 잠깐 끊긴 사람(자리 잡아 둠)은 준비 표시를 그대로 둡니다.
@@ -567,7 +597,7 @@ function readyState(room) {
 function emitReady(room) {
   const st = readyState(room);
   io.to(`${room.code}:display`).emit('ready_state', st);
-  io.to(`${room.code}:controllers`).emit('ready_state', st);
+  sendPhoneRoster(room, 'ready_state', st);
   return st;
 }
 function checkReady(room) {
@@ -686,6 +716,10 @@ function closeRoom(room) {
   const now = Date.now();
   for (const [c, at] of expiredCodes) if (now - at > ROOM_TTL_MS) expiredCodes.delete(c);
   expiredCodes.set(code, now);
+  detachRoom(code);
+}
+
+function detachRoom(code) {
   // 이 방의 소켓 방(socket.io room)에서 모두 빼서, 혹시 같은 코드가 다시 쓰여도 섞이지 않게 합니다.
   const names = [`${code}:display`, `${code}:controllers`, ...Object.keys(PLAYER_SLOTS).map((s) => `${code}:slot:${s}`)];
   io.in(names).socketsLeave(names);
@@ -694,13 +728,14 @@ function closeRoom(room) {
 function scheduleRoomCleanup(room) {
   clearTimeout(room.cleanup);
   room.cleanup = setTimeout(() => {
-    if (room.displayId) return;
+    if (room.displayId || rooms.get(room.code) !== room) return;
     for (const entry of room.slots.values()) clearTimeout(entry.timer);
     for (const t of [room.limitTimer, room.hardTimer, room.warnTimer]) clearTimeout(t);
     room.closed = true;
     room.arena?.stop();
     rooms.delete(room.code);
     io.to(`${room.code}:controllers`).emit('room_closed');
+    detachRoom(room.code);
   }, ROOM_TTL_MS);
 }
 
@@ -866,7 +901,16 @@ io.on('connection', (socket) => {
     const room = rooms.get(code);
     if (role !== 'display' || !room || room.displayId !== socket.id || !msg) return;
     if (typeof msg.event !== 'string' || !GAMES[room.game].fromDisplay.includes(msg.event)) return;
-    if (msg.event === 'game_state' && msg.data && typeof msg.data.phase === 'string') {
+    // Only messages with no destination are public. A malformed or stale seat
+    // must not fall back to a broadcast or overwrite the shared reconnect state.
+    const direct = Object.hasOwn(msg, 'slot');
+    let target = `${code}:controllers`;
+    if (direct) {
+      const slot = typeof msg.slot === 'string' && /^[1-9]\d*$/.test(msg.slot) ? Number(msg.slot) : msg.slot;
+      if (!Number.isInteger(slot) || !room.slots.has(slot)) return;
+      target = `${code}:slot:${slot}`;
+    }
+    if (!direct && msg.event === 'game_state' && msg.data && typeof msg.data.phase === 'string') {
       room.lastState = { ...msg.data };
       if (msg.data.phase !== 'lobby' && msg.data.phase !== 'over') room.startingUntil = 0;
       // 경기가 시작되면 준비 표시를 지웁니다(다음 판도 다시 모두 준비).
@@ -881,8 +925,6 @@ io.on('connection', (socket) => {
         if (room.closed) return;
       }
     }
-    const slot = Number(msg.slot);
-    const target = PLAYER_SLOTS[slot] ? `${code}:slot:${slot}` : `${code}:controllers`;
     // A delayed position sample is superseded by the next one. Keep state,
     // scores and player actions reliable even when a phone falls behind.
     const out = io.to(target);

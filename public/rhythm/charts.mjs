@@ -23,6 +23,8 @@ const cache = new WeakMap();
 export function genChart(song, { difficulty = 'easy', input = 'pad' } = {}) {
   if (!cache.has(song)) cache.set(song, new Map());
   const charts = cache.get(song);
+  // Players on the same difficulty and input share a chart, each with an independent judge.
+  // Motion gets fewer notes than pad, as it takes longer to return the phone.
   const key = difficulty + input;
   if (charts.has(key)) return charts.get(key);
   const base = score(song, { difficulty, input });
@@ -48,4 +50,10 @@ export function genChart(song, { difficulty = 'easy', input = 'pad' } = {}) {
 export function chartInfo(song, difficulty, { input } = {}) {
   const { count, stars } = genChart(song, { difficulty, input });
   return { count, stars };
+}
+
+export function groupCharts(players) {
+  return ['easy', 'normal', 'hard'].flatMap(diff => ['pad', 'motion']
+    .map(input => players.filter(p => p.diff === diff && (p.input || 'pad') === input)))
+    .filter(group => group.length);
 }

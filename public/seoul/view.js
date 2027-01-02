@@ -26,7 +26,7 @@ import {createGrip,createFirstPerson} from './grip.js'
 import {createStride} from './stride.js'
 import {colors,$} from './shell.js'
 import {lobbyStage,opening} from './lineup.js'
-import {shortName} from './names.mjs'
+import {seatCode,seatName,shortName} from './names.mjs'
 
 function runner(w,n,cast,decoy=false,source=null){
  const color=colors[n-1]
@@ -64,7 +64,8 @@ function runner(w,n,cast,decoy=false,source=null){
   previouslyHidden=hidden;mounted=ride
   if(!decoy){
    const hue=tint(p)
-   flag.setHP(p.hp??MAX_HP,p.team?p.team+' '+(p.bot?n+'P':shortName(n,3)):p.bot?n+'P':shortName(n,4),hue)
+   const label=p.bot||seatName(n)===n+'P'?seatCode(p):p.team?p.team+' '+shortName(n,3):shortName(n,4)
+   flag.setHP(p.hp??MAX_HP,label,hue)
    locator.material.color.set(hue)
    guard.visible=p.shield>0&&!p.car&&!p.disguise
   }
@@ -112,7 +113,7 @@ export async function createView(progress,initialAvatar){
   stage.preview(slot,index)
   return true
  }
- const origins=new Map(),hands=createFirstPerson(),feedHands=[]
+ const origins=new Map(),hands=createFirstPerson(),feedHands=Object.create(null)
  const {renderer:r,camera:c,scene}=w
  const world=district(w.plan),objects=props(scene)
  tasks.stage(.6)
@@ -152,6 +153,7 @@ export async function createView(progress,initialAvatar){
  }
  const collapsed=new Set(),echoes=new Map()
  const drivers=[],vehicles=[],people=new Map(),cars=new Map()
+ let lampPower=0
  const sunLamp=new T.SpotLight(0xffe6c3,0,52,.61,.81,1.44)
  scene.add(sunLamp,sunLamp.target)
  let broadcast,feedMode='',lastShadow=-1
@@ -161,12 +163,26 @@ export async function createView(progress,initialAvatar){
  function changeLight(mode,reflect=true){
   const sun=w.sky.set(mode)
   phase=w.sky.mode;minute=Math.floor(Date.now()/60000)
-  sunLamp.intensity=sun.elevation<9?470:0
+  lampPower=sun.elevation<9?470:0
   $('day').querySelector('span').textContent=sun.label
   $('day').title='고도 '+sun.elevation.toFixed(1)+'°  ·  방위각 '+sun.azimuth.toFixed(1)+'°'
   if(reflect)w.reflect(33,154)
  }
  changeLight(0,false)
+ // Feed render targets use linear output, unlike the main canvas. Prepare
+ // both shader variants before confirming the host is ready so the first
+ // broadcast frame doesn't block the room heartbeat on a cold GPU cache.
+ if(!mobile&&r.extensions.has('KHR_parallel_shader_compile')){
+  await r.compileAsync(scene,c)
+  const probe=new T.WebGLRenderTarget(1,1)
+  try{
+   r.setRenderTarget(probe)
+   await r.compileAsync(scene,c)
+  }finally{
+   r.setRenderTarget(null)
+   probe.dispose()
+  }
+ }
  let quality=budget.level
  function resize(count=1){
   quality=budget.level
@@ -418,7 +434,9 @@ export async function createView(progress,initialAvatar){
    if(!entry&&(!multiple||slot===cells[0].slot))mainPose.copy(c,false)
    const scoped=aiming&&!!GEAR[eye.gear]?.zoom
    const held=packet&&!overhead&&pov===1&&eye.alive&&!eye.car&&(eye.gear||eye.punch||!entry)&&!scoped&&!hasForm(eye)&&!eye.carry&&!eye.rope
-   const grip=held&&(entry?(feedHands[slot]??=createFirstPerson()):hands)
+   // Each feed is drawn to its own texture immediately. Reuse the same
+   // gloves for matching equipment and aim poses across all fifty seats.
+   const grip=held&&(entry?(feedHands[eye.gear+':'+!!eye.aim]??=createFirstPerson()):hands)
    if(held){
     const tip=grip.pose(eye,packet,elapsed,c)
     if(!entry&&tip)origins.set(slot,tip)
@@ -450,7 +468,7 @@ export async function createView(progress,initialAvatar){
      obj.root.traverseVisible(m=>{if(m.castShadow){m.castShadow=false;shadowCasters.push(m)}})
     }
     const range=c.position.distanceTo(obj.root.position)
-    if(mobile&&obj.root.visible)obj.human.detail(own?Infinity:projection*(p.size||1)*obj.root.scale.y/range)
+    if(obj.root.visible)obj.human.detail(own?Infinity:projection*(p.size||1)*obj.root.scale.y/range)
     obj.flag.visible=active&&!p.disguise&&!p.cloaked&&!copyCounts.has(p.slot)&&mode!=='solo'&&!own&&!featured&&!entry&&!scoped&&(overhead||roaming||d<(high?36:86))
     const size=clamp(range*(mobile?.176:.113),1.07,overhead?42:54)
     fitTag(obj.flag,obj.root.position,overhead?14:heightOf(p)+.18,size,width,height)
@@ -458,7 +476,7 @@ export async function createView(progress,initialAvatar){
    for(const {actor,p} of runners){
     actor.root.visible=canSpot(viewer,p,data.smokes)&&(high||overhead||roaming||dist(eye,p)<(entry||multiple?65:140))
     actor.root.scale.setScalar(high?studio.scales.get(p.slot)||1:1)
-    if(mobile&&actor.root.visible)actor.human.detail(projection*actor.root.scale.y/c.position.distanceTo(actor.root.position))
+    if(actor.root.visible)actor.human.detail(projection*actor.root.scale.y/c.position.distanceTo(actor.root.position))
    }
    for(const a of data.cars){
     const {car,tag}=vehicles[a.id]
@@ -470,8 +488,10 @@ export async function createView(progress,initialAvatar){
     fitTag(tag,car.position,vehicleSpec(a).height,size,width,height)
    }
    objects.follow(eye.x,eye.z,elapsed,scoped||overhead||high&&studio.distance>90)
-   sunLamp.visible=!roaming&&!high&&!overhead
-   if(sunLamp.intensity&&sunLamp.visible){
+   // Changing the number of lights invalidates every lit shader between
+   // the overhead view and the individual cameras. Keep a fixed light set.
+   sunLamp.intensity=roaming||high||overhead?0:lampPower
+   if(sunLamp.intensity){
     sunLamp.position.set(eye.x+2.4*Math.sin(eye.a),(eye.y??0)+(eye.car?.81:1.65),eye.z-2.4*Math.cos(eye.a))
     sunLamp.target.position.set(eye.x+14*Math.sin(eye.a),eye.y??0,eye.z-14*Math.cos(eye.a))
    }

@@ -121,3 +121,12 @@ export function createHarpTracker({ xs = [], rearm = 0.3 } = {}) {
     get active() { return fingers.size; },
   };
 }
+
+// Seven trombone positions. Keep the current stop while the finger is within
+// 8% of a step of a boundary, but allow deliberate multi-step slides.
+export function slidePosition(fraction, previous) {
+  const x = clamp(fraction * 7, 0, 7);
+  if (Number.isInteger(previous) && previous >= 0 && previous < 7 &&
+      x >= previous - .08 && x <= previous + 1.08) return previous;
+  return clamp(Math.floor(x), 0, 6);
+}

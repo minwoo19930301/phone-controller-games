@@ -1,5 +1,6 @@
 // 버거 크루 큰 화면: 1~8명이 폰 엄지로 일꾼을 끌어 움직이며 함께 버거 가게를 꾸립니다(협동, 순위 없음).
-// 폰 → 화면: move{x,y}(volatile, 20 Hz), stop{hidden?}, kitchen{action}, calibrate, start_game(모두 준비 표).
+// 폰 → 화면: move{x,y}(volatile, 20 Hz), stop{hidden?}, kitchen{action,load?}, calibrate, start_game(모두 준비 표).
+// 영업 중 move·stop·kitchen에는 현재 영업을 구분하는 shift를 붙입니다.
 // 화면 → 폰: game_state(놀이 중 250 ms 마다), cue{text, vars, kind}, result{...}, haptic(sendHaptic).
 // 규칙은 전부 sim.mjs(순수, 30 Hz 고정 걸음). 이 파일은 연결·자리·설정·흐름·HUD·떠 있는 표·결과·진동만 맡고, 그림은 scene.js 에 넘깁니다.
 // 시험: ?bots=N&autostart (폰이 없을 때만), &fast=K(걸음 K배), &daysec=초, &seed=S, &difficulty=hard, &clumsy, &cam=x,y,z,lx,ly,lz[,fov], window.__burger.
@@ -14,7 +15,7 @@ import { createTutorialBoard } from '/common/tutorial-board.js';
 import { sendHaptic } from '/common/haptics.js';
 import { t, mountSwitcher, lang } from '/common/i18n.js';
 
-import { kitchenView } from './kitchen.mjs';
+import { kitchenView, EQUIPMENT, SPECIALS } from './kitchen.mjs';
 import { mountKitchen, ticketSides } from './kitchen-ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -104,7 +105,6 @@ socket.on('room', async (r) => {
 socket.on('players', (p) => {
   const before = new Set(serverPlayers.filter((x) => x.connected).map((x) => x.slot));
   serverPlayers = p.players || [];
-  dropStaleInput();
   for (const pl of serverPlayers) if (pl.connected && !before.has(pl.slot)) { sfx.join(); joinedAt.set(pl.slot, performance.now()); }
   syncRoster();
   renderLobby();
@@ -113,15 +113,25 @@ socket.on('players', (p) => {
 socket.on('display_replaced', () => $('replaced').classList.remove('hidden'));
 socket.on('start_game', () => startGame());
 socket.on('calibrate', (d) => { const s = Number(d && d.slot); if (s) { calibrated.add(s); renderLobby(); } });
-socket.on('move', (d) => onMove(d));
-socket.on('stop', (d) => onStop(d));
+function acceptsInput(d) {
+  const p = roster.get(d?.slot);
+  if (!p?.connected || p.bot) return false;
+  return game.phase === 'playing' ? d.shift === game.shift && isHuman(d.slot)
+    : game.phase === 'lobby' && d.shift === undefined;
+}
+socket.on('move', (d) => { if (acceptsInput(d)) onMove(d); });
+socket.on('stop', (d) => { if (acceptsInput(d)) onStop(d); });
 const paintKitchen = mountKitchen($('kitchenBoard'));
 let kitchenAt = 0;
 socket.on('kitchen', d => {
-  if (game.phase !== 'playing' || !sim || !d || !Number.isInteger(d.slot)) return;
-  if (!roster.get(d.slot)?.connected || !isHuman(d.slot)) return;
-  if (!['fries', 'drink', 'discard'].includes(d.action) || !sim.kitchen(d.slot, d.action)) return;
+  if (game.phase !== 'playing' || !sim || !acceptsInput(d)) return;
+  if (d.action === 'discard' && !Number.isInteger(d.load)) return;
+  if (!['fries', 'drink', 'discard', 'bell'].includes(d.action) || !sim.kitchen(d.slot, d.action, d.load)) return;
   if (d.action === 'discard') send('cue', { text: '쟁반을 비웠어요', kind: 'info' }, d.slot);
+  if (d.action === 'bell') {
+    cueAll('홍보 벨 · 손님 두 명이 와요', null, 'info');
+    toast(t('홍보 벨 · 손님 두 명이 와요'));
+  }
   pushState(true);
 });
 
@@ -161,6 +171,8 @@ const contOn = () => String(settings.get('cont')) === '1';
 // ================================================================
 // 자리·상태
 // ================================================================
+const session = Date.now().toString(36);
+let shiftSeq = 0;
 const game = { phase: 'lobby', results: null, seed: 1, day: 1, diff: 'easy', dayLen: 240, startN: 1 };
 let sim = null;
 let run = null; // 이어서 영업: { carry, days, total, len }
@@ -194,6 +206,10 @@ function syncRoster() {
     seen.add(s); need -= 1;
   }
   for (const P of roster.values()) if (!seen.has(P.slot)) { P.present = false; P.connected = false; P.bot = false; calibrated.delete(P.slot); }
+  for (const P of roster.values()) if (!P.connected || P.bot) {
+    if (!input[P.slot]?.key) input[P.slot] = null;
+    lastMoveAt.delete(P.slot);
+  }
   if (game.phase === 'playing' && sim) syncSimWorkers();
   syncPractice();
 }
@@ -216,12 +232,13 @@ function syncSimWorkers() {
     } else if (w.kind === 'bot' && pl.connected) {
       sim.takeOver(pl.slot, id);
       view.ping(pl.slot);
-    } else if (w.kind === 'player' && !pl.connected && !w.auto) sim.setAuto(w.id, true);
+    }
   }
-}
-// 끊긴 자리의 스틱 값은 바로 지웁니다(명세 6.2: players 에서 끊김이 보이면 그 즉시 입력 0)
-function dropStaleInput() {
-  for (const pl of serverPlayers) if (!pl.connected && input[pl.slot] && !input[pl.slot].key) input[pl.slot] = null;
+  // 재접속 명단에서 아예 빠진 자리도 자동으로 일합니다. 다시 끌어야 수동으로 바뀝니다.
+  for (const w of sim.state.workers) if (w.kind === 'player' && !w.auto) {
+    const p = roster.get(w.slot);
+    if (!p?.connected || p.bot) sim.setAuto(w.id, true);
+  }
 }
 
 // ---------- 입력 ----------
@@ -313,10 +330,11 @@ function startGame() {
   sim = createSim({ seed: game.seed, dayLength: game.dayLen, difficulty: game.diff, workers, carry });
   for (const P of phones) if (!P.connected) { const w = workerOfSlot(P.slot); if (w) sim.setAuto(w.id, true); }
   game.day = sim.state.day;
+  game.shift = session + '-' + ++shiftSeq;
   game.startN = sim.state.n0;
   game.phase = 'playing'; game.results = null;
   hud.reset();
-  hints.clear(); haptic.clear();
+  hints.clear(); haptic.clear(); wrongAt.clear(); flashes.wrong.clear(); flashes.max.clear();
   arrow.reset();
   for (const k of Object.keys(input)) if (!input[k] || !input[k].key) input[k] = null;
   practice.clear();
@@ -535,6 +553,18 @@ function handleEvents(evts) {
         else { cueAll('저녁 손님이 와요', null, 'info'); toast(t('저녁 손님이 와요')); }
         break;
       case 'helper': toast(t('배달 도우미가 합류했어요')); break;
+      case 'special': {
+        const label = SPECIALS[e.special].label;
+        cueAll(label, null, 'info');
+        toast(t(label));
+        break;
+      }
+      case 'equipment': {
+        const label = EQUIPMENT.find(device => device.id === e.id).cue;
+        cueAll(label, null, 'buy');
+        toast(t(label));
+        break;
+      }
       case 'last30': cueAll('30초 남았어요', null, 'warn'); toast(t('30초 남았어요'), 'warn'); break;
       case 'closing': cueAll('곧 문을 닫아요', null, 'warn'); toast(t('곧 문을 닫아요'), 'warn'); pushState(true); break;
       case 'staff': break;
@@ -862,11 +892,11 @@ function buildState() {
   const p = {};
   for (const w of S.workers) {
     if (w.kind === 'runner') continue;
-    p[w.slot] = { k: w.carry.kind, n: w.carry.owners.length, c: w.cap, h: hints.get(S, w), auto: w.auto };
+    p[w.slot] = { k: w.carry.kind, n: w.carry.owners.length, load: w.load, c: w.cap, h: hints.get(S, w), auto: w.auto };
   }
   return Object.assign(base, {
     closing: S.phase !== 'open', t: +S.t.toFixed(1), len: S.dayLength, wallet: Math.floor(S.wallet), sales: S.sales, served: S.servedBurgers,
-    stars: +(target > 0 ? S.sales / target : 0).toFixed(2), day: S.day, p, kitchen: kitchenView(S), settings: settings.forState({ lite: true })
+    stars: +(target > 0 ? S.sales / target : 0).toFixed(2), day: S.day, shift: game.shift, p, kitchen: kitchenView(S), settings: settings.forState({ lite: true })
   });
 }
 let lastPush = 0, pushTimer = null;

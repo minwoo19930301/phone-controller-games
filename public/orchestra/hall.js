@@ -1,6 +1,6 @@
 // 3D 공연장: 나무 무대·반원 단(라이저)·뒤 음향판과 파이프 오르간·붉은 막·객석 실루엣, 절차적으로 만든 단원과 악기.
 // 연주를 시작하면 지휘자가 걸어 들어와 관객에게 인사하고, 카메라가 줌아웃하며 관현악단 전체가 드러납니다.
-// 1~10P 가 맡은 단원은 그 사람 색 조명·바닥 고리·이름표로 표시되고, 폰 동작에 맞춰 움직입니다.
+// 1~50P 가 맡은 단원은 그 사람 색 조명·바닥 고리·이름표로 표시되고, 폰 동작에 맞춰 움직입니다.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -11,15 +11,18 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { INSTRUMENTS, patternOf, T, MAX_PLAYERS } from './parts.js';
+import { bowNote, moveBow, malletGap, pianoFingering, pianoSide, noteStrength } from './motion.mjs';
+import { INSTRUMENTS, patternOf, T, MAX_PLAYERS, fluteKeys, slideFor, valvesFor } from './parts.js';
 const PSLOTS = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1);
 import { props, glockBar } from './props.js';
+import { aimRod, aimOpen, holdStick, aimStick, bowStroke, fluteGrip } from './grips.js';
 import { perform, stagePortrait } from './performer.js';
 import { makeHuman as spectator } from '/common/human.js';
 import { makeHuman } from '/common/cast.js';
 
 const STAGE_Y = 1.0;
 const CZ = 1.05; // 지휘자 자리 z
+const RISERS = [[4.9, 6.9, .28], [6.9, 8.8, .56], [8.8, 11.2, .84]];
 const PODIUM_H = 0.24;
 const R = Math.PI / 180;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -93,9 +96,10 @@ export function createHall(canvas) {
   const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
   const nosing = [];
   const nosingMat = new THREE.MeshPhysicalMaterial({ color: 0x6a3416, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 });
-  for (const [r1, r2, h] of [[4.9, 6.9, 0.28], [6.9, 8.8, 0.56], [8.8, 11.2, 0.84]]) {
+  for (const [r1, r2, h] of RISERS) {
     const sh = new THREE.Shape();
-    const a0 = -98, a1 = 98;
+    // 앞줄 양옆은 단을 끊어 그랜드 피아노와 하프가 평평한 바닥에 놓이게 합니다.
+    const a0 = -80, a1 = 80;
     for (let a = a0; a <= a1; a += 4) { const x = r2 * Math.sin(a * R), y = r2 * Math.cos(a * R) - CZ; if (a === a0) sh.moveTo(x, y); else sh.lineTo(x, y); }
     for (let a = a1; a >= a0; a -= 4) sh.lineTo(r1 * Math.sin(a * R), r1 * Math.cos(a * R) - CZ);
     sh.closePath();
@@ -522,37 +526,9 @@ export function createHall(canvas) {
     const at = (o) => g.worldToLocal(o.getWorldPosition(V3()));
     return { head: at(p.h.socket('head')), shL: at(p.h.bones.armL), shR: at(p.h.bones.armR), chest: at(p.h.bones.chest) };
   }
-  // 손 표시 방향. 쥔 손 소켓은 +Y 가 엄지 쪽으로 나가는 막대 방향, +Z 가 손등입니다.
-  const _ax = V3(), _ay = V3(), _az = V3(), _am = new THREE.Matrix4();
-  function aimRod(o, axis, dorsal) {
-    _ay.copy(axis).normalize();
-    _az.copy(dorsal).addScaledVector(_ay, -_az.dot(_ay)).normalize();
-    _ax.crossVectors(_ay, _az);
-    o.quaternion.setFromRotationMatrix(_am.makeBasis(_ax, _ay, _az));
-    return o;
-  }
-  // 펼친 손: 손가락 방향·손등 방향으로. 손 기준틀(X=손가락×손등)에서 소켓 +Y = 0.96·s·X + 0.28·손가락(s: 왼손 +1, 오른손 -1)
-  const _of = V3(), _od = V3(), _ox = V3();
-  function aimOpen(o, side, fingers, dorsal) {
-    _of.copy(fingers).normalize();
-    _od.copy(dorsal).addScaledVector(_of, -_od.dot(_of)).normalize();
-    _ox.crossVectors(_of, _od).multiplyScalar(side === 'L' ? 0.96 : -0.96).addScaledVector(_of, 0.28);
-    return aimRod(o, _ox, _od);
-  }
   const marker = (parent, x = 0, y = 0, z = 0) => { const o = new THREE.Object3D(); o.position.set(x, y, z); parent.add(o); return o; };
-  // 손에 쥐는 막대(채·지휘봉): 막대 끝(butt)→머리(tip) 축을 소켓 +Y 로, 끝에서 grip 만큼 들어간 자리를 손 가운데로
-  function inHand(obj, butt, tip, grip) {
-    const w = new THREE.Group();
-    const a = V3().subVectors(tip, butt).normalize();
-    obj.quaternion.setFromUnitVectors(a, V3(0, 1, 0));
-    obj.position.copy(butt).addScaledVector(a, grip).applyQuaternion(obj.quaternion).negate();
-    w.add(obj);
-    w.userData.len = tip.distanceTo(butt) - grip; // 손 가운데에서 머리까지
-    return w;
-  }
   const qEuler = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
   // 매 프레임 쓰는 임시 값
-  const _ct = V3(), _acr = V3(), _upv = V3(), _bz = V3(), _ny = V3(), _dl = V3(), _bm = new THREE.Matrix4();
   const _wp = V3(), _v1 = V3(), _v2 = V3(), _v3 = V3();
   const _q1 = new THREE.Quaternion(), _e1 = new THREE.Euler();
   const UPV = V3(0, 1, 0);
@@ -621,6 +597,13 @@ export function createHall(canvas) {
   // ───────── 단원 배치 ─────────
   const musicians = [];
   const polar = (r, deg, riser) => ({ x: r * Math.sin(deg * R), y: STAGE_Y + riser, z: CZ - r * Math.cos(deg * R) });
+  // Keep the music stands and keyboard legs fully on the same step as
+  // their players. On the floor, allow room for cello knees and moving bows.
+  const row = (number, angle) => {
+    if (number === 1) return polar(3.43, angle, 0);
+    const [inside, , rise] = RISERS[number - 2];
+    return polar(inside + (number === 4 ? 1.2 : 1.12), angle, rise);
+  };
   let seedN = 0;
   // 첫 줄과 독주자는 카메라가 가까이 지나가므로 손과 얼굴을 세밀하게 그립니다.
   function isPrincipal(kind, pos) {
@@ -631,12 +614,13 @@ export function createHall(canvas) {
     return pos.y === STAGE_Y && (kind === 'piano' || kind === 'violin' ||
       kind === 'cello' && Math.abs(pos.x) < 2.33);
   }
-  function seat(kind, pos, opts = {}) {
+  function seat(instrument, pos, opts = {}) {
+    const kind = ({ clarinet:'flute', oboe:'flute', piccolo:'flute', marimba:'glock', celesta:'piano', organ:'piano', drum:'kit' })[instrument] || instrument;
     const stand = Boolean(opts.stand);
     const skin = Math.floor(rand() * SKIN_TONES.length), hair = Math.floor(rand() * HAIR_C.length);
     const woman = opts.woman ?? rand() < 0.45;
     const spec = personSpec({ kind, woman, stand, skin, hair, seed: 101 + 7 * seedN++ });
-    const p = makePerson(spec, stand, isPrincipal(kind, pos) ? 'hero' : 'mid');
+    const p = makePerson(spec, stand, !opts.compact && isPrincipal(instrument, pos) ? 'hero' : 'mid');
     if (kind === 'voice' && woman) addGown(p);
     if (kind === 'conductor' || (kind !== 'voice' && spec.seed % 5 === 1)) p.hold('head', glasses.clone());
     else if (woman && (kind === 'voice' || spec.seed % 2)) p.hold('head', drops.clone());
@@ -652,11 +636,12 @@ export function createHall(canvas) {
     g.add(p.wrap);
     if (opts.stand2 !== false && (!stand || opts.withStand) && !['piano', 'timpani', 'kit', 'harp', 'bassdrum'].includes(kind)) {
       const st = makeStand(stand ? 1.1 : 0.82);
-      st.position.set(opts.standX ?? 0, 0, stand ? 0.85 : 0.78);
+      const standX = kind === 'trombone' ? -.33 : opts.standX ?? 0;
+      st.position.set(standX, 0, stand ? 0.85 : 0.78);
       st.rotation.y = Math.PI;
       g.add(st);
     }
-    const m = { kind, g, p, chair, pos, section: opts.section || null, level: 0, lvT: 0, hitT: -9, hitArm: 1, bowDir: 1, bowPh: rand() * 6, ready: 0, slot: null, phase: rand() * 6, extra: {} };
+    const m = { instrument, kind, g, p, chair, pos, section: opts.section || null, level: 0, lvT: 0, hitT: -1e6, hitArm: 1, initialReach: rand(), touch: { L: {}, R: {} }, ready: 0, slot: null, phase: rand() * 6, extra: {} };
     attachInstrument(m, opts);
     if (kind !== 'conductor') addSway(m);
     scene.add(g);
@@ -687,10 +672,20 @@ export function createHall(canvas) {
     const p = m.p, g = m.g, X = m.extra;
     // 북 뒤로 물러서기(채 길이만큼 띄움): 팀파니는 선 채로, 드럼 세트는 의자째로
     if (m.kind === 'timpani') p.wrap.position.z = -0.42;
-    if (m.kind === 'kit' && opts.variant !== 'bassdrum') { p.wrap.position.z = -0.1; if (m.chair) m.chair.position.z = -0.1; }
+    if (m.kind === 'bass') p.wrap.rotation.y = .52;
+    if (m.kind === 'glock') p.wrap.position.z = -.14;
+    if (m.kind === 'kit') {
+      p.wrap.position.z = opts.variant === 'bassdrum' ? -.13 : -.23;
+      if (m.chair) m.chair.position.z = p.wrap.position.z;
+    }
+    // In the inner arc, keyboards and tuned bars lie closer together than
+    // their players do. Fit the case and the matching touch points together.
+    const width = opts.compact && Math.hypot(m.pos.x, m.pos.z - CZ) < 4 ? .73 : 1;
     const B = measure(p, g);
     m.body = B;
-    const lips = B.head.clone().add(V3(0, -0.075, 0.105));
+    const portrait = p.h.socket('head').getObjectByName('Blender portrait');
+    const lips = portrait ? g.worldToLocal(portrait.localToWorld(V3(0, -.054, .095)))
+      : B.head.clone().add(V3(0, -.058, .1));
     switch (m.kind) {
       case 'violin': case 'viola': case 'cello': case 'bass': {
         const v = props[m.kind]();
@@ -698,44 +693,52 @@ export function createHall(canvas) {
         if (m.kind === 'violin' || m.kind === 'viola') {
           // 왼쪽 빗장뼈 위, 턱받침(악기 아래 끝 앞판 위)이 왼쪽 턱 밑에 오게. 머리(스크롤)는 왼쪽 앞, 앞판은 활 쪽(오른쪽 위)으로 기울임
           aimRod(v, V3(0.68, 0.14, 0.72), V3(-0.62, 0.78, 0.0));
-          // (턱받침이 뺨·코 앞으로 솟지 않게 턱 아래·왼쪽 빗장뼈 쪽으로 내려 두고, 고개를 조금 더 숙여 턱을 얹습니다)
-          const jaw = B.head.clone().add(V3(0.1, -0.15, -0.02));
-          v.position.copy(jaw).sub(V3(0.025, -0.175, 0.05).multiplyScalar(s).applyQuaternion(v.quaternion));
-          X.neckY = 0.235;
           p.setBone('neck', qEuler(0.12, 0.2, 0.06));
           p.setBone('head', qEuler(0.14, 0.3, 0.2));
+          p.h.update(0);
+          const jaw = portrait ? g.worldToLocal(portrait.localToWorld(V3(.005, -.1015, .078)))
+            : B.head.clone().add(V3(.054, -.127, .066));
+          v.position.copy(jaw).sub(v.userData.chin.clone().multiplyScalar(s).applyQuaternion(v.quaternion));
+          X.neckY = .235;
         } else if (m.kind === 'cello') {
           // 무릎 사이에 세우고 목이 왼쪽 어깨 옆으로
-          v.position.set(0.06, 0.6, 0.28);
-          v.rotation.set(-0.38, 0.16, -0.24);
-          X.neckY = 0.2;
+          X.neckY = .24;
           // 무릎을 벌려 악기를 낍니다(발을 바깥으로)
-          X.footL = marker(g, 0.27, 0, 0.42); X.footR = marker(g, -0.27, 0, 0.42);
+          X.footL = marker(g, .47, 0, .20); X.footR = marker(g, -.47, 0, .20);
           p.setIK('legL', X.footL); p.setIK('legR', X.footR);
           X.look = marker(g, 0.35, 1.0, 2.5);
           p.lookAt(X.look);
         } else {
           // 콘트라베이스: 선 연주자 왼쪽 앞에 기대어 세움(끝핀이 바닥에 닿는 높이)
-          v.position.set(0.12, 0.8, 0.22);
-          v.rotation.set(-0.2, -0.42, 0.06);
-          X.neckY = 0.15;
+          // A shorter player uses a smaller bass. Scale about the stage floor
+          // so both hands can reach and the endpin stays planted.
+          const fit = Math.min(1, B.shL.y / 1.42);
+          v.scale.multiplyScalar(fit);
+          v.position.multiplyScalar(fit);
+          X.neckY = .24;
           X.look = marker(g, 0.6, 0.6, 2.2);
           p.lookAt(X.look);
         }
         g.add(v);
         v.updateMatrix();
         X.inst = v;
+        X.handScale = p.h.spec.S.handS;
         X.bow = props.bow(m.kind === 'bass' ? 0.68 : m.kind === 'cello' ? 0.7 : 0.72);
         g.add(X.bow);
         X.gripR = marker(g); X.gripL = marker(g);
-        p.setIK('armR', X.gripR, V3(-1, -0.5, -0.4));
-        p.setIK('armL', X.gripL, m.kind === 'violin' || m.kind === 'viola' ? V3(-0.2, -1, 0.1) : V3(0.6, -0.7, -0.4));
+        const upright = m.kind === 'bass' || m.kind === 'cello';
+        p.setIK('armR', X.gripR, upright ? V3(-1, -.27, .64) : V3(-1, -.5, -.4));
+        p.setIK('armL', X.gripL, m.kind === 'bass' ? V3(1, .9, -.23)
+          : m.kind === 'cello' ? V3(1, -.18, .03) : V3(-.2, -1, .1));
         p.setHand('R', 'grip'); p.setHand('L', 'grip');
-        bowStroke(m, 0.3);
+        X.stroke = { note: { across: 0, shift: 0, finger: -1 }, long: upright, bass: m.kind === 'bass',
+          across: 0, shift: 0, velocity: 0, distance: .24 + m.initialReach * .055, dir: 1 };
+        bowStroke(m, 0);
         break;
       }
       case 'trumpet': case 'trombone': case 'horn': case 'flute': {
-        const t = props[m.kind]();
+        const reed = m.instrument === 'oboe' || m.instrument === 'clarinet';
+        const t = props[m.instrument]();
         const holder = new THREE.Group();
         holder.add(t);
         g.add(holder);
@@ -747,12 +750,13 @@ export function createHall(canvas) {
           if (m.kind === 'trumpet') {
             // 왼손은 밸브 통을 감싸 쥐고(엄지 위), 오른손 손가락이 밸브 단추 위에
             X.hL = aimRod(marker(t, 0.012, -0.045, -0.03), V3(0, 1, 0), V3(1, 0, 0.2));
-            X.hR = aimOpen(marker(t, -0.05, -0.005, -0.03), 'R', V3(0.85, 0.5, 0), V3(-0.5, 0.85, 0));
+            X.valves = [t.userData.v0, t.userData.v1, t.userData.v2];
+            X.hR = aimOpen(marker(t, -.076, .041, -.019), 'R', V3(.85, .5, 0), V3(-.5, .85, 0));
             p.setHand('L', 'grip'); p.setHand('R', 'relaxed');
           } else {
             X.slide = t.userData.slide;
             // 왼손은 안쪽 버팀대, 오른손은 슬라이드 버팀대
-            X.hL = aimRod(marker(t, 0.0, -0.044, -0.185), V3(0, 1, 0), V3(1, 0, 0));
+            X.hL = aimRod(marker(t, 0.0, -0.044, -0.185), V3(0, 1, 0), V3(.14, 0, 1));
             X.hR = aimRod(marker(X.slide, 0.0, -0.044, 0.02), V3(0, 1, 0), V3(-1, 0, 0.3));
             p.setHand('L', 'grip'); p.setHand('R', 'grip');
           }
@@ -760,17 +764,23 @@ export function createHall(canvas) {
           // 마우스피스(-0.085, 0.3, -0.085)가 입술에, 감긴 관은 가슴 앞, 벨은 오른쪽 무릎 위 뒤로
           t.position.set(0.085, -0.3, 0.085);
           qp = qEuler(-0.35, 0.6, 0);
-          X.hL = aimOpen(marker(t, -0.09, 0.03, 0.085), 'L', V3(-0.2, -1, 0.3), V3(0, 0, 1));
-          const bdir = V3(-0.741, -0.2, -0.641);
-          X.hR = aimOpen(marker(t, -0.135, -0.205, -0.125), 'R', bdir, V3(0.3, 1, -0.2));
+          // Left fingers curl onto the three levers. The right wrist remains
+          // outside the rim with the fingers extending into the bell.
+          X.hL = aimOpen(marker(t, -.023, .003, .085), 'L', V3(-1, .22, .07), V3(.1, 0, 1));
+          X.hR = aimOpen(marker(t, -.222, -.195, -.24), 'R', V3(.4, -.16, .9), V3(.28, .9, -.34));
           p.setHand('L', 'relaxed'); p.setHand('R', 'flat');
+        } else if (reed) {
+          qp = qEuler(m.instrument === 'oboe' ? -.98 : -.68, 0, .02);
+          X.hL = aimRod(marker(t,.009,-.195,.004), V3(0,1,0), V3(.9,0,.1));
+          X.hR = aimRod(marker(t,-.009,-.395,.004), V3(0,1,0), V3(-.9,0,.1));
+          p.setHand('L','grip'); p.setHand('R','grip');
         } else {
           // 플루트: 입술판 구멍(0.22, 0.013, 0)이 아랫입술 밑에, 관은 오른쪽으로 조금 앞·아래
-          t.position.set(-0.22, -0.02, 0.012);
+          t.position.set(-.22 * t.scale.x, -.017 * t.scale.x, .007);
           qp = qEuler(0, 0.28, 0.12);
-          X.hL = aimRod(marker(t, 0.055, -0.004, 0.0), V3(1, 0, 0), V3(0, -0.35, 1));
-          X.hR = aimRod(marker(t, -0.17, 0.0, 0.0), V3(1, 0, 0), V3(0, 0.45, -1));
-          p.setHand('L', 'grip'); p.setHand('R', 'relaxed');
+          X.hL = fluteGrip(t, 'L');
+          X.hR = fluteGrip(t, 'R');
+          p.setHand('L', 'grip'); p.setHand('R', 'grip');
         }
         X.play = { p: lips.clone(), q: qp };
         // 쉴 때: 무릎 위로 내려 벨(관 끝)을 아래로
@@ -783,36 +793,41 @@ export function createHall(canvas) {
       }
       case 'glock': case 'timpani': case 'kit': {
         const bassdrum = opts.variant === 'bassdrum';
-        const inst = m.kind === 'glock' ? props.glock() : m.kind === 'timpani' ? props.timpani() : bassdrum ? props.bassDrum() : props.kit();
+        const inst = m.kind === 'glock' ? props[m.instrument]() : m.kind === 'timpani' ? props.timpani(opts.compact) : bassdrum ? props.bassDrum() : props.kit(opts.compact);
         g.add(inst);
         X.cym = inst.userData.cym || null;
         const sticks = bassdrum ? ['R'] : ['R', 'L'];
         const kind = m.kind === 'glock' ? 'glock' : m.kind === 'timpani' ? 'mallet' : bassdrum ? 'beater' : 'stick';
         const tip = { glock: V3(0, -0.168, 0.252), mallet: V3(0, -0.168, 0.252), beater: V3(0, -0.185, 0.275), stick: V3(0, -0.174, 0.277) }[kind];
+        X.tip = { glock: .016, mallet: .026, stick: .008, beater: .048 }[kind];
         X.h = {};
         for (const sd of sticks) {
-          const w = inHand(props.stick(kind), V3(0, kind === 'stick' ? 0.035 : 0.03, kind === 'stick' ? -0.06 : -0.05), tip, 0.06);
-          p.hold('hand.' + sd, w);
-          X.len = w.userData.len;
           X.h[sd] = marker(g);
-          p.setIK('arm' + sd, X.h[sd], V3(sd === 'R' ? -1 : 1, -0.8, -0.4));
+          const butt = kind === 'stick' ? V3(0, .035, -.06) : V3(0, .03, -.05);
+          const w = holdStick(p, sd, X.h[sd], props.stick(kind), butt, tip, .06);
+          X.len = w.userData.len;
+          p.setIK('arm' + sd, X.h[sd], V3(sd === 'R' ? -.62 : .62, -.8, -.65));
           p.setHand(sd, 'grip');
         }
         // 채가 닿는 자리(단원 그룹 좌표)
         if (m.kind === 'glock') {
+          inst.scale.x = X.width = width;
           X.strike = { R: V3(-.102,.926,.426), L: V3(.102,.926,.426) };
           X.glint = new THREE.Mesh(new THREE.BoxGeometry(.043,.003,1), new THREE.MeshBasicMaterial({ color: 0xffe398, transparent: true, depthWrite: false }));
+          X.glint.scale.x = width;
           X.glint.visible = false;
           g.add(X.glint);
-        } else if (m.kind === 'timpani') X.strike = { R: V3(-0.4, 0.805, 0.12), L: V3(0.4, 0.805, 0.14) };
+        } else if (m.kind === 'timpani') X.strike = opts.compact
+          ? { R: V3(-.08, .802, .174), L: V3(.08, .802, .174) }
+          : { R: V3(-.4, .802, .12), L: V3(.4, .802, .14) };
         else if (bassdrum) {
           // 기울인 큰북 면(연주자 쪽 위를 봄)
           X.normal = V3(0, Math.sin(0.95), -Math.cos(0.95));
           X.strike = { R: V3(-0.06, 0.82, 0.62).addScaledVector(X.normal, 0.228) };
-          X.h.L = aimOpen(marker(g, 0.36, 1.13, 0.42), 'L', V3(0.1, -0.5, 1), V3(0.3, 1, 0.1));
+          X.h.L = aimOpen(marker(g, .294, .96, .296), 'L', V3(.38, -.44, 1), V3(.25, 1, -.2));
           p.setIK('armL', X.h.L, V3(1, -0.8, -0.3));
           p.setHand('L', 'relaxed');
-        } else X.strike = { R: V3(-0.06, 0.732, 0.4), L: V3(0.07, 0.732, 0.41) };
+        } else X.strike = { R: V3(-.06, .727, .4), L: V3(.07, .727, .41) };
         break;
       }
       case 'castanets': {
@@ -839,16 +854,34 @@ export function createHall(canvas) {
       }
       case 'piano': {
         // 건반 앞 끝(opts.keys: 단원 그룹 좌표 y·z)에 손을 얹습니다
-        X.keys = opts.keys;
+        if (!opts.keys) {
+          m.organ = m.instrument === 'organ';
+          const cabinet = props.cabinet(m.organ);
+          cabinet.scale.x = width;
+          cabinet.rotation.y = Math.PI;
+          cabinet.position.z = .62;
+          g.add(cabinet);
+        }
+        X.keys = opts.keys || { y: .73, z: .451, width: .77 * width };
+        m.held = new Set();
         X.h = { R: marker(g), L: marker(g) };
         p.setIK('armR', X.h.R, V3(-0.9, -0.8, -0.5));
         p.setIK('armL', X.h.L, V3(0.9, -0.8, -0.5));
         p.setHand('R', 'relaxed'); p.setHand('L', 'relaxed');
-        X.look = marker(g, 0, opts.keys.y - 0.1, opts.keys.z + 0.4);
+        X.look = marker(g, 0, X.keys.y - 0.1, X.keys.z + 0.4);
         p.lookAt(X.look);
         break;
       }
       case 'harp': {
+        if (opts.compact) {
+          const small = props.harp();
+          small.position.set(-.04,0,.72);
+          small.rotation.y = -Math.PI / 2;
+          g.add(small);
+          X.pluck = [V3(-.10,1.095,.48), V3(.02,1.005,.51)];
+          X.hN = V3(-1,0,0);
+          X.hF = V3(0,0,1);
+        }
         // 뜯는 자리(X.pluck)·현 평면 법선(X.hN)·현 쪽 방향(X.hF)은 하프를 놓은 뒤 채웁니다
         X.h = { R: marker(g), L: marker(g) };
         p.setIK('armR', X.h.R, V3(-1, -0.8, -0.2));
@@ -857,10 +890,8 @@ export function createHall(canvas) {
         break;
       }
       case 'conductor': {
-        const w = inHand(props.baton(), V3(0, 0, 0), V3(0, 0, 0.4), 0.035);
-        p.hold('hand.R', w);
-        X.baton = w;
         X.cR = marker(g); X.cL = marker(g);
+        X.baton = holdStick(p, 'R', X.cR, props.baton(), V3(), V3(0, 0, .4), .035);
         X.chestR = aimOpen(marker(g, B.chest.x - 0.04, B.chest.y + 0.02, B.chest.z + 0.17), 'R', V3(1, 0.15, 0.1), V3(0, 0.1, 1));
         X.wide = { R: marker(g), L: marker(g) };
         p.setHand('R', 'grip'); p.setHand('L', 'open');
@@ -871,29 +902,33 @@ export function createHall(canvas) {
   }
   // 1열: 제1바이올린(왼쪽) · 첼로(오른쪽)
   const S = {};
-  S.vio1 = [-32, -48, -64, -80].map((a, i) => seat('violin', polar(2.9, a, 0), { section: 'melody', woman: i % 2 === 0 }));
-  S.cello = [34, 50, 66, 82].map((a) => seat('cello', polar(2.9, a, 0), { section: 'harmony', standX: -.38 }));
+  S.vio1 = [-24, -42, -60, -78].map((a, i) => seat('violin', row(1, a), { section: 'melody', woman: i % 2 === 0 }));
+  S.cello = [24, 42, 60, 78].map((a) => seat('cello', row(1, a), { section: 'harmony', standX: -.38 }));
   // 2열: 제2바이올린 · 플루트 · 비올라
-  S.vio2 = [-28, -42, -56, -70].map((a) => seat('violin', polar(5.6, a, 0.28), { section: 'harmony' }));
-  S.glock = [seat('glock', polar(5.6, -18.5, .28), { section: 'chords', stand: true })];
-  S.flute = [-9, 9].map((a) => seat('flute', polar(5.6, a, 0.28), { section: 'melody' }));
-  S.viola = [28, 42, 56, 70].map((a) => seat('viola', polar(5.6, a, 0.28), { section: 'harmony' }));
+  S.vio2 = [-30, -43, -56, -69].map((a) => seat('violin', row(2, a), { section: 'harmony' }));
+  S.glock = [seat('glock', row(2, -19.5), { section: 'chords', stand: true })];
+  S.flute = [-8, 8].map((a) => seat('flute', row(2, a), { section: 'melody' }));
+  S.viola = [30, 43, 56, 69].map((a) => seat('viola', row(2, a), { section: 'harmony' }));
+  S.piccolo = [seat('piccolo', row(2, 19.5), { section: 'melody' })];
+  S.clarinet = [seat('clarinet', row(3, -45), { section: 'harmony' })];
+  S.oboe = [seat('oboe', row(3, -54), { section: 'melody' })];
+  S.marimba = [seat('marimba', row(3, -65), { section: 'chords', stand: true })];
+  S.celesta = [seat('celesta', row(3, 39), { section: 'harmony' })];
   // 3열: 호른 · 트럼펫 · 트롬본
-  S.horn = [-36, -28, -20].map((a) => seat('horn', polar(7.8, a, 0.56), { section: 'harmony' }));
-  S.trumpet = [-8, 0, 8].map((a) => seat('trumpet', polar(7.8, a, 0.56), { section: 'melody' }));
-  S.trombone = [20, 28].map((a) => seat('trombone', polar(7.8, a, 0.56), { section: 'bass' }));
+  S.horn = [-36, -28, -20].map((a) => seat('horn', row(3, a), { section: 'harmony' }));
+  S.trumpet = [-8, 0, 8].map((a) => seat('trumpet', row(3, a), { section: 'melody' }));
+  S.trombone = [20, 28].map((a) => seat('trombone', row(3, a), { section: 'bass' }));
   // 3열 오른쪽 끝: 콘트라베이스(서서 연주)
-  S.dbass = [50, 62, 74].map((a) => seat('bass', polar(7.9, a, 0.56), { section: 'bass', stand: true, woman: false, withStand: true, standX: -0.35 }));
+  S.dbass = [50, 62, 74].map((a) => seat('bass', row(3, a), { section: 'bass', stand: true, woman: false, withStand: true, standX: -0.35 }));
   // 4열: 타악기
-  S.timp = [seat('timpani', polar(10.0, 4, 0.84), { section: 'drums', noChair: true, stand: true })];
-  S.kit = [seat('kit', polar(10.0, 22, 0.84), { section: 'drums' })];
-  S.bass = [seat('kit', polar(10.0, -16, 0.84), { section: 'drums', variant: 'bassdrum', stand: true, woman: false })];
-  S.cast = [seat('castanets', polar(9.6, 36, 0.84), { section: 'perc', stand: true }), seat('castanets', polar(9.6, -30, 0.84), { section: 'perc', stand: true }),
-    seat('castanets', polar(9.6, 46, 0.84), { section: 'perc', stand: true }), seat('castanets', polar(9.6, -40, 0.84), { section: 'perc', stand: true })];
+  S.timp = [seat('timpani', row(4, 4), { section: 'drums', noChair: true, stand: true })];
+  S.kit = [seat('kit', row(4, 22), { section: 'drums' })];
+  S.bass = [seat('kit', row(4, -16), { section: 'drums', variant: 'bassdrum', stand: true, woman: false })];
+  S.cast = [36, -30, 46, -40].map(a => seat('castanets', row(4, a), { section: 'perc', stand: true }));
   // 3·4번째 캐스터네츠는 사람이 맡을 때만 보입니다
   S.cast.forEach((m, i) => { if (i > 1) m.g.visible = false; });
   // 그랜드 피아노(왼쪽 앞): 뚜껑이 객석 쪽으로 열리고 연주자 옆모습이 보이게 놓습니다
-  const GRAND = { x: -7.6, z: 0.0, rot: -Math.PI / 2 - 0.5 };
+  const GRAND = { x: -7.15, z: 1.12, rot: -Math.PI / 2 - .27 };
   const grand = props.grand();
   grand.position.set(GRAND.x, STAGE_Y, GRAND.z);
   grand.rotation.y = GRAND.rot;
@@ -924,7 +959,7 @@ export function createHall(canvas) {
     const hm = seat('harp', { x: sp.x, y: STAGE_Y, z: sp.z }, { rotY: Math.atan2(fw.x - sp.x, fw.z - sp.z), section: 'chords', stand2: false, woman: true });
     hm.g.updateMatrixWorld(true);
     const toG = (q) => hm.g.worldToLocal(harp.localToWorld(q));
-    hm.extra.pluck = [V3(-0.26, 1.02, 0.07), V3(-0.24, 0.92, -0.06)].map(toG);
+    hm.extra.pluck = [V3(-.24, 1.095, .06), V3(-.21, 1.005, -.06)].map(toG);
     const o = toG(V3(0, 0, 0));
     hm.extra.hN = toG(V3(0, 0, 1)).sub(o).normalize(); // 현 평면 법선(오른손 쪽)
     hm.extra.hF = toG(V3(1, 0, 0)).sub(o).normalize(); // 현 쪽(기둥 방향)
@@ -936,32 +971,35 @@ export function createHall(canvas) {
   // 지휘자(입장 전에는 숨김)
   const conductor = seat('conductor', { x: 0, y: STAGE_Y + PODIUM_H, z: CZ }, { stand: true, woman: false, rotY: Math.PI });
   conductor.g.visible = false;
-  const conductor2 = seat('conductor', { x: -3.4, y: STAGE_Y + PODIUM_H * 0.7, z: 2.2 }, { stand: true, woman: true, rotY: Math.PI * 0.85 });
+  const conductor2 = seat('conductor', { x: -1.3, y: STAGE_Y + PODIUM_H * 0.7, z: 1.4 }, { stand: true, woman: true, rotY: Math.PI * 0.85 });
   conductor2.g.visible = false;
   const assistantPodium = podium.clone();
   assistantPodium.scale.setScalar(0.7);
-  assistantPodium.position.set(-3.4, STAGE_Y * 0.3, 2.2); // 0.7배로 줄인 지휘대 바닥이 무대 위에 오게
+  assistantPodium.position.set(-1.3, STAGE_Y * 0.3, 1.4); // 0.7배로 줄인 지휘대 바닥이 무대 위에 오게
   assistantPodium.visible = false;
   scene.add(assistantPodium);
 
-  // 사람(1~4P)이 맡을 자리: 악기마다 우선순위
+  // 사람(1~50P)이 맡을 자리: 악기마다 우선순위
   const SEATS = {
-    violin: [S.vio1[0], S.vio1[1], S.vio2[0], S.vio1[2]],
+    violin: [...S.vio1, ...S.vio2], viola: S.viola, trombone: S.trombone, timpani: S.timp,
+    piccolo: S.piccolo, clarinet: S.clarinet, oboe: S.oboe, marimba: S.marimba, celesta: S.celesta,
     piano: [S.piano[0], S.piano[1]],
     cello: S.cello, bass: S.dbass, flute: S.flute, glock: S.glock,
     voice: S.voice,
-    trumpet: [S.trumpet[1], S.trumpet[0], S.trumpet[2], S.trombone[0]],
-    horn: [S.horn[1], S.horn[0], S.horn[2], S.trombone[1]],
-    drum: [S.kit[0], S.timp[0], S.bass[0]],
+    trumpet: [S.trumpet[1], S.trumpet[0], S.trumpet[2]],
+    horn: [S.horn[1], S.horn[0], S.horn[2]],
+    drum: [S.kit[0], S.bass[0]],
     castanets: S.cast,
     conductor: [conductor, conductor2],
     organ: S.organ,
     harp: S.harpist,
   };
-  // 같은 악기를 고른 사람이 자리보다 많으면(10명까지) 남은 단원 자리를 빌립니다: 2열·1열 현악, 관악, 저음 순
-  const SPARE = [...S.vio2, ...S.viola, ...S.vio1, ...S.cello, ...S.flute, ...S.horn, ...S.trumpet, ...S.trombone, ...S.dbass];
+  // 같은 악기 50명도 서로 다른 자리에 배정합니다. 고정된 악기는 마지막에 교체합니다.
+  const SPARE = [...S.vio2, ...S.viola, ...S.vio1, ...S.cello, ...S.flute, ...S.horn, ...S.trumpet, ...S.trombone, ...S.dbass,
+    ...S.clarinet, ...S.oboe, ...S.piccolo, ...S.cast, ...S.glock, ...S.marimba, ...S.celesta, ...S.kit, ...S.timp, ...S.bass,
+    ...S.voice, ...S.piano, ...S.organ, ...S.harpist];
+  const fixedProps = new Map([[S.piano[0], grand], [S.piano[1], upright], [S.organ[0], organ], [S.harpist[0], harp]]);
   S.organ[0].organ = true;
-
   finishStage(stageTop, musicians, CZ);
   // ───────── 조명 ─────────
   const hemi = new THREE.HemisphereLight(0xb9caff, 0x592c1d, 0.27);
@@ -980,7 +1018,7 @@ export function createHall(canvas) {
   keys[1].shadow.normalBias = 0.012;
   keys[1].shadow.camera.near = 6;
   keys[1].shadow.camera.far = 50;
-  const rim = new THREE.SpotLight(0x8db8ff, 0, 0, 0.99, 0.52, 0.9);
+  const rim = new THREE.SpotLight(0xb1caff, 0, 0, 0.99, 0.52, 0.9);
   rim.position.set(1.5, 9, -10.32);
   rim.target.position.set(0, STAGE_Y, 0);
   scene.add(rim, rim.target);
@@ -999,41 +1037,14 @@ export function createHall(canvas) {
   const organGlow = new THREE.PointLight(0xffaf68, 0, 8, 1.65);
   organGlow.position.set(0, STAGE_Y + 6.4, CZ - 8.8);
   scene.add(organGlow);
-  // 사람 자리 조명(미리 10개 만들어 두고 세기만 바꿈 → 셰이더 다시 만들지 않음)
-  const pSpots = PSLOTS.map(() => {
-    const s = new THREE.SpotLight(0xffffff, 0, 16, 0.3, 0.55, 1.1);
-    scene.add(s, s.target);
-    return s;
-  });
+  // 조명 수는 참가 인원과 무관하게 고정합니다. 색은 악보와 자리 테두리로만 구분합니다.
   const rings = PSLOTS.map(() => {
-    const r = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.7, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const r = new THREE.Mesh(new THREE.RingGeometry(.49, .505, 48), new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide,
+    }));
     r.rotation.x = -Math.PI / 2;
     scene.add(r);
     return r;
-  });
-  // 사람 자리 빛기둥: 위에서 떨어지는 그 사람 색 조명 줄기(아래로 갈수록 진함)
-  const beamTex = (() => {
-    const cv = document.createElement('canvas');
-    cv.width = 4; cv.height = 128;
-    const g = cv.getContext('2d');
-    const gr = g.createLinearGradient(0, 0, 0, 128);
-    gr.addColorStop(0, 'rgba(255,255,255,0)');
-    gr.addColorStop(0.55, 'rgba(255,255,255,.35)');
-    gr.addColorStop(1, 'rgba(255,255,255,1)');
-    g.fillStyle = gr;
-    g.fillRect(0, 0, 4, 128);
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  })();
-  const BEAM_H = 6.5;
-  const beams = PSLOTS.map(() => {
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.85, BEAM_H, 32, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, map: beamTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    b.visible = false;
-    b.renderOrder = 5;
-    scene.add(b);
-    return b;
   });
   const tags = PSLOTS.map(() => {
     const cv = document.createElement('canvas');
@@ -1049,7 +1060,7 @@ export function createHall(canvas) {
   });
   // 반짝(PERFECT)
   const sparks = PSLOTS.map(() => {
-    const n = 40;
+    const n = 16;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
     const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffd23a, size: 0.09, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -1061,7 +1072,7 @@ export function createHall(canvas) {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   // 문턱을 1 위로 둬서 조명 받은 얼굴·흰 셔츠는 번지지 않고, 전구·금관 반짝임만 번집니다
-  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.28, 0.39, 1.18);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .21, .32, 1.24);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const aa = new ShaderPass(FXAAShader);
@@ -1093,12 +1104,23 @@ export function createHall(canvas) {
 
   // Additional players sharing a part still need the right instrument and hand targets.
   const alternates = new Map();
+  function alternatePosition(original, instrument) {
+    // At the stage lip, singers stand side by side facing the audience.
+    // An instrument facing the conductor there would point into its neighbour.
+    const singer = S.voice.indexOf(original);
+    const pos = singer < 0 ? original.pos : row(4, [-49, 68, -5.5, 13][singer]);
+    if (pos.y === STAGE_Y) return pos;
+    const [inside, outside, rise] = RISERS.find(([, , h]) => STAGE_Y + h === pos.y);
+    const front = instrument === 'harp' ? 1.4 : 1.04;
+    const radius = clamp(Math.hypot(pos.x, pos.z - CZ), inside + front, outside - .54);
+    return polar(radius, Math.atan2(pos.x, CZ - pos.z) / R, rise);
+  }
   function setPlayers(list) {
-    for (const [original, seats] of alternates) {
+    for (const [original, m] of alternates) {
       original.g.visible = true;
-      for (const m of seats.values()) m.g.visible = false;
+      m.g.visible = false;
     }
-    // 이전 표시 지우기
+    const previous = playersBySlot;
     for (const m of musicians) m.slot = null;
     playersBySlot = new Map();
     // 먼저 제 악기 자리를 모두 채우고, 넘친 사람만 남은 단원 자리(SPARE)로 보냅니다
@@ -1108,57 +1130,75 @@ export function createHall(canvas) {
       const m = SEATS[p.inst].find((x) => x.slot == null);
       if (m) { m.slot = p.slot; seatOf.set(p.slot, m); }
     }
+    const used = new Set(seatOf.values());
     for (const p of list) {
       if (!p.inst || !SEATS[p.inst] || seatOf.has(p.slot)) continue;
-      let m = SPARE.find((x) => x.slot == null && x.g.visible);
-      if (m && ['cello', 'bass', 'flute', 'glock'].includes(p.inst)) {
-        m.g.visible = false;
-        if (!alternates.has(m)) alternates.set(m, new Map());
-        const seats = alternates.get(m);
-        if (!seats.has(p.inst)) seats.set(p.inst, seat(p.inst, m.pos, {
-          section: SEATS[p.inst][0].section, stand: p.inst === 'bass' || p.inst === 'glock', standX: p.inst === 'cello' ? -.38 : 0,
-        }));
-        m = seats.get(p.inst);
-        m.g.visible = true;
+      const original = SPARE.find(x => !used.has(x));
+      if (!original) continue;
+      used.add(original);
+      original.g.visible = false;
+      let m = alternates.get(original);
+      if (m && m.instrument !== p.inst) {
+        // One replacement per chair. All props are cached clones except the mallet glint.
+        scene.remove(m.g);
+        m.p.h.dispose();
+        m.extra.glint?.geometry.dispose();
+        m.extra.glint?.material.dispose();
+        musicians.splice(musicians.indexOf(m), 1);
+        m = null;
       }
-      if (m) { m.slot = p.slot; seatOf.set(p.slot, m); }
+      if (!m) {
+        m = seat(p.inst, alternatePosition(original, p.inst), {
+          section: SEATS[p.inst][0].section, compact: true,
+          stand: ['bass','glock','marimba','voice','conductor','timpani','castanets'].includes(p.inst),
+          standX: p.inst === 'cello' ? -.38 : 0, faceZ: p.inst === 'voice' ? 20 : undefined,
+        });
+        alternates.set(original, m);
+      }
+      m.g.visible = true;
+      m.slot = p.slot;
+      seatOf.set(p.slot, m);
     }
+    for (const [m, prop] of fixedProps) prop.visible = m.g.visible;
     for (const p of list) {
       const m = seatOf.get(p.slot);
       if (!m) continue;
-      m.held = 0;
+      if (previous.get(p.slot) !== m || mode !== 'perform') {
+        m.held?.clear();
+        m.level = m.lvT = 0;
+        m.hitT = -1e6;
+        m.touch = { L: {}, R: {} };
+      }
+      m.bot = p.bot;
       m.color = p.color;
       playersBySlot.set(p.slot, m);
       if (p.inst === 'voice') m.g.visible = true;
-      updateTag(p.slot - 1, p);
+      if (list.length <= 10) updateTag(p.slot - 1, p);
     }
     // 앞줄 수석과 플레이어는 더 세밀한 손과 얼굴을 씁니다.
-    for (const m of musicians) m.p.setTier(isPrincipal(m.kind, m.pos) || m.slot != null ? 'hero' : 'mid');
+    for (const m of musicians) {
+      if (!m.g.visible && !m.slot) continue;
+      const lead = isPrincipal(m.instrument, m.pos) && (list.length <= 10 || m.kind === 'conductor' || m.kind === 'voice');
+      m.p.setTier(lead || (m.slot && list.length <= 10) ? 'hero' : 'mid');
+    }
     // 독창자는 맡은 사람이 없으면 첫 사람만 보입니다
-    S.voice.forEach((m, i) => { m.g.visible = i === 0 || m.slot != null; });
-    S.cast.forEach((m, i) => { m.g.visible = i < 2 || m.slot != null; });
+    S.voice.forEach((m, i) => { m.g.visible = (i === 0 && !used.has(m)) || m.slot != null; });
+    S.cast.forEach((m, i) => { m.g.visible = (i < 2 && !used.has(m)) || m.slot != null; });
     conductor2.g.visible = conductor2.slot != null && (mode === 'perform' || mode === 'over');
     assistantPodium.visible = conductor2.g.visible;
     for (let i = 0; i < PSLOTS.length; i++) {
       const slot = i + 1;
       const m = playersBySlot.get(slot);
       const p = list.find((x) => x.slot === slot);
-      const sp = pSpots[i], ring = rings[i], tag = tags[i], beam = beams[i];
-      if (!m || !p) { sp.intensity = 0; ring.material.opacity = 0; tag.sp.visible = false; beam.visible = false; continue; }
-      const c = new THREE.Color(p.color);
-      sp.color.copy(c);
-      ring.material.color.copy(c);
-      beam.material.color.copy(c);
-      const wp = new THREE.Vector3();
-      m.g.getWorldPosition(wp);
-      sp.position.set(wp.x, wp.y + 6.5, wp.z + 2.6);
-      sp.target.position.copy(wp);
-      ring.position.set(wp.x, wp.y + 0.02, wp.z);
-      ring.userData.base = 1;
-      tag.sp.visible = true;
-      tag.sp.position.set(wp.x, wp.y + (m.p.stand ? 2.55 : 2.15), wp.z);
-      beam.position.set(wp.x, wp.y + BEAM_H / 2, wp.z);
-      beam.visible = true;
+      const ring = rings[i], tag = tags[i];
+      tag.sp.visible = false;
+      ring.visible = Boolean(m && p);
+      if (!m || !p) continue;
+      ring.material.color.set(p.color);
+      const wp = m.g.position;
+      ring.position.set(wp.x, wp.y + .02, wp.z);
+      tag.y = wp.y + (m.p.stand ? 2.34 : 1.94);
+      tag.sp.position.set(wp.x, tag.y, wp.z);
     }
   }
   function updateTag(i, p) {
@@ -1193,7 +1233,14 @@ export function createHall(canvas) {
 
   function setMode(m) {
     mode = m;
-    if (m !== 'perform') { intro = null; }
+    if (m !== 'perform') {
+      intro = null;
+      for (const seat of musicians) {
+        seat.level = 0;
+        seat.held?.clear();
+        seat.touch.R.down = seat.touch.L.down = false;
+      }
+    }
     if (m === 'lobby' || m === 'practice' || m === 'select') { conductor.g.visible = false; outro = null; }
     conductor2.g.visible = conductor2.slot != null && (m === 'perform' || m === 'over');
     assistantPodium.visible = conductor2.g.visible;
@@ -1230,7 +1277,7 @@ export function createHall(canvas) {
   function animConductor(m, t, dt) {
     const p = m.p, g = m.g, X = m.extra, B = m.body;
     // 인사 전 입장
-    if (intro) {
+    if (intro && m === conductor) {
       const e = (performance.now() - intro.t0) / 1000;
       const sx = -9.5;
       if (e < WALK) {
@@ -1269,7 +1316,7 @@ export function createHall(canvas) {
       }
       return;
     }
-    if (outro) {
+    if (outro && m === conductor) {
       const e = (performance.now() - outro.t0) / 1000;
       if (e < 0.6) { g.rotation.y = lerp(Math.PI, 0, easeIO(e / 0.6)); conductPose(m, 0, 0, 1 - e / 0.6, dt); }
       else {
@@ -1307,7 +1354,7 @@ export function createHall(canvas) {
     p.setHand('L', 'open');
     const sR = B.shR, sL = B.shL;
     X.cR.position.set(sR.x + lerp(-0.06, -0.1 + bx * 0.27, k), sR.y + lerp(-0.5, 0.1 + by * 0.24, k), sR.z + lerp(0.14, 0.44 - Math.abs(bx) * 0.06, k));
-    aimRod(X.cR, _v1.set(0.18 - bx * 0.15, lerp(-0.6, 0.3 + by * 0.25, k), lerp(0.4, 1, k)), _v2.set(-0.3, 1, 0));
+    aimStick(X.cR, _v1.set(0.18 - bx * 0.15, lerp(-0.6, 0.3 + by * 0.25, k), lerp(0.4, 1, k)));
     X.cL.position.set(sL.x + lerp(0.08, 0.1 + bx * 0.06, k), sL.y + lerp(-0.52, -0.12 + by * 0.08 + m.level * 0.15, k), sL.z + lerp(0.12, 0.36, k));
     aimOpen(X.cL, 'L', _v1.set(lerp(0.1, -0.15, k), lerp(-1, 0.05, k), lerp(0.1, 1, k)), _v2.set(lerp(1, 0.1, k), lerp(0, 1, k), -0.1));
     p.setIK('armR', X.cR, _v3.set(-1, -0.7, -0.2));
@@ -1335,109 +1382,132 @@ export function createHall(canvas) {
     return [x, y];
   }
 
-  // 활 긋기: 왼손은 지판 목을 쥐고, 오른손은 활대를 쥐고 현 접점에서 d 만큼 오른쪽(손잡이 쪽)에서 밀고 당깁니다.
-  // 활은 단원 그룹에 두고 매 프레임 자리를 정하며, 오른손이 그 활대를 IK 로 따라갑니다. 활털이 현을 향합니다.
-  function bowStroke(m, d) {
-    const X = m.extra, inst = X.inst;
-    inst.updateMatrix();
-    _ct.copy(inst.userData.contact).applyMatrix4(inst.matrix);
-    _acr.set(1, 0, 0).applyQuaternion(inst.quaternion);
-    if (_acr.x < 0) _acr.negate(); // 활 끝 쪽(연주자 왼쪽)
-    _upv.set(0, 0, 1).applyQuaternion(inst.quaternion); // 앞판 법선(현이 있는 쪽)
-    X.gripR.position.copy(_ct).addScaledVector(_upv, 0.024).addScaledVector(_acr, -d);
-    aimRod(X.gripR, _acr, UPV);
-    const len = X.bow.userData.len || 0.72;
-    X.bow.position.copy(X.gripR.position).addScaledVector(_acr, len / 2 - 0.065);
-    _bz.crossVectors(_acr, _upv);
-    X.bow.quaternion.setFromRotationMatrix(_bm.makeBasis(_acr, _upv, _bz));
-    const nk = inst.userData.neck;
-    X.gripL.position.set(nk.x, X.neckY, nk.z).applyMatrix4(inst.matrix);
-    _ny.set(0, 1, 0).applyQuaternion(inst.quaternion);
-    _dl.copy(_acr).multiplyScalar(0.8).addScaledVector(_upv, -0.6);
-    // 바이올린·비올라: 손등을 목 축으로 돌려 엄지는 목 아래, 네 손가락은 지판 위로 넘어오게 합니다(안 돌리면 엄지가 지판 위로 솟음)
-    if (m.kind === 'violin' || m.kind === 'viola') _dl.applyAxisAngle(_ny, -1.4);
-    aimRod(X.gripL, _ny, _dl);
-  }
   function animMusician(m, t, dt) {
     const p = m.p, X = m.extra;
     const isP = m.slot != null;
-    const target = isP ? (m.held > 0 || performance.now() - m.lvT < 450 ? m.level : m.level * 0.94) : sect[m.section] || 0;
-    m.act = lerp(m.act || 0, target, clamp(dt * 10, 0, 1));
+    const now = performance.now();
+    const note = noteStrength(m.level, (now - m.lvT) / 1000, m.held?.size ? 15 : m.hold || .15);
+    const target = isP ? note : Math.max(note, sect[m.section] || 0);
+    m.act = lerp(m.act || 0, target, 1 - Math.exp(-dt * (target > m.act ? 17 : 11)));
     const a = m.act * m.ready;
-    const hitAge = (performance.now() - m.hitT) / 1000;
-    const hit = hitAge < 0.25 ? Math.sin((hitAge / 0.25) * Math.PI) : 0;
+    const hitAge = (now - m.hitT) / 1000;
+    const hit = hitAge < .25 ? Math.sin(hitAge / .25 * Math.PI) : 0;
+    for (const sd of ['R', 'L']) {
+      const hand = m.touch[sd];
+      hand.age = hand.t != null ? (now - hand.t) / 1000 : Infinity;
+      hand.press = hand.down || hand.age < (hand.duration || .085) ? 1 : Math.max(0, 1 - (hand.age - (hand.duration || .085)) / .12);
+    }
     // 음악 세기만큼 좌우로 흔들기(예전 툰 단원과 같은 크기), 북은 칠 때 앞으로 살짝 숙입니다
     if (m.sw) {
       m.sw.rotation.z = Math.sin(t * 1.6 + m.phase) * 0.04 * (0.3 + a) * m.swayK;
       m.sw.rotation.x = m.kind === 'timpani' || m.kind === 'kit' || m.kind === 'glock' ? hit * 0.035 * m.ready : 0;
     }
     switch (m.kind) {
-      case 'violin': case 'viola': {
-        m.bowPh += dt * (1.2 + a * 3.2) * m.bowDir;
-        bowStroke(m, 0.3 + Math.sin(m.bowPh) * (0.08 + 0.12 * Math.min(1, a * 1.6)));
-        break;
-      }
-      case 'cello': case 'bass': {
-        m.bowPh += dt * (1 + a * 2.5) * m.bowDir;
-        bowStroke(m, 0.27 + Math.sin(m.bowPh) * (0.07 + 0.11 * Math.min(1, a * 1.6)));
+      case 'violin': case 'viola': case 'cello': case 'bass': {
+        moveBow(X.stroke, dt, a);
+        bowStroke(m, a, t);
         break;
       }
       case 'harp': {
-        // 두 손이 현 양쪽에서 번갈아 뜯습니다
-        const k = 0.25 + a;
+        // Reach the selected string, close the fingers, then release away
+        // from the plane. Each hand finishes its gesture independently.
         for (let i = 0; i < 2; i++) {
           const sd = i ? 'L' : 'R', side = i ? -1 : 1;
-          const ph = t * (2.2 + a * 3) + m.phase + i * 1.7;
+          const hand = m.touch[sd], age = hand.age;
+          const pull = age < .34 ? Math.sin(age * Math.PI / .34) * Math.exp(-age * 3) : 0;
           const mk = X.h[sd];
-          mk.position.copy(X.pluck[i]).addScaledVector(UPV, Math.sin(ph) * 0.06 * k).addScaledVector(X.hN, side * (0.03 + Math.max(0, Math.sin(ph * 2)) * 0.035) * k);
-          aimOpen(mk, sd, _v1.copy(X.hF).addScaledVector(UPV, 0.25), _v2.copy(X.hN).multiplyScalar(side));
+          hand.reach = lerp(hand.reach || 0, hand.goal || 0, 1 - Math.exp(-dt * 20));
+          mk.position.copy(X.pluck[i]).addScaledVector(X.hF, hand.reach)
+            .addScaledVector(UPV, -.37 * hand.reach + .046 * pull)
+            .addScaledVector(X.hN, side * (.01 + .089 * pull));
+          aimOpen(mk, sd, _v1.copy(X.hF).addScaledVector(UPV, .27), _v2.copy(X.hN).multiplyScalar(side));
         }
         break;
       }
       case 'trumpet': case 'trombone': case 'horn': case 'flute': {
         // 연주가 시작되면 무릎 위에서 입술로 올립니다. 세게 불수록 벨을 조금 듭니다
         const u = ease(m.ready);
+        // A seat can switch between the full and simplified performer.
+        // Refresh the embouchure reference when the rig changes, then follow
+        // small head motions in the same space as both hands and the horn.
+        if (X.rig !== p.h) {
+          X.rig = p.h;
+          X.face = p.h.socket('head').getObjectByName('Blender portrait');
+        }
+        if (X.face && u > 0) {
+          X.play.p.set(0, -.054, .095);
+          X.horn.parent.worldToLocal(X.face.localToWorld(X.play.p));
+        }
         X.horn.position.lerpVectors(X.rest.p, X.play.p, u);
         X.horn.quaternion.slerpQuaternions(X.rest.q, X.play.q, u);
-        if (m.kind !== 'flute' && m.kind !== 'horn') X.horn.rotateX(-a * 0.1);
-        if (X.slide) X.slide.position.z = (0.04 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.4 + m.phase * 3))) * Math.min(1, a * 3);
+        const breath = a * (.8 + .2 * Math.sin(4 * t + m.phase));
+        if (m.kind === 'flute' && !['oboe','clarinet'].includes(m.instrument)) X.horn.rotateZ(-breath * .068);
+        else X.horn.rotateX(-breath * (m.kind === 'horn' ? .06 : .108));
+        if (X.valves) X.valves.forEach((v, i) => {
+          const press = (X.mask & (1 << i)) && a > .02 ? 1 : 0;
+          v.position.y = lerp(v.position.y, -.014 * press, 1 - Math.exp(-dt * 45));
+        });
+        if (X.slide) {
+          const extension = X.position ?? 0;
+          X.slide.position.z = lerp(X.slide.position.z, (.025 + .024 * extension) * Math.min(1, a * 3), Math.min(1, dt * 16));
+        }
         break;
       }
       case 'glock': case 'timpani': case 'kit': {
-        const up = m.ready;
-        if (X.normal) {
-          // 큰북: 북면 위에서 면을 향해 내리침
-          const r = hit;
-          _v1.set(0.05, -0.4, 1).normalize(); // 채 방향: 앞·조금 아래로 북면을 침
-          X.h.R.position.copy(X.strike.R).addScaledVector(_v1, -(X.len + 0.015 + (0.04 + 0.16 * r) * up)).addScaledVector(UPV, (0.05 + 0.1 * r) * up - (1 - up) * 0.3);
-          aimRod(X.h.R, _v1, _v2.set(-0.4, 1, 0));
-        } else {
-          for (const [sd, s] of [['R', -1], ['L', 1]]) {
-            const h = (m.hitArm > 0) === (sd === 'R') ? hit : 0;
-            // 채 머리가 북면 위(쉴 땐 허리 높이로 내림). 친 뒤 튀어 오릅니다
-            const lift = (0.03 + 0.16 * h + 0.05 * (1 - Math.min(1, a * 2))) * up + (1 - up) * 0.02;
-            _v1.set(-s * 0.16, m.kind === 'timpani' ? -0.85 : -0.36, 1).normalize(); // 채 방향(앞·아래·안쪽)
-            const mk = X.h[sd];
-            mk.position.copy(X.strike[sd]).addScaledVector(_v1, -X.len);
-            mk.position.y += m.kind === 'glock' ? .018 + .135 * h + .046 * (1 - h) * (1 - a) : lift - (1 - up) * 0.18;
-            aimRod(mk, _v1, _v2.set(s * 0.25, 1, 0));
-          }
+        for (const sd of ['R', 'L']) {
+          const target = X.strike[sd];
+          if (!target) continue;
+          const hand = m.touch[sd], s = sd === 'R' ? -1 : 1;
+          // Back rows update every 2-3 frames. Preserve the contact pose if
+          // the whole brief strike fell between two of those updates.
+          const age = hand.pending && hand.age >= .035 ? .04 : hand.age;
+          if (age >= .035) hand.pending = false;
+          const travel = ease(age / .035);
+          const arc = hand.from && travel < 1 ? Math.min(.06, hand.from.distanceTo(target) * .18) * 4 * travel * (1 - travel) : 0;
+          const gap = malletGap(age, hand.vel) + arc;
+          const mk = X.h[sd], normal = X.normal || UPV;
+          const reach = m.kind === 'timpani' ? -.86 : hand.cym ? -.15 : -.45;
+          if (hand.from) _v2.lerpVectors(hand.from, target, travel);
+          else _v2.copy(target);
+          // Open the elbows for the outer bars, keeping the wrists apart
+          // when both mallets meet near the centre of a drum.
+          _v1.set(hand.cym ? -.29 : (_v2.x - s * .28) * 1.95, reach + gap * 2.1, 1).normalize();
+          if (X.normal) _v1.set(.45, -.4 + gap, 1).normalize();
+          mk.position.copy(_v2).addScaledVector(normal, gap + X.tip).addScaledVector(_v1, -X.len);
+          aimStick(mk, _v1);
         }
         if (X.glint) {
-          X.glint.visible = hitAge < .32;
-          X.glint.material.opacity = .85 * Math.max(0, 1 - hitAge / .32);
+          const age = hitAge - .035;
+          X.glint.visible = age >= 0 && age < .24;
+          X.glint.material.opacity = .51 * Math.max(0, 1 - age / .24);
         }
-        if (X.cym) X.cym.rotation.z = hit * 0.08;
+        if (X.cym) {
+          const age = Math.max(0, (now - (X.cymT ?? -1e6)) / 1000 - .035);
+          X.cym.rotation.z = age < .75 ? Math.sin(45 * age) * .125 * Math.exp(-5 * age) : 0;
+        }
         break;
       }
       case 'piano': {
         const K = X.keys;
-        for (const [sd, s] of [['R', -1], ['L', 1]]) {
-          const b = (m.hitArm > 0) === (sd === 'R') ? hit : 0;
+        for (const sd of ['R', 'L']) {
+          const s = sd === 'R' ? -1 : 1, hand = m.touch[sd];
           const mk = X.h[sd];
-          const drift = Math.sin(t * 0.6 + m.phase + s) * 0.06;
-          mk.position.set(s * (0.2 + drift), K.y + 0.055 - b * 0.018 + (1 - m.ready) * 0.0, K.z + 0.035);
-          aimOpen(mk, sd, _v1.set(-s * 0.15, -0.42, 1), _v2.set(s * 0.15, 1, 0.42));
+          const x = hand.key?.palm ?? s * .155;
+          const k = 1 - Math.exp(-dt * 26);
+          hand.x = lerp(hand.x ?? x, x, k);
+          const press = hand.press * m.ready;
+          // The middle fingers extend farther when curled. Reach behind the
+          // white-key fronts for accidentals and ease into contact on attack.
+          const detailed = p.tier === 'hero';
+          const long = hand.finger === 1 || hand.finger === 2;
+          const height = detailed ? (long ? .065 : .05) : .047;
+          const raised = hand.key?.black ? 1 : 0;
+          const depth = raised * (detailed ? .045 : .018) + (detailed && hand.finger === 3 ? .018 : 0);
+          const lift = hand.age < .06 ? .009 * (1 - hand.age / .06) ** 2 : 0;
+          hand.depth = lerp(hand.depth ?? depth, depth, k);
+          hand.height = lerp(hand.height ?? height, height + .012 * raised, k);
+          mk.position.set(hand.x, K.y + hand.height + .021 * (1 - press) + lift, K.z - .04 + hand.depth);
+          aimOpen(mk, sd, _v1.set(-s * .155, -.29, 1), _v2.set(s * .14, 1, .29));
         }
         break;
       }
@@ -1453,6 +1523,7 @@ export function createHall(canvas) {
       }
       case 'voice': {
         const open = clamp(a * 1.4, 0, 1);
+        const lift = open * (.64 + .12 * Math.sin(t * 1.6 + m.phase));
         m.sing = open;
         const vowel = .84 + .16 * Math.cos(beatPos * Math.PI * 3 + m.phase);
         m.p.h.sing?.(open * vowel);
@@ -1461,7 +1532,7 @@ export function createHall(canvas) {
           const mk = X.h[sd];
           // 가슴 앞에서 모은 손 → 노래할수록 앞 양옆으로 벌리며 손바닥을 위로
           // (쉴 때 두 손을 4cm 띄워 둡니다. 손가락을 깍지 끼듯 겹치면 멀리서 갈퀴처럼 보입니다)
-          mk.position.set(lerp(B.chest.x + s * 0.07, sh.x + s * 0.27, open), lerp(B.chest.y - 0.2, sh.y - 0.2, open), lerp(B.chest.z + 0.25, sh.z + 0.3, open));
+          mk.position.set(lerp(B.chest.x + s * 0.07, sh.x + s * .19, lift), lerp(B.chest.y - 0.2, sh.y - .16 + .05*s, lift), lerp(B.chest.z + 0.25, sh.z + .33, lift));
           aimOpen(mk, sd, _v1.set(lerp(-s * 0.5, s * 0.5, open), lerp(0.4, 0.1, open), lerp(0.5, 0.85, open)), _v2.set(lerp(s * 0.2, 0, open), lerp(0, -1, open), lerp(1, 0.1, open)));
         }
         break;
@@ -1484,11 +1555,11 @@ export function createHall(canvas) {
     [-10.2, 2.9, 3.6, -8.4, 2.7, 4.4, -7.0, 1.9, 0.2], // 피아노
   ];
   function closePlayerFor(t) {
-    if (mode !== 'perform' || intro || outro) return null;
+    if (mode !== 'perform' || intro || outro || playersBySlot.size > 10) return null;
     // In larger groups split the section and solo shots among the players.
     const crowded = playersBySlot.size >= 4;
-    const start = crowded ? 2 : 14, cycle = crowded ? 9 : 28;
-    if (t % cycle < start || t % cycle >= (crowded ? 8 : 22)) return null;
+    const start = crowded ? 6 : 14, cycle = crowded ? 16 : 28;
+    if (t % cycle < start || t % cycle >= (crowded ? 12 : 22)) return null;
     const players = [...playersBySlot.values()].filter((m) => m && m.g.visible);
     return players.length ? players[Math.floor(t / cycle) % players.length] : null;
   }
@@ -1515,6 +1586,11 @@ export function createHall(canvas) {
       return;
     }
     if (mode === 'perform') {
+      if (playersBySlot.size > 10) {
+        _p.set(Math.sin(t*.075) * 2.8, 6.34 + Math.sin(t*.07)*.35, 17.1);
+        _l.set(0,1.86,-3.2);
+        return;
+      }
       _p.set(WIDE.pos.x + Math.sin(t * 0.07) * 1.6, WIDE.pos.y + Math.sin(t * 0.05) * 0.3, WIDE.pos.z - 0.8);
       _l.copy(WIDE.look);
       // Brief, gentle cutaways show the active player's performance; the score
@@ -1548,30 +1624,43 @@ export function createHall(canvas) {
     // 대기실: 천천히 돌아보기
     const a = Math.sin(t * 0.05) * 0.235;
     _p.set(Math.sin(a) * 17 + 2.2, 5.28, Math.cos(a) * 17.4 - 1.6);
-    _l.set(mode === 'lobby' ? -3.10 : 0, 2.61, -3.2);
+    _l.set(mode === 'lobby' ? -2.55 : 0, 2.4, -3.2);
   }
 
   // ───────── 그리기 ─────────
-  let frameN = 0;
+  let frameN = 0, stageEnergy = 0;
   const _frus = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(new THREE.Vector3(), 1.6);
   function render(dt, now) {
     const t = (now - t0) / 1000;
     // 조명 분위기
     const want = mode === 'perform' ? { key: 1, house: 0.18, rim: 1 } : mode === 'over' ? { key: 1.05, house: 0.55, rim: 0.9 } : { key: 0.82, house: 0.77, rim: 0.72 };
     for (const k of Object.keys(lightMix)) lightMix[k] = lerp(lightMix[k], want[k], clamp(dt * 1.6, 0, 1));
+    let level = 0, sections = 0;
+    for (const m of musicians) {
+      if (!m.g.visible || m.kind === 'conductor') continue;
+      level += m.act || 0;
+      sections++;
+    }
+    const volume = Math.min(1, 2.9 * level / Math.max(1, sections));
+    stageEnergy = lerp(stageEnergy, volume, 1 - Math.exp(-dt * (volume > stageEnergy ? 1.8 : .7)));
     salon.update(t, lightMix.key);
-    keys.forEach((s, i) => { s.intensity = (i === 1 ? 41 : i === 2 ? 14 : 21) * lightMix.key; });
-    rim.intensity = 30 * lightMix.rim;
+    keys.forEach((s, i) => { s.intensity = (i === 1 ? 33 : i === 2 ? 19 : 23) * lightMix.key * (1 + .09 * stageEnergy); });
+    rim.intensity = (37 + 13 * stageEnergy) * lightMix.rim;
     soloFills.forEach((l, k) => { l.intensity = S.voice.some((m) => m.g.visible && (m.g.position.x > 0) === (k === 0)) ? 10 * lightMix.key : 0; });
-    hemi.intensity = 0.066 + 0.15 * lightMix.house;
+    hemi.intensity = 0.18 + 0.18 * lightMix.house;
     // 사람이 오르간을 치면 뒤 벽 파이프가 그 세기만큼 더 밝아집니다
     organGlow.intensity = 1.4 + 3.5 * lightMix.key + (S.organ[0].slot != null ? 12 * clamp(S.organ[0].act || 0, 0, 1) : 0);
     for (const c of chandeliers) c.material.color.setRGB(1, 0.886, 0.69).multiplyScalar(0.8 + 2.2 * lightMix.house); // 1 넘는 밝기라 빛 번짐
     for (const cm of crowdMats) cm.color.setScalar(0.007 + 0.13 * Math.pow(lightMix.house, 1.8)); // 연주 중엔 객석 조명을 내려 관객은 무대 빛에 비친 윤곽만
-    // 입장 때 따라가는 조명
+    const closePlayer = closePlayerFor(t);
+    // Use the same follow spot for the soloist, keeping the light count fixed.
     if (intro || outro) {
       follow.intensity = lerp(follow.intensity, 23, clamp(dt * 3, 0, 1));
       follow.target.position.copy(conductor.g.position);
+    } else if (closePlayer) {
+      follow.target.position.copy(closePlayer.g.position);
+      follow.target.position.y += closePlayer.p.stand ? 1.35 : 1.08;
+      follow.intensity = lerp(follow.intensity, 11 + stageEnergy * 3, 1 - Math.exp(-dt * 3));
     } else follow.intensity = lerp(follow.intensity, 0, clamp(dt * 2, 0, 1));
     // 구역 소리 세기 줄이기
     for (const k of Object.keys(sect)) sect[k] *= Math.exp(-dt * 2.4);
@@ -1586,7 +1675,7 @@ export function createHall(canvas) {
       if (!m.g.visible) continue;
       m.dtAcc = Math.min(0.25, (m.dtAcc || 0) + dt);
       const hero = m.p.tier === 'hero';
-      if (!hero && (frameN + i) % 2) continue;
+      if (!hero && (frameN + i) % (playersBySlot.size > 18 ? 3 : 2)) continue;
       if (!hero && m.g.visible) {
         _sph.center.set(0, 1.0, 0).applyMatrix4(m.g.matrixWorld);
         if (!_frus.intersectsSphere(_sph)) continue;
@@ -1617,29 +1706,24 @@ export function createHall(canvas) {
       }
     }
     // 사람 자리 조명·고리
-    const closePlayer = closePlayerFor(t);
     const cutaway = playersBySlot.size < 4 && mode === 'perform' && !outro && t % 28 >= 3 && t % 28 < 9;
     for (let i = 0; i < PSLOTS.length; i++) {
       const m = playersBySlot.get(i + 1);
-      const sp = pSpots[i], ring = rings[i];
       if (!m) continue;
       const lv = clamp(m.act || 0, 0, 1);
-      const show = mode === 'lobby' || mode === 'practice' || mode === 'select' || (m.g.visible && (!intro || ready > 0.3));
-      sp.intensity = show ? (m === closePlayer || cutaway ? 1.4 + 3 * lv : 5 + 12 * lv) : 0;
-      ring.material.opacity = show ? 0.45 + 0.45 * lv : 0;
-      ring.scale.setScalar(1 + lv * 0.25);
-      // 이름표는 줌아웃이 거의 끝난 뒤에(가까이 지나갈 때 화면을 가리지 않게)
-      const introLeft = intro ? INTRO_T - (performance.now() - intro.t0) / 1000 : 0;
-      tags[i].sp.visible = show && m.g.visible && introLeft < 0.7 && !closePlayer && !cutaway;
-      beams[i].material.opacity = show && m.g.visible && !cutaway && !closePlayer ? 0.024 + 0.07 * lv : 0;
-      beams[i].visible = beams[i].material.opacity > 0.001 && m !== closePlayer;
-      if (m.kind === 'conductor') { const wp = m.g.position; ring.position.set(wp.x, wp.y + 0.03, wp.z); tags[i].sp.position.set(wp.x, wp.y + 2.55, wp.z); sp.target.position.copy(wp); beams[i].position.set(wp.x, wp.y + BEAM_H / 2, wp.z); }
+      const wide = m.g.visible && !intro && !closePlayer && !cutaway && mode === 'perform';
+      const ring = rings[i];
+      ring.visible = wide && playersBySlot.size <= 10;
+      ring.material.opacity = .23 + .44 * lv;
+      tags[i].sp.visible = wide && playersBySlot.size <= 10;
+      tags[i].sp.position.y = tags[i].y ?? tags[i].sp.position.y;
     }
     // 반짝
     for (const s of sparks) {
       s.t += dt;
       const a = s.pts.geometry.attributes.position;
-      if (s.t > 1.2) { s.pts.material.opacity = 0; continue; }
+      if (s.t > 1.2) { s.pts.visible = false; continue; }
+      s.pts.visible = true;
       for (let k = 0; k < a.count; k++) {
         a.array[k * 3] += s.vel[k * 3] * dt;
         a.array[k * 3 + 1] += s.vel[k * 3 + 1] * dt;
@@ -1650,54 +1734,143 @@ export function createHall(canvas) {
       s.pts.material.opacity = 1 - s.t / 1.2;
     }
     cameraFor(t);
-    const k = intro || DBG_CAM.length >= 6 ? 1 : clamp(dt * 1.6, 0, 1);
+    // 카메라가 단원 몸을 통과하지 않도록 장면이 멀리 떨어졌을 때는 직접 전환합니다.
+    const cut = camState.pos.distanceToSquared(_p) > 24;
+    const k = cut || intro || DBG_CAM.length >= 6 ? 1 : 1 - Math.exp(-dt * 2.8);
     camState.pos.lerp(_p, k);
     camState.look.lerp(_l, k);
     camera.position.copy(camState.pos);
     camera.lookAt(camState.look);
     // 카메라가 단원을 스칠 때 이름표가 화면을 가리지 않게 폭을 제한합니다.
     camera.updateMatrixWorld();
+    const placed = []; // 먼저 놓은 이름표의 화면 자리. 겹치면 위로 올립니다.
+    const tanHalf = Math.tan(camera.fov * Math.PI / 360);
     for (const tag of tags) {
       if (!tag.sp.visible) continue;
       const depth = -_v1.copy(tag.sp.position).applyMatrix4(camera.matrixWorldInverse).z;
       const width = Math.min(2.1, depth * 0.148);
       tag.sp.visible = depth > 5;
-      if (tag.sp.visible) tag.sp.scale.set(width, width * 3 / 8, 1);
+      if (!tag.sp.visible) continue;
+      tag.sp.scale.set(width, width * 3 / 8, 1);
+      const hw = width * .5 / (depth * tanHalf * camera.aspect), hh = width * .13 / (depth * tanHalf);
+      for (let lift = 0; lift < 10; lift++) {
+        _v1.copy(tag.sp.position).project(camera);
+        if (!placed.some((q) => Math.abs(q.x - _v1.x) < q.hw + hw && Math.abs(q.y - _v1.y) < q.hh + hh)) break;
+        tag.sp.position.y += width * .14;
+      }
+      _v1.copy(tag.sp.position).project(camera);
+      placed.push({ x: _v1.x, y: _v1.y, hw, hh });
     }
     composer.render(dt);
   }
 
   // ───────── 바깥에서 부르는 것 ─────────
-  function strikeGlock(m, midi) {
-    const bar = glockBar(Number.isFinite(midi) ? midi : 91);
-    m.hitArm = bar.x <= 0 ? 1 : -1;
-    m.extra.strike[m.hitArm === 1 ? 'R' : 'L'].set(bar.x, bar.y, bar.z);
-    m.extra.glint.position.set(bar.x, bar.y + .002, bar.z);
-    m.extra.glint.scale.z = bar.length;
-    m.hitT = performance.now();
+  function reachKey(m, midi) {
+    const hand = m.touch[pianoSide(midi)];
+    hand.key = pianoFingering(midi, m.extra.keys.width || 1.224, hand.x);
+    hand.finger = hand.key.finger;
+  }
+  function playMotion(m, kind, d, now) {
+    const X = m.extra;
+    const midi = Number.isFinite(d.m) ? d.m : 60;
+    const vel = clamp(d.vel || .7, .2, 1);
+    if (kind !== 'slur') {
+      m.hitT = now;
+      m.hitArm = -m.hitArm;
+    }
+    if (X.stroke) {
+      X.stroke.note = bowNote(INSTRUMENTS[m.instrument].open, midi, d.str);
+      if (kind !== 'slur') X.stroke.dir = d.dir === 1 || d.dir === -1 ? d.dir : -X.stroke.dir;
+    } else if (X.horn) {
+      const mask = m.kind === 'flute' ? fluteKeys(midi) : valvesFor(midi);
+      X.mask = Number.isFinite(d.vl) ? d.vl : mask;
+      if (X.slide) X.position = Number.isFinite(d.vl) ? clamp(d.vl, 0, 6) : slideFor(midi);
+    } else if (X.strike) {
+      let bar;
+      if (m.kind === 'glock') {
+        const key = m.instrument === 'marimba' ? 79 + (midi - 43) % 24 : midi;
+        bar = glockBar(key);
+        m.hitArm = bar.x <= 0 ? 1 : -1;
+      }
+      const cym = X.cym && [42, 44, 46, 49, 51, 55, 57, 59].includes(midi);
+      if (cym || X.normal) m.hitArm = 1;
+      if (m.kind === 'timpani') m.hitArm = midi < 42 ? 1 : -1;
+      const sd = m.hitArm > 0 ? 'R' : 'L';
+      const hand = m.touch[sd], point = X.strike[sd];
+      hand.t = now;
+      hand.pending = true;
+      hand.vel = vel;
+      hand.cym = cym;
+      if (bar || X.cym) {
+        hand.from ??= V3();
+        hand.from.copy(point);
+      }
+      if (bar) {
+        const top = bar.y + (m.instrument === 'marimba' ? .006 : 0);
+        point.set(bar.x * X.width, top, bar.z);
+        X.glint.position.set(point.x, top + .002, bar.z);
+        X.glint.scale.z = bar.length;
+      } else if (cym) {
+        X.cymT = now;
+        point.set(-.318, 1.252, .348);
+      } else if (X.cym) {
+        point.set(sd === 'R' ? -.055 : .055, .727, .365);
+      }
+    } else if (m.kind === 'piano' || m.kind === 'harp') {
+      const sd = m.kind === 'piano' ? pianoSide(midi) : midi >= 60 ? 'R' : 'L';
+      const hand = m.touch[sd];
+      hand.t = now;
+      hand.duration = d.duration;
+      if (m.kind === 'piano') {
+        if (m.slot != null && !m.bot && kind === 'key') {
+          m.held.add(midi);
+          hand.down = true;
+        }
+        reachKey(m, midi);
+      } else {
+        hand.finger = Math.abs(Math.round(midi) - 60) % 4;
+        hand.goal = clamp((60 - midi) * .0065, -.065, .067);
+      }
+    }
+    if (kind !== 'slur') m.level = vel;
+    m.hold = d.duration ?? (kind === 'bow' || kind === 'blow' || kind === 'sing' || kind === 'slur' ? .38 : .13);
+    m.lvT = now;
   }
   function playerAct(slot, kind, d) {
     const m = playersBySlot.get(slot);
     if (!m) return;
-    // 오르간은 건반을 누르고 있는 동안 계속 연주하는 모습(뒤 벽 파이프도 밝게)
-    if (kind === 'release') { if (m.organ && m.held > 0 && --m.held > 0) return; m.level = 0; m.lvT = 0; return; }
-    if (kind === 'key' && m.organ) m.held = (m.held || 0) + 1;
-    if (kind === 'beat') { m.level = Math.min(1, (d && d.size ? d.size / 40 : 0.6)); m.lvT = performance.now(); return; }
-    m.hitT = performance.now();
-    m.hitArm = kind === 'key' ? (d && d.m >= 60 ? 1 : -1) : -m.hitArm;
-    if (m.kind === 'glock' && kind === 'key') strikeGlock(m, d?.m);
-    if (kind === 'bow' && d && d.dir) m.bowDir = d.dir;
-    m.level = Math.max(m.level || 0, d && d.vel ? clamp(d.vel, 0.3, 1) : 0.7);
-    m.lvT = performance.now();
+    if (kind === 'release') {
+      if (m.held) {
+        if (d.m == null) m.held.clear();
+        else m.held.delete(d.m);
+        m.touch.R.down = m.touch.L.down = false;
+        // Releasing the last key in a chord can leave an earlier key held
+        // by the same hand. Move back to it without producing another note.
+        let remaining;
+        for (const key of m.held) {
+          const side = pianoSide(key);
+          m.touch[side].down = true;
+          if (side === pianoSide(d.m)) remaining = key;
+        }
+        if (remaining != null) reachKey(m, remaining);
+        if (m.held.size) return;
+      }
+      m.level = m.lvT = 0;
+      return;
+    }
+    const now = performance.now();
+    if (kind === 'beat') { m.level = Math.min(1, d.size ? d.size / 40 : .6); m.lvT = now; return; }
+    playMotion(m, kind, d, now);
   }
-  function playerLevel(slot, lv) {
+  function playerLevel(slot, lv, direction) {
     const m = playersBySlot.get(slot);
     if (!m) return;
+    if (m.extra.stroke && (direction === 1 || direction === -1)) m.extra.stroke.dir = direction;
     m.level = clamp(lv, 0, 1);
     m.lvT = performance.now();
   }
   function judgeFx(slot, j) {
-    if (j !== 'perfect') return;
+    if (j !== 'perfect' || playersBySlot.size > 10) return;
     const m = playersBySlot.get(slot);
     if (!m) return;
     const s = sparks[slot - 1];
@@ -1714,14 +1887,21 @@ export function createHall(canvas) {
     s.pts.material.color.set(m.color || 0xffd23a).lerp(new THREE.Color(0xffd23a), 0.5);
   }
   function section(track, vel = 0.8, dur, midi) {
-    if (track === 'chords' && S.glock[0].slot == null && Number.isFinite(midi)) strikeGlock(S.glock[0], 85 + midi % 12);
     if (!(track in sect)) return;
-    sect[track] = Math.max(sect[track], 0.35 + vel * 0.65);
-    // 북 소리에 맞춰 타악기 단원 팔
-    if (track === 'drums' || track === 'perc') for (const m of musicians) if (m.section === track && m.slot == null && rand() < 0.6) { m.hitT = performance.now(); m.hitArm = -m.hitArm; }
-    if (track === 'chords') for (const m of S.piano) if (m.slot == null) { m.hitT = performance.now(); m.hitArm = -m.hitArm; }
-    if (track === 'harmony') for (const m of S.organ) if (m.slot == null && rand() < 0.5) { m.hitT = performance.now(); m.hitArm = -m.hitArm; }
-    if (track === 'melody' || track === 'harmony' || track === 'bass') for (const m of musicians) if (m.section === track && m.slot == null && rand() < 0.3) m.bowDir = -m.bowDir;
+    sect[track] = Math.max(sect[track], .35 + vel * .65);
+    const now = performance.now();
+    // Backing players follow the same note targets as a live phone. Fold
+    // parts into the playable register of the section doubling the melody.
+    for (const m of musicians) {
+      if (m.section !== track || m.slot != null || !m.g.visible) continue;
+      let note = midi;
+      if (Number.isFinite(note)) {
+        if (m.kind === 'glock' && m.instrument !== 'marimba') note = 85 + note % 12;
+        else if (m.kind === 'cello' && note >= 60) note -= 12;
+        else if (m.kind === 'timpani') note = 36 + note % 12;
+      }
+      playMotion(m, m.kind, { m: note, vel, duration: dur }, now);
+    }
   }
 
   return {

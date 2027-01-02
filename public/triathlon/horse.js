@@ -88,32 +88,147 @@ function subdivide(geos, levels = 2, bend = 0.55) {
 }
 
 // 털 무늬: 모델에 UV 가 없어 바인드 자세 좌표로 얼룩·결·다리 어두움을 칠합니다.
-function coatMaterial(color, dark, { dapple = 0, rough = 0.52, hair = false, legs = true, scale = 1 } = {}) {
+function coatMaterial(color, dark, { dapple = 0, rough = 0.52, hair = false, legs = true, scale = 1, marking = 0 } = {}) {
   const m = new THREE.MeshPhysicalMaterial({ color, roughness: rough, sheen: hair ? 0.2 : 0.55, sheenRoughness: 0.45, sheenColor: new THREE.Color(color).lerp(new THREE.Color('#fff0dc'), 0.35), clearcoat: hair ? 0 : 0.08, clearcoatRoughness: 0.5 });
   const uDark = { value: new THREE.Color(dark) };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uDark = uDark;
     sh.uniforms.uDapple = { value: dapple };
     sh.uniforms.uScale = { value: scale };
+    sh.uniforms.uMarking = { value: marking };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj; uniform float uScale;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position * uScale;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = vec3(position.x,position.z,-position.y) * uScale;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vObj; uniform vec3 uDark; uniform float uDapple;
+varying vec3 vObj; uniform vec3 uDark; uniform float uDapple; uniform float uMarking;
 float hh(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }
 float vn(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(mix(hh(i),hh(i+vec3(1,0,0)),f.x), mix(hh(i+vec3(0,1,0)),hh(i+vec3(1,1,0)),f.x), f.y),
              mix(mix(hh(i+vec3(0,0,1)),hh(i+vec3(1,0,1)),f.x), mix(hh(i+vec3(0,1,1)),hh(i+vec3(1,1,1)),f.x), f.y), f.z); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   float blotch = vn(vObj * 3.1) * 0.65 + vn(vObj * 8.0) * 0.35;
-  diffuseColor.rgb *= 0.82 + 0.36 * blotch;
+  diffuseColor.rgb *= 0.76 + 0.66 * blotch;
   ${hair ? 'diffuseColor.rgb *= 0.62 + 0.76 * vn(vec3(vObj.x * 70.0, vObj.y * 9.0, vObj.z * 22.0));'
     : 'diffuseColor.rgb *= 0.9 + 0.2 * vn(vec3(vObj.x * 55.0, vObj.y * 55.0, vObj.z * 14.0));'}
-  ${legs ? 'diffuseColor.rgb = mix(uDark, diffuseColor.rgb, smoothstep(0.28, 0.72, vObj.y + 0.12 * blotch));' : ''}
+  ${legs ? `
+  vec3 ivory = vec3(.76,.72,.64) * (.73+.49*blotch);
+  diffuseColor.rgb = mix(uDark,diffuseColor.rgb,smoothstep(.26,.82,vObj.y+.16*blotch));
+  // 양말 무늬와 콧등의 흰 줄은 말마다 다르게 둡니다.
+  float sock = .16 + .15*fract(uMarking*.34 + sign(vObj.x)*.25 + sign(vObj.z)*.42);
+  float edge = .055*(vn(vObj*25.)-.5);
+  float white = (1.-smoothstep(sock-.012,sock+.01,vObj.y+edge))*step(.5,mod(uMarking,3.));
+  float blaze = (1.-smoothstep(.012,.05,abs(vObj.x+edge))) * smoothstep(1.07,1.29,vObj.z)
+    * smoothstep(1.45,1.58,vObj.y) * step(.5,mod(uMarking,2.));
+  diffuseColor.rgb = mix(diffuseColor.rgb,ivory,max(white,blaze));
+  ` : ''}
   float dp = smoothstep(0.56, 0.74, vn(vObj * 11.0)) * uDapple * smoothstep(0.7, 1.1, vObj.y);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.86, 0.84), dp * 0.7);`);
   };
   m.customProgramCacheKey = () => `horsecoat-${hair ? 1 : 0}-${legs ? 1 : 0}`;
   return m;
+}
+
+// glTF에는 마지막 프레임 다음에서 첫 프레임으로 돌아가는 한 칸이 없습니다.
+// 발굽이 한꺼번에 앞으로 튀지 않게 끝에 한 칸을 붙여 보간합니다.
+function closeLoop(clip) {
+  const duration = clip.duration + 1/24;
+  for (const track of clip.tracks) {
+    const count = track.getValueSize();
+    track.times = new Float32Array([...track.times, duration]);
+    track.values = new Float32Array([...track.values, ...track.values.slice(0,count)]);
+  }
+  clip.duration = duration;
+}
+
+// 발굽 앞뒤의 접지점을 한 번만 뼈 좌표로 변환해 둡니다.
+function hoofMarkers(bones) {
+  return ['FFBL','FFBR','FFL','FFR'].map(name => {
+    const bone = bones[name];
+    const sole = bone.getWorldPosition(new THREE.Vector3());
+    sole.y = 0;
+    sole.z += .031;
+    return {
+      bone,
+      center: bone.worldToLocal(sole.clone()),
+      toe: bone.worldToLocal(sole.clone().add(new THREE.Vector3(0,0,.059))),
+      heel: bone.worldToLocal(sole.clone().add(new THREE.Vector3(0,0,-.059))),
+      point:new THREE.Vector3(), anchor:new THREE.Vector3(), offset:new THREE.Vector3(),
+      planted:false, locked:false
+    };
+  });
+}
+const edge = new THREE.Vector3();
+function sampleSole(hoof) {
+  const { bone, center, point, toe, heel } = hoof;
+  point.copy(center).applyMatrix4(bone.matrixWorld);
+  point.y = Math.min(point.y, edge.copy(toe).applyMatrix4(bone.matrixWorld).y,
+    edge.copy(heel).applyMatrix4(bone.matrixWorld).y);
+  return point;
+}
+
+// 두 발이 함께 땅을 딛는 순간 등 클립 하나만으로 정렬되지 않는 몇 cm는
+// 발목의 IK 목표로 보정합니다. 발굽이 들리면 원본 궤적으로 돌아갑니다.
+function plantHoof(hoof, groundToRig) {
+  const { point, anchor, offset, bone } = hoof;
+  if (!hoof.locked && point.y<.031) {
+    anchor.copy(point);
+    anchor.y = .016;
+    hoof.locked = true;
+  }
+  if (point.y>.087) hoof.locked = false;
+  if (!hoof.locked) return;
+  offset.subVectors(anchor,point);
+  if (offset.lengthSq() > .09) { // 재출발이나 구간 건너뛰기
+    anchor.copy(point);
+    offset.setScalar(0);
+    return;
+  }
+  offset.clampLength(0,.056).multiplyScalar(1-THREE.MathUtils.smoothstep(point.y,.026,.087));
+  point.add(offset);
+  bone.parent.position.add(offset.applyMatrix3(groundToRig));
+}
+
+// 실제 클립에서 발굽이 닿는 동안 뒤로 움직인 거리로 재생 시각을 정합니다.
+// 가속할 때 재생 속도만 조절하면 발이 땅 위를 미끄러지기 때문입니다.
+function measureStride(horse, action, flightRate) {
+  const { act, mixer, hooves, root } = horse;
+  const n = 120, d = action.getClip().duration;
+  const frames = [], dist = [0];
+  act.Idle.setEffectiveWeight(0);
+  action.setEffectiveWeight(1);
+  for (let i=0; i<=n; i++) {
+    action.time = d*i/n;
+    mixer.update(0);
+    root.updateMatrixWorld(true);
+    frames.push(hooves.map(h => sampleSole(h).clone()));
+  }
+  for (let i=1; i<=n; i++) {
+    let sum = 0, weight = 0;
+    for (let j=0; j<4; j++) {
+      const before = frames[i-1][j], after = frames[i][j];
+      const w = 1-THREE.MathUtils.smoothstep((before.y+after.y)*.5,.007,.068);
+      weight += w;
+      sum += w*THREE.MathUtils.clamp(before.z-after.z,.8/n,4.4/n);
+    }
+    dist.push(dist[i-1]+(weight > 1 ? sum/weight : sum+(1-weight)*flightRate/n));
+  }
+  action.time = 0;
+  action.setEffectiveWeight(0);
+  act.Idle.setEffectiveWeight(1);
+  mixer.update(0);
+  const span = dist[n];
+  return {
+    span,
+    time(meters) {
+      const x = meters % span;
+      let a = 0, b = n;
+      while (b-a>1) {
+        const mid = (a+b)>>1;
+        if (dist[mid] < x) a = mid;
+        else b = mid;
+      }
+      return d/n*(a+(x-dist[a])/(dist[b]-dist[a]));
+    }
+  };
 }
 
 export async function loadHorse(url = '/triathlon/assets/horse.glb') {
@@ -138,10 +253,11 @@ export async function loadHorse(url = '/triathlon/assets/horse.glb') {
   measure();
   const k = HORSE_HEIGHT / (box.max.y - box.min.y);
   const clips = Object.fromEntries(gltf.animations.map((a) => [a.name, a]));
-  // 털 무늬 좌표를 m 단위로 맞추는 배율(지오메트리 좌표 → 화면 높이)
-  let gy = 0, gn = 0;
-  for (const m of skinned) { m.geometry.computeBoundingBox(); const bb = m.geometry.boundingBox; gy = Math.max(gy, bb.max.y); gn = Math.min(gn, bb.min.y); }
-  const geomScale = HORSE_HEIGHT / Math.max(1e-6, gy - gn);
+  closeLoop(clips.Walk);
+  closeLoop(clips.Gallop);
+  let walkStride, gallopStride;
+  // glTF 메시 좌표계의 위쪽은 +Z입니다. 바인드 변환에서 실제 배율을 읽습니다.
+  const geomScale = k*skinned[0].matrixWorld.getMaxScaleOnAxis();
   const info = { k, minY: box.min.y, box: box.clone() };
 
   function make(coatIndex, saddleColor) {
@@ -149,8 +265,8 @@ export async function loadHorse(url = '/triathlon/assets/horse.glb') {
     const obj = cloneSkinned(root);
     const s = geomScale;
     const mats = {
-      Main: coatMaterial(c.main, c.dark, { dapple: c.dapple, scale: s }),
-      Main_Light: coatMaterial(c.light, c.dark, { dapple: c.dapple, scale: s }),
+      Main: coatMaterial(c.main, c.dark, { dapple: c.dapple, scale: s, marking:coatIndex+1 }),
+      Main_Light: coatMaterial(c.light, c.dark, { dapple: c.dapple, scale: s, marking:coatIndex+1 }),
       Main_Dark: coatMaterial(c.dark, c.dark, { legs: false, scale: s }),
       Hair: coatMaterial(c.mane, c.mane, { hair: true, legs: false, rough: 0.62, scale: s }),
       Muzzle: coatMaterial('#33231d', '#1c130f', { legs: false, rough: 0.6, scale: s }),
@@ -163,6 +279,7 @@ export async function loadHorse(url = '/triathlon/assets/horse.glb') {
       if (!o.isSkinnedMesh) return;
       const name = o.material.name;
       o.material = mats[name] || mats.Main;
+      o.material.name = name;
       o.castShadow = true;
       o.receiveShadow = true;
       o.frustumCulled = false;
@@ -188,36 +305,65 @@ export async function loadHorse(url = '/triathlon/assets/horse.glb') {
     mixer.update(0);
     holder.updateMatrixWorld(true);
 
-    const horse = { root: holder, bones, mixer, act, coat: c, saddle: null, bit: new THREE.Object3D(), jumpT: -1, gait: 'idle', phase: 0, meshes };
+    const horse = { root:holder, bones, mixer, act, coat:c, gait:'idle', phase:0, meshes, hooves:hoofMarkers(bones) };
     addTack(horse, saddleColor);
+    for (const n of ['Walk','Gallop','Gallop_Jump']) act[n].paused = true;
+    walkStride ??= measureStride(horse, act.Walk, 1.55);
+    gallopStride ??= measureStride(horse, act.Gallop, 7.2);
+    let meters = coatIndex*.491, gallop = 0, moving = 0;
+    const groundToRig = new THREE.Matrix3();
+    const hoovesParent = horse.hooves[0].bone.parent.parent;
 
     horse.update = (dt, speed, jumping) => {
-      const w = { Idle: 0, Walk: 0, Gallop: 0, Gallop_Jump: 0, Idle_2: 0 };
-      let gallop = 0, walk = 0;
-      if (speed > 0.25) {
-        gallop = THREE.MathUtils.smoothstep(speed, 3.6, 5.0);
-        walk = 1 - gallop;
-        w.Walk = walk; w.Gallop = gallop;
-      } else w.Idle = 1;
-      // 걷기 → (빠른 걸음) → 달리기. 속보 클립은 없어서 걷기를 빠르게 돌립니다
-      act.Walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.7, 2.3);
-      act.Gallop.timeScale = THREE.MathUtils.clamp(0.55 + speed / 11, 0.75, 1.45);
-      if (jumping >= 0) {
-        for (const n in w) w[n] = 0;
-        w.Gallop_Jump = 1;
-        const d = clips.Gallop_Jump.duration;
-        act.Gallop_Jump.enabled = true;
-        act.Gallop_Jump.paused = true;
-        act.Gallop_Jump.time = Math.min(d - 1e-3, (jumping / 0.85) * d);
+      for (const hoof of horse.hooves) {
+        hoof.bone.parent.position.sub(hoof.offset);
+        hoof.offset.setScalar(0);
       }
-      for (const n in w) {
-        const cur = act[n].getEffectiveWeight();
-        act[n].setEffectiveWeight(cur + (w[n] - cur) * Math.min(1, dt * (jumping >= 0 ? 14 : 7)));
-      }
+      const k = 1-Math.exp(-11*dt);
+      moving += (THREE.MathUtils.smoothstep(speed,.1,.55)-moving)*k;
+      gallop += (THREE.MathUtils.smoothstep(speed,3.2,4.65)-gallop)*k;
+      const t = THREE.MathUtils.clamp(jumping/.85,0,1);
+      const stride = gallop>.5 ? gallopStride : walkStride;
+      // 착지 자세가 다음 발구름의 시작과 맞도록 공중에서 주기를 맞춥니다.
+      meters = t>.5 ? stride.span*(.22+.78*t) : meters+dt*speed;
+      act.Walk.time = walkStride.time(meters);
+      act.Gallop.time = gallopStride.time(meters);
+      // 원본 점프에 이미 몸의 회전과 도약이 있습니다. 전후 다리가 각각
+      // 울타리를 지나는 시점에 맞춰 정점 근처의 체공 구간만 늘립니다.
+      const jump = THREE.MathUtils.smoothstep(t,0,.13)*(1-THREE.MathUtils.smoothstep(t,.82,1));
+      act.Gallop_Jump.time = (t + .09*Math.sin(2*Math.PI*t))*clips.Gallop_Jump.duration;
+      act.Gallop_Jump.enabled = true;
+      act.Gallop_Jump.paused = true;
+      act.Gallop_Jump.setEffectiveWeight(jump);
+      act.Idle.setEffectiveWeight((1-moving)*(1-jump));
+      act.Walk.setEffectiveWeight(moving*(1-gallop)*(1-jump));
+      act.Gallop.setEffectiveWeight(moving*gallop*(1-jump));
       mixer.update(dt);
-      const main = gallop > 0.5 ? act.Gallop : act.Walk;
-      horse.gait = speed <= 0.25 ? 'idle' : gallop > 0.5 ? 'gallop' : speed > 2.6 ? 'trot' : 'walk';
-      horse.phase = main.time / main.getClip().duration;
+
+      const main = gallop>.5 ? act.Gallop : act.Walk;
+      horse.gait = speed<=.25 ? 'idle' : gallop>.5 ? 'gallop' : speed>2.6 ? 'trot' : 'walk';
+      horse.phase = main.time/main.getClip().duration;
+      holder.position.y = 0;
+      holder.updateWorldMatrix(true,true);
+      let lowest = Infinity;
+      for (const hoof of horse.hooves) lowest = Math.min(lowest, sampleSole(hoof).y);
+      const air = Math.max(0,Math.sin(Math.PI*(t-.185)/.63));
+      const ground = lowest*(1-THREE.MathUtils.smoothstep(lowest,.01,.067));
+      holder.position.y = .016-ground+.37*air*air;
+      groundToRig.setFromMatrix4(hoovesParent.matrixWorld).invert();
+      for (const hoof of horse.hooves) {
+        hoof.point.y += holder.position.y;
+        plantHoof(hoof,groundToRig);
+        hoof.landed = !hoof.planted && hoof.point.y < .048;
+        hoof.planted = hoof.point.y < (hoof.planted ? .084 : .048);
+      }
+    };
+    horse.dispose = () => {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(obj);
+      for (const m of Object.values(mats)) m.dispose();
+      for (const mesh of meshes) mesh.skeleton.dispose();
+      horse.disposeTack();
     };
     return horse;
   }
@@ -249,7 +395,7 @@ function addTack(horse, color) {
       if (Math.abs(p.x) < 0.16) top = Math.max(top, p.y);
       if (p.y > 0.8) { half = Math.max(half, Math.abs(p.x)); bottom = Math.min(bottom, p.y); }
     }
-    return { top, half };
+    return { top, half, bottom };
   };
   // 등을 감싸는 휘어진 판
   const shell = (z0, z1, wrap, lift, mat, zn = 8) => {
@@ -273,9 +419,17 @@ function addTack(horse, color) {
     g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, mat);
     mesh.castShadow = true;
+    mesh.receiveShadow = true;
     return mesh;
   };
-  const cloth = new THREE.MeshStandardMaterial({ color, roughness: 0.75, side: THREE.DoubleSide });
+  const cloth = new THREE.MeshStandardMaterial({ color, roughness: .82, side: THREE.DoubleSide });
+  cloth.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec3 pad;\n'+sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n pad = position;');
+    sh.fragmentShader = 'varying vec3 pad;\n'+sh.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      float seams = sin(54.*(pad.y+pad.z))*sin(54.*(pad.y-pad.z));
+      diffuseColor.rgb *= .73+.31*smoothstep(0.,.35,abs(seams));`);
+  };
   const trim = new THREE.MeshStandardMaterial({ color: '#f4f1e8', roughness: 0.7, side: THREE.DoubleSide });
   const tack = new THREE.Group();
   tack.add(shell(zc - 0.36, zc + 0.3, 1.25, 0.016, cloth));
@@ -283,22 +437,32 @@ function addTack(horse, color) {
   tack.add(shell(zc + 0.3, zc + 0.325, 1.27, 0.018, trim, 1));
   leather.side = THREE.DoubleSide;
   tack.add(shell(zc - 0.26, zc + 0.2, 0.75, 0.04, leather));
-  const girth = shell(zc + 0.08, zc + 0.15, Math.PI, 0.012, leatherDark, 2);
+  // 안장 아래의 복대는 둥근 배 모양에 맞춰 등판보다 깊게 감쌉니다.
+  const girth = new THREE.Mesh(new THREE.CylinderGeometry(1,1,.078,32,1,true),leatherDark);
+  girth.rotation.x = Math.PI/2;
+  const body = slice(zc+.078);
+  girth.scale.set(body.half+.014,1,(body.top-body.bottom)*.5+.016);
+  girth.position.set(0,(body.top+body.bottom)*.5,zc+.078);
   tack.add(girth);
   const s0 = slice(zc);
-  for (const [dz, h] of [[0.18, 0.07], [-0.24, 0.09]]) { // 앞·뒤 안장 턱
+  horse.irons = {};
+  for (const [dz, h] of [[0.18, 0.045], [-0.24, 0.052]]) { // 앞·뒤 안장 턱
     const horn = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 10), leather);
-    horn.scale.set(1.15, h / 0.11, 0.55);
+    horn.scale.set(1.6, h / 0.11, 0.86);
     horn.position.set(0, slice(zc + dz).top + 0.035, zc + dz);
     tack.add(horn);
   }
   for (const side of [-1, 1]) {
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.42, 0.05), leatherDark);
-    strap.position.set(side * (s0.half + 0.05), s0.top - s0.half - 0.14, zc + 0.02);
-    const iron = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.012, 8, 20), steel);
-    iron.position.set(side * (s0.half + 0.06), s0.top - s0.half - 0.4, zc + 0.02);
-    iron.rotation.y = Math.PI / 2;
-    tack.add(strap, iron);
+    const iron = new THREE.Mesh(new THREE.TorusGeometry(.065,.009,6,24),steel);
+    iron.position.set(side*(s0.half+.111),s0.top-.388,zc+.096);
+    iron.scale.set(1.12,1.23,1);
+    horse.irons[side > 0 ? 'L' : 'R'] = iron;
+    const start = new THREE.Vector3(side*(s0.half+.045),s0.top-.1,zc+.048);
+    const end = iron.position.clone().add(new THREE.Vector3(0,.078,0));
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(.016,start.distanceTo(end),.042),leatherDark);
+    strap.position.copy(start).lerp(end,.5);
+    strap.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),end.sub(start).normalize());
+    tack.add(strap,iron);
   }
   root.add(tack);
   root.updateMatrixWorld(true);
@@ -310,7 +474,7 @@ function addTack(horse, color) {
   root.updateMatrixWorld(true);
   spine.attach(seat);
   horse.saddle = seat;
-  horse.stirrup = { x: s0.half + 0.07, drop: s0.half + 0.46 };
+
 
   // 굴레: 머리 뼈 근처 점으로 주둥이 둘레를 잽니다
   const head = bones.Head;
@@ -364,4 +528,9 @@ function addTack(horse, color) {
   root.updateMatrixWorld(true);
   head.attach(horse.bitL);
   head.attach(horse.bitR);
+  horse.disposeTack = () => {
+    for (const group of [tack,bridle]) group.traverse(o => o.geometry?.dispose());
+    cloth.dispose();
+    trim.dispose();
+  };
 }

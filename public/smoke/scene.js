@@ -1,19 +1,13 @@
-// 라운지 그리기: 사진 배경, 담배 든 손(사람마다), 불씨, 연기(GPU 입자), 천장 아래 옅은 안개.
-// 좌표는 1920×1080 설계 좌표(y 아래)입니다. 화면 비율이 달라도 아래쪽(손)이 잘리지 않게 맞춥니다.
+// Perspective room and sculpted foreground rigs, with a half-resolution GPU plume pass.
 import * as THREE from 'three';
+import { closedLighter } from '../play/smoke/lighter.js';
+import { createPasses } from './passing.mjs';
+import { buildLounge } from './lounge.js';
+import { W, H, loungeZoom } from './framing.mjs';
 
-export const W = 1920, H = 1080;
-const HANDS = [
-  { tip: [0.152, 0.187], end: [0.263, 0.326] },
-  { tip: [0.218, 0.098], end: [0.357, 0.258] },
-  { tip: [0.147, 0.070], end: [0.305, 0.209] },
-  { tip: [0.218, 0.092], end: [0.348, 0.242] }
-];
-const k = W / 1672; // 배경 사진(1672×941) → 설계 좌표
-export const FAN = { x: 1420 * k, y: 140 * k };
-export const TRAY = { x: 1022 * k, y: 500 * k };
-const LAMPS = [[215, 205], [494, 325], [1453, 345], [1330, 140]].map(([x, y]) => new THREE.Vector2(x * k, y * k));
-const BLINK = [[960, 292], [1018, 297], [728, 355], [800, 383], [673, 379]];
+const FAN = new THREE.Vector2();
+export const TRAY = { x: W / 2, y: H / 2 };
+const LAMPS = Array.from({length:4},()=>new THREE.Vector2());
 const MAXP = 9000;
 
 function canvasTex(size, draw) {
@@ -37,22 +31,27 @@ function noiseTex() {
     g.putImageData(img, 0, 0);
   });
 }
-const glowTex = () => canvasTex(64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,.45)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
-
 const LIGHT = `uniform vec2 uLamps[4];
 vec3 lampLight(vec2 p){ float l=0.; for(int i=0;i<4;i++){ vec2 d=(p-uLamps[i]-vec2(0.,120.))*vec2(1./300.,1./380.); l+=exp(-dot(d,d)); }
   return mix(vec3(.55,.58,.66), vec3(1.,.86,.66), clamp(l,0.,1.)) * (.82+.35*clamp(l,0.,1.2)); }`;
 
 export async function createScene(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = .88;
   renderer.autoClear = false;
   const cam = new THREE.OrthographicCamera(0, W, 0, H, -10, 10);
   cam.position.z = 5;
-  const loader = new THREE.TextureLoader();
-  const load = (u) => loader.loadAsync(u).then((t) => { t.colorSpace = THREE.NoColorSpace; t.flipY = false; t.anisotropy = 4; return t; });
-  const [plate, ...handTex] = await Promise.all(['img/lounge.webp', 'img/hand1.webp', 'img/hand2.webp', 'img/hand3.webp', 'img/hand4.webp'].map(load));
-  const noise = noiseTex(), glow = glowTex();
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, .012, 64);
+  const {makeHand, makeRail, bowl, room, tick, lights, vent, lightRoom, lightHands} = await buildLounge(scene, renderer);
+  const proj = new THREE.Vector3();
+  function designPoint(point, out) {
+    proj.copy(point).project(camera);
+    out.x = view.x0 + (proj.x + 1) * .5 * innerWidth / view.s;
+    out.y = view.y0 + (1 - proj.y) * .5 * innerHeight / view.s;
+  }
+  const noise = noiseTex();
   const view = { x0: 0, y0: 0, s: 1 }; // 설계 좌표 → CSS 픽셀
 
   const quad = new THREE.PlaneGeometry(1, 1);
@@ -61,67 +60,67 @@ export async function createScene(canvas) {
   const PREMULT = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
   const VS = 'varying vec2 vUv; varying vec2 vP; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.); vP=w.xy; gl_Position=projectionMatrix*viewMatrix*w; }';
 
-  // ---------- 배경 ----------
-  const back = new THREE.Scene(), mid = new THREE.Scene(), smokeScene = new THREE.Scene(), top = new THREE.Scene();
-  const bg = new THREE.Mesh(quad, flat({ uniforms: { map: { value: plate }, uT: { value: 0 } }, vertexShader: VS,
-    fragmentShader: 'uniform sampler2D map; uniform float uT; varying vec2 vUv; void main(){ vec3 c=texture2D(map,vUv).rgb; vec2 d=(vUv-vec2(.5,.45))*vec2(1.,.8); c*=1.-dot(d,d)*.35; c*=1.+.012*sin(uT*1.7)*step(vUv.y,.45); gl_FragColor=vec4(c,1.); }' }));
-  bg.scale.set(W, W * 941 / 1672, 1); bg.position.set(W / 2, W * 941 / 1672 / 2, 0); back.add(bg);
-  const glowSprite = (color, size, scene = back) => {
-    const m = new THREE.Mesh(quad, new THREE.MeshBasicMaterial({ map: glow, color, transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
-    m.scale.set(size, size, 1); scene.add(m); return m;
-  };
-  const blinks = BLINK.map(([x, y], i) => { const m = glowSprite(0xff2a20, 26); m.position.set(x * k, y * k, 1); m.userData.ph = i * 1.9; return m; });
-  const halos = LAMPS.slice(0, 3).map((l) => { const m = glowSprite(0xff9c40, 420); m.material.opacity = 0.11; m.position.set(l.x, l.y, 1); return m; });
-
-  // ---------- 손 ----------
-  const HAND_FS = `uniform sampler2D map, uNoise; uniform vec2 uTip, uEnd; uniform float uLen, uAsh, uHeat, uDim, uFade, uAlpha, uT, uHas; varying vec2 vUv;
-  void main(){
-    vec4 c=texture2D(map,vUv);
-    vec2 sz=vec2(512.,768.), p=vUv*sz, a=uEnd*sz, ax=uTip*sz-a; float L=length(ax); vec2 n=ax/L;
-    float t=dot(p-a,n)/L, d=abs(dot(p-a,vec2(-n.y,n.x)));
-    float len=uLen*uHas;
-    if(d<19. && t>.02 && t<1.09){
-      if(t>len){ c.a=0.; }
-      if(uAsh>.004 && t>len && t<=len+uAsh && d<11.5-2.*texture2D(uNoise,vUv*11.).g){ float g=.34+.45*texture2D(uNoise,vUv*vec2(17.,23.)).g; c=vec4(vec3(g,g*.97,g*.93)*(1.-.35*d/12.),1.); }
-      float ring=1.-smoothstep(0.,.045,abs(t-len));
-      if(ring>0. && d<11.5 && uHeat>.01){ float fl=texture2D(uNoise,vUv*9.+vec2(uT*.11,uT*.07)).g; vec3 hot=mix(vec3(.55,.08,.0),vec3(1.,.62,.18),clamp(uHeat*fl*1.6,0.,1.)); c.rgb=mix(c.rgb,hot,ring*min(1.,uHeat*1.7)); c.a=max(c.a,ring); }
-    }
-    c.rgb*=uDim;
-    c.a*=uAlpha*(1.-smoothstep(uFade,1.,vUv.y));
-    gl_FragColor=vec4(c.rgb*c.a,c.a);
-  }`;
-  const hands = new Map();
+  const smokeScene = new THREE.Scene(), top = new THREE.Scene();
+  // The camera tracks the front row. The second row is physically farther back.
+  const hands = new Map(), rails = [];
+  // Larger groups use the occlusion baked into the hand mesh.
+  function receiveHandShadows() {
+    const near=hands.size<=4;
+    for (const h of hands.values()) h.root.traverse(part=>{
+      if (part.isMesh) part.receiveShadow=near && part.castShadow;
+    });
+  }
   function addHand(id, variant, flip) {
-    const def = HANDS[variant % HANDS.length];
-    const mat = flat({ uniforms: { map: { value: handTex[variant % 4] }, uNoise: { value: noise }, uTip: { value: new THREE.Vector2(...def.tip) }, uEnd: { value: new THREE.Vector2(...def.end) },
-      uLen: { value: 1 }, uAsh: { value: 0 }, uHeat: { value: 0 }, uDim: { value: 1 }, uFade: { value: 0.97 }, uAlpha: { value: 0 }, uT: { value: 0 }, uHas: { value: 0 } }, vertexShader: VS, fragmentShader: HAND_FS, ...PREMULT });
-    const mesh = new THREE.Mesh(quad, mat); mid.add(mesh);
-    const ember = glowSprite(0xff6a1a, 40, mid); ember.renderOrder = 100; ember.material.opacity = 0;
-    const h = { mesh, ember, def, flip: !!flip, x: W / 2, y: H + 200, w: 300, h: 450, angle: 0, tip: { x: 0, y: 0 }, dim: 1, fade: 0.97, z: 0 };
-    hands.set(id, h); return h;
+    const h = makeHand(id, variant, flip);
+    hands.set(id,h);
+    if(hands.size<=5) receiveHandShadows();
+    return h;
   }
-  function setLook(h, variant, flip) {
-    const def = HANDS[variant % 4]; const u = h.mesh.material.uniforms;
-    h.def = def; h.flip = !!flip; u.map.value = handTex[variant % 4]; u.uTip.value.set(...def.tip); u.uEnd.value.set(...def.end);
+  function removeHand(id) {
+    const h = hands.get(id);
+    if (!h) return;
+    scene.remove(h.root);
+    h.dispose();
+    hands.delete(id);
+    if(hands.size===4) receiveHandShadows();
   }
-  function removeHand(id) { const h = hands.get(id); if (!h) return; mid.remove(h.mesh, h.ember); h.mesh.material.dispose(); h.ember.material.dispose(); hands.delete(id); }
-  // 한 손의 자리(x,y 는 그림 아래 가운데)와 담배 상태를 반영하고 불씨 위치를 계산합니다.
-  function placeHand(h, s, t) {
-    const sx = h.flip ? -1 : 1;
-    h.mesh.scale.set(h.w * sx, h.h, 1);
-    h.mesh.position.set(h.x, h.y - h.h / 2, 0); h.mesh.rotation.z = h.angle;
-    h.mesh.renderOrder = h.z;
-    const u = h.mesh.material.uniforms;
-    u.uLen.value = s.len; u.uAsh.value = s.ash; u.uHeat.value = s.heat; u.uDim.value = h.dim; u.uFade.value = h.fade; u.uAlpha.value = s.alpha; u.uT.value = t; u.uHas.value = s.has;
-    const e = h.def.end, tp = h.def.tip, len = s.len * s.has;
-    const px = (e[0] + (tp[0] - e[0]) * len - 0.5) * h.w * sx, py = (e[1] + (tp[1] - e[1]) * len - 0.5) * h.h;
-    const c = Math.cos(h.angle), sn = Math.sin(h.angle);
-    h.tip.x = h.x + px * c - py * sn; h.tip.y = h.y - h.h / 2 + px * sn + py * c;
-    h.ember.position.set(h.tip.x, h.tip.y, 1);
-    const flick = 0.88 + 0.12 * Math.sin(t * 13 + h.x) * Math.sin(t * 7.3);
-    h.ember.scale.setScalar((h.w / 300) * (26 + 62 * s.heat) * flick);
-    h.ember.material.opacity = Math.min(1, s.heat * 1.15) * s.alpha * s.has;
-    h.ember.renderOrder = h.z + 0.5;
+  const pitch = Math.tan(camera.fov * Math.PI / 360);
+  function placeHand(h, state, t) {
+    const metres = .302 / h.h;
+    const depth = metres * innerHeight / (view.s * 2 * pitch);
+    const x = (h.x - W / 2) * metres;
+    const y = (view.y0 + innerHeight / view.s / 2 - h.y) * metres + .092;
+    if(h.back){
+      const rail=rails[h.row] ??= makeRail();
+      if(!rail.visible){
+        // Put the rail between adjoining rows in camera space.
+        rail.visible=true;
+        const z=depth*.88;
+        const v=(view.y0+innerHeight/view.s/2-h.baseY)*metres+.018;
+        rail.position.set(camera.position.x,camera.position.y+v*.88,camera.position.z-z);
+        rail.scale.x=2.04*z*pitch*camera.aspect;
+      }
+    }
+    h.root.position.set(camera.position.x + x, camera.position.y + y, camera.position.z - depth);
+    const side = Math.sign(h.root.scale.x);
+    h.sleeve.scale.y = h.back ? .31 : 1;
+    h.sleeve.position.y = h.back ? -.07 : -.159;
+    // Rotate the whole grip about the wrist so that the paper and the
+    // projected source of the plume always follow the same physical motion.
+    const rest = Math.max(0, 1 - state.raise);
+    const lift = Math.max(0, (state.raise - 1) / .34);
+    h.grip(state.has ? 0 : rest);
+    h.root.rotation.set(
+      -.11 + .036*Math.sin(t*.88+h.id) + lift*.19 - rest*.11 - .17*state.flick,
+      Math.atan2(-x,depth) - side*(.32+h.variant*.086 + .13*lift) + state.roll*.28,
+      side*((hands.size>3?.18+.046*h.variant:.26+.07*h.variant) + .105*lift + .061*state.flick)
+        - h.angle + .025*Math.sin(t*.91+h.id) - .082*state.roll
+    );
+    const scale = .8+.2*state.alpha;
+    h.root.scale.set(side<0?-scale:scale,scale,scale);
+    h.cig.visible=!!state.has;
+    h.setCig({...state,lit: state.heat > .01, t});
+    designPoint(h.tip3,h.tip);
   }
 
   // ---------- 연기 ----------
@@ -131,7 +130,7 @@ export async function createScene(canvas) {
   const aA = attr('aA'), aB = attr('aB'), aC = attr('aC'); // aA: 위치·속도, aB: 태어난 때·수명·크기·자람, aC: 씨앗·진하기·흔들림·팬
   for (let i = 0; i < MAXP; i++) aB.array[i * 4] = -1e4;
   sg.instanceCount = MAXP;
-  const smokeMat = flat({ uniforms: { uT: { value: 0 }, uNoise: { value: noise }, uLamps: { value: LAMPS }, uFan: { value: new THREE.Vector2(FAN.x, FAN.y) } }, ...PREMULT,
+  const smokeMat = flat({ uniforms: { uT: { value: 0 }, uNoise: { value: noise }, uLamps: { value: LAMPS }, uFan: { value: FAN } }, ...PREMULT,
     vertexShader: `attribute vec4 aA,aB,aC; uniform float uT; uniform vec2 uFan; varying vec2 vUv, vQ; varying float vA, vSeed; varying vec2 vP;
     vec2 swirl(vec2 p, float t){ return vec2(sin(p.y*.0121+t*.53)+.6*sin(p.y*.027-t*.71+p.x*.004), sin(p.x*.0103-t*.41)+.6*sin(p.x*.023+t*.67+p.y*.005)); }
     void main(){
@@ -176,7 +175,7 @@ export async function createScene(canvas) {
   const hazeMat = flat({ uniforms: { uT: { value: 0 }, uH: { value: 0 }, uNoise: { value: noise }, uLamps: { value: LAMPS } }, vertexShader: VS, ...PREMULT,
     fragmentShader: `uniform float uT,uH; uniform sampler2D uNoise; varying vec2 vUv,vP; ${LIGHT}
     void main(){ float a=texture2D(uNoise,vP/1500.+vec2(uT*.006,uT*.002)).r, b=texture2D(uNoise,vP/700.-vec2(uT*.011,-uT*.004)).r;
-      float d=smoothstep(.28,.82,a*.62+b*.55); float h=smoothstep(1080.,200.,vP.y)*.65+.35;
+      float d=smoothstep(.28,.82,a*.62+b*.55); float h=1.-smoothstep(200.,1080.,vP.y)*.65;
       float al=clamp(uH*d*h,0.,.42); vec3 col=lampLight(vP)*.6; gl_FragColor=vec4(col*al,al); }` });
   const haze = new THREE.Mesh(quad, hazeMat); haze.scale.set(W, H, 1); haze.position.set(W / 2, H / 2, 0); smokeScene.add(haze); haze.renderOrder = -1;
 
@@ -185,43 +184,110 @@ export async function createScene(canvas) {
     fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main(){ gl_FragColor=texture2D(map,vec2(vUv.x,1.-vUv.y)); }', ...PREMULT }));
   top.add(comp);
 
-  // 라이터를 옆 사람에게 건넬 때 날아가는 금빛
-  const flyers = [];
-  function fly(from, to) {
-    const m = glowSprite(0xffc860, 90, top); m.renderOrder = 5;
-    flyers.push({ m, from, to, t: 0 });
-  }
+  const lighter = closedLighter(scene.environment);
+  const passes = createPasses(lighter, camera, hands);
+  scene.add(passes.root);
 
+  let zoom = loungeZoom(0), distance = .44;
+  function framePeople(n, dt, t, handHeight) {
+    tick(Date.now());
+    for(const rail of rails)if(rail)rail.visible=false;
+    const depth = .302 * innerHeight / ((handHeight || 730) * view.s * 2 * pitch);
+    distance += (Math.min(2, depth) - distance) * (1 - Math.exp(-dt * 5));
+    camera.position.set(.06*Math.sin(t*.21), 1.19+.013*Math.sin(t*.37), 2.04+distance);
+    camera.updateMatrixWorld();
+    designPoint(bowl,TRAY);
+    designPoint(vent,FAN);
+    for(let i=0;i<lights.length;i++)designPoint(lights[i],LAMPS[i]);
+    const target = loungeZoom(n);
+    if (zoom === target) return;
+    zoom += (target - zoom) * (1 - Math.exp(-dt * 5));
+    if (Math.abs(zoom - target) < .0001) zoom = target;
+    frameView();
+  }
+  // Focus on the hands. Render the actual room from the moving camera and
+  // soften distant highlights in linear light before tone mapping.
+  const interior = new THREE.WebGLRenderTarget(1,1,{
+    type:renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType
+  });
+  const lens = new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
+    uniforms: { picture:{value:interior.texture}, radius:{value:new THREE.Vector2()} },
+    depthWrite:false, depthTest:false,
+    vertexShader:`varying vec2 coord;
+      void main(){coord=uv; gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader:`varying vec2 coord;
+      uniform sampler2D picture;
+      uniform vec2 radius;
+      void main(){
+        vec3 col=texture2D(picture,coord).rgb;
+        for(int i=1;i<13;i++){
+          float a=float(i)*2.399963;
+          vec2 d=vec2(cos(a),sin(a))*sqrt(float(i)/12.);
+          col+=texture2D(picture,coord+d*radius).rgb;
+        }
+        float edge=smoothstep(.15,.75,length(coord-.5));
+        gl_FragColor=vec4(col*((1.-.52*edge)/13.),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  }));
+  lens.frustumCulled=false;
+  const sky=scene.background;
+  canvas.addEventListener('webglcontextrestored', () => { renderer.shadowMap.needsUpdate=true; });
   function resize() {
     const cw = innerWidth, ch = innerHeight, dpr = Math.min(devicePixelRatio || 1, 1.5);
+    camera.aspect = cw / ch; camera.updateProjectionMatrix();
     renderer.setPixelRatio(dpr); renderer.setSize(cw, ch, false);
-    const s = Math.max(cw / W, ch / H), vw = cw / s, vh = ch / s;
+    interior.setSize(Math.ceil(cw*.67),Math.ceil(ch*.67));
+    lens.material.uniforms.radius.value.set(.004 * ch/cw,.004);
+    rt.setSize(Math.ceil(cw * .55), Math.ceil(ch * .55));
+    frameView();
+  }
+  // Keep the particle target at fixed resolution while the lens moves.
+  function frameView() {
+    const cw = innerWidth, ch = innerHeight;
+    const s = Math.max(cw / W, ch / H) * zoom, vw = cw / s, vh = ch / s;
     cam.left = (W - vw) / 2; cam.right = cam.left + vw; cam.bottom = H; cam.top = H - vh; cam.updateProjectionMatrix();
     view.s = s; view.x0 = cam.left; view.y0 = cam.top;
-    rt.setSize(Math.ceil(cw * 0.45), Math.ceil(ch * 0.45));
     comp.scale.set(vw, vh, 1); comp.position.set(cam.left + vw / 2, cam.top + vh / 2, 0);
   }
   addEventListener('resize', resize); resize();
 
   function render(t, dt, hazeAmount) {
-    bg.material.uniforms.uT.value = t; smokeMat.uniforms.uT.value = t; hazeMat.uniforms.uT.value = t; hazeMat.uniforms.uH.value = hazeAmount; now = t;
-    for (const b of blinks) b.material.opacity = Math.max(0, Math.sin(t * 2.1 + b.userData.ph)) ** 6;
-    halos.forEach((m, i) => { m.material.opacity = 0.1 + 0.012 * Math.sin(t * 3.1 + i * 2); });
-    for (let i = flyers.length - 1; i >= 0; i--) {
-      const f = flyers[i]; f.t += dt / 0.9;
-      const u = Math.min(1, f.t), e = u * u * (3 - 2 * u);
-      f.m.position.set(f.from.x + (f.to.x - f.from.x) * e, f.from.y + (f.to.y - f.from.y) * e - Math.sin(u * Math.PI) * 180, 1);
-      f.m.scale.setScalar(60 + 60 * Math.sin(u * Math.PI));
-      if (f.t >= 1) { top.remove(f.m); f.m.material.dispose(); flyers.splice(i, 1); }
-    }
+    smokeMat.uniforms.uT.value = t; hazeMat.uniforms.uT.value = t; hazeMat.uniforms.uH.value = hazeAmount; now = t;
+    passes.update(dt);
+    passes.root.visible = false;
     if (hi > lo) {
       for (const a of [aA, aB, aC]) { a.clearUpdateRanges(); a.addUpdateRange(lo, hi - lo); a.needsUpdate = true; }
       lo = MAXP * 4; hi = 0;
     }
     renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(smokeScene, cam);
+    for(const rail of rails)if(rail){rail.userData.shown=rail.visible;rail.visible=false;}
+    for (const h of hands.values()) h.root.visible=false;
+    lightRoom();
+    scene.background=sky; room.visible=true;
+    renderer.setRenderTarget(interior); renderer.clear(); renderer.render(scene,camera);
+    for(const rail of rails)if(rail)rail.visible=rail.userData.shown;
+    for (const h of hands.values()) h.root.visible=true;
+    passes.root.visible = true;
+    lightHands(hands);
+    scene.background=null; room.visible=false;
     renderer.setRenderTarget(null); renderer.setClearColor(0x0b0705, 1); renderer.clear();
-    renderer.render(back, cam); renderer.render(mid, cam); renderer.render(top, cam);
+    renderer.render(lens,cam); renderer.render(scene, camera); renderer.render(top, cam);
   }
+  // Prime one example of each programme before a phone scans the QR.
+  // Retain the reusable geometry while releasing this sample's local state.
+  const sample = makeHand(0,0,false);
+  const rail = makeRail();
+  rails[1] = rail;
+  sample.setCig({len:1,ash:.02,lit:true,heat:.35,t:0});
+  sample.root.traverse(m=>{
+    if(m.material?.map) renderer.initTexture(m.material.map);
+  });
+  await Promise.all([renderer.compileAsync(sample.root,camera,scene),renderer.compileAsync(rail,camera,scene),renderer.compileAsync(lighter,camera,scene)]);
+  rail.visible=false;
+  scene.remove(sample.root);
+  sample.dispose();
   lo = MAXP * 4;
-  return { renderer, view, addHand, setLook, removeHand, placeHand, hands, emit, fly, render, resize, toScreen: (x, y) => ({ x: (x - view.x0) * view.s, y: (y - view.y0) * view.s }) };
+  return { renderer, view, scene, camera, framePeople, addHand, removeHand, placeHand, hands, emit, fly:passes.fly, render, resize, toScreen: (x, y) => ({ x: (x - view.x0) * view.s, y: (y - view.y0) * view.s }) };
 }

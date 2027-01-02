@@ -37,13 +37,13 @@
 <section id="lobby" class="screen">
   <div class="langbox" id="langBox"></div>
   <div class="copy">
-    <div class="eyebrow">1~10인 · 수영 · 말 · 달리기</div>
-    <h1 class="wordmark">TRI<br>ATHLON</h1>
+    <div class="eyebrow"><svg viewBox="0 0 54 24" width="54" height="24" aria-hidden="true"><path fill="currentColor" d="M0 22 12 2h9L9 22zm15 0L27 2h9L24 22zm15 0L42 2h9L39 22z"/></svg>1~10인 · 수영 · 말 · 달리기</div>
+    <h1 class="wordmark" translate="no"><span>TRI</span>ATHLON</h1>
     <p class="lede">폰을 크게 저어 헤엄치고, 고삐를 흔들어 말을 몰고, 두 발로 결승까지 달려요.</p>
     <ul class="legs">
-      <li><i>1</i><b>수영</b><span>크고 느긋하게 젓기</span></li>
-      <li><i>2</i><b>말 타기</b><span>양쪽을 잡고 박자 맞춰 흔들기</span></li>
-      <li><i>3</i><b>달리기</b><span>두 발 버튼 번갈아 누르기</span></li>
+      <li class="swim"><i>01</i><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="24" cy="13" r="3.5"/><path d="m5 19 9-7-6-4 7-4 2 3-3 1 7 7-4 4m-15 3q4-3 7 0t7 0 7 0 7 0M2 27q4-3 7 0t7 0 7 0 7 0"/></svg><b>수영</b><strong>100 m</strong><span>크고 느긋하게 젓기</span></li>
+      <li class="ride"><i>02</i><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 28c-1-9 2-18 13-20l-1-5 6 4 6 11-3 4-8-5q-5 5-1 11zm1-12L2 15m7-5L7 8m6 0-2-3m10 8h.5"/></svg><b>말 타기</b><strong>470 m</strong><span>양쪽을 잡고 박자 맞춰 흔들기</span></li>
+      <li class="run"><i>03</i><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="23" cy="5" r="3"/><path d="m6 13 6-5 7 3-5 7 7 4-3 7m-4-11-5 6H2m17-13 4 5 7-2"/></svg><b>달리기</b><strong>290 m</strong><span>두 발 버튼 번갈아 누르기</span></li>
     </ul>
     <div class="roster"><span>참가</span><b id="playerCount">0 / 10</b></div>
     <div class="slots notranslate" translate="no" id="slots"></div>
@@ -51,8 +51,8 @@
     <div class="tutbox" id="tutBox"></div>
   </div>
   <div class="qr-card">
-    <img id="qr" alt="참가 QR">
     <div class="qr-code"><span>방 코드</span><b id="code">----</b></div>
+    <img id="qr" alt="참가 QR">
     <div class="qr-url" id="url"></div>
     <div class="qr-warn hidden" id="warn">http 주소라 폰 센서가 꺼져요. https로 열어 주세요.</div>
   </div>

@@ -100,8 +100,7 @@ export const SFX = {
   'swing/bow-draw': { file: 'swing/bow-draw.mp3', gain: 0.7 }, // A real bow being slowly drawn: series of creaks and tension ticks, light noise reduction applied.
   'swing/bow-release': { files: ['swing/bow-release-1.mp3', 'swing/bow-release-2.mp3'], gain: 0.9 }, // Bow release: 1 = longbow string loose, short thwack; 2 = foley twang (horse whip + ruler) with decaying low to
   'swing/cast': { file: 'swing/cast.mp3', gain: 0.8 }, // Fishing cast: initial whoosh followed by ratcheting of line running off the reel, slowing down. Author states 
-  'swing/reel-click': { files: ['swing/reel-click-1.mp3', 'swing/reel-click-2.mp3'], gain: 0.7 }, // Fly fishing reel ratchet clicks from one real slow-wind recording, cut at two different moments: 1 = four clic
-  'swing/reel-drag-loop': { file: 'swing/reel-drag-loop.mp3', gain: 0.5, loop: true }, // Seamless 1.5 s loop of a fly reel pulling line fast (clicking buzz, some outdoor background). Stereo, about -2
+  'swing/reel-click': { files: ['swing/reel-click-1.mp3'], gain: 0.7 }, // Fly fishing reel ratchet clicks from one real slow-wind recording, cut at two different moments: 1 = four clic
   'swing/rope-creak': { file: 'swing/rope-creak.mp3', gain: 0.7 }, // Real recording of a rope creaking and groaning under tension (author tags: rope-creak, tension, twine, leather
   'swing/swoosh-heavy': { files: ['swing/swoosh-heavy-1.mp3', 'swing/swoosh-heavy-2.mp3'], gain: 0.9 }, // Two heavy low whooshes: 1 = dark low-pitched swoosh (Tascam recording), 2 = plastic baseball bat swung near a 
   'swing/swoosh-light': { files: ['swing/swoosh-light-1.mp3', 'swing/swoosh-light-2.mp3', 'swing/swoosh-light-3.mp3'], gain: 0.8 }, // Three fast light swishes of a stick swung through air (thin stick, bamboo stick, bamboo staff). Variants.

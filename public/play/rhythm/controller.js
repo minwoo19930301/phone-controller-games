@@ -507,7 +507,7 @@ function paint() {
   }
   // 난이도 칩
   const d = myDiff();
-  const info = pk && pk.info && me ? pk.info[me.slot] : null;
+  const info = pk?.levels?.[im] ?? null;
   for (const b of document.querySelectorAll('.diff')) {
     const k = b.dataset.d;
     b.classList.toggle('on', k === d);
@@ -896,7 +896,7 @@ socket.on('no_room', () => {
   }
   message('방을 찾을 수 없어요', '큰 화면의 QR을 다시 찍어 주세요.');
 });
-socket.on('room_full', () => message('14명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
+socket.on('room_full', () => message('40명이 꽉 찼어요', '빈자리가 생기면 다시 찍어 주세요.'));
 socket.on('replaced', () => { mode = 'msg'; message('다른 탭에서 열었어요', '마지막으로 연 화면에서 조작해요.'); });
 socket.on('room_closed', () => message('방이 닫혔어요', '큰 화면의 새 QR을 찍어 주세요.'));
 

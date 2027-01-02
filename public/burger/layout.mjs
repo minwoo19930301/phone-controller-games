@@ -69,8 +69,9 @@ export const CASHIER_POST = { R1: [4.2, -4.15], R2: [4.2, -0.15] };
 
 // 손님 쪽
 export const DOOR = [10.6, 5.2];
-export const DOOR_IN = [10.2, 4.8]; // 문 안쪽 D 지점
-export const AISLE_X = 10.2;
+// 문 안쪽에서는 줄 서러 들어오는 손님과 포장을 받아 나가는 손님이 양쪽으로 다닙니다.
+export const AISLE_X = 10.02, EXIT_X = 10.66;
+export const DOOR_IN = [AISLE_X, 4.8], DOOR_OUT = [EXIT_X, 4.8];
 export const QUEUE_Z = { R1: -3.6, R2: 0.4 };
 export const QUEUE_LEN = 5;
 export const queueSlot = (reg, i) => [6.1 + 0.8 * i, QUEUE_Z[reg]];

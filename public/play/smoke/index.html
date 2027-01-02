@@ -40,13 +40,51 @@
   #gate .age small { display: block; font-weight: 500; font-size: 13px; color: #d5c4a6; margin-top: 4px; }
   #gate .priv { font-size: 12px; color: #b9a788; max-width: 290px; line-height: 1.5; }
   #gate button { width: min(300px, 100%); }
-  #msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; background: #120b07f2; }
-  #msg p { color: #d5c4a6; font-size: 14px; }
+  #msg, #graphicsError { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; background: #120b07f2; }
+  #msg p, #graphicsError p { color: #d5c4a6; font-size: 14px; }
+  #cv { background:#1d110c; }
+  body::before { content:""; position:fixed; inset:0; background:radial-gradient(ellipse at center,transparent 40%,#0a040225 85%,#0803005c); pointer-events:none; z-index:1; }
+  header, #hint, #toast, .bar, #primary { z-index:2; }
+  #gate, #msg { z-index:3; overflow-y:auto; }
+  #graphicsError { z-index:4; }
+  #graphicsError p { max-width:24em; line-height:1.55; text-wrap:balance; }
+  #gate { justify-content:safe flex-end; }
+  .mic-choice { display:flex; align-items:center; gap:9px; min-height:38px; font-size:15px; font-weight:680; }
+  .mic-choice input { accent-color:#eac381; width:19px; height:19px; }
+  #btnMic { padding:0; color:#dfc8a7; width:39px; height:39px; flex:none; min-height:0; display:grid; place-items:center; }
+  #btnMic svg { width:21px; }
+  #btnMic[aria-pressed=true] { color:#ffe1a7; border-color:#edc27c; }
+  #btnMic[aria-pressed=true] .slash { display:none; }
+  #room, #zero { min-width:0; }
+  #hint { top:calc(env(safe-area-inset-top) + 60px); }
+  #primary { max-width:calc(100% - 24px); white-space:normal; }
+  @media(max-width:380px) {
+    header { gap:5px; font-size:11px; }
+    #me { max-width:26%; padding:5px 7px; }
+    #room { white-space:nowrap; }
+    #zero { word-break:keep-all; text-wrap:balance; }
+    .bar button { padding:11px 10px; font-size:14px; }
+    .bar .col { max-width:48%; }
+    #hint { font-size:16px; }
+  }
+  @media(max-height:520px) {
+    #gate { gap:5px; padding-block:9px; }
+    #gate h1 { font-size:22px; }
+    #gate .priv { max-width:90%; }
+    #hint { left:14px; right:auto; top:calc(env(safe-area-inset-top) + 54px); width:30%; text-align:left; font-size:14px; }
+    #hint small { font-size:12px; }
+    #primary { bottom:12px; right:14px; left:auto; transform:none; min-width:0; max-width:30%; font-size:14px; }
+    button { padding:9px 12px; min-height:42px; }
+    .bar .col { max-width:30%; }
+  }
 </style>
 </head>
 <body>
 <canvas id="cv"></canvas>
-<header><span id="me" class="notranslate" translate="no" data-i18n="off"></span><span id="room"></span><span id="zero">진짜 담배 0개비</span></header>
+<header><span id="me" class="notranslate" translate="no" data-i18n="off"></span><span id="room"></span><button type="button" id="btnMic" class="hidden" aria-pressed="false" aria-label="마이크 켜기">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/><path class="slash" d="M3 3l18 18"/>
+    </svg></button><span id="zero">진짜 담배 0개비</span></header>
 <div id="hint"></div>
 <div id="toast"></div>
 <div class="bar hidden" id="bar">
@@ -58,10 +96,15 @@
   <h1>가상 흡연실</h1>
   <p class="age">만 19세 이상만 들어와 주세요<small>실제 흡연은 건강에 해로워요</small></p>
   <p class="priv">마이크 소리는 폰 안에서만 살피고, 보내거나 저장하지 않아요</p>
+  <label class="mic-choice"><input type="checkbox" id="allowMic" checked>마이크로 불기</label>
   <button class="gold" id="btnEnter">19세 이상이에요, 들어가기</button>
   <div id="langBox"></div>
 </section>
 <section id="msg" class="hidden"><h2 id="msgT"></h2><p id="msgB"></p></section>
+<section id="graphicsError" class="hidden" role="alert">
+  <p>3D 화면을 열지 못했어요. 연결과 브라우저의 그래픽 가속 설정을 확인해 주세요.</p>
+  <button class="gold" type="button" id="retryGraphics">다시 시도</button>
+</section>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common/ready.js"></script>
 <script type="module" src="/smoke/i18n.js"></script>

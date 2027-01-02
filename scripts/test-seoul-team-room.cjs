@@ -128,7 +128,7 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   guest.emit('join',payload);
   const queue=await queued;
   assert.equal(queue.joinHP,5);
-  assert.equal(queue.joinableCount,11);
+  assert.equal(queue.joinableCount,47);
   send(guest,'ready',true); // Not loaded yet.
   const selecting=roster(guest,r=>r.loaded.includes(2));
   send(guest,'loaded');
@@ -180,7 +180,7 @@ test('광화문 팀전은 큰 화면에서 설정하고, 참가자 준비와 경
   const pending=roster(phone,r=>r.waiting.includes(2));
   phone.emit('join',{role:'controller',room:other.code,token:'keyboard-guest-test'});
   assert.equal((await assigned).slot,2);
-  assert.equal((await pending).joinableCount,12);
+  assert.equal((await pending).joinableCount,48);
   const active=next(phone,'arena:state');
   send(phone,'loaded');send(phone,'ready',true);
   const two=await active;

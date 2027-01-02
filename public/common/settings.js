@@ -23,6 +23,16 @@ export const DEFAULT_DIFFICULTY = 'easy';
 export const DIFFICULTIES = ['easy', 'normal', 'hard'];
 export const DIFF_LABEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
 export const PLAYER_COLORS = { 1: '#ff5a5f', 2: '#3ab4ff', 3: '#ffc93c', 4: '#5ee07a', 5: '#c77dff', 6: '#ff8fd1', 7: '#3ee6d6', 8: '#ff9b3d', 9: '#b6f03c', 10: '#f4f6fa', 11: '#88a5ff', 12: '#ff965f', 13: '#78edbd', 14: '#ff77a1' };
+// Match the server palette for local players and bots beyond seat 14.
+for (let slot = 15; slot <= 50; slot++) {
+  const hue = Math.round((slot * 137.508) % 360);
+  const channel = n => {
+    const k = (n + hue / 30) % 12;
+    return Math.round(255 * (.6 - .4 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0');
+  };
+  PLAYER_COLORS[slot] = '#' + channel(0) + channel(8) + channel(4);
+}
+
 
 /** 난이도별 값 고르기. table = { easy, normal, hard }. 없는 칸은 normal → hard 순으로 채웁니다. */
 export function byDifficulty(level, table) {

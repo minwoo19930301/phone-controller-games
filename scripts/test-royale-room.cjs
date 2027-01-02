@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { io: connect } = require('socket.io-client');
+const { unpackFrame } = require('../public/seoul/frame.mjs');
 const { httpServer, io, rooms } = require('../server');
 
 function until(socket, event, check = () => true) {
@@ -11,6 +12,7 @@ function until(socket, event, check = () => true) {
       reject(new Error('Waiting for ' + event + ' on ' + socket.id));
     }, 9000);
     function receive(value) {
+      if (event === 'arena:state') value = unpackFrame(value);
       if (!check(value)) return;
       clearTimeout(timer);
       socket.off(event, receive);
@@ -24,7 +26,7 @@ const arena = (client, type, fields) => client.emit('arena', {type, ...fields});
 const flush = client => client.timeout(3000).emitWithAck('ping_rtt', 0);
 const seat = (frame, slot) => frame.players.find(p => p.slot === slot);
 
-test('광화문 14인 서버 경기에서 준비, 독립 조작, 보급품 획득, 관전 화면 재접속과 대기실 복귀', {timeout: 30000}, async t => {
+test('광화문 50인 서버 경기에서 준비, 독립 조작, 보급품 획득, 관전 화면 재접속과 대기실 복귀', {timeout: 30000}, async t => {
   await new Promise(resolve => httpServer.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + httpServer.address().port;
   const clients = [];
@@ -48,10 +50,10 @@ test('광화문 14인 서버 경기에서 준비, 독립 조작, 보급품 획�
   const display = {role:'display',game:'seoul'};
   screen.emit('join', display);
   const {code,max} = await until(screen,'room');
-  assert.equal(max,14);
+  assert.equal(max,50);
   const host = rooms.get(code);
   assert.ok(host.arena);
-  const expected = Array.from({length:max}, (_, i) => i);
+  const expected = Array.from({length:max}, (_, i) => i%14);
   const publicChoices = [];
   screen.on('arena:avatar',n=>publicChoices.push(n));
   await t.test('중계 화면은 캐릭터를 고르거나 준비할 수 없다', async () => {
@@ -383,6 +385,26 @@ test('광화문 14인 서버 경기에서 준비, 독립 조작, 보급품 획�
   const readyAgain = until(replacement,'arena:roster',r=>r.loaded.includes(0));
   arena(replacement,'loaded');
   await readyAgain;
+  await t.test('50인 경기 중 폰을 교체하면 새 폰이 조작할 때까지 이전 이동 입력을 멈춘다', async () => {
+    const previous = phones[9];
+    const walking = until(replacement, 'arena:state', f=>seat(f,10).speed > 0);
+    arena(previous, 'move', { y:1, run:true, yaw:0 });
+    await walking;
+
+    const current = phones[9] = make();
+    const taken = until(previous, 'replaced');
+    const restored = until(current, 'arena:state');
+    current.emit('join', controller(10));
+    const state = await restored;
+    await taken;
+    const next = until(current, 'arena:state', f=>f.time > state.time);
+    arena(previous, 'move', { y:1, run:true, yaw:1 });
+    const still = await next;
+    assert.equal(seat(still,10).speed,0);
+    assert.equal(seat(still,10).avatar,seat(state,10).avatar);
+    arena(current, 'loaded');
+    await flush(current);
+  });
   arena(phones[0],'lobby');
   await flush(phones[0]);
   assert.equal(host.lastState.phase,'playing');

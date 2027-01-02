@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createWorld } from './world.js';
 import { createFx } from './fx.js';
 import { createRacerView } from './racer.js';
+import { loadCast } from '/common/cast.js';
 import { loadHorse } from './horse.js';
 import { place, COURSE } from './course.js';
 
@@ -14,11 +15,11 @@ export async function createScene(canvas, { low = false } = {}) {
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = .96;
   const scene = new THREE.Scene();
   const world = createWorld(scene);
   const fx = createFx(scene);
-  const horses = await loadHorse();
+  const [horses] = await Promise.all([loadHorse(), low ? null : loadCast()]);
   const views = new Map(); // slot -> racer view
   const size = () => { renderer.setSize(innerWidth, innerHeight, false); };
   size();
@@ -35,7 +36,7 @@ export async function createScene(canvas, { low = false } = {}) {
       const i = infos.find((x) => x.slot === slot);
       if (!i || i.color !== v.info.color) { v.dispose(); views.delete(slot); }
     }
-    for (const info of infos) if (!views.has(info.slot)) views.set(info.slot, createRacerView(scene, info, horses, fx));
+    for (const info of infos) if (!views.has(info.slot)) views.set(info.slot, createRacerView(scene, info, horses, fx, low));
     for (const [slot, v] of views) { v.lane = lanes.get(slot) ?? v.lane; v.info = infos.find((x) => x.slot === slot); }
   }
 
@@ -65,17 +66,20 @@ export async function createScene(canvas, { low = false } = {}) {
     }
     const sMid = (smin + smax) / 2 + 0.6, lMid = (lmin + lmax) / 2;
     const spread = Math.max((smax - smin) * 0.85, (lmax - lmin) * 0.78);
-    let d = clamp((riding ? 8.2 : swim ? 5.6 : 5.8) + spread * (riding ? 1.0 : 0.98), 5.6, 36);
-    if (mode === 'inset') d = Math.max(6, d * 0.85);
+    let d = clamp((riding ? 7.2 : swim ? 4.9 : 5.25) + spread * (riding ? 0.86 : 0.8), 5.6, 36);
+    const inset = mode === 'inset';
+    if (inset) d = Math.max(6,d*.92,(smax-smin)*.5+9);
+    if (mode === 'demo') d *= 1.13;
     const look = place(sMid, lMid, new THREE.Vector3());
     look.y = riding ? 1.5 : swim ? 0.1 : 1.05;
     // 결승이 가까우면 선 앞에서 맞이합니다
     const finishing = smax > COURSE - 18 && smin < COURSE + 2;
     // 카메라는 길 바로 옆까지만 나갑니다(관중석·나무 속으로 들어가지 않게). 모자란 거리는 앞쪽으로 뺍니다
-    const out = Math.min(d * (finishing ? 0.45 : 0.76), Math.max(2, (swim ? 60 : 14.6) - lMid));
+    const tight = clamp((list.length-4)/5,0,1)*(1-THREE.MathUtils.smoothstep(smax-smin,2,10));
+    const out = Math.min(d * (inset ? .47 : finishing ? .45 : .76-.27*tight), Math.max(2, (swim ? 60 : 14.6) - lMid));
     const ahead = Math.sqrt(Math.max(1, (d * 0.98) ** 2 - out ** 2));
     const pos = place(sMid + ahead, lMid + out, new THREE.Vector3());
-    pos.y = (swim ? 0.9 + d * 0.27 : riding ? 1.5 + d * 0.17 : 1.2 + d * 0.18);
+    pos.y = (swim ? 0.7 + d * 0.18 : riding ? 1.45 + d * 0.115 : 1.15 + d * 0.135) + .057*tight*d;
     // 무리가 움직인 만큼은 바로 따라가고(뒤처지지 않게), 나머지만 부드럽게
     if (cam.init) {
       const step = look.clone().sub(cam.prev);
@@ -88,11 +92,29 @@ export async function createScene(canvas, { low = false } = {}) {
     cam.look.lerp(look, snap ? 1 : 1 - Math.exp(-5 * dt));
     cam.init = true;
     cam.cam.position.copy(cam.pos);
+    cam.cam.clearViewOffset();
     cam.cam.aspect = aspect;
     cam.cam.fov = aspect < 1.3 ? 44 : 36;
     cam.cam.updateProjectionMatrix();
     cam.cam.lookAt(cam.look);
     cam.span = d;
+  }
+
+  // 작은 화면 하나에 여러 무리를 합친 경우까지 가장 가까운 발과 먼
+  // 선수의 이름이 잘리지 않게 실제 투영 범위에서 화각과 중심을 구합니다.
+  function fitInset(c, list, w, h) {
+    c.updateMatrixWorld();
+    let x0=Infinity, x1=-Infinity, y0=Infinity, y1=-Infinity;
+    for (const v of list) for (const point of [v.pos,v.head]) {
+      tmp.copy(point).project(c);
+      if (tmp.z>1) continue;
+      x0=Math.min(x0,tmp.x); x1=Math.max(x1,tmp.x);
+      y0=Math.min(y0,tmp.y); y1=Math.max(y1,tmp.y);
+    }
+    if (x0>x1) return;
+    const z = Math.min(1.17,1.64/Math.max(.01,x1-x0),1.36/Math.max(.01,y1-y0));
+    c.fov = Math.atan(Math.tan(c.fov*Math.PI/360)/z)*360/Math.PI;
+    c.setViewOffset(w,h,w*z*(x0+x1)*.25,-h*(.058+z*(y0+y1)*.25),w,h);
   }
 
   // 무리 전원이 화면 안(작은 화면이 있으면 그 왼쪽)에 들어오게 당기고 밉니다
@@ -109,7 +131,8 @@ export async function createScene(canvas, { low = false } = {}) {
       high = Math.max(high, tmp.copy(v.head).project(c).y);
     }
     if (a > b) return;
-    const L = W * 0.06, R = W * 0.94 - insetW, half = W / 2;
+    const edge = list.some(v => v.shown === 'swim' || v.shown === 'horse') ? 0.115 : 0.075;
+    const L = W * edge, R = W * (1 - edge) - insetW, half = W / 2;
     const z = clamp((R - L) / Math.max(1, (b - a) * half + W * 0.05), 0.55, 1.12);
     const x = ((a + b) / 2) * z * half + half - (L + R) / 2;
     // 무리를 세로 가운데 조금 아래에 둡니다. 앞줄 선수의 발은 아래 지도에 걸리지 않게
@@ -156,17 +179,23 @@ export async function createScene(canvas, { low = false } = {}) {
       // 작은 화면이 2개를 넘으면 가까운 것끼리 합칩니다
       while (others.length > 2) {
         let bi = 0, bd = 1e9;
-        for (let i = 0; i + 1 < others.length; i++) { const d = others[i].list.at(-1).s - others[i + 1].list[0].s; if (d < bd) { bd = d; bi = i; } }
+        for (let i=0; i+1<others.length; i++) {
+          const a = others[i].list, b = others[i+1].list;
+          const gap = a.at(-1).s-b[0].s;
+          const span = a[0].s-b.at(-1).s;
+          const d = .65*gap+.35*span;
+          if (d<bd) { bd=d; bi=i; }
+        }
         others.splice(bi, 2, { list: [...others[bi].list, ...others[bi + 1].list] });
       }
       const W = innerWidth, H = innerHeight;
-      world.update(time, dt, cams[0].look);
+      world.update(time, dt, list);
       renderer.setScissorTest(false);
       renderer.setViewport(0, 0, W, H);
       const iw = Math.round(Math.min(W * 0.27, 460)), ih = Math.round(iw * 0.6);
-      frame(cams[0], main, dt, W / H, 'main', cut);
+      frame(cams[0], main, dt, W / H, demo ? 'demo' : 'main', cut);
       // 대기실에서는 왼쪽 글 옆으로 선수들을 밉니다
-      if (demo) cams[0].cam.setViewOffset(W, H, -W * 0.13, -H * 0.02, W, H);
+      if (demo) cams[0].cam.setViewOffset(W, H, -W * 0.124, -H * 0.025, W, H);
       else fitMain(cams[0], main.list, dt, W, H, others.length ? iw : 0, cut);
       world.aim(cams[0].look, cams[0].span, cams[0].cam);
       renderer.shadowMap.autoUpdate = true;
@@ -176,6 +205,7 @@ export async function createScene(canvas, { low = false } = {}) {
       others.forEach((g, i) => {
         const x = W - iw - 16, y = H - 92 - ih - i * (ih + 12); // 화면 위에서 잰 자리
         frame(cams[i + 1], g, dt, iw / ih, 'inset');
+        fitInset(cams[i+1].cam,g.list,iw,ih);
         world.aim(cams[0].look, cams[0].span, cams[i + 1].cam);
         renderer.setScissorTest(true);
         renderer.setViewport(x, H - y - ih, iw, ih);

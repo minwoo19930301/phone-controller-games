@@ -123,7 +123,7 @@ async function main() {
   for (const game of ['baseball','golf','putting','tennis','saber','pingpong','airhockey','kart','gun','rhythm','orchestra','photobooth','bowling','burger','mafia','draw','soccer','basketball','claw']) {
     const { d, code, room } = await display(game);
     assert.equal(room.game, game);
-    const capacity = { rhythm: 14, claw: 14, baseball: 10, basketball: 10 }[game];
+    const capacity = { rhythm: 40, orchestra: 50, claw: 14, baseball: 10, basketball: 10 }[game];
     if (capacity) assert.equal(room.max, capacity, game);
     const p = await phone(code, game + '-player-test');
     const vote = until(d, 'ready_state', s => s.ready.length === 1);
@@ -299,26 +299,45 @@ async function main() {
     await closed;
   }
 
-  // 10) 10명 자리: 9P·10P 도 이름·색이 있고, 화면이 10P 에게만 보낸 것은 10P 에게만 갑니다(max 가 10 인 종목).
-  {
-    const { d, code, room } = await display('orchestra');
-    if (room.max >= 10) {
-      const ps = [];
-      for (let i = 1; i <= 10; i++) ps.push(await phone(code, `ten-${i}-abcdef`));
-      assert.deepStrictEqual(ps.map((p) => p.slot), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-      const players = (await until(d, 'players', (x) => x.players.length === 10)).players;
-      assert.deepStrictEqual(players.slice(8).map((p) => [p.name, typeof p.color]), [['9P', 'string'], ['10P', 'string']]);
-      let wrong = false;
-      ps[0].on('cue', () => { wrong = true; });
-      const got = once(ps[9], 'cue');
-      d.emit('d2c', { event: 'cue', slot: 10, data: { x: 1 } });
-      assert.strictEqual((await got).x, 1);
-      const eleventh = mk();
-      eleventh.emit('join', { role: 'controller', room: code, token: 'ten-11-abcdef' });
-      assert.strictEqual((await once(eleventh, 'room_full')).max, 10);
-      await wait(100);
-      assert.ok(!wrong, '10P 에게 보낸 것이 다른 폰에 가면 안 됨');
+  // 끝 자리까지 모두 구분되고 개인 메시지가 그 폰에만 전송되는지 확인합니다.
+  for (const [game, max] of [['gun', 10], ['rhythm', 40], ['orchestra', 50]]) {
+    const { d, code, room } = await display(game);
+    assert.equal(room.max, max);
+    const ps = [];
+    const roster = until(d, 'players', (x) => x.players.length === max);
+    for (let i = 1; i <= max; i++) ps.push(await phone(code, game + '-capacity-' + i));
+    const players = (await roster).players;
+    assert.deepStrictEqual(ps.map(p => p.slot), Array.from({length: max}, (_, i) => i + 1));
+    assert.equal(new Set(players.map(p => p.color)).size, max);
+    assert.ok(players.every(p => p.name === p.slot + 'P' && /^#[a-f0-9]{6}$/i.test(p.color)));
+    if (max >= 30) {
+      // 여러 폰에서 이름과 준비가 한꺼번에 들어와도 첫 폰부터 마지막 폰까지
+      // 같은 최종 명단을 받고, 취소한 표가 다음 묶음에서 되살아나지 않습니다.
+      const named = [...ps, d].map(s=>until(s, 'players', r => r.players.length === max &&
+        r.players.every(p=>p.name === '선수' + p.slot)));
+      const voted = [...ps, d].map(s=>until(s, 'ready_state', r=>r.ready.length === max));
+      for (const p of ps) {
+        p.emit('set_name', { name: '선수'+p.slot });
+        ready(p);
+      }
+      await Promise.all([...named, ...voted]);
+      const unvoted = [...ps, d].map(s=>until(s, 'ready_state', r=>
+        r.ready.length === max-1 && !r.ready.includes(max)));
+      ps.at(-1).emit('c2d', { event:'unready', data:{} });
+      await Promise.all(unvoted);
+      assert.equal(d.starts, 0, 'joining and voting must not advance the game');
     }
+    let wrong = false;
+    for (const p of ps.slice(0, -1)) p.on('cue', () => { wrong = true; });
+    const got = once(ps[max - 1], 'cue');
+    d.emit('d2c', { event: 'cue', slot: max, data: { x: 1 } });
+    assert.strictEqual((await got).x, 1);
+    const extra = mk();
+    extra.emit('join', { role: 'controller', room: code, token: game + '-extra-abcdef' });
+    assert.strictEqual((await once(extra, 'room_full')).max, max);
+    await wait(100);
+    assert.ok(!wrong, game + ' personal cue');
+    for (const p of [...ps, extra, d]) p.close();
   }
 
   sockets.forEach((s) => s.close());

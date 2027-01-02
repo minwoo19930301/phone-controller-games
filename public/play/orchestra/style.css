@@ -49,7 +49,7 @@ main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: c
 
 /* 악기 고르기 */
 .pick-head { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
-.grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 10px; overflow-y: auto; padding-bottom: 4px; }
+.grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; align-content:start; gap: 10px; overflow-y: auto; padding-bottom: 4px; }
 .card { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 3px; padding: 12px 12px 11px; border-radius: 18px; text-align: left;
   min-height: 112px; background: linear-gradient(160deg, rgba(255,255,255,.08), rgba(255,255,255,.02)); border: 1.5px solid var(--line); overflow: hidden; }
 .card i { position: absolute; top: 10px; left: 11px; width: 42px; height: 42px; color: var(--gold); }
@@ -57,7 +57,7 @@ main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: c
 .card span { font-size: 12px; color: var(--dim); line-height: 1.35; }
 .card em { position: absolute; top: 12px; right: 11px; font-style: normal; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.08); color: var(--dim); }
 .card .who { position: absolute; top: 34px; right: 10px; display: flex; gap: 3px; }
-.card .who s { text-decoration: none; font: 400 12px/1 Anton, Impact, sans-serif; padding: 3px 6px; border-radius: 999px; color: #0b0f17; }
+
 .card.mine { border-color: var(--c); background: linear-gradient(160deg, color-mix(in srgb, var(--c) 30%, transparent), rgba(255,255,255,.03)); box-shadow: 0 0 24px color-mix(in srgb, var(--c) 30%, transparent); }
 .card.mine i { color: #fff; }
 .card:active { transform: scale(.98); }
@@ -175,6 +175,10 @@ main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: c
 .kb-view { position: relative; flex: 1; overflow: hidden; border-radius: 0 0 12px 12px; touch-action: none; background: #0a0810; box-shadow: inset 0 6px 10px rgba(0,0,0,.6); }
 .kb-track { position: absolute; top: 0; bottom: 0; left: 0; will-change: transform; }
 .key { position: absolute; top: 0; touch-action: none; }
+@media (max-width: 360px) {
+  #setBox .pcgp-pill { flex-direction:column; gap:3px; padding:4px 1px; font-size:13px; }
+  #setBox .pcgp-lv b { width:4px; height:4px; }
+}
 .key.wht { bottom: 0; border-radius: 0 0 9px 9px; background: linear-gradient(180deg, #e9e4d8, #fffdf7 18%, #f6f2e8 85%, #d9d3c4);
   box-shadow: inset -1.5px 0 0 rgba(0,0,0,.18), inset 0 -6px 0 rgba(0,0,0,.08); z-index: 1; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; }
 .key.wht span { font-size: 11px; font-weight: 800; color: rgba(0,0,0,.35); }
@@ -242,14 +246,44 @@ main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: c
 .strbtn.on { background: var(--c); color: #0b0f17; border-color: var(--c); }
 .strbtn.want { box-shadow: 0 0 0 3px var(--c); }
 .bow-host { flex: 1; width: 100%; min-height: 0; display: flex; }
-.bowpad { position: relative; flex: 1; border-radius: 20px; touch-action: none; overflow: hidden;
-  background: repeating-linear-gradient(90deg, transparent 0 22%, rgba(255,255,255,.06) 22% 22.6%), radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--c) 16%, transparent), transparent 70%);
-  border: 1.5px solid var(--line); }
-.bow { position: absolute; left: 50%; top: 50%; width: 140%; height: 26px; transform: translate(calc(-50% + var(--bx, 0%)), -50%) rotate(-6deg); pointer-events: none; transition: transform .03s; }
-.bow-stick { position: absolute; left: 0; right: 0; top: 0; height: 7px; border-radius: 4px; background: linear-gradient(90deg, #4a2610, #8a5228 50%, #4a2610); }
-.bow-hair { position: absolute; left: 3%; right: 3%; top: 12px; height: 6px; border-radius: 3px; background: #f3efe4; box-shadow: 0 0 10px rgba(255,255,255,.4); }
-.ins.violin.bowing .bow-hair { background: #fff; box-shadow: 0 0 18px var(--c); }
-.bowpad-hint { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-size: 15px; font-weight: 800; color: rgba(255,255,255,.55); pointer-events: none; }
+.bowpad {
+  position:relative; isolation:isolate; flex:1; border-radius:15px; touch-action:none; overflow:hidden;
+  border:1px solid #957051; box-shadow:inset 0 0 28px #1d0904;
+  background:
+    repeating-linear-gradient(89deg,#4420122b 0 1px,#ffc9800a 1px 2px,transparent 2px 5px),
+    radial-gradient(ellipse at 25% 18%,#ad602e,#723318 66%,#34150d);
+}
+.fingerboard {
+  position:absolute; inset:0 10%; padding-inline:8%; display:flex; justify-content:space-between;
+  background:linear-gradient(90deg,#201913,#38322f 15%,#211c1c 62%,#100f12);
+  border-inline:2px solid #5b402c; box-shadow:0 0 0 3px #200c08,0 0 24px #15070caa,inset 0 0 30px #110b0c;
+  pointer-events:none;
+}
+.fingerboard i {
+  width:3px; background:linear-gradient(90deg,#958678,#ffefcf 44%,#8b796a 91%); box-shadow:2px 0 3px #080609;
+}
+.fingerboard i:first-child { width:4px; }
+.fingerboard i:last-child { width:2px; }
+.fingerboard i.playing { box-shadow:0 0 2px 1px var(--c),0 0 18px 3px var(--c); }
+.ins.bowing .fingerboard i.playing { animation:vib .055s linear infinite alternate; }
+.bow {
+  position:absolute; left:50%; top:50%; width:126%; height:26px;
+  transform:translate(calc(-50% + var(--bx, 0%)), -50%) rotate(-5deg);
+  pointer-events:none; transition:transform .045s,top .08s; filter:drop-shadow(0 6px 4px #10080386);
+}
+.bow-stick {
+  position:absolute; inset:0 0 auto; height:8px; border-radius:4px;
+  background:linear-gradient(#623116,#cc7a42 25%,#854221 47%,#33140c);
+}
+.bow-stick::before {
+  content:''; position:absolute; top:6px; left:3%; width:13%; height:19px; border-radius:3px 2px 10px 3px;
+  background:radial-gradient(circle at 56% 50%,#f7ebcf 0 3px,#956f46 3px 4px,transparent 4.5px),
+    linear-gradient(90deg,#c3a671 0 9%,#211820 10% 86%,#bd9264 92%);
+}
+.bow-stick::after { content:''; position:absolute; right:1%; width:4%; height:22px; background:#65311c; border-radius:3px 6px 2px 16px; }
+.bow-hair { position:absolute; left:14%; right:1%; top:15px; height:6px; border-radius:2px; background:repeating-linear-gradient(#fcf3e3,#d6ba87 1px,#f4e3cc 2px); }
+.ins.violin.bowing .bow-hair { box-shadow:0 0 9px color-mix(in srgb,var(--c) 67%,transparent); }
+.bowpad-hint { position:absolute; left:0; right:0; bottom:10px; text-align:center; font-size:15px; font-weight:800; color:#f3e9d5; text-shadow:0 1px 6px #0a0504,0 0 10px #0a0504; pointer-events:none; }
 .bowpad.mini { height: 130px; flex: none; width: 100%; }
 
 /* 성악가 */
@@ -346,7 +380,7 @@ header { padding-right:44px; }
 #vOver { justify-content:safe center; }
 .turn-tip { display:none; }
 @media (orientation:portrait) {
-  body:has(#vStage.on,#vPick.on) .turn-tip { display:flex; flex:none; justify-content:center; align-items:center; gap:6px; color:var(--gold); font-size:13px; font-weight:750; margin:4px 0; }
+  body:is([data-kind='keys'],[data-kind='harp']):has(#vStage.on) .turn-tip { display:flex; flex:none; justify-content:center; align-items:center; gap:6px; color:var(--gold); font-size:13px; font-weight:750; margin:4px 0; }
   .turn-tip i { font-size:18px; font-style:normal; }
   .ins.harp.portrait .harp-turn { display:none; }
 }
@@ -357,16 +391,43 @@ header { padding-right:44px; }
 .card em { top:7px; right:7px; padding:3px 6px; font-size:10px; }
 .card span { font-size:11px; }
 .card .who { top:29px; right:6px; }
-.card .who s { padding:2px 5px; font-size:10px; }
+
 .ins.cello .vio-body { background:radial-gradient(ellipse at 34% 20%,#ca7940,#782b19 68%,#381a14); }
 .ins.bass .vio-body { background:radial-gradient(ellipse at 34% 20%,#b0734a,#512b25 60%,#2d1c19); }
 .bass .vio-strings i { width:3px; }
 .flute .valve { background:radial-gradient(ellipse at 40% 30%,#fafaff,#96adc0 67%,#546985); }
 .flute .valve i { background:linear-gradient(#a0bcd7,#f9fbff); }
 .flute .valve b { color:#243046; }
-.glock .key.wht:not(.on,.next,.soon) { background:linear-gradient(110deg,#95adb6,#e3f6ff 35%,#9db5c8); }
-.glock .key { border:2px solid #151728; border-radius:10px; }
-.glock .key.wht::before { content:''; position:absolute; bottom:22%; width:7px; height:7px; border-radius:50%; background:#334058; box-shadow:0 1px 2px white; }
+/* Two ranks of bars on the frame. The upper row has its own full-width
+   targets for the accidentals instead of piano-key-sized touch areas. */
+.glock .kb-view {
+  border-radius:10px; background:
+    linear-gradient(transparent 8%,#745639 9% 12%,#180b08 13%,transparent 14% 33%,#745639 34% 37%,transparent 38%),
+    repeating-linear-gradient(90deg,#2a1d19 0 4px,#160c08 4px 10px);
+}
+.glock .key { top:auto; border:2px solid #171118; border-radius:8px; padding:0; display:grid; place-items:center; }
+.glock .key.blk { top:0; height:44%; }
+.glock .key.wht { bottom:0; height:56%; }
+.glock .key::before,.glock .key::after {
+  content:''; position:absolute; left:50%; transform:translateX(-50%); width:5px; height:5px; border-radius:50%;
+  background:radial-gradient(circle at 28% 30%,#807670,#251c1d 65%); box-shadow:0 1px 1px #fff7;
+}
+.glock .key::before { top:13%; }
+.glock .key::after { bottom:13%; }
+.glock .key.wht:not(.on,.next,.soon) {
+  background:repeating-linear-gradient(90deg,#fff1 0 1px,transparent 2px 4px),linear-gradient(110deg,#95adb6,#e3f6ff 35%,#9db5c8);
+}
+.glock .key.blk:not(.on,.next,.soon) { background:linear-gradient(115deg,#485465,#758695 30%,#4b505b 65%,#20242b); }
+.key.blk span,.key.wht span { font-size:clamp(10px,calc(var(--key-width)*.25),14px); font-weight:800; pointer-events:none; color:#574332; }
+.key.blk span { position:absolute; bottom:7%; width:100%; text-align:center; color:#f1e3ca; }
+.glock .key.blk span { position:static; color:#fff; text-shadow:0 1px 3px #09070a99; }
+.glock .key.wht span { color:#272022; }
+.marimba .key.blk:not(.on,.next,.soon) { background:linear-gradient(95deg,#170f10,#5f3929 29%,#321e15 73%,#1b1212); }
+.marimba .key.wht:not(.on,.next,.soon) span { color:#301409; text-shadow:0 1px 1px #fff5; }
+.glock .key.on { box-shadow:inset 0 0 0 3px var(--c),inset 0 8px 15px #0003; }
+@media (orientation:landscape) and (max-height:390px) {
+  .glock .key::before,.glock .key::after { width:3px; height:3px; }
+}
 @media (min-width:570px) { .grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 @media (max-width:360px) {
   .card span { font-size:10px; }
@@ -437,3 +498,105 @@ header { padding-right:44px; }
   .bat-info div { padding:3px; }
   .bat-info b { font-size:18px; }
 }
+
+/* 콘서트홀과 같은 색의 황동 테두리, 호두나무 합판과 상아색 건반 */
+body { background:radial-gradient(100% 65% at 85% -15%,#92543c66,transparent),linear-gradient(150deg,#29161c,#110c13 65%); }
+#vStart .hero { border-radius:50%; box-shadow:inset 0 0 0 1px #cca3704d, inset 0 0 40px #bc764433,0 0 80px #a55d3140; }
+#vStart .hero i { filter:drop-shadow(0 2px 1px #120808); }
+#vStart .hero::before { border:1px solid #cca37047; background:radial-gradient(#ca733e42,transparent); }
+#vStart .hero::after { content:"𝄞"; position:absolute; inset:0; display:grid; place-items:center; font:44px Georgia,serif; color:#efc789; }
+#vStart h1, .pick-head h2 { font-family:"Iowan Old Style","AppleMyungjo",Georgia,serif; color:#fff0dc; }
+#btnStart { color:#2b1711; border:1px solid #ffde9d; background:linear-gradient(#f8d999,#dbac61); border-radius:10px; box-shadow:0 5px 25px #12070b7a; }
+#instGrid .card { padding-top:42px; border-radius:9px; background:linear-gradient(125deg,#53302655,#1a11177a); border-color:#dfba8340; touch-action:pan-y; }
+#instGrid .card.mine { background:linear-gradient(120deg,#603229,#25151c); border-color:var(--c); }
+#instGrid .card em { border-radius:3px; color:#ddc7ae; }
+#instGrid .card[hidden] { display:none; }
+#instGrid .who:not(:empty) {
+  display:flex; align-items:center; gap:3px; min-width:26px; justify-content:center;
+  color:#321a0d; background:#f3cb8b; border-radius:6px; padding:2px 5px;
+  font:700 11px/1.1 "Pretendard Variable",sans-serif; font-variant-numeric:tabular-nums;
+}
+#instGrid .who:not(:empty)::before {
+  content:''; width:10px; height:11px; border-radius:3px;
+  background:radial-gradient(circle at 50% 24%,currentColor 2px,transparent 2.4px),
+    radial-gradient(circle at 50% 96%,currentColor 4.4px,transparent 4.9px);
+}
+.pick-head { gap:8px; flex:none; }
+.families { display:flex; flex:1; gap:2px; padding:3px; border-radius:11px; border:1px solid #ecc48830; background:#150e14af; }
+.families button {
+  min-width:0; flex:1 0 auto; height:35px; padding:0 4px; border-radius:7px; color:#dfcabc;
+  font-weight:730; font-size:clamp(11px,3.2vw,14px); white-space:nowrap; background:none;
+}
+.families button[aria-pressed="true"] { background:linear-gradient(#f7d494,#d9a761); color:#341b10; box-shadow:0 2px 5px #0005; }
+@media (max-width:360px) {
+  .families button { padding-inline:1px; font-size:11px; }
+  .pick-head h2 { font-size:20px; }
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .pick-head { flex-direction:row; align-items:center; }
+  .families button { height:30px; font-size:12px; }
+  .pick-head h2 { white-space:nowrap; font-size:16px; }
+  #vPick { gap:6px; }
+}
+@media (orientation:landscape) and (max-width:695px) {
+  .pick-head h2 { display:none; }
+  #instGrid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+#instGrid .card b { color:#ffefd7; }
+#instGrid .card span { color:#cbb8ae; }
+.brass-slide { position:relative; display:grid; grid-template-columns:repeat(7,1fr); width:min(97%,560px); height:clamp(64px,12vh,120px); padding:0; touch-action:none; cursor:ew-resize; }
+.brass-slide .rail { position:absolute; inset:25% 1%; border-radius:40px; background:linear-gradient(#642e13,#d09239 8%,#ffedaf 13%,#8c5618 24%,#170c09 27% 73%,#763510 78%,#ffedaf 85%,#b5752a 94%,#542614); box-shadow:0 8px 14px #07040890; }
+.brass-slide .handle { position:absolute; z-index:1; width:13%; left:calc(.64% + var(--slide) * 14.2857%); top:7%; bottom:7%; border-radius:7px; border:1px solid #f2c172; background:linear-gradient(100deg,#81400d,#e9ab50 25%,#fff4bb 52%,#da9342 73%,#6c3108); box-shadow:0 4px 8px #16070499; transition:left .065s; }
+.brass-slide b { z-index:2; display:grid; place-items:center; color:#ffe5ba; font-size:clamp(13px,2.5vh,21px); }
+.brass-slide b.active { color:#47260a; }
+.brass-slide b.want { outline:2px solid var(--c); border-radius:7px; }
+.marimba .key.wht:not(.on,.next,.soon) {
+  background:repeating-linear-gradient(87deg,#66310e14 0 2px,#fdc38f17 3px 4px,transparent 5px 8px),linear-gradient(100deg,#6f331e,#da8346 48%,#8c3d21);
+  color:#ffe2aa;
+}
+.celesta .key.wht:not(.on,.next,.soon) { background:linear-gradient(120deg,#ebcd90,#fff7e7 36%,#ded2b8 95%); }
+.timpani .drum-shell { background:conic-gradient(#9d4220,#efb487,#6e2a13,#b56535,#f4c28d,#794024,#d77948,#9d4220); }
+.timpani .drum-head { background:radial-gradient(circle at 44% 46%,#fff8e8,#c6b38e 82%); }
+.viola .vio-body { background:radial-gradient(ellipse at 34% 20%,#d1884b,#8f3c27 68%,#431812); }
+.timpani .stick::before { display:none; }
+.timpani .stick::after {
+  position:absolute; content:""; width:32px; height:36px; left:-10px; bottom:-15px; border-radius:45%;
+  background:radial-gradient(ellipse at 38% 26%,#fffdf3,#ece2c9 50%,#a38f6c 97%); box-shadow:0 6px 12px #55310d6e;
+}
+.timpani .drum-shell::after {
+  position:absolute; inset:3%; content:""; border-radius:50%;
+  background:repeating-conic-gradient(#402723 0deg 2deg,transparent 2deg 30deg);
+  mask-image:radial-gradient(circle,#0000 65%,#000 65.3%);
+}
+
+
+/* Reed keywork and brass valves share a rail. The rim remains visible
+   when a key is down, even with a light player colour. */
+.ins.wind .valves {
+  position:relative; isolation:isolate; padding-bottom:10px; gap:clamp(8px,3vw,18px);
+  --tube:linear-gradient(#623612,#c69749 22%,#fff2c5 39%,#b67a29 55%,#673914 90%,#ae8235);
+}
+.ins.wind.flute .valves { --tube:linear-gradient(#434451,#8f919e 22%,#fffbef 39%,#b4bdcc 53%,#484e5a 87%,#c3cad6); }
+.ins.wind .valves::before,.ins.wind .valves::after {
+  content:''; position:absolute; z-index:-1; inset:32% 1% auto; height:13%; border-radius:24px;
+  background:var(--tube); box-shadow:0 4px 5px #0008;
+}
+.ins.wind .valves::after { top:60%; }
+.ins.wind .valve { background:conic-gradient(from 15deg,#7a4419,#ffeab2 12%,#c38c40 32%,#794616 45%,#ffda83 68%,#613719 87%,#7a4419); }
+.ins.wind.flute .valve { background:conic-gradient(from 19deg,#6c707c,#fef8e8 12%,#858f9e 26%,#4f5360 47%,#fbf1de 68%,#92949d 84%,#6c707c); }
+.ins.wind .valve i {
+  inset:10%; border:2px solid #4932237a;
+  background:radial-gradient(ellipse at 29% 27%,#fffef6,#f4ead9 48%,#c8ae90 98%);
+  box-shadow:inset 0 3px 9px #69412252,inset 0 -3px 3px #fff6;
+}
+.ins.wind.flute .valve i { background:radial-gradient(circle at 32% 40%,#faf9f2,#bfc9d4 52%,#657287 96%); }
+.ins.wind .ring { border-radius:50%; background:radial-gradient(circle at 40% 15%,#69505466,#1e1315 66%); box-shadow:inset 0 0 0 1px #edbb7366,0 4px 12px #06030561; }
+.ins.wind .blowbtn:not(.on), .ins.voice .blowbtn:not(.on) { background:linear-gradient(#443035,#2a1c20); border-color:#c69c6880; box-shadow:inset 0 1px 1px #f5cca12e,0 4px 7px #0004; }
+@media (prefers-reduced-motion:reduce) {
+  .view.on, .hero i, .ins.bowing .fingerboard i.playing { animation:none; }
+}
+#instGrid .who.named { max-width:calc(100% - 52px); }
+#instGrid .who.named:not(:empty) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#instGrid .who.named::before { content:none; }
+/* 음이름과 안내가 뒤의 음높이 눈금 글자와 겹치지 않게 받침을 깝니다. */
+.voice-top > :first-child { padding:2px 10px 6px 8px; margin:-2px 0 0 -8px; border-radius:10px; background:#1d1218f0; }

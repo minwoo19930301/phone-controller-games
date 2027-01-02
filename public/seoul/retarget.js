@@ -19,7 +19,9 @@ export function createRetarget(human,model,bones){
  const height=b.hips.position.y+b.spine.position.y+b.chest.position.y+
   b.upperChest.position.y+b.neck.position.y+b.head.position.y+.229
  const scale=rig.S.height/height
- model.rotation.y=Math.PI
+ // A clone of the +Z-facing source can store the same rotation as
+ // (−π, 0, −π). Overwriting Y alone turns repeated costumes backwards.
+ model.rotation.set(0,Math.PI,0)
  model.scale.setScalar(scale)
  const offset=bone=>bone.position.clone().applyQuaternion(yaw).multiplyScalar(scale)
  const hipRest=offset(b.hips),hip=V(),shoulders=V()

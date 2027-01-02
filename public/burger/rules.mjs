@@ -44,7 +44,7 @@ export const CFG = {
   OVERFLOW: 6, // 넘침 대기 자리(layout.OVERFLOW 와 같은 수)
   OVERFLOW_PATIENCE: 1.5, // 넘침 자리에서는 인내가 이 배로 빨리 줄어듦(붐비면 눈에 띄게 언짢아지다 화내고 나감)
   ARRIVE_JIT: 0.7, // 도착 간격 흔들림: λ 적분이 0.65~1.35(평균 1) 사이 문턱을 넘을 때마다 한 명(리뷰 2: 걸음마다 동전 던지기는 혼자 하루 손님 수가 27~52 로 흔들려 별이 운이었음)
-  FIRST_ARRIVAL: 4, // 첫 일반 손님은 4초에 반드시
+  FIRST_ARRIVAL: 2.5,
   TUTORIAL_ORDER: 2,
   PATIENCE_PER_BURGER: 4,
   WALK_MIN: 1.2, WALK_MAX: 1.6,
@@ -65,14 +65,14 @@ export const CFG = {
   CAR_TAKE: 0.25, CAR_BONUS: 1.25, CAR_ORDER_MIN: 3, CAR_ORDER_MAX: 6,
   // 하루
   CLOSE_GRACE: 15, // 문 닫은 뒤 줄 선 손님을 받는 시간
-  // 목표에 새 사이드 매출과 점심 도우미가 늘리는 처리량을 반영합니다.
-  STAR_K: 126,
-  STAR_K_BIG: 130,
+  // 더 잦은 주문과 주방 장비로 늘어난 매출을 반영합니다.
+  STAR_K: 143,
+  STAR_K_BIG: 153,
   TURNAWAY_W: 0.5, // 문에서 돌아간 손님은 화난 손님 상한에 반만 셈
   STARS: [0.35, 0.65, 1.0],
   ANGRY_CAP: 0.35, // 화난 손님 비율이 이보다 크면 별 2개까지
   SHOP_LEVEL_K: 0.35, // 이어서 영업: 산 비율만큼 목표를 올림(가게 수준)
-  SHOP_DAY_K: 0.15 // 이어서 영업: 하루 지날 때마다 목표를 더 올림(× 산 비율). 다 산 가게가 매일 별 3개로 굴러가지 않게(리뷰 1)
+  SHOP_DAY_K: 0.185 // 이어서 영업: 하루 지날 때마다 목표를 더 올림(× 산 비율)
 };
 // 이어서 영업 목표 배율. ownedFrac = 이 N 에서 발판으로 나오는 업그레이드 중 산 비율, day = 몇째 날
 export function shopLevelOf(ownedFrac, day) {

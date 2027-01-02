@@ -47,7 +47,7 @@ function face(a,slot,other) {
 }
 
 test('모든 참가자는 빈손으로 시작하고, 출발점 앞에 고정 장비가 없다',()=>{
-  const a=createArena(plan,[...all,2,0,15,NaN],{bots:false})
+  const a=createArena(plan,[...all,2,0,51,NaN],{bots:false})
   const s=a.snapshot()
   assert.equal(s.players.length,14)
   assert.ok(s.players.every(p=>!p.bot&&p.hp===5&&p.shield===0&&p.gear===null&&!p.car))

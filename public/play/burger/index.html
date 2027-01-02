@@ -38,7 +38,17 @@
   .primary { width: 100%; padding: 19px; border-radius: 18px; background: var(--c); color: #13201f; font-size: 21px; font-weight: 800;
     box-shadow: 0 0 30px color-mix(in srgb, var(--c) 35%, transparent); }
   .ghost { width: 100%; padding: 14px; border-radius: 16px; background: transparent; color: var(--fg); border: 1.5px solid var(--line); font-size: 16px; font-weight: 700; }
-  .art { width: 150px; height: 170px; overflow: visible; }
+  body:has(#vStart.on) .me {display:none;}
+  #vStart .art {width:min(64vw,260px);height:min(38dvh,300px);flex:none;overflow:visible;}
+  #vStart .primary {max-width:430px;background:linear-gradient(#ffc963,#e7a126);box-shadow:inset 0 1px #ffecaa,0 5px #9d631e,0 14px 30px #0003;}
+  #vStart .primary:active {transform:translateY(3px);box-shadow:0 2px #9d631e;}
+  @media (orientation:landscape) and (max-height:540px) {
+    #vStart.on {display:grid;grid-template-columns:minmax(0,35%) minmax(0,1fr);grid-template-rows:auto auto auto;gap:10px 3vw;align-content:center;}
+    #vStart .art {grid-area:1/1/4/2;width:100%;height:clamp(100px,60dvh,260px);}
+    #vStart h1 {font-size:clamp(18px,3.7vw,26px);text-wrap:balance;}
+    #vStart #btnStart {font-size:19px;justify-self:center;padding:12px;margin-top:0!important;}
+    #vStart #langBox {margin-top:5px!important;}
+  }
 
   /* 대기실 */
   .wait { gap: 10px; overflow-y: auto; justify-content: flex-start; padding-top: 6px; touch-action: pan-y; }
@@ -78,8 +88,9 @@
 
   /* 놀이 화면 */
   #vPlay { position: relative; gap: 10px; }
-  .card { flex: none; height: 28%; min-height: 150px; display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 14px 16px; border-radius: 22px;
-    background: rgba(8,14,13,.55); border: 1.5px solid color-mix(in srgb, var(--c) 40%, transparent); pointer-events: none; }
+  .card { flex: none; height: 25%; min-height: 150px; display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 14px 16px; border-radius: 22px;
+    background: radial-gradient(85% 140% at 10% 0%, #35423c, transparent), linear-gradient(155deg,#1a2d2b,#0d1717);
+    border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); box-shadow:inset 0 1px #fff1,0 6px 14px #0003; pointer-events: none; }
   .money { display: flex; flex-direction: column; justify-content: center; gap: 10px; min-width: 0; }
   .wallet { display: flex; align-items: center; gap: 10px; }
   .wallet svg { width: 40px; height: 40px; flex: none; }
@@ -90,16 +101,23 @@
   .clock.late { color: var(--mustard); animation: tick 1s ease-in-out infinite; }
   .clock.closing { color: #ffb08a; }
   @keyframes tick { 50% { transform: scale(1.1); } }
-  .carry { display: flex; align-items: flex-end; gap: 8px; padding: 8px 10px; border-radius: 16px; background: rgba(255,255,255,.06); border: 2px solid transparent; transition: border-color .2s, box-shadow .2s; }
+  .carry { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 16px; background: #09191a94;
+    box-shadow:inset 0 2px 6px #0006,0 1px #fff2; border: 2px solid transparent; transition: border-color .2s, box-shadow .2s; }
   .carry.full { border-color: var(--mustard); box-shadow: 0 0 18px rgba(242,179,61,.55); }
-  .carry .stack { display: flex; flex-direction: column-reverse; gap: 2px; height: 100%; justify-content: flex-start; }
-  .carry .stack i { display: block; width: 34px; flex: 1 1 0; max-height: 18px; min-height: 6px; border-radius: 6px; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.18); }
-  .carry .stack i.f.patty { background: radial-gradient(ellipse at 50% 30%, #8a4a2c, #4a2a1c); box-shadow: none; }
-  .carry .stack i.f.burger { background: linear-gradient(#e0a458 0 38%, #7dba3c 38% 50%, #f7c52b 50% 60%, #6b3a26 60% 82%, #f0c27f 82%); box-shadow: none; }
+  .carry .stack { display: flex; flex-direction: column-reverse; gap: 2px; height: 100%; justify-content: center; }
+  .carry .stack i { display: block; width: 40px; flex: 1 1 0; max-height: 19px; min-height: 5px; border-radius: 6px;
+    background:#163031; box-shadow: inset 0 0 0 1px #78949355; }
+  .carry .stack i.f { animation:place .18s ease-out; box-shadow:inset 0 1px 2px #fff5,inset 0 -2px 2px #36150655,0 2px 3px #0005; }
+  .carry .stack i.f.patty { border-radius:50%; background: repeating-linear-gradient(60deg,transparent 0 5px,#36180f88 5px 7px), radial-gradient(ellipse at 50% 30%, #b86b48, #542714); }
+  .carry .stack i.f.burger { border-radius:45% 45% 17% 17% / 36% 36% 16% 16%;
+    background:radial-gradient(ellipse 1.5px 1px at 35% 22%,#fff2ca,transparent),radial-gradient(ellipse 2px 1px at 65% 14%,#fff2ca,transparent),
+    linear-gradient(#ffcc79, #ca762a 38%, #e34a29 38% 44%, #92ce49 44% 51%, #ffcd26 51% 60%, #6b3a26 60% 82%, #f0bb78 82%); }
+  @keyframes place { from { transform:translateY(-5px) scale(.87); opacity:0; } }
   .carry .info { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 52px; }
   .carry .info svg { width: 40px; height: 40px; }
   .carry .info b { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 28px; line-height: 1; }
-  .carry .info small { font-size: 13px; font-weight: 900; color: var(--mustard); min-height: 16px; }
+  .carry .info small { font-size: 13px; font-weight: 850; color: #b5d2ca; min-height: 16px; }
+  .carry.full .info small { color:var(--mustard); }
   .bump { animation: bump .14s ease-out; }
   @keyframes bump { 50% { transform: scale(1.12); } }
   .hint { flex: none; min-height: 52px; text-align: center; font-size: 20px; font-weight: 800; line-height: 1.3; transition: opacity .18s; pointer-events: none; }
@@ -122,29 +140,59 @@
   #stick { position: fixed; left: 0; top: 0; z-index: 10100; pointer-events: none; opacity: 0; transition: opacity .15s; }
   #stick.on { opacity: 1; transition: opacity .08s; }
   #stick .base { position: fixed; left: 0; top: 0; width: 136px; height: 136px; border-radius: 50%;
-    border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 20%, transparent); will-change: transform; }
-  #stick .knob { position: fixed; left: 0; top: 0; width: 62px; height: 62px; border-radius: 50%; background: var(--c); border: 3px solid #fff;
-    box-shadow: 0 4px 16px rgba(0,0,0,.4); will-change: transform; }
+    border: 2px solid var(--c); background: repeating-conic-gradient(#deffff60 0 1deg, transparent 1deg 15deg),#081717dc;
+    box-shadow:0 8px 20px #0006,inset 0 0 15px #000c; will-change: transform; }
+  #stick .base::before { content:""; position:absolute; inset:8px; border-radius:50%; background:radial-gradient(circle,#294040,#0a1819); box-shadow:inset 0 1px 5px #0009; }
+  #stick .base::after { content:""; position:absolute; inset:-7px; border-radius:50%; opacity:var(--pressure,0); transform:rotate(var(--heading,0rad));
+    background:conic-gradient(from -32deg, transparent, var(--c) 18deg 46deg, transparent 64deg); mask:radial-gradient(closest-side,transparent 91%,black 92%); }
+  #stick .knob { position: fixed; left: 0; top: 0; width: 62px; height: 62px; border-radius: 50%; background:radial-gradient(circle at 42% 22%,#fff6,transparent 44%),var(--c);
+    border: 1px solid #ffe9d6b3; box-shadow: inset 0 3px 4px #fff8,inset 0 -8px 6px #0004,0 3px 0 color-mix(in srgb,var(--c) 60%,#000),0 6px 16px #000c; will-change: transform; }
+  #stick .knob::after { content:""; position:absolute; border-radius:50%; inset:10px; box-shadow:inset 0 3px 5px #0004, 0 1px #fff7; }
 
+  /* 좁은 화면에서도 다섯 자리 지갑 금액이 쟁반을 침범하지 않게 합니다. */
+  @media (max-width:380px), (max-width:720px) and (min-aspect-ratio:1/1) {
+    .card { gap:6px; padding:10px; }
+    .wallet { gap:5px; }
+    .wallet b { font-size:10.5vw; }
+    .wallet svg { width:28px; height:28px; }
+    .carry { gap:5px; padding:6px; }
+    .carry .stack i { width:28px; }
+    .hint { font-size:17px; }
+  }
   /* 가로 화면: 위 카드가 왼쪽 열(폭 30 %)로 */
   @media (min-aspect-ratio: 1/1) {
     #vPlay { display: none; }
     #vPlay.on { display: grid; grid-template-columns: 30% 1fr; grid-template-rows: 1fr auto; gap: 10px; }
     .card { grid-column: 1; grid-row: 1; height: auto; min-height: 0; grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
     .money { gap: 6px; }
-    .wallet b { font-size: 40px; }
+    .wallet b { font-size: min(40px,5vw); }
     .wallet svg { width: 32px; height: 32px; }
     .carry .stack i { width: 26px; max-height: 12px; min-height: 4px; }
     .hint { grid-column: 1; grid-row: 2; font-size: 17px; min-height: 44px; }
     .zone { grid-column: 2; grid-row: 1 / span 2; }
     .cue { left: 65%; }
     header { height: 36px; }
+    .me { font-size: 20px; }
     /* 대기실도 두 열: 왼쪽 결과·연습, 오른쪽 설정·준비(준비 버튼이 화면 밖으로 밀리지 않게) */
     #vWait.on { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: min-content; grid-auto-flow: row dense; column-gap: 16px; row-gap: 8px; align-content: safe center; }
     #vWait > * { grid-column: 2; margin: 0 !important; }
     #vWait > #waitT, #vWait > #waitB, #vWait > #res, #vWait > #waitChips, #vWait > #practice { grid-column: 1; }
     #vWait .big { font-size: 30px; }
     #vWait .practice { height: 22vh; min-height: 70px; }
+  }
+  @media (min-aspect-ratio:1/1) and (max-height:350px) {
+    #vPlay.on { gap:6px; }
+    .card { padding:7px; gap:5px; }
+    .carry .info { gap:2px; }
+    .carry .info svg { width:28px; height:28px; }
+    .carry .info b { font-size:23px; }
+    .carry .stack i { max-height:9px; }
+    .hint { font-size:15px; }
+    .hint small { font-size:12px; }
+    .clock { padding:2px 8px; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .carry .stack i.f, .bump, .clock.late { animation:none; }
   }
 
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; }
@@ -168,23 +216,47 @@
 <div class="banner hidden" id="banner"></div>
 <main>
   <section class="view center on" id="vStart">
-    <svg class="art" viewBox="0 0 150 170" aria-hidden="true">
-      <!-- 쟁반에 버거를 쌓아 든 일꾼(내 색) -->
-      <ellipse cx="75" cy="162" rx="40" ry="6" fill="rgba(0,0,0,.35)"/>
-      <rect x="54" y="104" width="42" height="54" rx="14" fill="var(--c)"/>
-      <rect x="60" y="118" width="30" height="34" rx="8" fill="#2f6f6a"/>
-      <circle cx="75" cy="88" r="17" fill="#f1c9a0"/>
-      <path d="M57 84c0-13 8-20 18-20s18 7 18 20z" fill="var(--c)"/>
-      <rect x="55" y="81" width="40" height="6" rx="3" fill="#fff" opacity=".85"/>
-      <circle cx="69" cy="91" r="2" fill="#2b1d14"/><circle cx="81" cy="91" r="2" fill="#2b1d14"/>
-      <path d="M70 97q5 4 10 0" stroke="#2b1d14" stroke-width="2" fill="none" stroke-linecap="round"/>
-      <rect x="40" y="58" width="70" height="8" rx="4" fill="var(--c)" stroke="#fff" stroke-width="2"/>
-      <path d="M50 110l-6-44M100 110l6-44" stroke="#f1c9a0" stroke-width="8" stroke-linecap="round"/>
-      <g id="artStack">
-        <g transform="translate(75 50)"><path d="M-22 6h44v4a4 4 0 0 1-4 4h-36a4 4 0 0 1-4-4z" fill="#f0c27f"/><rect x="-23" y="0" width="46" height="6" rx="3" fill="#6b3a26"/><path d="M-24 -2h48l-3 3h-42z" fill="#f7c52b"/><path d="M-23 -4q23 -22 46 0z" fill="#e0a458"/></g>
-        <g transform="translate(75 30)"><path d="M-22 6h44v4a4 4 0 0 1-4 4h-36a4 4 0 0 1-4-4z" fill="#f0c27f"/><rect x="-23" y="0" width="46" height="6" rx="3" fill="#6b3a26"/><path d="M-24 -2h48l-3 3h-42z" fill="#f7c52b"/><path d="M-23 -4q23 -22 46 0z" fill="#e0a458"/></g>
-        <g transform="translate(75 10)"><path d="M-22 6h44v4a4 4 0 0 1-4 4h-36a4 4 0 0 1-4-4z" fill="#f0c27f"/><rect x="-23" y="0" width="46" height="6" rx="3" fill="#6b3a26"/><path d="M-24 -2h48l-3 3h-42z" fill="#7dba3c"/><path d="M-23 -4q23 -22 46 0z" fill="#e0a458"/></g>
+    <svg class="art" viewBox="0 -20 150 194" aria-hidden="true">
+      <defs>
+        <linearGradient id="bun" x2=".15" y2="1">
+          <stop stop-color="#ffe2a4"/><stop offset=".45" stop-color="#eda347"/><stop offset="1" stop-color="#a55017"/>
+        </linearGradient>
+        <linearGradient id="bib" x2=".75" y2="1">
+          <stop stop-color="#52968c"/><stop offset="1" stop-color="#204844"/>
+        </linearGradient>
+        <linearGradient id="pan">
+          <stop stop-color="#65462f"/><stop offset=".15" stop-color="#ffeabc"/><stop offset=".38" stop-color="#a68160"/>
+          <stop offset=".8" stop-color="#f7d599"/><stop offset="1" stop-color="#8f5b32"/>
+        </linearGradient>
+        <g id="burgerLayer">
+          <rect x="-23" y="3" width="46" height="8" rx="4" fill="url(#bun)"/>
+          <rect x="-24" width="48" height="7" rx="3" fill="#57301f"/>
+          <path d="M-23 1l10 1 7 4 6-4h23v-4h-46Z" fill="#ffc441"/>
+          <path d="M-22-2q3-2 6 0t6 0t6 0t6 0t6 0t6 0t6 0" stroke="#80ad4a" stroke-width="4" stroke-linecap="round" fill="none"/>
+          <rect x="-21" y="-6" width="42" height="3" rx="1.5" fill="#de4c30"/>
+          <path d="M-22-5c1-13 43-13 44 0Z" fill="url(#bun)"/>
+          <path d="M-15-8l2-1m4-2h2m4 3 2-1m5-2 2 1m4 2 2-1" stroke="#ffecc4" stroke-width="1.3" stroke-linecap="round"/>
+        </g>
+      </defs>
+      <ellipse cx="75" cy="164" rx="42" ry="5.5" fill="#020e0e" opacity=".46"/>
+      <g fill="#271b16" stroke="#654b36" stroke-width="1.3">
+        <rect x="55" y="153" width="17" height="11" rx="5"/><rect x="78" y="153" width="17" height="11" rx="5"/>
       </g>
+      <path d="M55 117Q44 114 44 65M95 117Q106 114 106 65" stroke="#edba88" stroke-width="9" stroke-linecap="round" fill="none"/>
+      <rect x="51" y="104" width="48" height="54" rx="16" fill="var(--c)"/>
+      <path d="M63 106v14M87 106v14" stroke="#39776e" stroke-width="4"/>
+      <rect x="57" y="116" width="36" height="40" rx="9" fill="url(#bib)"/>
+      <path d="M60 130v19q14 8 30 0v-19" stroke="#f0c27f" stroke-width="1" stroke-dasharray="2 2" fill="none"/>
+      <path d="M64 131h22v9q-11 8-22 0Z" fill="#183836" stroke="#85b9a2" stroke-width="1.2"/>
+      <circle cx="75" cy="88" r="19" fill="#f3c493"/>
+      <path d="M55 84c0-23 40-23 40 0Z" fill="var(--c)"/>
+      <path d="M66 76q9-6 18 0" fill="none" stroke="#ffe1ae" stroke-width="2" stroke-linecap="round"/>
+      <rect x="53" y="80" width="44" height="6" rx="3" fill="#fff0d2"/>
+      <g fill="#352519"><circle cx="68" cy="91" r="2"/><circle cx="82" cy="91" r="2"/></g>
+      <path d="M70 97q5 4 10 0" stroke="#63351d" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <path d="M35 60h80l-6 7H41Z" fill="url(#pan)" stroke="#83522f"/>
+      <path d="M35 60h80" stroke="#fff1c8" stroke-width="2.2" stroke-linecap="round"/>
+      <g id="artStack"><use href="#burgerLayer" x="75" y="48"/><use href="#burgerLayer" x="75" y="23"/><use href="#burgerLayer" x="75" y="-2"/></g>
     </svg>
     <h1>엄지로 끌어 움직여요</h1>
     <button class="primary" id="btnStart" style="margin-top:4px">참가하기</button>

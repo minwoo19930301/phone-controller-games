@@ -9,6 +9,22 @@ import {clamp,wrap} from '/seoul/drive.mjs'
 export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
  const held=new Set()
  let stick=thumb(0,0),pending=0
+ let tens=0,pickTimer=0
+ function cancelPick(){
+  clearTimeout(pickTimer)
+  tens=pickTimer=0
+ }
+ function pick(digit,shift){
+  const prefix=tens
+  cancelPick()
+  if(prefix){select(10*prefix+digit);return}
+  if(shift&&digit>=1&&digit<=4){select(10+digit);return}
+  // Delay a single digit only if it can begin a seat number in this room.
+  if(digit&&Array.from($('ribbon').children).some(b=>Math.floor(Number(b.id.slice(1))/10)===digit)){
+   tens=digit
+   pickTimer=setTimeout(()=>{cancelPick();select(digit)},500)
+  }else select(digit||10)
+ }
  let fire=false,aim=false,yaw,last=0,tilt=0,offset=0,focus=0
  const focusSpeed=()=>aim?.45/(GEAR[actor()?.gear]?.zoom??1):1
  const panAt=now=>easePan(offset,now-focus,anchors.size>0)
@@ -78,6 +94,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   $('gait').textContent=actor()?.car?'운전':['이동','걷기','조깅','전력 질주'][pace]
  }
  function reset(previousVehicle=null){
+  cancelPick()
   // Clear the old heading before sending the first on-foot packet. The
   // caller passes a previous vehicle only on an actual dismount.
   const p=actor()
@@ -148,7 +165,10 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
  }
  $('cam').onclick=()=>{if(canPlay()){setAim(false);view();push(true)}}
  const keys={KeyF:'car',KeyE:'take',KeyH:'heal',KeyG:'drop',KeyR:'reload',KeyV:'lift'}
+ addEventListener('pointerdown',cancelPick)
  addEventListener('keydown',e=>{
+  const n=e.code.match(/^(?:Digit|Numpad)([0-9])$/)
+  if(!n)cancelPick()
   if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||e.target.tagName==='INPUT'||$('confirm').open)return
   if(e.code==='Escape'){if(!$('manual').hidden)$('manual').hidden=true;else if(!$('home').hidden){e.preventDefault();$('home').click()}return}
   if(!$('manual').hidden)return
@@ -156,8 +176,7 @@ export function controls({dispatch,view,actor,canPlay,select,mode,light,toast}){
   if(e.code==='Enter'&&!$('lobby').hidden&&$('start')&&!$('start').disabled){e.preventDefault();$('start').click();return}
   if($('hud').hidden)return
   if(!document.body.classList.contains('phone')){
-   const n=e.code.match(/^(?:Digit|Numpad)([0-9])$/)
-   if(n){e.preventDefault();select(e.shiftKey&&+n[1]>=1&&+n[1]<=4?10+Number(n[1]):+n[1]||10);return}
+   if(n){e.preventDefault();pick(Number(n[1]),e.shiftKey);return}
    if(e.code==='Minus'||e.code==='NumpadSubtract'){e.preventDefault();mode('drone');return}
    if(e.code==='Equal'||e.code==='NumpadAdd'){e.preventDefault();mode('free');return}
   }

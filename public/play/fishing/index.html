@@ -118,18 +118,6 @@
 
   /* 연습(튜토리얼) 단계 안 화면 */
   .tview, .treel { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
-  .tbob { width: min(66vw, 24vh, 250px); height: auto; overflow: visible; margin: 2px 0 4px; }
-  .tbob .tbobG { transition: transform .12s; }
-  .tbob.nib .tbobG { animation: nib .5s; }
-  .tbob.under .tbobG { transform: translateY(46px); transition: transform .09s; }
-  .tbob .tring { opacity: 0; transform-box: fill-box; transform-origin: center; }
-  .tbob.nib .tring { animation: tring .8s ease-out; }
-  .tbob.nib .tring.t2 { animation-delay: .14s; }
-  .tbob.under .tring { animation: tring .7s ease-out infinite; }
-  .tbob.under .tring.t2 { animation-delay: .35s; }
-  .tbob .tglow { opacity: .5; transition: opacity .2s; }
-  .tbob.under .tglow { opacity: 1; animation: hot .25s infinite alternate; }
-  @keyframes tring { from { opacity: .9; transform: scale(.45); } to { opacity: 0; transform: scale(1.7); } }
   .tcue { min-height: 22px; font-size: 15px; font-weight: 800; color: #e7ecf4; text-align: center; }
   .tcue.hot { color: #ff8a80; font-size: 19px; animation: hot .25s infinite alternate; }
   .tcue.good { color: var(--good); }
@@ -158,10 +146,7 @@
   .card .s { color: var(--dim); font-size: 15px; margin-top: 6px; white-space: pre-line; }
   #cardFish { width:min(54vw,24vh,200px); height:auto; margin:10px auto 0; object-fit:contain; filter:drop-shadow(0 5px 9px #0006); }
   #cardFish:not([hidden]) { display:block; }
-  .card:has(#cardFish:not([hidden])) { top:16%; background:radial-gradient(ellipse at top,#184753,#0c1c26 80%); }
   @media(max-height:530px) {
-    .card:has(#cardFish:not([hidden])) { top:8%; margin:auto; max-width:610px; padding:12px 18px; }
-    #cardFish:not([hidden]) { float:left; width:min(35vw,46vh,200px); margin:8px 12px 0 0; }
     .card .w { font-size:clamp(37px,13vh,60px); }
     .card .n { font-size:21px; }
     .card .s { font-size:13px; }
@@ -176,6 +161,7 @@
   .debug { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 2px); font: 11px ui-monospace, monospace; color: rgba(255,255,255,.45);
     white-space: pre-wrap; pointer-events: none; }
 </style>
+<link rel="stylesheet" href="reel.css">
 </head>
 <body>
 <header>
@@ -189,14 +175,7 @@
 <main>
   <!-- 처음 -->
   <section class="view center on" id="vStart">
-    <svg class="art" viewBox="0 0 170 170" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M30 150 L120 34" stroke="#3a3f4c" stroke-width="5"/>
-      <path d="M120 34 C 140 60, 150 95, 146 132" stroke="#f3efe4" stroke-width="1.6" stroke-dasharray="3 4"/>
-      <circle cx="146" cy="138" r="7" fill="#e0242c"/><path d="M139 138h14" stroke="#f6f3ee" stroke-width="3"/>
-      <path d="M126 150c10-4 30-4 40 0" stroke="#5aa0b8" stroke-width="2"/>
-      <rect x="22" y="104" width="34" height="62" rx="7" transform="rotate(-52 39 135)" fill="#0b0f17" stroke="#fff" stroke-width="3"/>
-      <circle cx="58" cy="124" r="9" stroke="var(--c)" stroke-width="3"/>
-    </svg>
+    <div class="lake" aria-hidden="true"></div>
     <h1>폰이 낚싯대가 됩니다</h1>
     <p>살짝 들었다 내리면 코앞에, 팔을 뻗으면 멀리!</p>
     <p class="note hidden" id="httpNote">방향 센서를 사용하려면 HTTPS 주소로 열어 주세요.</p>
@@ -217,26 +196,83 @@
     </div>
     <div class="stage">
       <!-- 캐스팅 게이지: 낚싯대 각도 -->
-      <svg class="gauge" id="gauge" viewBox="-110 -110 220 130">
-        <path class="zone" d="M -96 0 A 96 96 0 0 1 96 0" stroke="rgba(255,255,255,.08)"/>
-        <path class="zone" id="zoneBack" d="" stroke="color-mix(in srgb, var(--c) 45%, transparent)"/>
-        <line id="rodLine" x1="0" y1="0" x2="80" y2="-40" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
-        <circle r="8" fill="#fff"/>
-        <text x="96" y="16" text-anchor="end">TV 쪽</text>
-        <text x="-96" y="16" text-anchor="start">내 쪽</text>
+      <svg class="gauge" id="gauge" viewBox="-121 -121 242 160">
+        <defs>
+          <linearGradient id="gFrame" x1="0" y1="0" x2=".83" y2="1">
+            <stop stop-color="#283634"/><stop offset=".15" stop-color="#e4e7d8"/><stop offset=".23" stop-color="#818f8b"/>
+            <stop offset=".5" stop-color="#233132"/><stop offset=".78" stop-color="#abb9ac"/><stop offset="1" stop-color="#46565b"/>
+          </linearGradient>
+          <radialGradient id="gFace" cx=".5" cy=".95" r=".77">
+            <stop stop-color="#214748"/><stop offset=".78" stop-color="#10282d"/><stop offset="1" stop-color="#081418"/>
+          </radialGradient>
+          <linearGradient id="gBrass" x1="0" y1="0" x2=".25" y2="1">
+            <stop stop-color="#875325"/><stop offset=".35" stop-color="#fff1b8"/>
+            <stop offset=".61" stop-color="#eca953"/><stop offset=".87" stop-color="#70401b"/><stop offset="1" stop-color="#ffc17f"/>
+          </linearGradient>
+          <path id="gCase" d="M-114 0a114 114 0 0 1 228 0v14q0 16-16 16H-98q-16 0-16-16Z"/>
+          <pattern id="gCross" width="4" height="4" patternUnits="userSpaceOnUse">
+            <path d="M0 4 4 0M0 0 4 4" stroke="#527271" stroke-opacity=".2" stroke-width=".55"/>
+          </pattern>
+        </defs>
+        <use href="#gCase" y="3" fill="#020c0f" stroke="#010b0d" stroke-width="5"/>
+        <use href="#gCase" fill="url(#gFace)" stroke="url(#gFrame)" stroke-width="4"/>
+        <use href="#gCase" fill="url(#gCross)" stroke="#fff" stroke-opacity=".24" stroke-width=".65"/>
+        <path class="zone" d="M-96 0a96 96 0 0 1 192 0" stroke="#020c0d" style="stroke-width:21"/>
+        <path class="zone" d="M-96 0a96 96 0 0 1 192 0" stroke="#223b3f"/>
+        <path class="zone" id="zoneBack" d="M68-68A96 96 0 0 0-94.54-16.67" stroke="var(--c)" stroke-opacity=".6"/>
+        <path d="M-103 0a103 103 0 0 1 206 0" stroke-width="1.4" stroke="#efffe8" opacity=".24" fill="none"/>
+        <path d="M-96 0a96 96 0 0 1 192 0" fill="none" stroke="#f5fffc" stroke-width="6" pathLength="240" stroke-dasharray=".68 3.32" stroke-opacity=".74"/>
+        <path d="M-96 0a96 96 0 0 1 192 0" fill="none" stroke="#fff3c7" stroke-width="13" pathLength="240" stroke-dasharray="1.4 18.6"/>
+        <path d="M-74 0a74 74 0 0 1 148 0M-50 0a50 50 0 0 1 100 0" stroke="#8baba7" fill="none" opacity=".3"/>
+        <g class="degree" text-anchor="middle"><text x="-58" y="-30">150°</text><text x="-34" y="-54">120°</text>
+          <text x="0" y="-63">90°</text><text x="34" y="-54">60°</text><text x="58" y="-30">30°</text></g>
+        <path d="M-98 10H98" stroke="#adc9c2" stroke-opacity=".21"/>
+        <circle cy="1" r="17" fill="#031114" stroke="#4c6666"/>
+        <line id="rodLine" x1="0" y1="0" x2="80" y2="-40" stroke="#fff" stroke-width="4.3" stroke-linecap="round"/>
+        <circle r="10.5" fill="url(#gBrass)" stroke="#35240f" stroke-width="1.4"/>
+        <circle r="6.3" fill="#1f302f" stroke="#63431e" stroke-width="1.2"/>
+        <circle r="3.2" fill="var(--c)"/>
+        <text x="98" y="24" text-anchor="end">TV 쪽</text>
+        <text x="-98" y="24" text-anchor="start">내 쪽</text>
       </svg>
       <div class="castHint" id="castHint"></div>
       <!-- 찌 -->
-      <svg class="bob hidden" id="bob" viewBox="-110 -80 220 140">
-        <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b6e7a"/><stop offset="1" stop-color="#14262c"/></linearGradient></defs>
-        <rect x="-110" y="10" width="220" height="50" rx="10" fill="url(#wg)"/>
-        <g id="bobG">
-          <line x1="0" y1="-62" x2="0" y2="-26" stroke="#f6f3ee" stroke-width="4"/>
-          <rect x="-3" y="-72" width="6" height="12" rx="2" fill="var(--c)"/>
-          <path d="M-22 4 A 22 22 0 0 1 22 4 Z" fill="var(--c)"/>
-          <path d="M-22 4 A 22 22 0 0 0 22 4 Z" fill="#f6f3ee"/>
+      <svg class="bob hidden" id="bob" viewBox="-135 -84 270 150" aria-hidden="true">
+        <defs>
+          <radialGradient id="bobFloat" cx=".34" cy=".16" r=".83">
+            <stop stop-color="#fff" stop-opacity=".76"/><stop offset=".36" stop-color="#fff" stop-opacity="0"/>
+            <stop offset=".7" stop-color="#101e25" stop-opacity=".13"/><stop offset="1" stop-color="#000b15" stop-opacity=".8"/>
+          </radialGradient>
+          <radialGradient id="bobLake">
+            <stop stop-color="#4eafab" stop-opacity=".58"/><stop offset=".48" stop-color="#25777d" stop-opacity=".36"/>
+            <stop offset="1" stop-color="#225c68" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="bobSurface" x2="0" y2="1">
+            <stop stop-color="#468e94" stop-opacity=".7"/><stop offset=".65" stop-color="#0a2328" stop-opacity=".8"/>
+            <stop offset="1" stop-color="#0a2328" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <ellipse cy="10" rx="135" ry="53" fill="url(#bobLake)"/>
+        <g fill="none" stroke="#c2fff2" stroke-linecap="round">
+          <ellipse cy="8" rx="116" ry="28" opacity=".24" stroke-dasharray="64 26 38 12 22 27"/>
+          <ellipse cy="8" rx="91" ry="21" opacity=".46" stroke-dasharray="41 3 73 30 18 25"/>
+          <ellipse cy="8" rx="66" ry="15" opacity=".66" stroke-dasharray="29 9 21 30 53 12"/>
         </g>
-        <path d="M-60 12 q 15 -6 30 0 t 30 0 t 30 0 t 30 0" stroke="rgba(255,255,255,.4)" stroke-width="2" fill="none"/>
+        <g id="bobG">
+          <path stroke="#a4b5ac" stroke-width="3" d="M0 30V58"/>
+          <path stroke="#253637" stroke-width="4.5" d="M0-21V-70"/>
+          <path stroke="#f4e9cf" stroke-width="4.5" stroke-dasharray="6 8" d="M0-28V-55"/>
+          <rect x="-3.5" y="-74" width="7" height="19" rx="2.5" fill="#ff6b37"/>
+          <rect x="-2" y="-72" width="1.8" height="15" rx=".9" fill="#ffd689"/>
+          <ellipse rx="23" ry="28" fill="#efe7ce"/>
+          <path d="M-23 0a23 28 0 0 1 46 0Z" fill="var(--c)"/>
+          <path d="M-23 2H23" stroke="#483d2d" stroke-width="4"/>
+          <path d="M-23 0H23" stroke="#ffe09f" stroke-width="1.6"/>
+          <ellipse rx="23" ry="28" fill="url(#bobFloat)"/>
+          <ellipse rx="3" ry="6.5" cx="-11" cy="-13" transform="rotate(34 -11 -13)" fill="#fff" opacity=".72"/>
+        </g>
+        <path d="M-64 9Q-46 6-20 10T23 9Q41 6 64 9L56 29Q35 57 0 64Q-46 53-64 9" fill="url(#bobSurface)"/>
+        <path d="M-63 9Q-46 6-20 10T23 9Q41 6 62 9M-33 16Q-15 21 10 19M28 22Q18 24 5 24" stroke="#d7fff3" opacity=".73" stroke-width="1.45" stroke-linecap="round" fill="none"/>
       </svg>
       <!-- 장력 -->
       <div class="tension hidden" id="tension">
@@ -246,19 +282,84 @@
       </div>
     </div>
     <div class="dialWrap hidden" id="dialWrap">
+      <div class="housing">
       <svg class="dial" id="dial" viewBox="-150 -150 300 300">
-        <circle class="rim" r="142"/>
+        <defs>
+          <linearGradient id="steelRim" x1=".1" y1=".1" x2=".89" y2=".79">
+            <stop stop-color="#465856"/><stop offset=".14" stop-color="#f3f6ef"/><stop offset=".2" stop-color="#9eaeae"/>
+            <stop offset=".37" stop-color="#3d4a48"/><stop offset=".55" stop-color="#111c20"/><stop offset=".73" stop-color="#9dada8"/>
+            <stop offset=".85" stop-color="#e2eae6"/><stop offset="1" stop-color="#344341"/>
+          </linearGradient>
+          <linearGradient id="brassRim" x1=".22" y1="0" x2=".72" y2=".98">
+            <stop stop-color="#875022"/><stop offset=".12" stop-color="#f4cd84"/><stop offset=".27" stop-color="#fff0c4"/>
+            <stop offset=".44" stop-color="#bc7939"/><stop offset=".62" stop-color="#482613"/><stop offset=".76" stop-color="#d59b52"/>
+            <stop offset=".9" stop-color="#fff1bb"/><stop offset="1" stop-color="#915322"/>
+          </linearGradient>
+          <linearGradient id="gripGold" x1="0" y1="0" x2="1" y2=".1">
+            <stop stop-color="#65340e"/><stop offset=".18" stop-color="#cd8e4d"/><stop offset=".36" stop-color="#ffe7a9"/>
+            <stop offset=".48" stop-color="#ffefc3"/><stop offset=".65" stop-color="#ce8743"/><stop offset="1" stop-color="#63361a"/>
+          </linearGradient>
+          <radialGradient id="reelPlate" cx=".45" cy=".23" r=".8">
+            <stop stop-color="#556565"/><stop offset=".34" stop-color="#2a4043"/>
+            <stop offset=".84" stop-color="#102328"/><stop offset="1" stop-color="#071214"/>
+          </radialGradient>
+          <radialGradient id="rubber" cx=".34" cy=".19" r=".77">
+            <stop stop-color="#737f78"/><stop offset=".29" stop-color="#353f3e"/><stop offset=".8" stop-color="#111c1c"/><stop offset="1" stop-color="#030608"/>
+          </radialGradient>
+          <pattern id="gripRibs" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(20)">
+            <path d="M0 1H4M1 0V4" stroke="#0e211d" stroke-width=".8" opacity=".47"/>
+            <path d="M0 2H4M2 0V4" stroke="#f0fce7" stroke-width=".45" opacity=".27"/>
+          </pattern>
+          <g id="reelBolt">
+            <circle cy="1" r="5.3" fill="#0009"/><circle r="4.9" fill="url(#steelRim)"/>
+            <path d="M-2.5 0h5" stroke="#142325" stroke-linecap="round" stroke-width="1.6"/>
+          </g>
+          <g id="spoolHole">
+            <path d="M-18-80Q0-85 18-80L10-49Q0-52-10-49Z" fill="#030b0f" stroke="#526463" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M-10-50Q0-53 10-50" stroke="var(--c)" stroke-width="3" stroke-linecap="round" opacity=".63"/>
+          </g>
+        </defs>
+        <circle cy="3" r="145" fill="#010609" stroke="#071a1f" stroke-width="2"/>
+        <circle r="144" fill="url(#reelPlate)" stroke="url(#steelRim)" stroke-width="5"/>
+        <circle r="139" fill="none" stroke="#f8fff1" stroke-opacity=".22" stroke-width="2"/>
+        <circle r="126" fill="none" stroke="#000d" stroke-width="5"/>
+        <circle r="133" stroke-dasharray="1 2.4" stroke="#c9d9cd" stroke-opacity=".3" stroke-width="7" fill="none"/>
         <g id="ticks"></g>
-        <circle r="96" fill="#2c303c" stroke="rgba(255,255,255,.08)" stroke-width="2"/>
-        <circle r="70" fill="none" stroke="color-mix(in srgb, var(--c) 35%, transparent)" stroke-width="10" stroke-dasharray="6 9" id="spool"/>
-        <g class="spin" id="arm">
-          <rect x="-9" y="-112" width="18" height="112" rx="9" fill="#9aa1ad"/>
-          <circle cx="0" cy="-112" r="26" class="knob"/>
-          <circle cx="0" cy="-112" r="9" fill="rgba(255,255,255,.6)"/>
+        <circle r="121" stroke="url(#brassRim)" stroke-width="5.5" fill="#101f24"/>
+        <circle r="111" stroke="var(--c)" stroke-width="3.8" stroke-opacity=".85" fill="none"/>
+        <circle r="109" stroke="#dff5ef" stroke-opacity=".13" stroke-width="12" stroke-dasharray="1.3 3.6" fill="none"/>
+        <circle r="98.5" fill="url(#rubber)" stroke="#000" stroke-width="1.6"/>
+        <circle r="93.5" stroke="url(#steelRim)" stroke-width="4" fill="url(#reelPlate)"/>
+        <circle r="88" stroke="#101e20" stroke-width="3" fill="none"/>
+        <g id="spool">
+          <use href="#spoolHole"/><use href="#spoolHole" transform="rotate(45)"/>
+          <use href="#spoolHole" transform="rotate(90)"/><use href="#spoolHole" transform="rotate(135)"/>
+          <use href="#spoolHole" transform="rotate(180)"/><use href="#spoolHole" transform="rotate(225)"/>
+          <use href="#spoolHole" transform="rotate(270)"/><use href="#spoolHole" transform="rotate(315)"/>
         </g>
-        <circle r="22" fill="#9aa1ad"/>
-        <text y="6" text-anchor="middle" fill="#0b0f17" font-size="15" font-weight="900" id="rateT">0.0</text>
+        <circle r="44" fill="url(#rubber)" stroke="url(#brassRim)" stroke-width="4"/>
+        <circle r="38" fill="#13242b" stroke="#c5c9ad" stroke-opacity=".53" stroke-width="1.5"/>
+        <g class="spin" id="arm">
+          <path d="M-14 42Q-18 21-11-40L-8-112H8L11-40Q18 21 14 42Q0 58-14 42" fill="#02090db3" transform="translate(4 5)"/>
+          <path d="M-14 42Q-18 21-11-40L-8-112H8L11-40Q18 21 14 42Q0 58-14 42" fill="url(#gripGold)" stroke="url(#brassRim)" stroke-width="2"/>
+          <path d="M-4-95H4L6-34H-6Z" fill="#372b20" stroke="#fcd792" stroke-width="1.7"/>
+          <path d="M-1-91V-42" stroke="#85532b" stroke-width="3" stroke-linecap="round"/>
+          <use href="#reelBolt" y="40"/>
+          <g transform="translate(0 -110)">
+            <circle cx="3" cy="6" r="31" fill="#01090fb0"/>
+            <circle r="30" fill="#0a1718" stroke="url(#brassRim)" stroke-width="3"/>
+            <circle r="27" fill="url(#rubber)"/>
+            <circle r="26" fill="url(#gripRibs)"/>
+            <circle r="17" fill="#121a1b" stroke="var(--c)" stroke-width="2.5"/>
+            <circle r="13" fill="url(#rubber)" stroke="#ffffff41"/>
+            <use href="#reelBolt" transform="rotate(-30)"/>
+          </g>
+        </g>
+        <circle r="30" fill="url(#steelRim)" stroke="#091917" stroke-width="2"/>
+        <circle r="24.5" fill="#0c1f23" stroke="#516461"/>
+        <text y="6.6" text-anchor="middle" fill="#f2f4df" font-size="19" font-weight="860" id="rateT">0.0</text>
       </svg>
+      </div>
       <div class="dialHint" id="dialHint">손가락으로 원을 그리며 감아요</div>
       <button class="toggle hidden" id="btnMotion">폰 돌려서 감기 (실험)</button>
     </div>

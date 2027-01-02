@@ -124,7 +124,7 @@ export function plantStreet(group) {
 
 // Object-space grain stays attached while a stack is carried or tossed.
 // Distinguish the sesame, glazed crust and charred patty by vertex colour.
-export function finishFood(mat) {
+export function finishFood(mat, grilling = false) {
   const patch = mat.onBeforeCompile;
   const key = mat.customProgramCacheKey();
   mat.customProgramCacheKey = () => 'crumb-' + key;
@@ -158,6 +158,14 @@ export function finishFood(mat) {
       float fadeFine = 1. - smoothstep(.006, .035, length(fwidth(foodPoint)));
       float grain = small * fadeFine + .65 * baked;
       diffuseColor.rgb *= vec3(1.) + (bread * vec3(.34,.57,.69) + charred * .89) * grain;
+      ${grilling ? `
+        // 갈아 만든 고기의 결, 익으면서 녹아드는 지방과 짙어지는 가장자리.
+        float fat = smoothstep(.20, .39, grain) * (1. - smoothstep(.15, .8, vCook));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.83, .50, .36), fat * .72);
+        diffuseColor.rgb *= 1. + baked * .64;
+        float edge = smoothstep(.14, .21, length(foodPoint.xz));
+        diffuseColor.rgb *= 1. - edge * smoothstep(.06, .57, vCook) * .29;
+      ` : ''}
       roughnessFactor = clamp(roughnessFactor + grain * .27, .29, .82);
     `);
   };

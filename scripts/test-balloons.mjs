@@ -7,11 +7,11 @@ const range=n=>Array.from({length:n},(_,i)=>i)
 const points=(n,x,y)=>range(n).map(i=>({slot:i+1,x,y}))
 const screen={width:1440,height:870}
 
-test('One through fourteen speech bubbles fit around a clear central play area, even in a single cluster',()=>{
+test('One through fifty speech bubbles fit around a clear central play area, even in a single cluster',()=>{
  const sizes=[[3840,2160],[3440,1440],[1920,1080],[1440,870],[1280,720],[1024,768],[844,390],[568,320],[390,844],[320,568]]
  for(const [width,height] of sizes){
   const center={x:width*.31,y:height*.45,width:width*.38,height:height*.22}
-  for(let n=1;n<=14;n++){
+  for(let n=1;n<=50;n++){
    const players=points(n,width/2,height/2)
    const cells=placeBalloons({width,height,players})
    assert.deepEqual(cells.map(b=>b.slot),players.map(p=>p.slot))
@@ -72,5 +72,33 @@ test('Inward speech tails do not cross for players spread throughout the broadca
  }))
  for(let i=0;i<players.length;i++)for(let j=0;j<i;j++){
   assert.ok(!crosses(players[i],tails[i],players[j],tails[j]))
+ }
+})
+
+test('A fifty-player broadcast keeps high seats stable and drops stale slots after a resize',()=>{
+ const players=points(50,720,435)
+ const previous=placeBalloons({...screen,players})
+ assert.ok(previous.every(b=>b.width>=80))
+ const moved=players.map(p=>({...p,x:p.x+Math.cos(p.slot),y:p.y+Math.sin(p.slot)})).reverse()
+ assert.deepEqual(placeBalloons({...screen,players:moved,previous}),previous)
+ const survivors=moved.filter(p=>p.slot>39)
+ const reduced=placeBalloons({width:390,height:844,players:survivors,previous})
+ assert.deepEqual(reduced.map(b=>b.slot),range(11).map(i=>i+40))
+})
+
+test('Dense split-screen rows fill the available area evenly at 15–50 seats',async()=>{
+ const {denseGrid}=await import('../public/seoul/feeds.mjs')
+ for(const [width,height,top] of [[1920,1080,60],[1024,768,106],[568,320,86],[320,568,86]]){
+  for(let n=15;n<=50;n++){
+   const players=points(n,0,0)
+   const cells=denseGrid(players,width,height,top,76)
+   assert.deepEqual(cells.map(b=>b.slot),players.map(p=>p.slot))
+   assert.equal(cells.reduce((n,b)=>n+b.width*b.height,0),width*(height-top-76))
+   for(const [i,b] of cells.entries()){
+    assert.ok(b.width>=32&&b.height>=30)
+    assert.ok(b.x>=0&&b.y>=top&&b.x+b.width<=width&&b.y+b.height<=height-76)
+    assert.ok(cells.slice(0,i).every(c=>!overlap(b,c)))
+   }
+  }
  }
 })

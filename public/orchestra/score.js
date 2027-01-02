@@ -316,7 +316,7 @@ export function createScore(canvas, opts = {}) {
   }
 
   function labelOf(n) {
-    if (kind === 'wind' && diff !== 'easy' && n.valves != null) return { text: valveLabel(n.valves), top: true, pill: true };
+    if (kind === 'wind' && diff !== 'easy' && n.valves != null) return { text: inst === 'trombone' ? String(n.valves + 1) : valveLabel(n.valves), top: true, pill: true };
     if (kind === 'bow' && diff === 'hard' && n.str != null) return { text: INSTRUMENTS[inst].strings[n.str], top: true, pill: true };
     if ((kind === 'keys' || kind === 'voice') && diff !== 'hard' && !n.chord && n.m) return { text: solfa(n.m), top: false };
     if (kind === 'tap' && n.roll) return { text: T('드르륵'), top: true, pill: true };

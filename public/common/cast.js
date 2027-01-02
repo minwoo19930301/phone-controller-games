@@ -44,7 +44,7 @@ function costume(spec){
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{
       skinTint:{value:skin},hairTint:{value:hair},clothTint:{value:cloth},accentTint:{value:accent},
-      stubble:{value:spec.ex.stubble||0},variation,open,blink,swing,fibres:{value:texture()},
+      stubble:{value:['bun','ponytail','long'].includes(spec.hairStyle)?0:spec.ex.stubble||0},variation,open,blink,swing,fibres:{value:texture()},
       faceShape:{value:identity}
     })
     shader.vertexShader=`

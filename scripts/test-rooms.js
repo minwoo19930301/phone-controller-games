@@ -107,9 +107,19 @@ async function main() {
   phones[0].on('result', () => { wrong = true; });
   dA.emit('d2c', { event: 'result', slot: 2, data: { text: '홈런!' } });
   assert.strictEqual((await once(phones[1], 'result')).text, '홈런!');
+  // 잘못된 개인 대상이 전체 전달로 바뀌면 안 됩니다. 문자열 자리 번호도 호환합니다.
+  for (const slot of [0, -1, null, '', 'x', 1.5, 51, [1], true, {}]) {
+    dA.emit('d2c', { event: 'result', slot, data: { text: '잘못된 자리' } });
+  }
+  dA.emit('d2c', { event: 'result', slot: '2', data: { text: '2번 자리' } });
+  assert.strictEqual((await once(phones[1], 'result')).text, '2번 자리');
   // 화면 -> 모든 폰
   dA.emit('d2c', { event: 'game_state', data: { phase: 'playing', batter: 1 } });
   await Promise.all(phones.map((p) => once(p, 'game_state')));
+  assert.equal(wrong, false, '개인 알림이 다른 참가자에게 전달됐습니다');
+  // 개인별 데이터는 다른 폰의 재접속용 공용 상태를 바꾸지 않습니다.
+  dA.emit('d2c', { event: 'game_state', slot: 1, data: { phase: 'playing', privateHint: true } });
+  assert.equal((await once(phones[0], 'game_state')).privateHint, true);
   // 폰은 화면 이벤트를 보낼 수 없음
   phones[0].emit('d2c', { event: 'result', data: { text: 'x' } });
 
@@ -122,6 +132,7 @@ async function main() {
   const [again, gs] = await backWait;
   assert.strictEqual(again.slot, 2);
   assert.strictEqual(again.rejoined, true);
+  assert.equal(gs.privateHint, undefined);
   assert.strictEqual(gs.phase, 'playing', '다시 들어온 폰은 지금 경기 상태를 바로 받아야 함');
 
   // 경기 중에는 끊겨도 자리를 잡아 둠

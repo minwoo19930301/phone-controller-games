@@ -15,8 +15,83 @@ const SKINS = ['#f0c8a8', '#e8b996', '#d9a47f', '#c08a64', '#9c6a48', '#6e4630']
 const HAIRS = ['short', 'long', 'ponytail', 'curly', 'bun', 'short', 'long'];
 const HAIR_COLS = ['#1c1410', '#2b1d14', '#3b2618', '#5a3a22', '#b88a52', '#d9c08a', '#1c1410'];
 
-// 움직임마다 "박자 → 키트 시각" 비율: 한 박에 한 번 들썩이도록 맞춥니다.
-const BEAT_T = { dance: 1, cheer: Math.PI / 5.2, clap: 1 / 2.1, idle: 0.55 };
+const TAU = Math.PI * 2;
+const G = 9.81;
+
+// A downbeat can launch a jump. Air time is measured in seconds so a tempo
+// change never suspends somebody above the floor. Most beats stay planted.
+export function updateJump(p, beat, dt, energy, playing) {
+  const cycle = Math.floor((beat + .23) / p.period);
+  if (playing && cycle === p.cycle + 1 && energy > .16 && !p.jump) {
+    const height = (.016 + .046 * energy) * p.c.amp;
+    p.jump = Math.sqrt(8 * height / G);
+    p.age = 0;
+  }
+  p.cycle = cycle;
+  if (!p.jump) return 0;
+  p.age += dt;
+  if (p.age >= p.jump) { p.jump = 0; return 0; }
+  return .5 * G * p.age * (p.jump - p.age);
+}
+
+// Independent timing and lead hands, with continuous wrist targets as the
+// weight shifts. The shared body solver keeps the feet still during sways.
+export function audiencePose(P, rig, beat, person) {
+  const { c, clapper, stick, intensity, playMix } = person;
+  const k = rig.S.k;
+  const phase = beat * Math.PI * .5 + c.ph * .34;
+  const sway = Math.sin(phase);
+  const lift = .5 + .5 * Math.cos(TAU * beat);
+  const bounce = intensity * (.25 + .75 * playMix);
+  P.hx = k * (.012 + .038 * bounce) * sway;
+  P.hy = -k * (.021 + .045 * bounce * (1 - lift));
+  P.hip = sway * (2 + 6 * bounce);
+  P.sh = -sway * (3 + 8 * bounce);
+  P.side = -sway * (1 + 3.5 * bounce);
+  P.lookUp = 9 + 3 * lift * bounce;
+  P.headYaw = 5 * Math.sin(phase * .5 + c.ph);
+  P.feet = { L: { x: .13 * k, z: 0, yaw: 9 }, R: { x: -.13 * k, z: -.036 * k, yaw: -9 } };
+  P.arms = {};
+  for (const side of ['L', 'R']) {
+    const s = side === 'L' ? 1 : -1;
+    if (c.hands) {
+      const up = .63 + .17 * intensity * lift;
+      P['clav' + side] = [5, 12 + lift * 6];
+      P.arms[side] = {
+        wrist: [s * .35 + .145 * sway, up, .2], fingers: [s * .2, 1, .18],
+        dorsal: [s * .35, 0, -1], pole: [s, -.55, -.36],
+      };
+      P.hands[side] = c.ph > Math.PI && side === 'L' ? 'open' : 'fist';
+      if (stick && side === 'R') {
+        const arm = rig.BIND.armR;
+        P.hands.R = 'grip';
+        P.arms.R.grip = {
+          pos: [arm.x + k * (-.18 + .11 * sway), arm.y + k * (.34 + .108 * lift * intensity) + P.hy, arm.z + .23 * k],
+          axis: [-.36 + .35 * sway, 1, -.68], dorsal: [-1, 0, .62],
+        };
+      }
+    } else if (clapper) {
+      // Wrists are one palm-width apart at contact on the beat.
+      const separation = .03 + (.055 + .083 * bounce) * (1 - lift);
+      P.arms[side] = {
+        chestPt: [s * separation, .015 + .052 * bounce, .32],
+        fingers: [-s * .13, .73, .66], dorsal: [s, .05, -.11], pole: [s, -.6, -.2],
+      };
+      P.hands[side] = 'flat';
+    } else {
+      const lead = Math.tanh(1.65 * Math.sin(phase + (c.ph > Math.PI ? Math.PI : 0)));
+      const up = (.5 + .5 * s * lead) * playMix;
+      P['clav' + side] = [4, -6 + 18 * up];
+      P.arms[side] = {
+        wrist: [s * (.15 + .19 * up), -.93 + playMix * .54 + up * (.96 + .24 * lift * intensity), .14 + .44 * playMix - .35 * up],
+        fingers: [-s * .14, -.88 + 1.2 * playMix + .68 * up, .3 + .51 * playMix - .64 * up],
+        dorsal: [s * .8, .15, -.66], pole: [s, -.62, -.4],
+      };
+      P.hands[side] = playMix < .35 ? 'relaxed' : 'fist';
+    }
+  }
+  return P;
+}
 
 function blobTexture() {
   const c = document.createElement('canvas');
@@ -73,21 +148,34 @@ export function createCrowd(scene, spots, opts = {}) {
     const stick = c.hands && R() < 0.55;
     const p = {
       h, c, stick,
-      off: (c.ph / (Math.PI * 2) - 0.5) * 0.22,  // 박자에서 조금씩 어긋나게(사람마다 다름)
+      off: (c.ph / TAU - .5) * .18,
       clapper: !c.hands && R() < 0.3,
-      name: null, lastT: null
+      period: c.amp > .88 ? 2 : 4, jump: 0, lastT: null,
+      bounds: new THREE.Sphere(new THREE.Vector3(c.x, 1.24, c.z), 1.66),
     };
+    p.pose = { samplePose: (P, rig, t) => audiencePose(P, rig, t, p), instant: true };
+    // The default bound is taken in the first standing pose. Include the
+    // outstretched arms and glow stick when testing the whole person below.
+    if (opts.camera) h.skin.frustumCulled = false;
     if (stick) {
-      h.hand('R', 'grip');
+      p.glow = new THREE.Color();
       stickIdx.push(people.length);
     }
     people.push(p);
   });
 
   // 야광봉: 손 소켓(+Y 엄지 쪽 막대 방향)을 매 프레임 따라갑니다.
-  const stickGeo = new THREE.CapsuleGeometry(0.013, 0.2, 4, 10);
-  stickGeo.translate(0, 0.07, 0);
-  const sticks = new THREE.InstancedMesh(stickGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), Math.max(1, stickIdx.length));
+  const stickGeo = new THREE.LatheGeometry([
+    [0, -.062], [.015, -.06], [.015, .05], [.021, .052], [.021, .067],
+    [.017, .071], [.017, .262], [.014, .272], [0, .276],
+  ].map(([r, y]) => new THREE.Vector2(r, y)), 10);
+  const pos = stickGeo.attributes.position, cols = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), v = y < .051 ? .018 : y < .07 ? .18 : 1;
+    cols.fill(v, i * 3, i * 3 + 3);
+  }
+  stickGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  const sticks = new THREE.InstancedMesh(stickGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), Math.max(1, stickIdx.length));
   sticks.count = stickIdx.length;
   sticks.frustumCulled = false;
   for (let k = 0; k < stickIdx.length; k++) sticks.setColorAt(k, new THREE.Color(1, 1, 1));
@@ -110,43 +198,52 @@ export function createCrowd(scene, spots, opts = {}) {
   scene.add(blobs);
 
   const tmpC = new THREE.Color();
-  let frameN = 0;
+  const frustum = new THREE.Frustum();
+  let frameN = 0, lastBeat = null, offset = 0, intensity = .4;
   const api = { people, sticks, blobs, update, halfRate: false };
   function update(dt, o) {
-    const { beatPos, energy, moodK, play, palette } = o;
-    const bp = beatPos - Math.floor(beatPos);
+    const { beatPos, energy, moodK, play, palette, motion = 1 } = o;
+    if (opts.camera) {
+      opts.camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(m4.multiplyMatrices(opts.camera.projectionMatrix, opts.camera.matrixWorldInverse));
+    }
+    // Song selection, count-in and results use different clocks. Preserve
+    // the pose when crossing between them and ease onto the new downbeat.
+    if (lastBeat !== null && Math.abs(beatPos - lastBeat) > .5) offset += lastBeat - beatPos;
+    lastBeat = beatPos;
+    offset += (Math.round(offset) - offset) * (1 - Math.exp(-dt * 3));
+    intensity += ((.4 + energy * .6) * motion - intensity) * (1 - Math.exp(-dt * 6));
     frameN++;
     for (let i = 0; i < people.length; i++) {
       const p = people[i];
-      // 낮은 화질: 자세 풀이를 프레임마다 절반씩(짝·홀) 번갈아 합니다. 시각은 박자에서 바로 오므로 밀리지 않습니다.
-      if (api.halfRate && (i + frameN) % 2) continue;
-      // 경기 중: 손 든 사람은 환호, 나머지는 춤(몇은 박수). 고르는 중: 손 든 사람만 환호, 나머지는 가볍게 박수·대기.
-      const want = p.c.hands ? 'cheer' : play ? (p.clapper ? 'clap' : 'dance') : (p.clapper ? 'clap' : 'idle');
-      const t = (beatPos + p.off) * BEAT_T[want];
-      const opts = want === 'dance' ? { bpm: 60 } : undefined;
-      if (want !== p.name || p.lastT == null || t < p.lastT || t - p.lastT > 0.5) {
-        // 움직임이 바뀌었거나 박자가 건너뛰었으면 시각을 맞춥니다(바뀔 때만 0.3초 섞기)
-        p.h.pose(want, t, opts);
-        p.name = want;
+      const t = motion ? beatPos + offset + p.off : p.c.ph;
+      if (p.c.hands) p.h.root.position.y = updateJump(p, t, dt, energy, play && motion && beatPos >= 0);
+      p.h.root.visible = !opts.camera || frustum.intersectsSphere(p.bounds);
+      if (!p.h.root.visible) { p.lastT = null; continue; }
+      if (p.lastT !== null && api.halfRate && (i + frameN) % 2) continue;
+      p.intensity = intensity;
+      p.playMix = moodK * motion;
+      if (p.lastT === null) {
+        p.h.pose(p.c.hands ? 'cheer' : p.clapper ? 'clap' : 'dance', t, p.pose);
       } else {
         p.h.update(t - p.lastT);
       }
       p.lastT = t;
-      // 손 든 사람: 센 곡일수록 제자리에서 살짝 뜁니다(예전 실루엣의 들썩임 크기의 절반)
-      if (p.c.hands) {
-        const hop = Math.pow(Math.abs(Math.sin((bp + p.c.ph * 0.05) * Math.PI)), 2) * 0.08 * p.c.amp * (0.4 + energy * 0.9) * (0.35 + moodK * 0.65);
-        p.h.root.position.y = hop;
-      }
     }
     // 야광봉 색: 무대 색(곡 표지·참가자 색)을 돌아가며, 박자에 밝아짐
+    let visible = 0;
     for (let k = 0; k < stickIdx.length; k++) {
+      const p = people[stickIdx[k]];
+      if (!p.h.root.visible) continue;
       const s = stickSockets[k];
       s.updateWorldMatrix(true, false);
-      sticks.setMatrixAt(k, s.matrixWorld);
+      sticks.setMatrixAt(visible, s.matrixWorld);
       const n = palette.length;
-      tmpC.copy(palette[(((k * 3 + Math.floor(beatPos / 8)) % n) + n) % n]).multiplyScalar(1.6 + 0.9 * Math.exp(-bp * 5) * (0.4 + moodK * 0.6));
-      sticks.setColorAt(k, tmpC);
+      p.glow.lerp(palette[(((k * 3 + Math.floor(beatPos / 8)) % n) + n) % n], 1 - Math.exp(-dt * 6));
+      tmpC.copy(p.glow).multiplyScalar(1.68 + .39 * Math.cos(TAU * beatPos) * intensity);
+      sticks.setColorAt(visible++, tmpC);
     }
+    sticks.count = visible;
     sticks.instanceMatrix.needsUpdate = true;
     if (sticks.instanceColor) sticks.instanceColor.needsUpdate = true;
   }
